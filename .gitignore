@@ -1,0 +1,6 @@
+﻿.env
+.env.*
+.neon
+*.db
+*.log
+__pycache__/
