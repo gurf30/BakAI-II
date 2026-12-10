@@ -1080,3 +1080,14 @@ Updated Groups: [('ACTIVE', 'Active Milking', 162), ('ACTIVE', 'Heifers', 107), 
 
 ---
 
+## [2026-12-10 17:20:26] Update cow operational groups with clean clipboard
+- **Script:** ingestion\sync_operational_groups.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_172026_sync_operational_groups.log
+
+`	ext
+Updated Groups: [('ACTIVE', 'Active Milking', 162), ('ACTIVE', 'Heifers', 107), ('ACTIVE', 'Dry / Non-Milking', 36), ('EXITED', 'EXITED', 200)]
+`
+
+---
+
