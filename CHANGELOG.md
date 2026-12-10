@@ -899,3 +899,56 @@ Question: Give me a short summary of the herd status today, and which 3 cows req
 
 ---
 
+## [2026-12-10 13:04:29] Locate real pen/group data source in farm files
+- **׳¡׳§׳¨׳™׳₪׳˜:** `ingestion\find_groups_source.py`
+- **׳¡׳˜׳˜׳•׳¡:** ג… ׳”׳¦׳׳—׳”
+- **׳§׳•׳‘׳¥ ׳׳•׳’:** `run_20261210_130429_find_groups_source.log`
+
+```text
+--- 1. Other files in C:\bkr_v1\files ---
+A0320013.hkl
+B0320013.hkl
+B0320013_18092025.csv
+E0320013.hkl
+M0320013.hkl
+T0320013.hkl
+T0320013.lis
+bi
+d0320013.hkl
+events_err.dat
+export
+f0320013.lis
+filesold
+ftp_err.lis
+ftp_err.old
+go_robot
+itrim
+m0320013.bri
+meshek_create.LIS
+noacom03112025.log
+nv_haavarat_kvutza_shluhot_ERR.LIS
+pictures
+scr_erua_get03112025.log
+siloking
+sivug_parot_trader.csv
+tohnit2026.psr
+tohnit2026_klali.psr
+tohnit2026_onot.psr
+tohnit2027.psr
+tohnit2027_klali.psr
+tohnit2027_onot.psr
+vs0320013_13062026.csv
+vs0320013_14062026.csv
+vs0320013_15092025.csv
+vs0320013_22112026.csv
+vs0320013_25072026.csv
+vs0320013_26122025.csv
+vs0320013_28102026.csv
+vs0320013_30062025.csv
+תוכנית_ייצור_לשנת_2025.PDF
+
+--- 2. SQLite DB files found ---
+```
+
+---
+
