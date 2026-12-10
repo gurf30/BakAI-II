@@ -1883,3 +1883,36 @@ L1223:     foreach($g in @([BkNoaWin]::Children
 
 ---
 
+## [2026-12-10 18:45:29] Read Invoke-NoaHerdMenu fallback in AllEvents-v65.ps1
+- **Script:** edge_agent\read_v65_nav3.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_184529_read_v65_nav3.log
+
+`	ext
+L1242:   if(-not ('HerdMenu' -as [type])){
+L1243:     Add-Type -TypeDefinition @'
+L1244: using System;
+L1245: using System.Text;
+L1246: using System.Collections.Generic;
+L1247: using System.Runtime.InteropServices;
+L1248: public class HerdMenu {
+L1249:   [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+L1250:   public struct MENUITEMINFO {
+L1251:     public uint cbSize; public uint fMask; public uint fType; public uint fState; public uint wID;
+L1252:     public IntPtr hSubMenu; public IntPtr hbmpChecked; public IntPtr hbmpUnchecked; public IntPtr dwItemData;
+L1253:     public IntPtr dwTypeData; public uint cch; public IntPtr hbmpItem;
+L1254:   }
+L1255:   [DllImport("user32.dll")] public static extern IntPtr GetMenu(IntPtr h);
+L1256:   [DllImport("user32.dll")] public static extern IntPtr GetSubMenu(IntPtr m, int pos);
+L1257:   [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr m);
+L1258:   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetMenuStringW(IntPtr m, uint item, StringBuild
+L1259:   [DllImport("user32.dll")] public static extern bool GetMenuItemInfoW(IntPtr m, uint item, bool byPos, ref MENUITEMINFO info
+L1260:   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+L1261:   public static uint IdOf(IntPtr m, int pos){
+L1262:     MENUITEMINFO mii = new MENUITEMINFO();
+L1263:     mii.cbSize = (uint)Marshal.SizeOf(typeof(MENUITEMINFO));
+L1264:     mii.fM
+`
+
+---
+
