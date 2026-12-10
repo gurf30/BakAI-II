@@ -273,3 +273,39 @@ Row 3: ['98', '1548', '0', '2025/01/15', '', '', '0', '', '0', '', '0', '0', '0'
 
 ---
 
+## [2026-12-10 09:38:10] Map VS headers and Yezia event record codes
+- **סקריפט:** `ingestion\map_noa_codes.py`
+- **סטטוס:** ✅ הצלחה
+- **קובץ לוג:** `run_20261210_093810_map_noa_codes.log`
+
+```text
+=== VS Headers (Index: Name) ===
+0: \u05de\u05e1\u05e4\u05e8 \u05de\u05de\u05e9\u05dc\u05ea\u05d9
+1: \u05ea\u05d0\u05e8\u05d9\u05da \u05dc\u05d9\u05d3\u05d4
+2: \u05de\u05d9\u05df
+3: \u05d2\u05d6\u05e2
+4: \u05de\u05e1' \u05db\u05d5\u05d5\u05d9\u05d4
+5: \u05ea"\u05d6 \u05d1\u05e2\u05dc\u05d9\u05dd
+6: \u05e9\u05dd \u05d1\u05e2\u05dc\u05d9\u05dd
+7: \u05de\u05d9\u05e7\u05d5\u05dd
+8: \u05e9\u05dd \u05de\u05d2\u05d3\u05dc \u05d1\u05de\u05e9\u05e7 \u05e7\u05d5\u05d3\u05dd
+9: \u05de\u05de\u05e9\u05dc\u05ea\u05d9 \u05e7\u05d5\u05d3\u05dd
+10: \u05ea\u05d0\u05e8\u05d9\u05da \u05d0\u05d9\u05e8\u05d5\u05e2
+11: \u05de\u05e1' \u05de\u05de\u05e9\u05dc\u05ea\u05d9 \u05d0\u05dd
+12: \u05ea\u05d0\u05d5\u05e8 \u05d0\u05d9\u05e8\u05d5\u05e2
+13: \u05de\u05e1\u05e4\u05e8 \u05e9\u05d1\u05d1
+14: \u05de\u05d9\u05e7\u05d5\u05dd \u05d4\u05de\u05e9\u05e7
+15: \u05d6\u05d4\u05d5\u05d9 \u05e0\u05d5\u05e1\u05e3
+
+=== Yezia Record Codes ===
+Code '00' (41 rows) -> Sample: ['00', '1', '2026/01/01', '320013']
+Code '01' (21 rows) -> Sample: ['01', '1518', '0', '2025/11/26', '4', '']
+Code '02' (1 rows) -> Sample: ['02', '1516', '0', '2025/12/17', '10:30', '205', '1', '5063', '0', '0']
+Code '13' (421 rows) -> Sample: ['13', '965', '2026/02/04', '999', '750', '999', '', '', '0', '']
+Code '15' (144 rows) -> Sample: ['15', '981', '', '', '666', '0.00', '981', '0']
+Code '75' (185 rows) -> Sample: ['75', '981', '2025/12/07', '320013', '2026/01/01']
+Code '97' (99 rows) -> Sample: ['97', '981', '0', '0', '0', '0', '', '339',
+```
+
+---
+
