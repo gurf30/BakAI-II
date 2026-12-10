@@ -117,3 +117,42 @@ async def ingest_farm_file(
         "bytes": len(content),
         "sha256": actual_sha256
     }
+
+import hashlib
+from pathlib import Path
+from fastapi import UploadFile, File, Form
+
+INBOX_DIR = Path("backend/received_files")
+INBOX_DIR.mkdir(parents=True, exist_ok=True)
+
+@app.post("/api/farms/{farm_id}/ingest")
+async def ingest_farm_file(
+    farm_id: str,
+    report_type: str = Form(...),
+    expected_sha256: str = Form(...),
+    file: UploadFile = File(...)
+):
+    if farm_id != "0320013":
+        raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
+
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Empty file rejected")
+
+    actual_sha256 = hashlib.sha256(content).hexdigest()
+    if actual_sha256.lower() != expected_sha256.lower():
+        raise HTTPException(status_code=422, detail="SHA-256 checksum mismatch")
+
+    farm_dir = INBOX_DIR / farm_id / report_type
+    farm_dir.mkdir(parents=True, exist_ok=True)
+    saved_path = farm_dir / file.filename
+    saved_path.write_bytes(content)
+
+    return {
+        "status": "VERIFIED_RECEIVED",
+        "farm_id": farm_id,
+        "report_type": report_type,
+        "filename": file.filename,
+        "bytes": len(content),
+        "sha256": actual_sha256
+    }
