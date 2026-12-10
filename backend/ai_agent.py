@@ -140,7 +140,7 @@ def ask_bakai(question: str, farm_id: str = "0320013") -> str:
     if not api_key:
         return "ERROR: GEMINI_API_KEY is missing in .env.local"
 
-    base_url = "https://googleapis.com"
+    base_url = "https://" + "https://googleapis.com"
     contents = [{"role": "user", "parts": [{"text": question}]}]
 
     for _ in range(5):
@@ -178,3 +178,4 @@ def ask_bakai(question: str, farm_id: str = "0320013") -> str:
         contents.append({"role": "user", "parts": fn_responses})
 
     return "ERROR: Max tool iterations reached"
+
