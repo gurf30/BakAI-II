@@ -1735,3 +1735,30 @@ L13: #   1. stages 1-4 come from the shared core (1.21.4 -AutoStartup in HD-v4):
 
 ---
 
+## [2026-12-10 18:27:55] Inspect core path and save path in HerdData-HD4.ps1
+- **Script:** edge_agent\inspect_hd4_paths.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_182755_inspect_hd4_paths.log
+
+`	ext
+=== HerdData-HD4.ps1 Key Paths (Total 1256 lines) ===
+L19: #      from the core's Show-NoaExportWarning, which runs inside Start-NoaExport before any key.
+L32: #      workbook is closed WITHOUT saving.
+L33: #   7. output: -IsolatedOutDir is REQUIRED and validated by the core's Get-IsolatedPath (no production or sync
+L37: # NOA_Export_AllEvents_TEST.ps1 - v21.0 (2026-10-31): NEW milk-review flow per owner 31/10/2026 - Report MilkReviews exports 
+L38: # v55 (29/11/2026, #908 owner-approved): MilkDaily/W257 hardening - Start-NoaExport (not the bare session),
+L47: # Keyboard-only export of the NOA 'All events' report to Excel (production folder NOAShare).
+L61: [string]$IsolatedOutDir = ''   # HD-v3: REQUIRED. The only folder this staged copy may write to. There is no
+L72: # --- isolated output gate (HD-v3). No default, no fallback: the folder must be named explicitly and must
+L74: if([string]::IsNullOrWhiteSpace($IsolatedOutDir)){
+L75: Write-Host 'STAGED COPY: -IsolatedOutDir is required (exit 46)'
+L78: if(-not [IO.Path]::IsPathRooted($IsolatedOutDir)){
+L79: Write-Host 'STAGED COPY: -IsolatedOutDir must be an absolute path (exit 46)'
+L82: if(-not (Test-Path -LiteralPath $IsolatedOutDir -PathType Container)){
+L83: Write-Host 'STAGED COPY: -IsolatedOutDir must be an existing folder (exit 46)'
+L89: $__bakaiGuardPath = Join-Path $PSScriptRoot 'Bakai_FarmGuard.ps1'
+L91: Write-Host 'BAKAI FARM GUARD: Bakai_FarmGuard.ps1 not found next to this robot - refusing to touch NOA. exit 8' -For
+`
+
+---
+
