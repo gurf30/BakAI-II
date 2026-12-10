@@ -1605,3 +1605,37 @@ L697: function Save-Diag
 
 ---
 
+## [2026-12-10 18:24:54] Read Start-NoaExport cleanup implementation and HerdData-HD4 structure
+- **Script:** edge_agent\inspect_core_session.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_182454_inspect_core_session.log
+
+`	ext
+=== 1. NOA_RobotCore.ps1 (Lines 708-820: Identity, Session, Cleanup, Excel) ===
+L708: # R1 - farm identity only (standard section 1)
+L709: function Assert-Identity(){
+L710:   $guard = @('C:\AIShare\AutoCopy\Bakai_FarmGuard.ps1') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+L711:   if(-not $guard){ Log 'ERROR: Bakai_FarmGuard.ps1 not found - refusing to touch NOA (exit 8)'; exit 8 }
+L712:   . $guard
+L713:   $null = Assert-BakaiFarm -Quiet
+L714: }
+L715: # R1 - farm identity, then attach to NOA
+L716: function Connect-Noa(){
+L717:   $guard = @('C:\AIShare\AutoCopy\Bakai_FarmGuard.ps1') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+L718:   if(-not $guard){ Log 'ERROR: Bakai_FarmGuard.ps1 not found - refusing to touch NOA (exit 8)'; exit 8 }
+L719:   . $guard
+L720:   $null = Assert-BakaiFarm -Quiet
+L721:   $p = Get-Process noa -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+L722:   if(-not $p){
+L723:     Log 'section 3: noa.exe is closed - starting it and waiting for the password dialog'
+L724:     $null = Start-NoaFront
+L725:     $p = Get-Process noa -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+L726:   }
+L727:   if(-not $p){ Log 'ERROR: noa.exe could not be started (exit 1)'; exit 1 }
+L728:   [void][NOACore]::ShowWindow($p.MainWindowHandle, 9)
+L729:   [void][NOACore]::SetForegroundWindow($p.MainWindowHandle)
+L730:   Start-Sleep -
+`
+
+---
+
