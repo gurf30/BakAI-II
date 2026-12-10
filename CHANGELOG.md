@@ -49,3 +49,81 @@ ModuleNotFoundError: No module named 'backend'
 
 ---
 
+## [2026-12-10 09:28:20] בדיקת נקודות קצה סיכום עדר וכרטיס פרה
+- **סקריפט:** `backend\test_api.py`
+- **סטטוס:** ✅ הצלחה
+- **קובץ לוג:** `run_20261210_092820_test_api.log`
+
+```text
+--- 1. ����� ����� ��� ---
+Status: 200
+{
+  "farm_id": "0320013",
+  "summary": {
+    "active_cows": 431,
+    "exited_cows": 74,
+    "milking_cows": 208,
+    "latest_milk_date": "2026-12-07",
+    "avg_daily_yield": 25.41
+  }
+}
+
+--- 2. ����� ����� ��� ������ ---
+Status (Tag 1168): 200
+{
+  "farm_id": "0320013",
+  "cow": {
+    "animal_uuid": "0f142f12-b6ce-403a-9d94-1d40692fd03f",
+    "gov_id": "376000008251684",
+    "farm_tag": "1168",
+    "birth_date": "2022-04-01",
+    "sex": null,
+    "breed": null,
+    "herd_status": "ACTIVE",
+    "current_group": null,
+    "last_milk_date": "2026-12-07",
+    "last_daily_yield": 30.17,
+    "last_milk_source": "ICBA_DAT",
+    "data_freshness": null,
+    "updated_at": "2026-12-09T19:33:34.587812+00:00"
+  },
+  "recent_events": [
+    {
+      "event_category": "MILKING",
+      "date": "2026-12-07",
+      "source_system": "ICBA_DAT",
+      "numeric_value": 30.17,
+      "payload": {
+        "file": "icba0320013_10.dat",
+        "milkings": [
+          16.9,
+          9.6,
+          3.67
+        ]
+      }
+    },
+    {
+      "event_category": "MILKING",
+      "date": "2026-12-06",
+      "source_system": "ICBA_DAT",
+      "numeric_value": 33.78,
+      "payload": {
+        "file": "icba0320013_9.dat",
+        "milkings": [
+          19.5,
+          10.3,
+          3.98
+        ]
+      }
+    },
+    {
+      "event_category": "MILKING",
+      "date": "2026-12-05",
+      "source_system": "ICBA_DAT",
+      "numeric_value": 32.77,
+      "payload": {
+        "
+```
+
+---
+

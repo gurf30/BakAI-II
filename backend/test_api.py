@@ -1,4 +1,7 @@
-﻿import json
+﻿import sys, os, json, psycopg2
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
+from dotenv import load_dotenv
 from fastapi.testclient import TestClient
 from backend.main import app
 
@@ -10,9 +13,6 @@ print("Status:", res_summary.status_code)
 print(json.dumps(res_summary.json(), indent=2, default=str))
 
 print("\n--- 2. בדיקת כרטיס פרה ראשונה ---")
-# שליפת מספר כוויה קיים לבדיקה
-import os, psycopg2
-from dotenv import load_dotenv
 load_dotenv(".env.local")
 conn = psycopg2.connect(os.getenv("DATABASE_URL"))
 cur = conn.cursor()
