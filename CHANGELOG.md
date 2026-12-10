@@ -1500,3 +1500,34 @@ L225:   Set-Step 3 ((& $H @(0x05DE,0x05E4,0x05E2,0x05D9,0x05DC,0x0020,0x05D0,0x0
 
 ---
 
+## [2026-12-10 18:13:32] Read Excel save path in HerdData_TEST script
+- **Script:** edge_agent\read_hd_excel.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_181332_read_hd_excel.log
+
+`	ext
+L245: using System; using System.Runtime.InteropServices; using System.Text; using System.Collections.Generic;
+L246: public class XL {
+L247:  [DllImport("oleacc.dll")] public static extern int AccessibleObjectFromWindow(IntPtr h,int id,byte[] riid,[MarshalAs(UnmanagedTyp
+L248:  public delegate bool EnumProc(IntPtr h,IntPtr l);
+L249:  [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr p,EnumProc cb,IntPtr l);
+L250:  [DllImport("user32.dll")] public static extern int GetClassName(IntPtr h,StringBuilder s,int n);
+L251:  public static IntPtr FindExcel7(IntPtr main){ IntPtr r=IntPtr.Zero;
+L252:    EnumChildWindows(main,(h,l)=>{ var sb=new StringBuilder(64); GetClassName(h,sb,64); if(sb.ToString()=="EXCEL7"){r=h;return fals
+L253: "@
+L254: function Get-XlAppByPid($procId){
+L255:   $pr=Get-Process -Id $procId -ErrorAction SilentlyContinue
+L256:   if(-not $pr -or $pr.MainWindowHandle -eq 0){ return $null }
+L257:   $c=[XL]::FindExcel7($pr.MainWindowHandle); if($c -eq [IntPtr]::Zero){ return $null }
+L258:   $o=$null; $guid=[Guid]'{00020400-0000-0000-C000-000000000046}'
+L259:   if([XL]::AccessibleObjectFromWindow($c,-16,$guid.ToByteArray(),[ref]$o) -ge 0 -and $o){ try { return $o.Application } catch { re
+L260:   return $null
+L261: }
+L262: 
+L263: # cleanup: close leftover unsaved blank workbooks from previous runs
+L264: $wbWord = ([char[]](0x05D7,0x05D5,0x05D1,0x05E8,0x05EA) -join '')
+L265: Get-Process EXCEL -ErrorAction SilentlyContinue | ? { $_.MainWindowTitle -
+`
+
+---
+
