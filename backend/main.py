@@ -72,3 +72,9 @@ def ask_farm_agent(farm_id: str, req: AskRequest):
         raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
     answer = ask_bakai(req.question, farm_id=farm_id)
     return {"farm_id": farm_id, "question": req.question, "answer": answer}
+
+from fastapi.responses import FileResponse
+
+@app.get("/")
+def serve_chat_ui():
+    return FileResponse("frontend/index.html")
