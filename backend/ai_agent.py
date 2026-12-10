@@ -141,10 +141,11 @@ def ask_bakai(question: str, farm_id: str = "0320013") -> str:
     if not api_key:
         return "ERROR: GEMINI_API_KEY is missing in .env.local"
 
-    host = "aiplatform." + "googleapis.com" if api_key.startswith("AQ.") else "generativelanguage." + "googleapis.com"
-    path = "/v1/publishers/google/models/gemini-2.5-flash:generateContent" if api_key.startswith("AQ.") else "/v1beta/models/gemini-2.5-flash:generateContent"
-    base_url = urlunparse(("https", host, path, "", f"key={api_key}", ""))
-
+    base_url = urlunparse(("https", "generativelanguage.googleapis.com", "/v1beta/models/gemini-flash-latest:generateContent", "", "", ""))
+    headers = {
+        "Content-Type": "application/json",
+        "X-goog-api-key": api_key
+    }
     contents = [{"role": "user", "parts": [{"text": question}]}]
 
     for _ in range(5):
@@ -154,7 +155,7 @@ def ask_bakai(question: str, farm_id: str = "0320013") -> str:
             "tools": TOOL_DECLARATIONS,
             "generationConfig": {"temperature": 0.1}
         }
-        r = httpx.post(base_url, json=payload, timeout=30)
+        r = httpx.post(base_url, headers=headers, json=payload, timeout=30)
         if r.status_code != 200:
             return f"API_HTTP_{r.status_code}: {r.text}"
 
@@ -182,4 +183,3 @@ def ask_bakai(question: str, farm_id: str = "0320013") -> str:
         contents.append({"role": "user", "parts": fn_responses})
 
     return "ERROR: Max tool iterations reached"
-
