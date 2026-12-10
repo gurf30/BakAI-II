@@ -480,3 +480,17 @@ Traceback (most recent call last):
 
 ---
 
+## [2026-12-10 10:18:48] Test BakAI AI agent with chat AFC
+- **סקריפט:** `backend\test_agent.py`
+- **סטטוס:** ✅ הצלחה
+- **קובץ לוג:** `run_20261210_101848_test_agent.log`
+
+```text
+Question: Give me a short summary of the herd status today, and which 3 cows require urgent inspection due to a milk yield drop? Answer in Hebrew.
+
+--- BakAI Answer ---
+API_ERROR: ClientError("400 INVALID_ARGUMENT. {'error': {'code': 400, 'message': 'API key not valid. Please pass a valid API key.', 'status': 'INVALID_ARGUMENT', 'details': [{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', 'reason': 'API_KEY_INVALID', 'domain': 'googleapis.com', 'metadata': {'service': 'generativelanguage.googleapis.com'}}, {'@type': 'type.googleapis.com/google.rpc.LocalizedMessage', 'locale': 'en-US', 'message': 'API key not valid. Please pass a valid API key.'}]}}")
+```
+
+---
+

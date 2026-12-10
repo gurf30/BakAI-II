@@ -7,8 +7,6 @@ from google.genai import types
 load_dotenv(".env.local")
 DB_URL = os.getenv("DATABASE_URL")
 
-# --- Deterministic Herd Data Tools (Zero AI Hallucination) ---
-
 def get_herd_summary(farm_id: str = "0320013") -> dict:
     """Returns overall herd counts, latest milking date, and average daily yield."""
     conn = psycopg2.connect(DB_URL, cursor_factory=RealDictCursor)
@@ -98,10 +96,8 @@ def get_group_breakdown(farm_id: str = "0320013") -> list:
     conn.close()
     return json.loads(json.dumps(rows, default=str))
 
-# --- AI Agent Entry Point ---
-
 SYSTEM_INSTRUCTION = """
-You are BakAI (בקאי), an expert Israeli dairy herd management AI assistant for farm 0320013.
+You are BakAI, an expert Israeli dairy herd management AI assistant for farm 0320013.
 Rules:
 1. Answer strictly in clear, professional Hebrew suitable for a dairy farmer.
 2. ALWAYS rely exclusively on data returned by the provided tools. Never invent or estimate numbers.
@@ -115,19 +111,13 @@ def ask_bakai(question: str, farm_id: str = "0320013") -> str:
         return "ERROR: GEMINI_API_KEY is missing in .env.local"
 
     client = genai.Client(api_key=api_key)
-    response = client.models.generate_content(
+    chat = client.chats.create(
         model="gemini-2.5-flash",
-        contents=question,
         config=types.GenerateContentConfig(
             system_instruction=SYSTEM_INSTRUCTION,
             tools=[get_herd_summary, get_cow_details, get_milk_drop_alerts, get_group_breakdown],
             temperature=0.1,
         ),
     )
+    response = chat.send_message(question)
     return response.text
-
-if __name__ == "__main__":
-    print("--- Testing Deterministic Agent Tools ---")
-    print("1. Summary:", get_herd_summary())
-    print("2. Groups:", get_group_breakdown())
-    print("3. Milk Drops (>=20%):", get_milk_drop_alerts(20.0))
