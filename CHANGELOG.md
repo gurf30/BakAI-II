@@ -1365,3 +1365,58 @@ L15: C:\AIShare\AFIShare and C:\AIShare\NOAShare instead of OneDrive\AIShare\*. 
 
 ---
 
+## [2026-12-10 17:57:57] Inspect AutoCopy_NOAShare and HerdData export contract
+- **Script:** edge_agent\inspect_noashare_and_hd.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_175757_inspect_noashare_and_hd.log
+
+`	ext
+=== 1. AutoCopy_NOAShare.ps1 (Full File - Read-Only) ===
+#requires -Version 5.1
+<#
+AutoCopy_AIShare.ps1
+Continuously copies new and updated files from NOA, Afimilk and TAURUS2
+into the farm's OneDrive AIShare folders.
+
+Behavior:
+- Uses the active OneDrive environment variable when possible.
+- Falls back to C:\Users\SagiGurfinkel\OneDrive.
+- Copies subfolders recursively and preserves their relative structure.
+- Updates existing destination files when the source changes.
+- Does NOT delete anything from the destination.
+- Rechecks every 30 seconds, so changes missed by Windows events are still copied.
+- Prevents two copies of this script from running at the same time.
+- Writes a log to OneDrive\AIShare\NOAShare\AutoCopy_AIShare.log.
+#>
+
+param(
+    [ValidateRange(10, 3600)]
+    [int]$IntervalSeconds = 60,
+
+    # Run one synchronization cycle and exit. Useful for testing.
+    [switch]$Once
+)
+
+$ErrorActionPreference = 'Continue'
+$LogFile = Join-Path $env:USERPROFILE 'AutoCopy_AIShare.log'
+
+function Write-Log {
+    param([string]$Message, [string]$Level = 'INFO')
+
+    $line = '{0} [{1}] {2}' -f (Get-Date -Format 'dd/MM/yyyy HH:mm:ss'), $Level, $Message
+    Write-Host $line
+    try {
+        $line | Out-File -FilePath $LogFile -Append -Encoding UTF8
+    }
+    catch {
+        Write-Host "Could not write log: $($_.Exception.Message)" -ForegroundColor Yellow
+    }
+}
+
+# Prefer OneDrive environment variables. The explicit path is a safe fallback.
+$OneDriveCandidates = @(
+    $env:OneDriv
+`
+
+---
+
