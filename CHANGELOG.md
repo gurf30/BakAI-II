@@ -1069,3 +1069,14 @@ Sample Code '2' cow: 127 (datetime.date(2024, 11, 26), '13.6', '2')
 
 ---
 
+## [2026-12-10 17:18:23] Populate current_group in cow cards with verified operational status
+- **׳¡׳§׳¨׳™׳₪׳˜:** `ingestion\sync_operational_groups.py`
+- **׳¡׳˜׳˜׳•׳¡:** ג… ׳”׳¦׳׳—׳”
+- **׳§׳•׳‘׳¥ ׳׳•׳’:** `run_20261210_171823_sync_operational_groups.log`
+
+```text
+Updated Groups: [('ACTIVE', 'Active Milking', 162), ('ACTIVE', 'Heifers', 107), ('ACTIVE', 'Dry / Non-Milking', 36), ('EXITED', 'EXITED', 200)]
+```
+
+---
+
