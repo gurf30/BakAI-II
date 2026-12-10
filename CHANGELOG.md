@@ -435,3 +435,17 @@ Status (Tag 157): 200
 
 ---
 
+## [2026-12-10 10:15:32] Create BakAI AI agent with deterministic herd tools
+- **סקריפט:** `backend\ai_agent.py`
+- **סטטוס:** ✅ הצלחה
+- **קובץ לוג:** `run_20261210_101532_ai_agent.log`
+
+```text
+--- Testing Deterministic Agent Tools ---
+1. Summary: {'active_cows': 305, 'exited_cows': 200, 'milking_cows': 183, 'latest_milk_date': '2026-12-07', 'avg_daily_yield': '25.16'}
+2. Groups: [{'group_name': '320', 'total_cows': 305, 'milking_cows': 183, 'avg_yield': '25.16'}]
+3. Milk Drops (>=20%): [{'farm_tag': '9834', 'current_group': '320', 'latest_date': '2026-12-07', 'prev_yield': '23.800', 'latest_yield': '15.270', 'drop_pct': '35.8'}, {'farm_tag': '9266', 'current_group': '320', 'latest_date': '2026-12-07', 'prev_yield': '36.030', 'latest_yield': '26.030', 'drop_pct': '27.8'}, {'farm_tag': '9905', 'current_group': '320', 'latest_date': '2026-12-07', 'prev_yield': '24.800', 'latest_yield': '18.050', 'drop_pct': '27.2'}, {'farm_tag': '91246', 'current_group': '320', 'latest_date': '2026-12-07', 'prev_yield': '38.070', 'latest_yield': '28.480', 'drop_pct': '25.2'}, {'farm_tag': '1470', 'current_group': '320', 'latest_date': '2026-12-07', 'prev_yield': '28.370', 'latest_yield': '21.270', 'drop_pct': '25.0'}, {'farm_tag': '1736', 'current_group': '320', 'latest_date': '2026-12-07', 'prev_yield': '32.720', 'latest_yield': '24.750', 'drop_pct': '24.4'}, {'farm_tag': '1132', 'current_group': '320', 'latest_date': '2026-12-07', 'prev_yield': '26.230', 'latest_yield': '20.130', 'drop_pct': '23.3'}, {'farm_tag': '9858', 'current_group': '320', 'latest_date': '2026-12-07', 'prev_yield': '25.970', 'latest_yield': '20.150', 'drop_pct': '22.4'}, {'farm_tag': '1032', 'current_group': '3
+```
+
+---
+
