@@ -846,3 +846,33 @@ API_HTTP_404 (models/gemini-2.0-flash-lite): {
 
 ---
 
+## [2026-12-10 12:51:28] Update BakAI agent to gemini-3.5-flash-lite
+- **סקריפט:** `backend\test_agent.py`
+- **סטטוס:** ❌ נכשל
+- **קובץ לוג:** `run_20261210_125128_test_agent.log`
+
+```text
+Question: Give me a short summary of the herd status today, and which 3 cows require urgent inspection due to a milk yield drop? Answer in Hebrew.
+
+--- BakAI Answer ---
+API_ERROR: Traceback (most recent call last):
+  File "C:\Users\SagiGurfinkel\BakAI-II\backend\test_agent.py", line 9, in <module>
+    print(ask_bakai(q))
+  File "C:\Users\SagiGurfinkel\AppData\Local\Programs\Python\Python312\Lib\encodings\cp1255.py", line 19, in encode
+    return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+UnicodeEncodeError: 'charmap' codec can't encode characters in position 86-88: character maps to <undefined>
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\SagiGurfinkel\BakAI-II\backend\test_agent.py", line 11, in <module>
+    print("API_ERROR:", repr(e))
+  File "C:\Users\SagiGurfinkel\AppData\Local\Programs\Python\Python312\Lib\encodings\cp1255.py", line 19, in encode
+    return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+UnicodeEncodeError: 'charmap' codec can't encode characters in position 121-123: character maps to <undefined>
+```
+
+---
+

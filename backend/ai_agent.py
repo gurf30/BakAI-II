@@ -138,10 +138,10 @@ SYSTEM_INSTRUCTION = (
 
 def _get_available_models(headers: dict) -> list:
     return [
-        "models/gemini-2.5-flash-lite",
-        "models/gemini-2.5-flash",
-        "models/gemini-flash-latest",
-        "models/gemini-2.0-flash-lite"
+        "models/gemini-3.5-flash-lite",
+        "models/gemini-3.8-flash",
+        "models/gemini-3.6-flash",
+        "models/gemini-flash-latest"
     ]
 
 def _call_model_with_fallback(headers: dict, payload: dict):
@@ -205,4 +205,5 @@ def ask_bakai(question: str, farm_id: str = "0320013") -> str:
         contents.append({"role": "user", "parts": fn_responses})
 
     return "ERROR: Max tool iterations reached"
+
 
