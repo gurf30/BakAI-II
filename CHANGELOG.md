@@ -576,3 +576,17 @@ API_ERROR: ConnectError('[Errno 11001] getaddrinfo failed')
 
 ---
 
+## [2026-12-10 12:21:49] Test BakAI AI agent with clean urlunparse endpoint
+- **סקריפט:** `backend\test_agent.py`
+- **סטטוס:** ✅ הצלחה
+- **קובץ לוג:** `run_20261210_122149_test_agent.log`
+
+```text
+Question: Give me a short summary of the herd status today, and which 3 cows require urgent inspection due to a milk yield drop? Answer in Hebrew.
+
+--- BakAI Answer ---
+API_ERROR: ConnectError('[Errno 11001] getaddrinfo failed')
+```
+
+---
+

@@ -1,4 +1,5 @@
 ﻿import os, json, httpx, psycopg2
+from urllib.parse import urlunparse
 from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
 
@@ -140,7 +141,10 @@ def ask_bakai(question: str, farm_id: str = "0320013") -> str:
     if not api_key:
         return "ERROR: GEMINI_API_KEY is missing in .env.local"
 
-    base_url = "https://" + "https://googleapis.com"
+    host = "https://googleapis.com" if api_key.startswith("AQ.") else "https://googleapis.com"
+    path = "/v1/publishers/google/models/gemini-2.5-flash:generateContent" if api_key.startswith("AQ.") else "/v1beta/models/gemini-2.5-flash:generateContent"
+    base_url = urlunparse(("https", host, path, "", f"key={api_key}", ""))
+
     contents = [{"role": "user", "parts": [{"text": question}]}]
 
     for _ in range(5):
@@ -150,7 +154,7 @@ def ask_bakai(question: str, farm_id: str = "0320013") -> str:
             "tools": TOOL_DECLARATIONS,
             "generationConfig": {"temperature": 0.1}
         }
-        r = httpx.post(f"{base_url}?key={api_key}", json=payload, timeout=30)
+        r = httpx.post(base_url, json=payload, timeout=30)
         if r.status_code != 200:
             return f"API_HTTP_{r.status_code}: {r.text}"
 
@@ -178,5 +182,3 @@ def ask_bakai(question: str, farm_id: str = "0320013") -> str:
         contents.append({"role": "user", "parts": fn_responses})
 
     return "ERROR: Max tool iterations reached"
-
-
