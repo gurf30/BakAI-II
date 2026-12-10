@@ -1033,3 +1033,22 @@ L4: 4,10,2457,25.56,18/09/2025 16:28
 
 ---
 
+## [2026-12-10 17:15:53] Check subfolders and d0320013 group column
+- **׳¡׳§׳¨׳™׳₪׳˜:** `ingestion\check_subfolders.py`
+- **׳¡׳˜׳˜׳•׳¡:** ג… ׳”׳¦׳׳—׳”
+- **׳§׳•׳‘׳¥ ׳׳•׳’:** `run_20261210_171553_check_subfolders.log`
+
+```text
+=== 1. Subfolders check ===
+Folder bi: 0 files -> []
+Folder export: 0 files -> []
+Folder siloking: 0 files -> []
+Folder itrim: 0 files -> []
+Folder go_robot: 0 files -> []
+
+=== 2. Last column values in d0320013.hkl (recent dates) ===
+2026 Group/Code counts: {'2': 35425, '1': 1888}
+```
+
+---
+
