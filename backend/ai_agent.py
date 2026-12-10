@@ -136,16 +136,31 @@ SYSTEM_INSTRUCTION = (
     "Rely exclusively on data returned by the tools. Never invent or estimate numbers."
 )
 
+def _get_available_models(headers: dict) -> list:
+    url = urlunparse(("https", "generativelanguage.googleapis.com", "/v1beta/models", "", "", ""))
+    r = httpx.get(url, headers=headers, timeout=15)
+    if r.status_code != 200:
+        return ["models/gemini-flash-latest"]
+    models = []
+    for m in r.json().get("models", []):
+        name = m.get("name", "")
+        methods = m.get("supportedGenerationMethods", [])
+        if "generateContent" in methods and ("flash" in name or "pro" in name) and "exp" not in name and "tts" not in name and "image" not in name:
+            models.append(name)
+    # Prioritize 2.5-flash, 2.0-flash, pro, then flash-latest
+    models.sort(key=lambda x: (0 if "2.5-flash" in x else (1 if "2.0-flash" in x else (2 if "pro" in x else 3))))
+    return models[:5] or ["models/gemini-flash-latest"]
+
 def _call_model_with_fallback(headers: dict, payload: dict):
-    models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
+    models = _get_available_models(headers)
     last_err = ""
-    for model_name in models:
-        url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/models/{model_name}:generateContent", "", "", ""))
+    for model_path in models:
+        url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/{model_path}:generateContent", "", "", ""))
         for attempt in range(2):
             r = httpx.post(url, headers=headers, json=payload, timeout=30)
             if r.status_code == 200:
                 return r.json(), None
-            last_err = f"API_HTTP_{r.status_code} ({model_name}): {r.text}"
+            last_err = f"API_HTTP_{r.status_code} ({model_path}): {r.text}"
             if r.status_code in (429, 503):
                 time.sleep(1.5)
             else:
