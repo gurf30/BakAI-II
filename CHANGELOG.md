@@ -1531,3 +1531,35 @@ L265: Get-Process EXCEL -ErrorAction SilentlyContinue | ? { $_.MainWindowTitle -
 
 ---
 
+## [2026-12-10 18:13:59] Read final 35 lines of HerdData_TEST script
+- **Script:** edge_agent\read_hd_final.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_181359_read_hd_final.log
+
+`	ext
+L284:   $new=@(Get-Process EXCEL -ErrorAction SilentlyContinue | ? { $pidsBefore -notcontains $_.Id })
+L285:   foreach($pr in $new){
+L286:     $a=Get-XlAppByPid $pr.Id
+L287:     if($a -and $a.Workbooks.Count -ge 1){ $app=$a; $xl=$a.Workbooks.Item(1); Log "new EXCEL pid=$($pr.Id) title='$($pr.MainWindowT
+L288:   }
+L289:   if(-not $xl){ Wait-Smart 2 }
+L290: }
+L291: if(-not $xl){ Log ("EXCEL processes now: " + ((Get-Process EXCEL -ErrorAction SilentlyContinue | % { "$($_.Id):'$($_.MainWindowTit
+L292: if(-not $xl){ Log "ERROR: exported Excel did not open"; Close-Banner; exit 2 }
+L293: $rows = $xl.Worksheets.Item(1).UsedRange.Rows.Count
+L294: Log "Excel opened: $($xl.Name) sheets=$($xl.Worksheets.Count) rows=$rows"
+L295: $minRows = if($Report -eq 'HerdData'){ 100 } else { 2 }
+L296: if($xl.Worksheets.Count -gt 3 -or $rows -lt $minRows){ Log "ERROR: wrong workbook ($Report expected >= $minRows rows, got $rows), 
+L297: 
+L298: Mark-Self
+L299: Set-Step 7 ((& $H @(0x05E9,0x05D5,0x05DE,0x05E8,0x0020,0x05E7,0x05D5,0x05D1,0x05E5))) 5
+L300: $outDir = "C:\AIShare\NOAShare\_robot_test"
+L301: New-Item -ItemType Directory -Force $outDir | Out-Null
+L302: $kol=([char[]](0x05DB,0x05DC) -join ''); $ev=([char[]](0x05D4,0x05D0,0x05D9,0x05E8,0x05D5,0x05E2,0x05D9,0x05DD) -join ''); $ad=([c
+L303: if($Report -eq 'HerdData'){
+L304:   # "<show data and treatment of cattle> YYYYMMDD.xlsx"  (herd_sync.py reads names starting with this prefix)
+L305:   $hd = ([char[]](0x05D4,0x05E6,0x05D2,0x05EA,0x0020,0x05E0,
+`
+
+---
+
