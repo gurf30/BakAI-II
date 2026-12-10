@@ -1,0 +1,19 @@
+path	role	bytes	sha256	redactions
+export/AllEvents-v63.ps1	גורפינקל: גרסה מותקנת, לא המשימה הקבועה	85936	5eee0179aaf9183605f35d36177428c3420e2da0be936d48eff03379003c92c2	0
+export/AllEvents-v64.ps1	אבידן: גרסת Daily מותקנת	92806	d84596f0b98d4c8065df1b997dc0a2a3ba05da890a0b1f33bf3538504d373319	0
+candidate/AllEvents-v65.ps1	מועמד לניווט העדר; לא הופץ	105255	db9afcdb66fc703abf669f2198719424cc7d779c88bfc35fe5cf132a17ed9a8b	0
+legacy/AllEvents-v21.3-reference.ps1	עותק ייחוס בלבד, לא זהה לקובץ החי	49968	9a2448f9b2f0974f4ed1ecedb2b7bbd20c6c9f53e467dd1a1e9286368122303d	0
+candidate/HerdData-preflight.ps1	מועמד ארכיוני, לא HD-v2 החי	14119	4e937d8906690fcfead670c2d64c5b999881c49fbb7c1c2c2d7d3c6b33c480c3	0
+candidate/HerdData-HD4.ps1	ניסוי ארכיוני, לא HD-v2 החי	79071	ac7ac3c35600d0766d6209d806de655654d8589bf4317d83ddc56594f7a02ab8	0
+export/Estimates-v5-reference.ps1	עותק מבדיקת התקנה 29/11; זהות נוכחית לא אומתה	26002	f502a788c5705434c4b90575582641dac134f7a87ca3cb63f315fd69d40d2a53	0
+legacy/Estimates-full.ps1	גרסה קודמת לייחוס	25150	e186023e427d3df6a2c961bce572ce01aabc752eb548b5bb5c8b781179bc80d2	0
+candidate/ReportsList.ps1	מועמד נפרד; לא הקובץ המותקן	44693	d03b9a8fc2648457e0325a089d5a703133d3732c39ba55dc43ef1b2d56f88c46	0
+shared/NOA_RobotCore.ps1	הליבה החיה בשתי הרפתות לפי חתימה	115571	c99d5cf7d630ce68a42cc9893a80097f6f0cf01dd718b56a3c7fdffca118a322	0
+shared/Bakai_FarmGuard.ps1	בדיקת זהות מקומית	3419	5199dff396ec996e06ecd8b5fd89e3b6147e0ebd90081d6399415d2153922369	0
+validation/Test-NoaRobot-A.ps1	תואם לחתימת הבודק באבידן	11203	18184a93df3c99a25efe3ccc0127645519454d8f02ff81dfe668399b7567395e	0
+tools/NOA_Calib_HerdNav.ps1	כלי כיול, לא רובוט שגרה	14395	1432b51fc772a152613aba5ab51ef6c9e4f9851c37a2d38a6abcbf49efe3ba22	0
+tools/request.py	ממשק התור הקיים, להשוואה בלבד	8815	31115997663dbeeb2a925ff61d7b71f194059d142bb2e774a9a80d482fea29bd	0
+tools/schedule.py	מתזמן מקור, להשוואה בלבד	7393	8a6d86f8d659f3df1e18de335401adef171bfe6e4be144b56215856017b19b6d	0
+tools/farm_context.py	זיהוי ורישום מקורות; לא מעבירים את המרשם החי	23582	7cfcc2b91428993e0fd45272cd4d26853470abd9ae8e04777482c6e8612bf3f8	0
+references/noa_export_standard.md	תקן מפורט	9847	282b340e5eb671a4adc9e4ef67fd9f7bb4c67c204e151dec91f7f879e794a563	0
+references/noa_reports_index.json	אינדקס דוחות, לא מלאי מותקן	26974	fe51b58588bb1c829ae0c3b5c733d642febc62a5d5b5d0727ab3e03150279575	0

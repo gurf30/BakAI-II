@@ -1,0 +1,1 @@
+Source for reading, not an installer. Do not execute on a production farm. See accompanying PDF. Missing exact live copies: Gurfinkel scheduled v21.3, standalone HerdData HD-v2, standalone ReportsList. Do not substitute reference binaries based on file name. No farm configuration, raw production data, deployment credentials or logs included.

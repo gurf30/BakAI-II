@@ -1127,3 +1127,27 @@ Updated Groups: [('ACTIVE', 'Active Milking', 162), ('ACTIVE', 'Heifers', 107), 
 
 ---
 
+## [2026-12-10 17:44:55] Extract NOA source package from root and audit hooks
+- **Script:** edge_agent\inspect_source.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_174455_inspect_source.log
+
+`	ext
+=== 1. MANIFEST.tsv ===
+path	role	bytes	sha256	redactions
+export/AllEvents-v63.ps1	גורפינקל: גרסה מותקנת, לא המשימה הקבועה	85936	5eee0179aaf9183605f35d36177428c3420e2da0be936d48eff03379003c92c2	0
+export/AllEvents-v64.ps1	אבידן: גרסת Daily מותקנת	92806	d84596f0b98d4c8065df1b997dc0a2a3ba05da890a0b1f33bf3538504d373319	0
+candidate/AllEvents-v65.ps1	מועמד לניווט העדר; לא הופץ	105255	db9afcdb66fc703abf669f2198719424cc7d779c88bfc35fe5cf132a17ed9a8b	0
+legacy/AllEvents-v21.3-reference.ps1	עותק ייחוס בלבד, לא זהה לקובץ החי	49968	9a2448f9b2f0974f4ed1ecedb2b7bbd20c6c9f53e467dd1a1e9286368122303d	0
+candidate/HerdData-preflight.ps1	מועמד ארכיוני, לא HD-v2 החי	14119	4e937d8906690fcfead670c2d64c5b999881c49fbb7c1c2c2d7d3c6b33c480c3	0
+candidate/HerdData-HD4.ps1	ניסוי ארכיוני, לא HD-v2 החי	79071	ac7ac3c35600d0766d6209d806de655654d8589bf4317d83ddc56594f7a02ab8	0
+export/Estimates-v5-reference.ps1	עותק מבדיקת התקנה 29/11; זהות נוכחית לא אומתה	26002	f502a788c5705434c4b90575582641dac134f7a87ca3cb63f315fd69d40d2a53	0
+legacy/Estimates-full.ps1	גרסה קודמת לייחוס	25150	e186023e427d3df6a2c961bce572ce01aabc752eb548b5bb5c8b781179bc80d2	0
+candidate/ReportsList.ps1	מועמד נפרד; לא הקובץ המותקן	44693	d03b9a8fc2648457e0325a089d5a703133d3732c39ba55dc43ef1b2d56f88c46	0
+shared/NOA_RobotCore.ps1	הליבה החיה בשתי הרפתות לפי חתימה	115571	c99d5cf7d630ce68a42cc9893a80097f6f0cf01dd718b56a3c7fdffca118a322	0
+shared/Bakai_FarmGuard.ps1	בדיקת זהות מקומית	3419	5199dff396ec996e06ecd8b5fd89e3b6147e0ebd90081d6399415d2153922369	0
+
+`
+
+---
+
