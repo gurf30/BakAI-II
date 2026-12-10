@@ -7,12 +7,12 @@ from backend.main import app
 
 client = TestClient(app)
 
-print("--- 1. בדיקת סיכום עדר ---")
+print("--- 1. Herd Summary Test ---")
 res_summary = client.get("/api/farms/0320013/summary")
 print("Status:", res_summary.status_code)
 print(json.dumps(res_summary.json(), indent=2, default=str))
 
-print("\n--- 2. בדיקת כרטיס פרה ראשונה ---")
+print("\n--- 2. Cow Card Test ---")
 load_dotenv(".env.local")
 conn = psycopg2.connect(os.getenv("DATABASE_URL"))
 cur = conn.cursor()
