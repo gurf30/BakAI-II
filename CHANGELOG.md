@@ -12,3 +12,24 @@ Milk Summary (cows_with_milk, latest_date, avg_yield): (212, datetime.date(2026,
 
 ---
 
+## [2026-12-10 09:20:41] בדיקת נקודות קצה סיכום עדר וכרטיס פרה
+- **סקריפט:** `backend\test_api.py`
+- **סטטוס:** ❌ נכשל
+- **קובץ לוג:** `run_20261210_092041_test_api.log`
+
+```text
+Traceback (most recent call last):
+  File "C:\Users\SagiGurfinkel\BakAI-II\backend\test_api.py", line 2, in <module>
+    from fastapi.testclient import TestClient
+  File "C:\Users\SagiGurfinkel\AppData\Local\Programs\Python\Python312\Lib\site-packages\fastapi\testclient.py", line 1, in <module>
+    from starlette.testclient import TestClient as TestClient  # noqa
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SagiGurfinkel\AppData\Local\Programs\Python\Python312\Lib\site-packages\starlette\testclient.py", line 34, in <module>
+    raise RuntimeError(
+RuntimeError: The starlette.testclient module requires the httpx2 package to be installed.
+You can install this with:
+    $ pip install httpx2
+```
+
+---
+
