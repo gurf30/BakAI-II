@@ -1052,3 +1052,20 @@ Folder go_robot: 0 files -> []
 
 ---
 
+## [2026-12-10 17:17:06] Verify group codes 1 and 2 in d0320013.hkl
+- **׳¡׳§׳¨׳™׳₪׳˜:** `ingestion\verify_hkl_groups.py`
+- **׳¡׳˜׳˜׳•׳¡:** ג… ׳”׳¦׳׳—׳”
+- **׳§׳•׳‘׳¥ ׳׳•׳’:** `run_20261210_171706_verify_hkl_groups.log`
+
+```text
+=== 1. Parent C:\bkr_v1 files ===
+files
+
+=== 2. Latest d0320013.hkl records per cow ===
+Total unique cows in d0320013.hkl: 270 | Code '1': 88 | Code '2': 182
+Sample Code '1' cow: 214 (datetime.date(2025, 5, 19), '12.2', '1')
+Sample Code '2' cow: 127 (datetime.date(2024, 11, 26), '13.6', '2')
+```
+
+---
+
