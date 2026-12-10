@@ -205,3 +205,48 @@ Status (Tag 1168): 200
 
 ---
 
+## [2026-12-10 09:36:18] Inspect available Noa files and DB schema
+- **סקריפט:** `ingestion\inspect_env.py`
+- **סטטוס:** ✅ הצלחה
+- **קובץ לוג:** `run_20261210_093618_inspect_env.log`
+
+```text
+--- 1. Files in C:\bkr_v1\files ---
+yezia_me0320013_025.csv
+yezia_me0320013_027.csv
+yezia_me0320013_028.csv
+yezia_me0320013_030.csv
+yezia_me0320013_031.csv
+yezia_me0320013_032.csv
+yezia_me0320013_033.csv
+yezia_me0320013_034.csv
+yezia_me0320013_035.csv
+yezia_me0320013_036.csv
+yezia_me0320013_037.csv
+yezia_me0320013_039.csv
+yezia_me0320013_044.csv
+yezia_me0320013_053.csv
+yezia_me0320013_054.csv
+yezia_me0320013_055.csv
+yezia_me0320013_059.csv
+yezia_me0320013_060.csv
+yezia_me0320013_061.csv
+yezia_me0320013_063.csv
+yezia_me0320013_099.csv
+yezia_me0320013_102.csv
+yezia_me0320013_104.csv
+yezia_me0320013_106.csv
+yezia_me0320013_109.csv
+yezia_me0320013_116.csv
+yezia_me0320013_117.csv
+yezia_me0819045_006.csv
+yezia_me0819045_972.csv
+������_�����_����_2025.PDF
+
+--- 2. Database Schema Columns ---
+Table animals: animal_uuid (uuid), gov_id (character varying), farm_tag (character varying), rfid_chip (character varying), dam_gov_id (character varying), birth_date (date), sex (character), breed (character varying), herd_status (character varying), current_group (character varying), created_at (timestamp with time zone), updated_at (timestamp with time zone)
+Table cattle_master_state: animal_uuid (uuid), farm_tag (character varying), herd_status (character varying), current_group (character varying), last_milk_date (date), last_daily_yield (numeric), last_milk_source (character varying), data_freshness (jsonb), needs_review (boolean), review_reason (text), updated_at (timestamp with time zone)
+```
+
+---
+
