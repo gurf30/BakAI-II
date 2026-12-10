@@ -1711,3 +1711,27 @@ L771:   # Rule now: only an untouched, never-saved workbook named exactly hovere
 
 ---
 
+## [2026-12-10 18:27:12] Inspect HerdData navigation in HerdData-HD4 and AllEvents-v65
+- **Script:** edge_agent\inspect_v65_herd.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_182712_inspect_v65_herd.log
+
+`	ext
+=== 1. candidate/HerdData-HD4.ps1 (Core usage & Navigation) ===
+L1: ﻿# NOA_Export_HerdData_TEST_HD4.ps1 - HD-v4 (29/11/2026, HerdData automatic startup, STAGED ONLY - not deployed,
+L2: # never run on a farm PC by this task). HD-v4 is HD-v3 with ONE change: the startup mode. Stages 1-4 now run
+L3: # through the shared core 1.21.4 -AutoStartup (Enter-NoaReadyAuto) instead of -StrictStartup, because the owner
+L4: # ruled that the single HerdData run must not depend on a hand-prepared NOA state (NOA closed, or left on a
+L5: # report window, is now recovered within fixed bounds). Everything else - the single-report gate, the isolated
+L6: # folder gate, the screen gate before Ctrl+R, the single export attempt, the workbook gate and the no-overwrite
+L7: # save - is byte-for-byte the HD-v3 code. HD-v3 header follows.
+L8: # NOA_Export_HerdData_TEST_HD3.ps1 - HD-v3 (29/11/2026, HerdData repair, STAGED ONLY - not deployed, never run
+L9: # on a farm PC by this task). Derived byte-for-byte from the proven v23 robot (sha256 a7d563c6..., 41/41
+L10: # Test-NoaRobot, deployed on both farms) so the shared startup, guard and single-report code are the proven ones.
+L11: # This staged copy runs -Report HerdData and nothing else: every other report value stops at the entry gate with
+L12: # exit 46 before any import, file write, window call or key. What the repair changes (HerdData path only):
+L13: #   1. stages 1-4 come from the shared core (1.21.4 -AutoStartup in HD-v4): exactly one NOA process a
+`
+
+---
+
