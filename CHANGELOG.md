@@ -449,3 +449,34 @@ Status (Tag 157): 200
 
 ---
 
+## [2026-12-10 10:17:59] Test BakAI AI agent Hebrew Q&A
+- **סקריפט:** `backend\test_agent.py`
+- **סטטוס:** ❌ נכשל
+- **קובץ לוג:** `run_20261210_101759_test_agent.log`
+
+```text
+Question: �� �� ����� ��� �� ��� ���� ����, ����� 3 ���� ������ ����� ����� ���� ����� ����?
+
+--- BakAI Answer ---
+Direct use of automatic function calling (AFC) in Models.generate_content is not recommended. Instead, we recommend to use AFC in Chat.send_message. Similarly, direct use of AFC in Models.generate_content_stream is not recommended. Instead, we recommend to use AFC in Chat.send_message_stream.
+Traceback (most recent call last):
+  File "C:\Users\SagiGurfinkel\BakAI-II\backend\test_agent.py", line 8, in <module>
+    print(ask_bakai(q))
+          ^^^^^^^^^^^^
+  File "C:\Users\SagiGurfinkel\BakAI-II\backend\ai_agent.py", line 118, in ask_bakai
+    response = client.models.generate_content(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SagiGurfinkel\AppData\Local\Programs\Python\Python312\Lib\site-packages\google\genai\models.py", line 6213, in generate_content
+    response = self._generate_content_with_continuation(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SagiGurfinkel\AppData\Local\Programs\Python\Python312\Lib\site-packages\google\genai\models.py", line 6054, in _generate_content_with_continuation
+    response = self._generate_content(
+               ^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SagiGurfinkel\AppData\Local\Programs\Python\Python312\Lib\site-packages\google\genai\models.py", line 4582, in _generate_content
+    response = self._api_client.request(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\
+```
+
+---
+

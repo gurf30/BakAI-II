@@ -59,3 +59,16 @@ def get_cow_card(farm_id: str, farm_tag: str):
     history = cur.fetchall()
     conn.close()
     return {"farm_id": farm_id, "cow": cow, "recent_events": history}
+
+from pydantic import BaseModel
+from backend.ai_agent import ask_bakai
+
+class AskRequest(BaseModel):
+    question: str
+
+@app.post("/api/farms/{farm_id}/ask")
+def ask_farm_agent(farm_id: str, req: AskRequest):
+    if farm_id != "0320013":
+        raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
+    answer = ask_bakai(req.question, farm_id=farm_id)
+    return {"farm_id": farm_id, "question": req.question, "answer": answer}
