@@ -1255,3 +1255,38 @@ if(-not $script:BakaiFarmFile){ $script:BakaiFarmFile = $script:Bakai
 
 ---
 
+## [2026-12-10 17:50:27] Scan live OneDrive AIShare directory and request.py
+- **Script:** edge_agent\inspect_live_share.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_175027_inspect_live_share.log
+
+`	ext
+=== 1. Live AIShare Directory Scan (Read-Only) ===
+Active Share Found: C:\AIShare
+  BakaiFarm.json (337 bytes)
+  BakaiFarm.json.bak_exitscal_20261202_090944 (144 bytes)
+  AFIShare\ICBA.DAT (594696 bytes)
+  AFIShare\ICBA.DAT.bak (585986 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 01-12-2026 04-00.csv (21842 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 01-12-2026 16-00.csv (21853 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 02-12-2026 04-00.csv (21924 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 02-12-2026 16-01.csv (21414 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 03-12-2026 04-01.csv (21414 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 03-12-2026 16-01.csv (21435 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 04-12-2026 04-01.csv (21455 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 04-12-2026 16-01.csv (21455 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 05-12-2026 04-01.csv (21416 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 05-12-2026 16-01.csv (21477 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 06-12-2026 04-01.csv (21433 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 06-12-2026 16-01.csv (21327 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 07-12-2026 04-01.csv (21220 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 07-12-2026 16-01.csv (21401 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 08-12-2026 04-00.csv (21466 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 08-12-2026 16-00.csv (21564 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 09-12-2026 04-00.csv (21582 bytes)
+  AFIShare\יעילות הזנה כל הפרות 2 09-12-2026 16-00.csv (21563 bytes)
+  AFIShare\יעיל
+`
+
+---
+
