@@ -1817,3 +1817,35 @@ L14: # selector is opened exactly ONCE - the ESC-and-reopen retry loop is gone. 
 
 ---
 
+## [2026-12-10 18:43:32] Read HerdData navigation code in AllEvents-v65.ps1
+- **Script:** edge_agent\read_v65_branch.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_184332_read_v65_branch.log
+
+`	ext
+=== AllEvents-v65.ps1 HerdData Branch (L1170-L1199) ===
+L1170: # of 22/11/2026 contains no such report, so the reports-list route cannot reach it. The menu command is
+L1171: # the route; the calibration probe confirms that command before this stage is trusted.
+L1172: $herdTitle = ([char[]](0x05D4,0x05E6,0x05D2,0x05EA,0x0020,0x05E0,0x05EA,0x05D5,0x05E0,0x05D9,0x05DD,0x0020,0x05D5,0x05D8,0x05
+L1173: # >>> herdnav-pure
+L1174: function Get-NoaHerdScreenEntries($procObj, [string]$Want){
+L1175:   # v65: every visible titled window of the NOA process (the v64 reader), reduced to its exact title
+L1176:   # and compared for EXACT equality with the herd title. No substring and no fuzzy match: a look-alike
+L1177:   # screen must never satisfy this gate.
+L1178:   $hits = @()
+L1179:   if(-not $Want){ return $hits }
+L1180:   foreach($e in @(Get-NoaTexts ([IntPtr]$procObj.MainWindowHandle))){
+L1181:     if((Get-NoaExactReportTitle $e) -eq $Want){ $hits += $e }
+L1182:   }
+L1183:   return $hits
+L1184: }
+L1185: function Select-NoaHerdMenuId($Items, [string]$Want){
+L1186:   # v65: PURE decision - 'id|label|path' entries in, one command id out (0 = nothing may be posted).
+L1187:   # An exact label match wins; with no exact match only a SINGLE label starting with the first two
+L1188:   # words of the herd title is accepted. Anything ambiguous returns 0 and is only logged, so the
+L1189:   # calibration run reveals the real path and no wrong command is ever posted.
+L1190:   if(-not $Want){ return 0
+`
+
+---
+
