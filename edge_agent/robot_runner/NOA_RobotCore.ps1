@@ -1702,11 +1702,22 @@ function Set-NoaIdentity($procObj){
 }
 function Get-NoaMainHandle($procObj){
   # v1.11.2: after NOA closes, MainWindowHandle comes back null and a blind [IntPtr] cast throws.
+  # A popup menu or shadow window can also become MainWindowHandle while the real frame is still open.
   if(-not $procObj){ return [IntPtr]::Zero }
   try { $procObj.Refresh() } catch {}
-  $h = $procObj.MainWindowHandle
-  if($null -eq $h){ return [IntPtr]::Zero }
-  return [IntPtr]$h
+  $h = [IntPtr]::Zero
+  try { if($null -ne $procObj.MainWindowHandle){ $h = [IntPtr]$procObj.MainWindowHandle } } catch { $h = [IntPtr]::Zero }
+  $title = ''
+  try { if($h -ne [IntPtr]::Zero){ $title = Get-NoaTitle $h } } catch {}
+  if(Test-NoaMainTitle $title){ return $h }
+  try {
+    foreach($w in @([BkNoaWin]::TopWindows([uint32]$procObj.Id))){
+      $wt = ''
+      try { $wt = Get-NoaTitle $w } catch {}
+      if(Test-NoaMainTitle $wt){ return [IntPtr]$w }
+    }
+  } catch {}
+  return $h
 }
 function Enter-NoaReady(){
   $p = Connect-Noa

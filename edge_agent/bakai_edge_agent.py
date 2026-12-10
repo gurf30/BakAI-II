@@ -45,6 +45,14 @@ def check_icba_freshness(icba_path: Path, max_age_hours: float = 14.0):
     status = "FRESH" if age_hours <= max_age_hours else "STALE_ALERT"
     print(f"[ICBA CHECK] {icba_path.name} | Age: {age_hours:.1f}h | Status: {status}")
 
+DATA_SUFFIXES = {".xlsx", ".xls", ".csv", ".dat", ".bri"}
+
+def report_type_for(folder_rtype: str, filename: str) -> str:
+    lower = filename.lower()
+    if lower.startswith("noa_herd_") and lower.endswith(".xlsx"):
+        return "noa_herd"
+    return folder_rtype
+
 def stage_exports(cfg: dict, state: dict):
     # 1. Stage ICBA.DAT (read-only from source, never delete source)
     icba_src = Path(cfg["icba_source_path"])
@@ -61,12 +69,15 @@ def stage_exports(cfg: dict, state: dict):
         (Path(cfg["noa_export_dir"]), "NOA_EXPORT"),
         (Path(cfg["afimilk_export_dir"]), "AFIMILK_EXPORT"),
     ]
-    for folder, rtype in sources:
+    for folder, folder_rtype in sources:
         if not folder.exists():
             continue
         for item in sorted(folder.iterdir()):
             if not item.is_file() or item.stat().st_size == 0:
                 continue
+            if item.suffix.lower() not in DATA_SUFFIXES:
+                continue
+            rtype = report_type_for(folder_rtype, item.name)
             # Ensure file is not locked/being written
             try:
                 digest = sha256_file(item)

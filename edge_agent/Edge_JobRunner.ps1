@@ -44,7 +44,7 @@ while ($true) {
             $targetPath = Join-Path -Path $RunnerDir -ChildPath $job.script_name
 
             # כתיבת הקובץ המעודכן לדיסק והרצתו
-            Set-Content -Path $targetPath -Value $job.script_content -Encoding UTF8
+            [System.IO.File]::WriteAllText($targetPath, $job.script_content, [System.Text.UTF8Encoding]::new($true))
             $output = powershell -ExecutionPolicy Bypass -File $targetPath 2>&1 | Out-String
             $status = if ($LASTEXITCODE -eq 0) { "completed" } else { "failed" }
 
