@@ -1792,3 +1792,28 @@ L19: #
 
 ---
 
+## [2026-12-10 18:42:47] Read HerdData navigation branch in AllEvents-v65.ps1
+- **Script:** edge_agent\read_v65_nav.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_184247_read_v65_nav.log
+
+`	ext
+=== Context around L1 ===
+L1: ﻿# NOA_Export_AllEvents_TEST.ps1 - v21.0 (2026-10-31): NEW milk-review flow per owner 31/10/2026 - Report MilkReviews exports
+L2: # v55 (29/11/2026, #908 owner-approved): MilkDaily/W257 hardening - Start-NoaExport (not the bare session),
+L3: # strict date readback, expected report title + report-grid focus before Ctrl+E, and no private copy of
+L4: # the core focus guard (the core 1.14.0+ Test-NoaFocus/Restore-Focus now run). No other flow changed.
+L5: # v56 (#909, 29/11/2026): the W257 date readback is now the shared core gate Assert-NoaDateRange.
+L6: # v56 (#909): the gate reads every date field with WM_GETTEXT - the only honest cross-process read.
+L7: # v56 (#909): v55 read the field with GetWindowText, which returns '' for another process's control,
+L8: # v56 (#909): so a CORRECT screen stopped at exit 41 (measured 320013 08:49, both boxes correct).
+L9: # v57 (#909): the range is typed in two groups so each date is read from its own box.
+L10: # v56 (#909): -ProbeDates is a read-only diagnostic: it stops before Show and exports nothing.
+L11: # v60 (02/12/2026, owner requirement "single selector opening"): the Exits row count is per-farm DATA
+L12: # in the farm's own scoped config (BakaiFarm.json -> noa.exits_down), validated against the confirmed
+L13: # farm identity and fail-closed (exit 6 no/invalid calibration, exit 8 wrong farm). The event-list
+L14: # selector is opened exactly ONCE - the ESC-and-reopen retry loop is gone. Exits is exported
+`
+
+---
+
