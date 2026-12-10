@@ -1563,3 +1563,45 @@ L305:   $hd = ([char[]](0x05D4,0x05E6,0x05D2,0x05EA,0x0020,0x05E0,
 
 ---
 
+## [2026-12-10 18:24:16] Inspect NOA_RobotCore session cleanup functions
+- **Script:** edge_agent\inspect_core_cleanup.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_182416_inspect_core_cleanup.log
+
+`	ext
+=== 1. Exported Cleanup/Session Functions in shared/NOA_RobotCore.ps1 ===
+L214: function __bkS($c){ return ([char[]]$c -join '') }
+L221: function Wait-Pump([int]$ms){
+L233: function Show-Banner($subject, $rangeText, $stages){
+L280: function Set-Stage($n, $total, $text){
+L290: function Hide-Banner(){
+L301: function Assert-CoreVersion($min){
+L315: function Log($m){
+L320: function Test-Human {
+L332: function Check-Human { Test-Human }
+L333: function Mark-Self(){ $script:__bk_LastMouse = [System.Windows.Forms.Cursor]::Position; Test-Keyboard }
+L415: function Register-SelfKeys($keys){
+L432: function Test-Keyboard {
+L473: function Stop-Human($reason, $code){
+L500: function Test-NoaKeyboardWindow([IntPtr]$h){
+L508: function Test-NoaFocus(){
+L528: function Restore-Focus(){
+L560: function Assert-NoaForeground($why){
+L573: function Phys-Key([byte]$vk){
+L578: function Alt-Phys-Key([byte]$vk){
+L585: function Ctrl-Phys-Key([byte]$vk){
+L592: function Alt-Key(){
+L599: function Dump-FormControls($root, [string]$tag = 'form'){
+L615: function Mark-OwnInput([int]$ms = 1200){ $script:__bk_SelfUntilTicks = (Get-Date).AddMilliseconds($ms).Ticks }
+L618: function Front-Win($h){
+L631: function Send($keys, $ms = 400){
+L644: function Send-AltMenu($letter, $letter2, [int]$ms = 900){
+L653: function Wait-Safe($sec){
+L664: function Type-Focused($text){
+L673: function Set-ControlText($control, $text){
+L696: function Test-Handle($h){ return ($h -is [IntPtr] -and $h.ToInt64() -ne 0) }
+L697: function Save-Diag
+`
+
+---
+
