@@ -309,3 +309,18 @@ Code '97' (99 rows) -> Sample: ['97', '981', '0', '0', '0', '0', '', '339',
 
 ---
 
+## [2026-12-10 09:41:09] Upgrade ingest_noa.py with full VS demographics and Yezia events
+- **סקריפט:** `ingestion\ingest_noa.py`
+- **סטטוס:** ❌ נכשל
+- **קובץ לוג:** `run_20261210_094109_ingest_noa.log`
+
+```text
+Traceback (most recent call last):
+  File "C:\Users\SagiGurfinkel\BakAI-II\ingestion\ingest_noa.py", line 43, in <module>
+    cur.execute("INSERT INTO ingestions_log (file_name,file_hash,file_type,status) VALUES (%s,%s,'VS_HERD_V2','PROCESSING') RETURNING ingestion_id", (fn, fh))
+psycopg2.errors.UniqueViolation: duplicate key value violates unique constraint "ingestions_log_file_hash_key"
+DETAIL:  Key (file_hash)=(d7c1d77d67ac1fdbc4d523e760d158027387f8332bf4d49567be13ab8442baaa) already exists.
+```
+
+---
+
