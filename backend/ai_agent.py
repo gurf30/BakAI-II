@@ -110,7 +110,7 @@ def ask_bakai(question: str, farm_id: str = "0320013") -> str:
     if not api_key:
         return "ERROR: GEMINI_API_KEY is missing in .env.local"
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(vertexai=True, api_key=api_key)
     chat = client.chats.create(
         model="gemini-2.5-flash",
         config=types.GenerateContentConfig(
