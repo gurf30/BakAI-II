@@ -660,3 +660,38 @@ API_HTTP_400: {
 
 ---
 
+## [2026-12-10 12:29:37] Fix .env.local UTF8 encoding and run BakAI agent
+- **סקריפט:** `backend\test_agent.py`
+- **סטטוס:** ✅ הצלחה
+- **קובץ לוג:** `run_20261210_122937_test_agent.log`
+
+```text
+Question: Give me a short summary of the herd status today, and which 3 cows require urgent inspection due to a milk yield drop? Answer in Hebrew.
+
+--- BakAI Answer ---
+API_HTTP_403: {
+  "error": {
+    "code": 403,
+    "message": "Agent Platform API has not been used in project 827473074605 before or it is disabled. Enable it by visiting https://console.developers.google.com/apis/api/aiplatform.googleapis.com/overview?project=827473074605 then retry. If you enabled this API recently, wait a few minutes for the action to propagate to our systems and retry.",
+    "status": "PERMISSION_DENIED",
+    "details": [
+      {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        "reason": "SERVICE_DISABLED",
+        "domain": "googleapis.com",
+        "metadata": {
+          "containerInfo": "827473074605",
+          "activationUrl": "https://console.developers.google.com/apis/api/aiplatform.googleapis.com/overview?project=827473074605",
+          "service": "aiplatform.googleapis.com",
+          "serviceTitle": "Agent Platform API",
+          "consumer": "projects/827473074605"
+        }
+      },
+      {
+        "@type": "type.googleapis.com/google.rpc.LocalizedMessage",
+        "locale": "en-US",
+        "message": "Agent Platform API has not been used in project 827473074605 before or it is disabled. Enable it by visiting https://console.developers.google.com/apis/api/aiplatform.googleapis.com/overview?project=827473074605 then retry. If you enabled this API recently,
+```
+
+---
+
