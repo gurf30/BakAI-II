@@ -137,19 +137,12 @@ SYSTEM_INSTRUCTION = (
 )
 
 def _get_available_models(headers: dict) -> list:
-    url = urlunparse(("https", "generativelanguage.googleapis.com", "/v1beta/models", "", "", ""))
-    r = httpx.get(url, headers=headers, timeout=15)
-    if r.status_code != 200:
-        return ["models/gemini-flash-latest"]
-    models = []
-    for m in r.json().get("models", []):
-        name = m.get("name", "")
-        methods = m.get("supportedGenerationMethods", [])
-        if "generateContent" in methods and ("flash" in name or "pro" in name) and "exp" not in name and "tts" not in name and "image" not in name:
-            models.append(name)
-    # Prioritize 2.5-flash, 2.0-flash, pro, then flash-latest
-    models.sort(key=lambda x: (0 if "2.5-flash" in x else (1 if "2.0-flash" in x else (2 if "pro" in x else 3))))
-    return models[:5] or ["models/gemini-flash-latest"]
+    return [
+        "models/gemini-2.5-flash-lite",
+        "models/gemini-2.5-flash",
+        "models/gemini-flash-latest",
+        "models/gemini-2.0-flash-lite"
+    ]
 
 def _call_model_with_fallback(headers: dict, payload: dict):
     models = _get_available_models(headers)
@@ -212,3 +205,4 @@ def ask_bakai(question: str, farm_id: str = "0320013") -> str:
         contents.append({"role": "user", "parts": fn_responses})
 
     return "ERROR: Max tool iterations reached"
+

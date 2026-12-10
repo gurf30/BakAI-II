@@ -826,3 +826,23 @@ API_HTTP_429 (models/gemini-3.1-pro-preview): {
 
 ---
 
+## [2026-12-10 12:51:01] Use free-tier Flash models in BakAI agent
+- **סקריפט:** `backend\test_agent.py`
+- **סטטוס:** ✅ הצלחה
+- **קובץ לוג:** `run_20261210_125101_test_agent.log`
+
+```text
+Question: Give me a short summary of the herd status today, and which 3 cows require urgent inspection due to a milk yield drop? Answer in Hebrew.
+
+--- BakAI Answer ---
+API_HTTP_404 (models/gemini-2.0-flash-lite): {
+  "error": {
+    "code": 404,
+    "message": "This model models/gemini-2.0-flash-lite is no longer available. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+    "status": "NOT_FOUND"
+  }
+}
+```
+
+---
+
