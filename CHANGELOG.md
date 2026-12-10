@@ -1325,3 +1325,43 @@ Active Share Found: C:\AIShare
 
 ---
 
+## [2026-12-10 17:56:21] Analyze live AutoCopy script logic and Afimilk CSV columns
+- **Script:** edge_agent\analyze_live_autocopy.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_175621_analyze_live_autocopy.log
+
+`	ext
+=== 1. AutoCopy Scripts Found (Read-Only) ===
+Script: Afimilk_CowGraph.ps1 (66132 bytes)
+Script: Afimilk_HerdGraph.ps1 (32556 bytes)
+Script: AutoCopy_AIShare.ps1 (69858 bytes)
+Script: AutoCopy_NOAShare.ps1 (6262 bytes)
+Script: BakaiSupervisor.ps1 (7690 bytes)
+Script: Bakai_Ensure.ps1 (8029 bytes)
+Script: Bakai_FarmGuard.ps1 (3419 bytes)
+Script: Install-BakaiEnsureShortcut.ps1 (626 bytes)
+Script: NOA_CloseTest.ps1 (2605 bytes)
+Script: NOA_ExportStage.ps1 (15622 bytes)
+Script: NOA_Export_AllEvents_v23.ps1 (85936 bytes)
+Script: NOA_Export_Estimates_v5.ps1 (25966 bytes)
+Script: NOA_Export_HerdData_TEST.ps1 (18278 bytes)
+Script: NOA_Export_ReportsList.ps1 (44244 bytes)
+Script: NOA_RobotCore.ps1 (115571 bytes)
+Script: NOA_Step12.ps1 (2923 bytes)
+Script: Test-NoaRobot.ps1 (12294 bytes)
+Script: _evcheck.ps1 (45216 bytes)
+Script: pause_runner.ps1 (1372 bytes)
+Script: resume_runner.ps1 (1538 bytes)
+
+=== 2. Inspect Main AutoCopy Script Logic (File Patterns, Cleanup & URLs) ===
+L3: AutoCopy_AIShare.ps1  (v4.7, 19/10/2026 — OneDrive-FREE data path: exports are read from LOCAL folders (C:\AIShare\AFISh
+L5: into the farm's OneDrive AIShare folders — AND, new in v2.0, uploads them
+L6: directly to Base44 (the direct upload path that will replace OneDrive).
+L8: v1.1: added C:\Afimilk\ICBA source (Afimilk moved ICBA.DAT there).
+L9: v2.0: every new/changed file is also uploaded straight to the Base44
+L15: C:\AIShare\AFIShare and C:\AIShare\NOAShare instead of OneDrive\AIShare\*. These two local
+
+`
+
+---
+
