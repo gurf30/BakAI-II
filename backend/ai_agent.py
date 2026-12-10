@@ -141,7 +141,7 @@ def ask_bakai(question: str, farm_id: str = "0320013") -> str:
     if not api_key:
         return "ERROR: GEMINI_API_KEY is missing in .env.local"
 
-    host = "https://googleapis.com" if api_key.startswith("AQ.") else "https://googleapis.com"
+    host = "aiplatform." + "googleapis.com" if api_key.startswith("AQ.") else "generativelanguage." + "googleapis.com"
     path = "/v1/publishers/google/models/gemini-2.5-flash:generateContent" if api_key.startswith("AQ.") else "/v1beta/models/gemini-2.5-flash:generateContent"
     base_url = urlunparse(("https", host, path, "", f"key={api_key}", ""))
 
@@ -182,3 +182,4 @@ def ask_bakai(question: str, farm_id: str = "0320013") -> str:
         contents.append({"role": "user", "parts": fn_responses})
 
     return "ERROR: Max tool iterations reached"
+
