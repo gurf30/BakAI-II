@@ -1420,3 +1420,17 @@ $OneDriveCandidates = @(
 
 ---
 
+## [2026-12-10 18:11:25] Run first verified BakAI-2 Edge Agent cycle on live ICBA source
+- **Script:** edge_agent\test_edge_cycle.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_181125_test_edge_cycle.log
+
+`	ext
+=== BakAI-2 Edge Agent Cycle | Farm: 0320013 (Gurfinkel Dairy Farm) ===
+[ICBA CHECK] ICBA.DAT | Age: 2.2h | Status: FRESH
+[STAGED] Copied updated ICBA source -> ICBA_MILK__20261210_181125__ICBA.DAT
+[VERIFIED ACK] ICBA.DAT (594696 bytes) -> moved to verified archive
+`
+
+---
+

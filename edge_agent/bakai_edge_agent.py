@@ -1,0 +1,135 @@
+﻿import os
+import json
+import time
+import shutil
+import hashlib
+from datetime import datetime, timezone
+from pathlib import Path
+import httpx
+
+ROOT_DIR = Path(r"C:\BakAI2_Data")
+CONFIG_PATH = ROOT_DIR / "config" / "farm_identity.json"
+PENDING_DIR = ROOT_DIR / "queue" / "pending"
+VERIFIED_DIR = ROOT_DIR / "queue" / "verified"
+STATE_PATH = ROOT_DIR / "config" / "edge_state.json"
+
+def load_config() -> dict:
+    if not CONFIG_PATH.exists():
+        raise FileNotFoundError(f"Missing farm identity config at {CONFIG_PATH}")
+    return json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
+
+def load_state() -> dict:
+    if STATE_PATH.exists():
+        try:
+            return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {"sent_hashes": {}}
+
+def save_state(state: dict):
+    STATE_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+def check_icba_freshness(icba_path: Path, max_age_hours: float = 14.0):
+    if not icba_path.exists():
+        print(f"[WARN] ICBA source missing at {icba_path}")
+        return
+    mtime = datetime.fromtimestamp(icba_path.stat().st_mtime, tz=timezone.utc)
+    age_hours = (datetime.now(timezone.utc) - mtime).total_seconds() / 3600.0
+    status = "FRESH" if age_hours <= max_age_hours else "STALE_ALERT"
+    print(f"[ICBA CHECK] {icba_path.name} | Age: {age_hours:.1f}h | Status: {status}")
+
+def stage_exports(cfg: dict, state: dict):
+    # 1. Stage ICBA.DAT (read-only from source, never delete source)
+    icba_src = Path(cfg["icba_source_path"])
+    if icba_src.exists() and icba_src.stat().st_size > 0:
+        digest = sha256_file(icba_src)
+        if digest not in state["sent_hashes"]:
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            staged_name = f"ICBA_MILK__{ts}__{icba_src.name}"
+            shutil.copy2(icba_src, PENDING_DIR / staged_name)
+            print(f"[STAGED] Copied updated ICBA source -> {staged_name}")
+
+    # 2. Stage new files from isolated NOA and Afimilk export folders
+    sources = [
+        (Path(cfg["noa_export_dir"]), "NOA_EXPORT"),
+        (Path(cfg["afimilk_export_dir"]), "AFIMILK_EXPORT"),
+    ]
+    for folder, rtype in sources:
+        if not folder.exists():
+            continue
+        for item in sorted(folder.iterdir()):
+            if not item.is_file() or item.stat().st_size == 0:
+                continue
+            # Ensure file is not locked/being written
+            try:
+                digest = sha256_file(item)
+            except PermissionError:
+                print(f"[SKIP LOCKED] {item.name}")
+                continue
+            if digest in state["sent_hashes"]:
+                item.unlink()
+                continue
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            staged_name = f"{rtype}__{ts}__{item.name}"
+            shutil.move(str(item), str(PENDING_DIR / staged_name))
+            print(f"[STAGED] Moved export -> {staged_name}")
+
+def flush_pending_queue(cfg: dict, state: dict):
+    farm_id = cfg["farm_id"]
+    url = f"{cfg['backend_url'].rstrip('/')}/api/farms/{farm_id}/ingest"
+    pending_files = sorted(PENDING_DIR.iterdir())
+    if not pending_files:
+        print("[QUEUE] No pending files to upload.")
+        return
+
+    for pfile in pending_files:
+        if not pfile.is_file():
+            continue
+        parts = pfile.name.split("__", 2)
+        report_type = parts[0] if len(parts) == 3 else "UNKNOWN"
+        orig_name = parts[2] if len(parts) == 3 else pfile.name
+        digest = sha256_file(pfile)
+
+        try:
+            with open(pfile, "rb") as f:
+                resp = httpx.post(
+                    url,
+                    data={"report_type": report_type, "expected_sha256": digest},
+                    files={"file": (orig_name, f, "application/octet-stream")},
+                    timeout=30.0,
+                )
+            if resp.status_code == 200:
+                ack = resp.json()
+                if ack.get("status") == "VERIFIED_RECEIVED" and ack.get("sha256") == digest:
+                    shutil.move(str(pfile), str(VERIFIED_DIR / pfile.name))
+                    state["sent_hashes"][digest] = {
+                        "file": orig_name,
+                        "report_type": report_type,
+                        "verified_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                    save_state(state)
+                    print(f"[VERIFIED ACK] {orig_name} ({ack.get('bytes')} bytes) -> moved to verified archive")
+                else:
+                    print(f"[WARN] Unexpected server receipt for {orig_name}: {ack}")
+            else:
+                print(f"[RETRY LATER] Server HTTP {resp.status_code} for {orig_name}: {resp.text[:120]}")
+        except Exception as e:
+            print(f"[RETRY LATER] Network error for {orig_name}: {e}")
+
+def run_cycle():
+    cfg = load_config()
+    state = load_state()
+    print(f"=== BakAI-2 Edge Agent Cycle | Farm: {cfg['farm_id']} ({cfg['farm_name']}) ===")
+    check_icba_freshness(Path(cfg["icba_source_path"]))
+    stage_exports(cfg, state)
+    flush_pending_queue(cfg, state)
+
+if __name__ == "__main__":
+    run_cycle()
