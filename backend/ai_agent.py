@@ -1,4 +1,4 @@
-﻿import os, json, httpx, psycopg2
+﻿import os, time, json, httpx, psycopg2
 from urllib.parse import urlunparse
 from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
@@ -136,12 +136,27 @@ SYSTEM_INSTRUCTION = (
     "Rely exclusively on data returned by the tools. Never invent or estimate numbers."
 )
 
+def _call_model_with_fallback(headers: dict, payload: dict):
+    models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
+    last_err = ""
+    for model_name in models:
+        url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/models/{model_name}:generateContent", "", "", ""))
+        for attempt in range(2):
+            r = httpx.post(url, headers=headers, json=payload, timeout=30)
+            if r.status_code == 200:
+                return r.json(), None
+            last_err = f"API_HTTP_{r.status_code} ({model_name}): {r.text}"
+            if r.status_code in (429, 503):
+                time.sleep(1.5)
+            else:
+                break
+    return None, last_err
+
 def ask_bakai(question: str, farm_id: str = "0320013") -> str:
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         return "ERROR: GEMINI_API_KEY is missing in .env.local"
 
-    base_url = urlunparse(("https", "generativelanguage.googleapis.com", "/v1beta/models/gemini-flash-latest:generateContent", "", "", ""))
     headers = {
         "Content-Type": "application/json",
         "X-goog-api-key": api_key
@@ -155,11 +170,10 @@ def ask_bakai(question: str, farm_id: str = "0320013") -> str:
             "tools": TOOL_DECLARATIONS,
             "generationConfig": {"temperature": 0.1}
         }
-        r = httpx.post(base_url, headers=headers, json=payload, timeout=30)
-        if r.status_code != 200:
-            return f"API_HTTP_{r.status_code}: {r.text}"
+        data, err = _call_model_with_fallback(headers, payload)
+        if err:
+            return err
 
-        data = r.json()
         cand = data["candidates"][0]["content"]
         contents.append(cand)
 

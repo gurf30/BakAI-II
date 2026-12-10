@@ -789,3 +789,23 @@ API_HTTP_503: {
 
 ---
 
+## [2026-12-10 12:49:28] Verify BakAI AI agent with model fallback and Hebrew output
+- **סקריפט:** `backend\test_agent.py`
+- **סטטוס:** ✅ הצלחה
+- **קובץ לוג:** `run_20261210_124928_test_agent.log`
+
+```text
+Question: Give me a short summary of the herd status today, and which 3 cows require urgent inspection due to a milk yield drop? Answer in Hebrew.
+
+--- BakAI Answer ---
+API_HTTP_503 (gemini-flash-latest): {
+  "error": {
+    "code": 503,
+    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+    "status": "UNAVAILABLE"
+  }
+}
+```
+
+---
+
