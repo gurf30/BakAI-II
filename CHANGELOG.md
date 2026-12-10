@@ -1434,3 +1434,32 @@ $OneDriveCandidates = @(
 
 ---
 
+## [2026-12-10 18:12:24] Inspect live HerdData_TEST and candidate HerdData-HD4 scripts
+- **Script:** edge_agent\inspect_herddata_scripts.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_181224_inspect_herddata_scripts.log
+
+`	ext
+=== Live HerdData_TEST ===
+Total lines: 318
+L1: ﻿# NOA_Export_HerdData_TEST.ps1 - v13 (2026-10-17)
+L2: # Keyboard-only export of the NOA 'All events' report to Excel (production folder NOAShare).
+L3: # v10: warning banner + steps + countdown + abort on human mouse/keyboard input.
+L4: # --- Bakai farm identity guard (added by Bakai 17/11/2026): never drive NOA on the wrong farm ---
+L5: $__bakaiGuardCandidates = @('C:\AIShare\AutoCopy\Bakai_FarmGuard.ps1')
+L6: if($env:OneDrive){ $__bakaiGuardCandidates += (Join-Path (Join-Path $env:OneDrive 'AIShare\AutoCopy') 'Bakai_FarmGuard.p
+L7: if($env:USERPROFILE){ $__bakaiGuardCandidates += (Join-Path $env:USERPROFILE 'OneDrive\AIShare\AutoCopy\Bakai_FarmGuard.
+L8: if($PSScriptRoot){ $__bakaiGuardCandidates += (Join-Path $PSScriptRoot 'Bakai_FarmGuard.ps1') }
+L9: $__bakaiGuardPath = $__bakaiGuardCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+L10: if(-not $__bakaiGuardPath){ Write-Host 'BAKAI FARM GUARD: Bakai_FarmGuard.ps1 not found - refusing to touch NOA. exit 8'
+L11: . $__bakaiGuardPath
+L12: Assert-BakaiFarm -Quiet
+L13: 
+L14: # --- shared rules core (22/11/2026). ADDITIVE ONLY: this robot keeps its own Send / banner / focus,
+L15: #     and dates are still typed exactly as before.
+L16: $__bakaiCore = @('C:\AIShare\AutoCopy\NOA_RobotCore.ps1') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -
+L17: if($__bakaiCore){ . $__bakaiCore; Write-Host ('shared core loaded: ' + $script:__bk_CoreVersio
+`
+
+---
+
