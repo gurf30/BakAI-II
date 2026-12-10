@@ -1849,3 +1849,37 @@ L1190:   if(-not $Want){ return 0
 
 ---
 
+## [2026-12-10 18:44:03] Read remaining HerdData navigation lines in AllEvents-v65.ps1
+- **Script:** edge_agent\read_v65_nav2.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_184403_read_v65_nav2.log
+
+`	ext
+L1200:     $lb = ($parts[1] -replace '&', '').Trim()
+L1201:     if($lb -eq $Want){ $exact += $id }
+L1202:     elseif($lb.StartsWith($two)){ $prefix += $id }
+L1203:   }
+L1204:   if($exact.Count -eq 1){ Log 'herdnav: menu label matched the herd title exactly'; return $exact[0] }
+L1205:   if($exact.Count -eq 0 -and $prefix.Count -eq 1){ Log 'herdnav: menu label matched the first two words of the herd title (un
+L1206:   Log ('herdnav: no unique menu command for the herd screen (exact=' + $exact.Count + ' prefix=' + $prefix.Count + ')')
+L1207:   return 0
+L1208: }
+L1209: # <<< herdnav-pure
+L1210: function Get-NoaHerdGridAreas($procObj, [string]$Want){
+L1211:   # v65, read-only. The herd child's biggest report grid and the biggest grid of the whole frame. The
+L1212:   # shared grid gate focuses the biggest pbdw of the frame, so if another child owns a bigger grid the
+L1213:   # export would be taken from the wrong window - that case is refused instead of exported.
+L1214:   $r = [pscustomobject]@{ Herd = [long]0; Global = [long]0; HerdHwnd = [IntPtr]::Zero }
+L1215:   $main = [IntPtr]$procObj.MainWindowHandle
+L1216:   foreach($h in @([BkNoaWin]::Children($main))){
+L1217:     $cls = ''
+L1218:     try { $cls = [BkNoaWin]::Cls($h) } catch {}
+L1219:     if(-not $cls.StartsWith('FNWND')){ continue }
+L1220:     $tx = ''
+L1221:     try { $tx = [NOACore]::Text($h) } catch {}
+L1222:     $isHerd = ((Get-NoaExactReportTitle ('x|' + $tx)) -eq $Want)
+L1223:     foreach($g in @([BkNoaWin]::Children
+`
+
+---
+
