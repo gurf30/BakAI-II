@@ -33,3 +33,19 @@ You can install this with:
 
 ---
 
+## [2026-12-10 09:21:13] בדיקת נקודות קצה סיכום עדר וכרטיס פרה
+- **סקריפט:** `backend\test_api.py`
+- **סטטוס:** ❌ נכשל
+- **קובץ לוג:** `run_20261210_092113_test_api.log`
+
+```text
+C:\Users\SagiGurfinkel\AppData\Local\Programs\Python\Python312\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+Traceback (most recent call last):
+  File "C:\Users\SagiGurfinkel\BakAI-II\backend\test_api.py", line 3, in <module>
+    from backend.main import app
+ModuleNotFoundError: No module named 'backend'
+```
+
+---
+
