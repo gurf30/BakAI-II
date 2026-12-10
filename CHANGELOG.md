@@ -1463,3 +1463,40 @@ L17: if($__bakaiCore){ . $__bakaiCore; Write-Host ('shared core loaded: ' + $scr
 
 ---
 
+## [2026-12-10 18:13:05] Read tail and save logic of live HerdData_TEST script
+- **Script:** edge_agent\read_hd_tail.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_181305_read_hd_tail.log
+
+`	ext
+=== Live HerdData_TEST (Lines 200-318) ===
+L200: using System.Runtime.InteropServices;
+L201: public class BkFg {
+L202:   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+L203:   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+L204:   public static uint Pid(){ uint p; GetWindowThreadProcessId(GetForegroundWindow(), out p); return p; }
+L205: }
+L206: '@
+L207: }
+L208: # bring NOA to the front, verify the foreground really is NOA, and stop before keying anything else.
+L209: # NOA window handle, so no other application can ever receive them, whatever has the focus.
+L210: $bkClosed = 0
+L211: Close-NoaWindows $p | Out-Null
+L212: Start-Sleep -Milliseconds 400
+L213: Mark-Self   # our own posted keys are not human input
+L214: Log "closed inner windows ($bkClosed posted to NOA)"
+L215: 
+L216: # HerdData: after closing all inner windows the herd-data report is the base screen; Ctrl+R refreshes it (owner 17/10/2026)
+L217: Set-Step 3 ((& $H @(0x05DE,0x05E8,0x05E2,0x05E0,0x05DF,0x0020,0x05D3,0x05D5,0x05D7))) 40
+L218: Check-Human
+L219: [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+L220: Start-Sleep -Milliseconds 400
+L221: Save-Diag 'before_refresh'
+L222: Mark-Self
+L223: # no report screen at all: restart NOA so it opens on its own report screen, then refresh it
+L224: if([BkNoaWin]::GridCount($p.MainWindowHandle) -eq 0){
+L225:   Set-Step 3 ((& $H @(0x05DE,0x05E4,0x05E2,0x05D9,0x05DC,0x0020,0x05D0,0x05EA
+`
+
+---
+
