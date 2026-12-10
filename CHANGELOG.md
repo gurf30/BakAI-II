@@ -1762,3 +1762,33 @@ L91: Write-Host 'BAKAI FARM GUARD: Bakai_FarmGuard.ps1 not found next to this ro
 
 ---
 
+## [2026-12-10 18:39:30] Inspect explicit HerdData navigation in NOA_Calib_HerdNav and AllEvents-v65
+- **Script:** edge_agent\inspect_herd_nav.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_183930_inspect_herd_nav.log
+
+`	ext
+=== 1. tools/NOA_Calib_HerdNav.ps1 (HerdData Navigation) ===
+L1: ﻿# NOA_Calib_HerdNav.ps1 - single, focused CALIBRATION probe for the herd-data screen navigation.
+L2: # Farm: Avidan 155100 / AVIDAN-AFI. Written 09/12/2026 for task prepare_avidan_navigation
+L3: # (goal herd-export-parity-1209).
+L4: #
+L5: # WHAT THIS IS: a probe, not an export robot. It never exports, never saves, never types and never
+L6: # presses a key. It reads window handles, window titles and the NOA menu, and - only with -Invoke -
+L7: # POSTS one WM_COMMAND message (a message, not a keystroke: it cannot reach any other application).
+L8: #
+L9: # WHY: the herd-data screen is not one of the NOA reports (the 135-report index of 22/11/2026 has no
+L10: # such report), so the reports-list route cannot open it. The one fact that is missing before the
+L11: # navigation stage in NOA_Export_AllEvents_v23.v65.ps1 can be trusted is the menu command that opens
+L12: # the screen on this farm. This probe measures exactly that one fact.
+L13: #
+L14: # ACCEPTANCE (one line, printed and written to the report):
+L15: #   HERDNAV_RESULT=ALREADY_OPEN          the herd screen is already on display (exact title match)
+L16: #   HERDNAV_RESULT=MENU_ID id=<n>        posting that menu command opened it within 10 s
+L17: #   HERDNAV_RESULT=MENU_WINDOW_CONTROL id=<n> class=<c>   a control in the main-menu window opened it
+L18: #   HERDNAV_RESULT=NOT_FOUND             none of the above - the full inventory below is the next input
+L19: # 
+`
+
+---
+
