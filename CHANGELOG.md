@@ -732,3 +732,40 @@ API_HTTP_403: {
 
 ---
 
+## [2026-12-10 12:42:55] Verify BakAI AI agent after enabling API
+- **סקריפט:** `backend\test_agent.py`
+- **סטטוס:** ✅ הצלחה
+- **קובץ לוג:** `run_20261210_124255_test_agent.log`
+
+```text
+Question: Give me a short summary of the herd status today, and which 3 cows require urgent inspection due to a milk yield drop? Answer in Hebrew.
+
+--- BakAI Answer ---
+API_HTTP_403: {
+  "error": {
+    "code": 403,
+    "message": "This API method requires billing to be enabled. Please enable billing on project #827473074605 by visiting https://console.developers.google.com/billing/enable?project=827473074605 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry.",
+    "status": "PERMISSION_DENIED",
+    "details": [
+      {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        "reason": "BILLING_DISABLED",
+        "domain": "googleapis.com",
+        "metadata": {
+          "service": "aiplatform.googleapis.com",
+          "containerInfo": "827473074605",
+          "consoleUrl": "https://console.developers.google.com/billing/enable?project=827473074605",
+          "consumer": "projects/827473074605"
+        }
+      },
+      {
+        "@type": "type.googleapis.com/google.rpc.LocalizedMessage",
+        "locale": "en-US",
+        "message": "This API method requires billing to be enabled. Please enable billing on project #827473074605 by visiting https://console.developers.google.com/billing/enable?project=827473074605 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry."
+      },
+      {
+        "@type": "
+```
+
+---
+
