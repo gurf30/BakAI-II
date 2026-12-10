@@ -40,7 +40,7 @@ for fp in vs_files:
     cur.execute("SELECT 1 FROM ingestions_log WHERE file_hash=%s AND status='VERIFIED_V2'", (fh,))
     if cur.fetchone():
         continue
-    cur.execute("INSERT INTO ingestions_log (file_name,file_hash,file_type,status) VALUES (%s,%s,'VS_HERD_V2','PROCESSING') RETURNING ingestion_id", (fn, fh))
+    cur.execute("INSERT INTO ingestions_log (file_name,file_hash,file_type,status) VALUES (%s,%s,'VS_HERD_V2','PROCESSING') ON CONFLICT (file_hash) DO UPDATE SET status='PROCESSING', file_type='VS_HERD_V2' RETURNING ingestion_id", (fn, fh))
     ing_id = cur.fetchone()[0]
     rows = {}
     with open(fp, "r", encoding="cp1255", errors="replace") as f:

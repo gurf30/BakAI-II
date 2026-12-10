@@ -324,3 +324,22 @@ DETAIL:  Key (file_hash)=(d7c1d77d67ac1fdbc4d523e760d158027387f8332bf4d49567be13
 
 ---
 
+## [2026-12-10 09:41:46] Fix upsert on ingestions_log and run full V2 ingest
+- **סקריפט:** `ingestion\ingest_noa.py`
+- **סטטוס:** ✅ הצלחה
+- **קובץ לוג:** `run_20261210_094146_ingest_noa.log`
+
+```text
+[VERIFIED VS_V2] vs0320013_30062025.csv: 4 rows
+[VERIFIED VS_V2] vs0320013_15092025.csv: 207 rows
+[VERIFIED VS_V2] vs0320013_26122025.csv: 94 rows
+[VERIFIED VS_V2] vs0320013_13062026.csv: 276 rows
+[VERIFIED VS_V2] vs0320013_25072026.csv: 46 rows
+[VERIFIED VS_V2] vs0320013_28102026.csv: 312 rows
+[VERIFIED VS_V2] vs0320013_22112026.csv: 321 rows
+[VERIFIED YEZIA] Processed 41 files -> 509 herd events ingested
+Events Summary: [('MILKING', 6082), ('PREG_CHECK', 356), ('EXIT', 131), ('CALVING', 21), ('INSEMINATION', 1)]
+```
+
+---
+
