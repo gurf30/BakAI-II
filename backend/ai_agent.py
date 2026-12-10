@@ -78,14 +78,19 @@ def get_group_breakdown(farm_id: str = "0320013") -> list:
     conn = psycopg2.connect(DB_URL, cursor_factory=RealDictCursor)
     cur = conn.cursor()
     cur.execute("""
-        SELECT COALESCE(current_group, 'UNASSIGNED') AS group_name,
-               COUNT(*) AS total_cows,
-               COUNT(*) FILTER (WHERE last_milk_date IS NOT NULL) AS milking_cows,
-               ROUND(AVG(last_daily_yield), 2) AS avg_yield
-        FROM cattle_master_state
-        WHERE herd_status = 'ACTIVE'
-        GROUP BY current_group
-        ORDER BY total_cows DESC
+        SELECT
+            CASE
+                WHEN cms.last_milk_date >= (SELECT MAX(last_milk_date) - INTERVAL '7 days' FROM cattle_master_state) THEN 'Active Milking Cows'
+                WHEN a.birth_date > CURRENT_DATE - INTERVAL '22 months' THEN 'Heifers / Young Stock'
+                ELSE 'Dry Cows / No Recent Milking'
+            END AS category,
+            COUNT(*) AS count,
+            ROUND(AVG(cms.last_daily_yield) FILTER (WHERE cms.last_milk_date >= (SELECT MAX(last_milk_date) - INTERVAL '7 days' FROM cattle_master_state)), 2) AS avg_yield
+        FROM cattle_master_state cms
+        JOIN animals a ON cms.animal_uuid = a.animal_uuid
+        WHERE cms.herd_status = 'ACTIVE'
+        GROUP BY 1
+        ORDER BY count DESC
     """)
     rows = [dict(r) for r in cur.fetchall()]
     conn.close()
@@ -205,5 +210,6 @@ def ask_bakai(question: str, farm_id: str = "0320013") -> str:
         contents.append({"role": "user", "parts": fn_responses})
 
     return "ERROR: Max tool iterations reached"
+
 
 

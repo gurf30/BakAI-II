@@ -4,25 +4,29 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>BakAI - Smart Herd Assistant</title>
+<script src="https://jsdelivr.net"></script>
 <style>
-  body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; display: flex; justify-content: center; }
-  .chat-box { width: 100%; max-width: 700px; background: #fff; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); display: flex; flex-direction: column; height: 85vh; }
-  .header { background: #1e5631; color: white; padding: 16px 20px; border-radius: 12px 12px 0 0; font-size: 20px; font-weight: bold; }
-  .messages { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-  .msg { padding: 12px 16px; border-radius: 10px; max-width: 82%; line-height: 1.5; white-space: pre-wrap; }
-  .user { background: #e3f2fd; align-self: flex-start; color: #0d47a1; }
+  body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; display: flex; justify-content: center; direction: rtl; }
+  .chat-box { width: 100%; max-width: 780px; background: #fff; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); display: flex; flex-direction: column; height: 88vh; }
+  .header { background: #1e5631; color: white; padding: 16px 20px; border-radius: 12px 12px 0 0; font-size: 20px; font-weight: bold; text-align: right; }
+  .messages { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+  .msg { padding: 14px 18px; border-radius: 10px; max-width: 85%; line-height: 1.6; direction: rtl; text-align: right; }
+  .user { background: #e3f2fd; align-self: flex-start; color: #0d47a1; font-weight: bold; }
   .bot { background: #f1f8e9; align-self: flex-end; color: #1b5e20; border: 1px solid #c5e1a5; }
+  .bot table { border-collapse: collapse; width: 100%; margin: 10px 0; background: #fff; direction: rtl; }
+  .bot th, .bot td { border: 1px solid #a5d6a7; padding: 8px 12px; text-align: right; }
+  .bot th { background: #e8f5e9; font-weight: bold; }
   .input-area { display: flex; padding: 15px; border-top: 1px solid #ddd; gap: 10px; }
-  input { flex: 1; padding: 12px; border: 1px solid #ccc; border-radius: 8px; font-size: 16px; }
+  input { flex: 1; padding: 12px; border: 1px solid #ccc; border-radius: 8px; font-size: 16px; direction: rtl; text-align: right; }
   button { background: #1e5631; color: white; border: none; padding: 12px 24px; border-radius: 8px; font-size: 16px; cursor: pointer; }
   button:disabled { background: #999; }
 </style>
 </head>
 <body>
 <div class="chat-box">
-  <div class="header">BakAI - Herd AI Assistant (Farm 0320013)</div>
+  <div class="header">BakAI - עוזר ניהול עדר חכם (רפת 0320013)</div>
   <div class="messages" id="messages">
-    <div class="msg bot">שלום! אני בקאי. אפשר לשאול אותי כל שאלה על מצב העדר, תנובות חלב או פרה מסוימת.</div>
+    <div class="msg bot">שלום! אני בקאי. אפשר לשאול אותי כל שאלה על מצב העדר, קבוצות, תנובות חלב או פרה מסוימת.</div>
   </div>
   <div class="input-area">
     <input type="text" id="q" placeholder="כתוב שאלה בעברית..." onkeypress="if(event.key==='Enter') send()">
@@ -35,10 +39,10 @@ async function send() {
   const btn = document.getElementById('btn');
   const text = input.value.trim();
   if (!text) return;
-  addMsg(text, 'user');
+  addMsg(text, 'user', false);
   input.value = '';
   btn.disabled = true;
-  const loading = addMsg('בודק נתונים ברפת...', 'bot');
+  const loading = addMsg('בודק נתונים ברפת...', 'bot', false);
   try {
     const res = await fetch('/api/farms/0320013/ask', {
       method: 'POST',
@@ -46,17 +50,17 @@ async function send() {
       body: JSON.stringify({question: text})
     });
     const data = await res.json();
-    loading.textContent = data.answer || 'לא התקבלה תשובה.';
+    loading.innerHTML = marked.parse(data.answer || 'לא התקבלה תשובה.');
   } catch (e) {
     loading.textContent = 'שגיאת תקשורת מול השרת.';
   }
   btn.disabled = false;
   input.focus();
 }
-function addMsg(text, cls) {
+function addMsg(text, cls, isHtml) {
   const div = document.createElement('div');
   div.className = 'msg ' + cls;
-  div.textContent = text;
+  if (isHtml) div.innerHTML = text; else div.textContent = text;
   const box = document.getElementById('messages');
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
