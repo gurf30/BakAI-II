@@ -1,14 +1,11 @@
-﻿import os, json, psycopg2
+﻿import os, json, httpx, psycopg2
 from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
-from google import genai
-from google.genai import types
 
 load_dotenv(".env.local")
 DB_URL = os.getenv("DATABASE_URL")
 
 def get_herd_summary(farm_id: str = "0320013") -> dict:
-    """Returns overall herd counts, latest milking date, and average daily yield."""
     conn = psycopg2.connect(DB_URL, cursor_factory=RealDictCursor)
     cur = conn.cursor()
     cur.execute("""
@@ -25,7 +22,6 @@ def get_herd_summary(farm_id: str = "0320013") -> dict:
     return json.loads(json.dumps(res, default=str))
 
 def get_cow_details(farm_tag: str, farm_id: str = "0320013") -> dict:
-    """Returns full profile, group, latest milk yield, and last 10 events for a specific cow tag."""
     conn = psycopg2.connect(DB_URL, cursor_factory=RealDictCursor)
     cur = conn.cursor()
     cur.execute("""
@@ -53,7 +49,6 @@ def get_cow_details(farm_tag: str, farm_id: str = "0320013") -> dict:
     return json.loads(json.dumps({"cow": dict(cow), "recent_events": events}, default=str))
 
 def get_milk_drop_alerts(drop_percent: float = 20.0, farm_id: str = "0320013") -> list:
-    """Finds active milking cows whose latest yield dropped by at least drop_percent compared to their previous milking."""
     conn = psycopg2.connect(DB_URL, cursor_factory=RealDictCursor)
     cur = conn.cursor()
     cur.execute("""
@@ -79,7 +74,6 @@ def get_milk_drop_alerts(drop_percent: float = 20.0, farm_id: str = "0320013") -
     return json.loads(json.dumps(rows, default=str))
 
 def get_group_breakdown(farm_id: str = "0320013") -> list:
-    """Returns active cow counts and average daily yield grouped by pen/group."""
     conn = psycopg2.connect(DB_URL, cursor_factory=RealDictCursor)
     cur = conn.cursor()
     cur.execute("""
@@ -96,28 +90,91 @@ def get_group_breakdown(farm_id: str = "0320013") -> list:
     conn.close()
     return json.loads(json.dumps(rows, default=str))
 
-SYSTEM_INSTRUCTION = """
-You are BakAI, an expert Israeli dairy herd management AI assistant for farm 0320013.
-Rules:
-1. Answer strictly in clear, professional Hebrew suitable for a dairy farmer.
-2. ALWAYS rely exclusively on data returned by the provided tools. Never invent or estimate numbers.
-3. If a cow or data point is not found, state so clearly.
-4. Highlight actionable insights (such as sudden milk drops or group anomalies) concisely.
-"""
+TOOLS_MAP = {
+    "get_herd_summary": get_herd_summary,
+    "get_cow_details": get_cow_details,
+    "get_milk_drop_alerts": get_milk_drop_alerts,
+    "get_group_breakdown": get_group_breakdown,
+}
+
+TOOL_DECLARATIONS = [{
+    "functionDeclarations": [
+        {
+            "name": "get_herd_summary",
+            "description": "Returns overall herd counts, latest milking date, and average daily yield.",
+            "parameters": {"type": "OBJECT", "properties": {"farm_id": {"type": "STRING"}}}
+        },
+        {
+            "name": "get_cow_details",
+            "description": "Returns full profile, group, latest milk yield, and last 10 events for a specific cow tag.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {"farm_tag": {"type": "STRING"}, "farm_id": {"type": "STRING"}},
+                "required": ["farm_tag"]
+            }
+        },
+        {
+            "name": "get_milk_drop_alerts",
+            "description": "Finds active milking cows whose latest yield dropped by at least drop_percent.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {"drop_percent": {"type": "NUMBER"}, "farm_id": {"type": "STRING"}}
+            }
+        },
+        {
+            "name": "get_group_breakdown",
+            "description": "Returns active cow counts and average daily yield grouped by pen/group.",
+            "parameters": {"type": "OBJECT", "properties": {"farm_id": {"type": "STRING"}}}
+        }
+    ]
+}]
+
+SYSTEM_INSTRUCTION = (
+    "You are BakAI, an expert Israeli dairy herd management AI assistant for farm 0320013. "
+    "Answer strictly in clear, professional Hebrew suitable for a dairy farmer. "
+    "Rely exclusively on data returned by the tools. Never invent or estimate numbers."
+)
 
 def ask_bakai(question: str, farm_id: str = "0320013") -> str:
-    api_key = os.getenv("GEMINI_API_KEY")
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         return "ERROR: GEMINI_API_KEY is missing in .env.local"
 
-    client = genai.Client(vertexai=True, api_key=api_key)
-    chat = client.chats.create(
-        model="gemini-2.5-flash",
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION,
-            tools=[get_herd_summary, get_cow_details, get_milk_drop_alerts, get_group_breakdown],
-            temperature=0.1,
-        ),
-    )
-    response = chat.send_message(question)
-    return response.text
+    base_url = "https://googleapis.com"
+    contents = [{"role": "user", "parts": [{"text": question}]}]
+
+    for _ in range(5):
+        payload = {
+            "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
+            "contents": contents,
+            "tools": TOOL_DECLARATIONS,
+            "generationConfig": {"temperature": 0.1}
+        }
+        r = httpx.post(f"{base_url}?key={api_key}", json=payload, timeout=30)
+        if r.status_code != 200:
+            return f"API_HTTP_{r.status_code}: {r.text}"
+
+        data = r.json()
+        cand = data["candidates"][0]["content"]
+        contents.append(cand)
+
+        parts = cand.get("parts", [])
+        fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
+        if not fn_calls:
+            return "".join(p.get("text", "") for p in parts)
+
+        fn_responses = []
+        for fc in fn_calls:
+            fn_name = fc["name"]
+            fn_args = fc.get("args", {})
+            fn_args["farm_id"] = farm_id
+            result = TOOLS_MAP[fn_name](**fn_args)
+            fn_responses.append({
+                "functionResponse": {
+                    "name": fn_name,
+                    "response": {"result": result}
+                }
+            })
+        contents.append({"role": "user", "parts": fn_responses})
+
+    return "ERROR: Max tool iterations reached"
