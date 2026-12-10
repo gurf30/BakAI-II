@@ -1222,3 +1222,36 @@ shared/Bakai_FarmGuard.ps1	בדיקת זהות מקומית	3419	5199dff396ec996
 
 ---
 
+## [2026-12-10 17:47:52] Inspect Bakai_FarmGuard and live C:\AIShare directory
+- **Script:** edge_agent\check_aishare.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_174752_check_aishare.log
+
+`	ext
+=== 1. shared/Bakai_FarmGuard.ps1 ===
+# Bakai_FarmGuard.ps1 - v1.0 (2026-11-17)
+# Shared farm identity guard for every Bakai robot that drives NOA or reads Afimilk.
+#
+# Why: on 17/11/2026 a job queued for farm 155100 (Avidan) was executed on the farm 320013
+# machine, because the queue did not check the farm and the robot did not check its machine.
+# The queue is fixed in the backend; this file is the second, local line of defence: a robot
+# refuses to touch NOA/Afimilk unless the machine it runs on is the farm the job asked for.
+#
+# Usage at the top of a robot script:
+#   . 'C:\AIShare\AutoCopy\Bakai_FarmGuard.ps1'
+#   Assert-BakaiFarm -TargetFarm $FarmId          # $FarmId from the job, may be empty
+#
+# A manual local run (no -TargetFarm, no BAKAI_JOB_ID) is allowed: the operator sitting in
+# front of this machine is working on this machine's farm by definition.
+#
+# Exit code 8 = wrong farm / unidentified machine. Nothing was touched in NOA.
+
+$script:BakaiFarmFileCandidates = @('C:\AIShare\BakaiFarm.json', 'C:\AIShare\AutoCopy\BakaiFarm.json')
+if($env:OneDrive){ $script:BakaiFarmFileCandidates += (Join-Path (Join-Path $env:OneDrive 'AIShare') 'BakaiFarm.json') }
+if($env:USERPROFILE){ $script:BakaiFarmFileCandidates += (Join-Path $env:USERPROFILE 'OneDrive\AIShare\BakaiFarm.json') }
+$script:BakaiFarmFile = $script:BakaiFarmFileCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if(-not $script:BakaiFarmFile){ $script:BakaiFarmFile = $script:Bakai
+`
+
+---
+
