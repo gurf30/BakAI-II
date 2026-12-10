@@ -1115,3 +1115,15 @@ Updated Groups: [('ACTIVE', 'Active Milking', 162), ('ACTIVE', 'Heifers', 107), 
 
 ---
 
+## [2026-12-10 17:44:09] Extract NOA source package and audit hooks
+- **Script:** edge_agent\inspect_source.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_174409_inspect_source.log
+
+`	ext
+=== 1. MANIFEST.tsv ===
+=== 2. Base44 / Network / Queue Hooks in Source Package ===
+`
+
+---
+
