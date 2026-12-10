@@ -1675,3 +1675,39 @@ L771:   # Rule now: only an untouched, never-saved workbook named exactly hovere
 
 ---
 
+## [2026-12-10 18:26:28] Read HerdData-HD4.ps1 structure and Core Start-NoaExport
+- **Script:** edge_agent\inspect_hd4.py
+- **Status:** SUCCESS
+- **Log:** run_20261210_182628_inspect_hd4.log
+
+`	ext
+=== 1. NOA_RobotCore.ps1 (Lines 747-798) ===
+L747:   # Fail closed HERE - before any NOA window, key or click - and say so in the log.
+L748:   if(-not (Show-Banner $subject $rangeText $stages)){
+L749:     Log 'ERROR: the banner could not be shown - refusing to touch NOA (exit 20)'
+L750:     try { Save-Diag 'banner_unavailable' } catch {}
+L751:     try { Hide-Banner } catch {}
+L752:     exit 20
+L753:   }
+L754:   Set-Stage 1 $stages.Count 'בדיקת זהות ובידוד חלונות'
+L755:   $p = Enter-NoaReady
+L756:   if(-not (Assert-NoaForeground 'initialization')){ Hide-Banner; exit 13 }
+L757:   return $p
+L758: }
+L759: function Start-NoaExport($subject, $rangeText, $stages){
+L760:   $p = Start-NoaSession $subject $rangeText $stages
+L761:   Clear-StaleExcel
+L762:   # 23/11/2026: a leftover Excel שמירה בשם dialog eats the export keystrokes (measured at Avidan).
+L763:   # At this point nothing has been saved in this run, so closing it is allowed.
+L764:   try { if(Get-Command Close-StaleSaveDialog -ErrorAction SilentlyContinue){ [void](Close-StaleSaveDialog 'שמירה בשם' 2) } } catch
+L765:   if(-not (Assert-NoaForeground 'initialization')){ Hide-Banner; exit 13 }
+L766:   return $p
+L767: }
+L768: # close export workbooks a previous run left open - they steal the foreground (18/11 incident)
+L769: function Clear-StaleExcel(){
+L770:   # 22/11/2026: a robot closed an Excel window that was NOT left by a robot (owner report).
+L771:   # Rule now: only an untouched, never-saved workbook named exactly hoveretN
+`
+
+---
+
