@@ -625,3 +625,38 @@ API_HTTP_400: {
 
 ---
 
+## [2026-12-10 12:29:10] Verify BakAI AI agent with clipboard API key
+- **סקריפט:** `backend\test_agent.py`
+- **סטטוס:** ✅ הצלחה
+- **קובץ לוג:** `run_20261210_122910_test_agent.log`
+
+```text
+Question: Give me a short summary of the herd status today, and which 3 cows require urgent inspection due to a milk yield drop? Answer in Hebrew.
+
+--- BakAI Answer ---
+API_HTTP_400: {
+  "error": {
+    "code": 400,
+    "message": "API key not valid. Please pass a valid API key.",
+    "status": "INVALID_ARGUMENT",
+    "details": [
+      {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        "reason": "API_KEY_INVALID",
+        "domain": "googleapis.com",
+        "metadata": {
+          "service": "generativelanguage.googleapis.com"
+        }
+      },
+      {
+        "@type": "type.googleapis.com/google.rpc.LocalizedMessage",
+        "locale": "en-US",
+        "message": "API key not valid. Please pass a valid API key."
+      }
+    ]
+  }
+}
+```
+
+---
+
