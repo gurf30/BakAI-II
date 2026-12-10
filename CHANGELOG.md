@@ -343,3 +343,81 @@ Events Summary: [('MILKING', 6082), ('PREG_CHECK', 356), ('EXIT', 131), ('CALVIN
 
 ---
 
+## [2026-12-10 09:42:48] Verify enriched cow card and herd summary after V2 ingest
+- **סקריפט:** `backend\test_api.py`
+- **סטטוס:** ✅ הצלחה
+- **קובץ לוג:** `run_20261210_094248_test_api.log`
+
+```text
+--- 1. Herd Summary Test ---
+Status: 200
+{
+  "farm_id": "0320013",
+  "summary": {
+    "active_cows": 305,
+    "exited_cows": 200,
+    "milking_cows": 183,
+    "latest_milk_date": "2026-12-07",
+    "avg_daily_yield": 25.16
+  }
+}
+
+--- 2. Cow Card Test ---
+Status (Tag 157): 200
+{
+  "farm_id": "0320013",
+  "cow": {
+    "animal_uuid": "1873016f-dbd2-4621-8e00-c742fe4fd134",
+    "gov_id": "376000006271577",
+    "farm_tag": "157",
+    "birth_date": "2020-07-14",
+    "sex": "F",
+    "breed": "\u05d7\u05dc\u05d1",
+    "herd_status": "ACTIVE",
+    "current_group": "320",
+    "last_milk_date": "2026-12-07",
+    "last_daily_yield": 40.63,
+    "last_milk_source": "ICBA_DAT",
+    "data_freshness": null,
+    "updated_at": "2026-12-10T07:41:50.705367+00:00"
+  },
+  "recent_events": [
+    {
+      "event_category": "MILKING",
+      "date": "2026-12-07",
+      "source_system": "ICBA_DAT",
+      "numeric_value": 40.63,
+      "payload": {
+        "file": "icba0320013_10.dat",
+        "milkings": [
+          22.0,
+          8.2,
+          10.43
+        ]
+      }
+    },
+    {
+      "event_category": "MILKING",
+      "date": "2026-12-06",
+      "source_system": "ICBA_DAT",
+      "numeric_value": 40.92,
+      "payload": {
+        "file": "icba0320013_9.dat",
+        "milkings": [
+          22.4,
+          8.3,
+          10.22
+        ]
+      }
+    },
+    {
+      "event_category": "MILKING",
+      "date": "2026-12-05",
+      "source_system": "ICBA_DAT",
+      "numeric_value": 44.08,
+      "payload": {
+
+```
+
+---
+
