@@ -13,10 +13,12 @@
   - Maps all 10 NOA export prefixes (`noa_herd_`, `noa_allevents_`, `noa_diagtreat_`, `noa_insem_`, `noa_calvings_`, `noa_abortions_`, `noa_dryoff_`, `noa_exits_`, `noa_milkreviews_`, `noa_vetvisits_`) plus `ICBA.DAT` and uploads to `POST /api/farms/0320013/ingest` with SHA-256 verification.
   - `edge_agent/setup_scheduled_tasks.ps1` - Registers interactive Windows Scheduled Tasks `BakAI2-DailyExports` (daily `06:00` -> `Run-DailyExports.ps1`) and `BakAI2-EdgeAgent` (every 5 minutes -> `bakai_edge_agent.py`).
 - **Ingestion (Farm 0320013):**
-  - `ingestion/ingest_noa_herd.py` - Deterministic, idempotent Polars + Pydantic parser for `noa_herd_*.xlsx` (verified: 228 active animals).
+  - `ingestion/ingest_noa_herd.py` - Deterministic, idempotent Polars + Pydantic parser for `noa_herd_*.xlsx` (verified: 228 active animals). Matches and merges 14-digit NOA `gov_id`s against 15-digit VS/ICBA `gov_id`s (`LEFT(gov_id, 14)`) and `NULL`-`gov_id` event stubs (`animal_identifiers` keeps 14-digit aliases), replacing legacy English groups with NOA Hebrew groups (`חולבות 1`, `חולבות 2`, `יבשות`, `יונקים`, `לול ישן`, `עגלות הרות`, `פיטום`), and stores `"מסומנת ליציאה"` in dedicated `cattle_master_state.marked_for_exit` (`needs_review` reserved strictly for data-quality anomalies).
   - `ingestion/ingest_noa_events.py` - Deterministic, idempotent Polars + Pydantic parser for all 9 daily NOA event/review/vet exports (verified live + `ALREADY_VERIFIED` on second pass).
   - `ingestion/ingest_noa_export.py` - Idempotent receipt logger for non-owned `.xlsx` exports.
-  - `ingestion/ingest_noa.py` - Legacy/V2 idempotent ingestion (VS demographics/groups, Yezia events/exits, ICBA milkings).
+  - `ingestion/ingest_noa.py` - Legacy/V2 idempotent ingestion (VS demographics/groups, Yezia events/exits, ICBA milkings), preferring `ACTIVE` animals on reused tags.
+  - `ingestion/sync_operational_groups.py` - Preserves NOA Hebrew operational groups without overwriting them with English fallbacks.
+  - `database/farm_schema.sql` - Includes `cattle_master_state.marked_for_exit BOOLEAN NOT NULL DEFAULT FALSE`.
 - **Backend Core API & UI:**
   - `backend/main.py` - Deduplicated routes; `POST /api/farms/{farm_id}/ingest` automatically dispatches `BackgroundTasks` ingestion (`ingest_noa_herd`, `ingest_noa_events`, `ingest_noa_export`) into Neon after `VERIFIED_RECEIVED` without blocking the HTTP response.
   - `frontend/index.html` - Light-theme RTL chat UI served at `GET /`.
@@ -28,6 +30,7 @@
 - All 10 workbooks passed the header + first-row validator and idempotent Neon PostgreSQL ingest.
 - End-to-end automated ingest verified on 2026-12-11: `POST /api/farms/0320013/ingest` returned `VERIFIED_RECEIVED` in ~0.12s and background ingestion automatically updated `noa_exits_20261210_224943.xlsx` in Neon (`PENDING` -> `VERIFIED`, 8 records).
 - Windows Task Scheduler tasks `BakAI2-DailyExports` and `BakAI2-EdgeAgent` registered and verified in `Ready` state; `BakAI2-EdgeAgent` uploaded all pending exports to `http://127.0.0.1:8000/api/farms/0320013/ingest`.
+- Identity merge & `marked_for_exit` migration verified in Neon: 227 duplicate 14/15-digit pairs merged (`animal_identifiers` NOA_HERD aliases: 227), 0 `Active Milking` duplicates remaining, 36 `marked_for_exit = TRUE`, `needs_review = 0`.
 
 ## Next Steps
 - Add automated `ICBA.DAT` ingestion to the background pipeline if live milkings should flow automatically on upload.

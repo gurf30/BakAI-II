@@ -87,8 +87,8 @@ for fp in vs_files:
     conn.commit()
     print(f"[VERIFIED VS_V2] {fn}: {len(rows)} rows")
 
-# Build tag -> animal_uuid map
-cur.execute("SELECT farm_tag, animal_uuid FROM animals")
+# Build tag -> animal_uuid map (prefer ACTIVE, most recently updated animal on reused tags)
+cur.execute("SELECT farm_tag, animal_uuid FROM animals ORDER BY (herd_status = 'ACTIVE') ASC, updated_at ASC")
 tag_map = {r[0]: r[1] for r in cur.fetchall()}
 
 # 2. Ingest Yezia Events & Exits (Farm 0320013 ONLY)

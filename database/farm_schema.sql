@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS cattle_master_state (
     last_daily_yield DECIMAL(6,2),
     last_milk_source VARCHAR(30),
     data_freshness JSONB,
+    marked_for_exit BOOLEAN NOT NULL DEFAULT FALSE,
     needs_review BOOLEAN DEFAULT FALSE,
     review_reason TEXT,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()

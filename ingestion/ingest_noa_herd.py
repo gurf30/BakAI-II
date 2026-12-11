@@ -229,6 +229,232 @@ def _connect():
     return psycopg2.connect(url, connect_timeout=20)
 
 
+def _gov_base(gov_id: str | None) -> str | None:
+    if not gov_id:
+        return None
+    text = gov_id.strip()
+    if len(text) == 15 and text.isdigit():
+        return text[:14]
+    return text
+
+
+def ensure_schema(cur) -> None:
+    cur.execute(
+        """
+        ALTER TABLE cattle_master_state
+        ADD COLUMN IF NOT EXISTS marked_for_exit BOOLEAN NOT NULL DEFAULT FALSE
+        """
+    )
+    cur.execute(
+        """
+        UPDATE cattle_master_state
+        SET marked_for_exit = TRUE,
+            needs_review = FALSE,
+            review_reason = NULL,
+            updated_at = NOW()
+        WHERE review_reason = 'marked_for_exit'
+        """
+    )
+
+
+def _merge_animal_pair(cur, canon_uuid, dup_uuid) -> None:
+    """Merge duplicate animal row `dup_uuid` into canonical `canon_uuid`."""
+    cur.execute(
+        """
+        UPDATE animals AS canon
+        SET rfid_chip = COALESCE(canon.rfid_chip, dup.rfid_chip),
+            dam_gov_id = COALESCE(canon.dam_gov_id, dup.dam_gov_id),
+            birth_date = COALESCE(canon.birth_date, dup.birth_date),
+            sex = COALESCE(canon.sex, dup.sex),
+            breed = COALESCE(canon.breed, dup.breed),
+            updated_at = NOW()
+        FROM animals AS dup
+        WHERE canon.animal_uuid = %s AND dup.animal_uuid = %s
+        """,
+        (canon_uuid, dup_uuid),
+    )
+    cur.execute(
+        """
+        UPDATE cattle_master_state AS canon
+        SET last_milk_date = CASE
+                WHEN dup.last_milk_date IS NOT NULL
+                 AND (canon.last_milk_date IS NULL OR dup.last_milk_date > canon.last_milk_date)
+                THEN dup.last_milk_date
+                ELSE canon.last_milk_date
+            END,
+            last_daily_yield = CASE
+                WHEN dup.last_milk_date IS NOT NULL
+                 AND (canon.last_milk_date IS NULL OR dup.last_milk_date > canon.last_milk_date)
+                THEN dup.last_daily_yield
+                ELSE canon.last_daily_yield
+            END,
+            last_milk_source = CASE
+                WHEN dup.last_milk_date IS NOT NULL
+                 AND (canon.last_milk_date IS NULL OR dup.last_milk_date > canon.last_milk_date)
+                THEN dup.last_milk_source
+                ELSE canon.last_milk_source
+            END,
+            marked_for_exit = canon.marked_for_exit OR dup.marked_for_exit
+        FROM cattle_master_state AS dup
+        WHERE canon.animal_uuid = %s AND dup.animal_uuid = %s
+        """,
+        (canon_uuid, dup_uuid),
+    )
+    cur.execute(
+        """
+        DELETE FROM events_ledger dup_e
+        USING events_ledger canon_e
+        WHERE dup_e.animal_uuid = %s
+          AND canon_e.animal_uuid = %s
+          AND dup_e.event_category = canon_e.event_category
+          AND dup_e.event_date = canon_e.event_date
+          AND dup_e.source_system = canon_e.source_system
+        """,
+        (dup_uuid, canon_uuid),
+    )
+    cur.execute(
+        "UPDATE events_ledger SET animal_uuid = %s WHERE animal_uuid = %s",
+        (canon_uuid, dup_uuid),
+    )
+    cur.execute(
+        """
+        DELETE FROM animal_identifiers dup_id
+        USING animal_identifiers canon_id
+        WHERE dup_id.animal_uuid = %s
+          AND canon_id.animal_uuid = %s
+          AND dup_id.source_system = canon_id.source_system
+          AND dup_id.external_id = canon_id.external_id
+          AND dup_id.valid_from = canon_id.valid_from
+        """,
+        (dup_uuid, canon_uuid),
+    )
+    cur.execute(
+        "UPDATE animal_identifiers SET animal_uuid = %s WHERE animal_uuid = %s",
+        (canon_uuid, dup_uuid),
+    )
+    cur.execute("DELETE FROM cattle_master_state WHERE animal_uuid = %s", (dup_uuid,))
+    cur.execute("DELETE FROM animals WHERE animal_uuid = %s", (dup_uuid,))
+
+
+def resolve_and_upsert_animals(cur, rows: list[NoaHerdRow], report_date: date) -> dict[str, str]:
+    """Match NOA herd rows to existing 14/15-digit gov_id or NULL-gov_id stub rows and merge duplicates."""
+    bases = sorted({_gov_base(row.gov_id) for row in rows if _gov_base(row.gov_id)})
+    tags = sorted({row.farm_tag for row in rows})
+    cur.execute(
+        """
+        SELECT animal_uuid, gov_id, farm_tag, birth_date, created_at
+        FROM animals
+        WHERE (gov_id IS NOT NULL AND LEFT(gov_id, 14) = ANY(%s))
+           OR (gov_id IS NULL AND farm_tag = ANY(%s))
+        """,
+        (bases, tags),
+    )
+    by_base: dict[str, list[dict]] = {}
+    null_by_tag: dict[str, list[dict]] = {}
+    for animal_uuid, gov_id, farm_tag, birth_date, created_at in cur.fetchall():
+        rec = {
+            "animal_uuid": animal_uuid,
+            "gov_id": gov_id,
+            "farm_tag": farm_tag,
+            "birth_date": birth_date,
+            "created_at": created_at,
+        }
+        if gov_id:
+            by_base.setdefault(_gov_base(gov_id), []).append(rec)
+        else:
+            null_by_tag.setdefault(farm_tag, []).append(rec)
+
+    uuids: dict[str, str] = {}
+    to_update: list[tuple] = []
+    to_insert: list[tuple] = []
+    alias_rows: list[tuple] = []
+
+    for row in rows:
+        base = _gov_base(row.gov_id)
+        seen_ids: set[str] = set()
+        candidates: list[dict] = []
+        for item in by_base.get(base, []) + null_by_tag.pop(row.farm_tag, []):
+            key = str(item["animal_uuid"])
+            if key not in seen_ids:
+                seen_ids.add(key)
+                candidates.append(item)
+
+        if not candidates:
+            to_insert.append((row.gov_id, row.farm_tag, row.sex, "ACTIVE", row.group_name))
+            continue
+
+        candidates.sort(
+            key=lambda c: (
+                0 if c["gov_id"] else 1,
+                0 if (c["gov_id"] and len(c["gov_id"]) == 15) else 1,
+                0 if c["birth_date"] else 1,
+                c["created_at"],
+            )
+        )
+        canon = candidates[0]
+        canon_uuid = canon["animal_uuid"]
+        for dup in candidates[1:]:
+            _merge_animal_pair(cur, canon_uuid, dup["animal_uuid"])
+
+        if canon["gov_id"] is None:
+            cur.execute("UPDATE animals SET gov_id = %s WHERE animal_uuid = %s", (row.gov_id, canon_uuid))
+            canon["gov_id"] = row.gov_id
+
+        if canon["gov_id"] != row.gov_id:
+            alias_rows.append((canon_uuid, SOURCE_SYSTEM, row.gov_id, report_date))
+
+        to_update.append((str(canon_uuid), row.farm_tag, row.sex, row.group_name))
+        uuids[row.gov_id] = canon_uuid
+
+    if to_update:
+        execute_values(
+            cur,
+            """
+            UPDATE animals AS a
+            SET farm_tag = v.farm_tag,
+                sex = COALESCE(v.sex, a.sex),
+                herd_status = 'ACTIVE',
+                current_group = COALESCE(v.current_group, a.current_group),
+                updated_at = NOW()
+            FROM (VALUES %s) AS v(animal_uuid, farm_tag, sex, current_group)
+            WHERE a.animal_uuid = v.animal_uuid::uuid
+            """,
+            to_update,
+        )
+
+    if to_insert:
+        inserted = execute_values(
+            cur,
+            """
+            INSERT INTO animals (gov_id, farm_tag, sex, herd_status, current_group)
+            VALUES %s
+            ON CONFLICT (gov_id) DO UPDATE SET
+                farm_tag = EXCLUDED.farm_tag,
+                sex = COALESCE(EXCLUDED.sex, animals.sex),
+                herd_status = 'ACTIVE',
+                current_group = COALESCE(EXCLUDED.current_group, animals.current_group),
+                updated_at = NOW()
+            RETURNING gov_id, animal_uuid
+            """,
+            to_insert,
+            fetch=True,
+        )
+        uuids.update(dict(inserted))
+
+    if alias_rows:
+        execute_values(
+            cur,
+            """
+            INSERT INTO animal_identifiers (animal_uuid, source_system, external_id, valid_from)
+            VALUES %s
+            ON CONFLICT (source_system, external_id, valid_from) DO NOTHING
+            """,
+            alias_rows,
+        )
+
+    return uuids
+
+
 def ingest_workbook(path: Path) -> dict:
     parsed = parse_noa_herd_xlsx(path)
     if not parsed.rows:
@@ -237,6 +463,7 @@ def ingest_workbook(path: Path) -> dict:
     conn = _connect()
     cur = conn.cursor()
     try:
+        ensure_schema(cur)
         cur.execute(
             """
             INSERT INTO ingestions_log
@@ -255,7 +482,7 @@ def ingest_workbook(path: Path) -> dict:
         )
         ingestion_id, status = cur.fetchone()
         if status == "VERIFIED":
-            conn.rollback()
+            conn.commit()
             return {
                 "file": path.name,
                 "status": "ALREADY_VERIFIED",
@@ -263,35 +490,7 @@ def ingest_workbook(path: Path) -> dict:
                 "rows": 0,
             }
 
-        animal_rows = [
-            (
-                row.gov_id,
-                row.farm_tag,
-                row.sex,
-                "ACTIVE",
-                row.group_name,
-            )
-            for row in parsed.rows
-        ]
-        execute_values(
-            cur,
-            """
-            INSERT INTO animals (gov_id, farm_tag, sex, herd_status, current_group)
-            VALUES %s
-            ON CONFLICT (gov_id) DO UPDATE SET
-                farm_tag = EXCLUDED.farm_tag,
-                sex = COALESCE(EXCLUDED.sex, animals.sex),
-                herd_status = 'ACTIVE',
-                current_group = COALESCE(EXCLUDED.current_group, animals.current_group),
-                updated_at = NOW()
-            """,
-            animal_rows,
-        )
-        cur.execute(
-            "SELECT gov_id, animal_uuid FROM animals WHERE gov_id = ANY(%s)",
-            ([row.gov_id for row in parsed.rows],),
-        )
-        uuids = {gov_id: animal_uuid for gov_id, animal_uuid in cur.fetchall()}
+        uuids = resolve_and_upsert_animals(cur, parsed.rows, parsed.report_date)
         missing = [row.gov_id for row in parsed.rows if row.gov_id not in uuids]
         if missing:
             raise RuntimeError(f"animals missing after upsert: {missing[:5]}")
@@ -307,7 +506,6 @@ def ingest_workbook(path: Path) -> dict:
         }
         event_at = datetime.combine(parsed.report_date, datetime.min.time(), timezone.utc)
         for row in parsed.rows:
-            reason = "marked_for_exit" if row.marked_for_exit else None
             state_rows.append(
                 (
                     uuids[row.gov_id],
@@ -319,7 +517,8 @@ def ingest_workbook(path: Path) -> dict:
                     SOURCE_SYSTEM if row.last_daily_milk is not None else None,
                     Json(freshness),
                     row.marked_for_exit,
-                    reason,
+                    False,
+                    None,
                 )
             )
             event_rows.append(
@@ -340,7 +539,7 @@ def ingest_workbook(path: Path) -> dict:
             INSERT INTO cattle_master_state (
                 animal_uuid, farm_tag, herd_status, current_group,
                 last_milk_date, last_daily_yield, last_milk_source,
-                data_freshness, needs_review, review_reason
+                data_freshness, marked_for_exit, needs_review, review_reason
             ) VALUES %s
             ON CONFLICT (animal_uuid) DO UPDATE SET
                 farm_tag = EXCLUDED.farm_tag,
@@ -350,8 +549,15 @@ def ingest_workbook(path: Path) -> dict:
                 last_daily_yield = COALESCE(EXCLUDED.last_daily_yield, cattle_master_state.last_daily_yield),
                 last_milk_source = COALESCE(EXCLUDED.last_milk_source, cattle_master_state.last_milk_source),
                 data_freshness = EXCLUDED.data_freshness,
-                needs_review = EXCLUDED.needs_review,
-                review_reason = EXCLUDED.review_reason,
+                marked_for_exit = EXCLUDED.marked_for_exit,
+                needs_review = CASE
+                    WHEN cattle_master_state.review_reason = 'marked_for_exit' THEN FALSE
+                    ELSE cattle_master_state.needs_review
+                END,
+                review_reason = CASE
+                    WHEN cattle_master_state.review_reason = 'marked_for_exit' THEN NULL
+                    ELSE cattle_master_state.review_reason
+                END,
                 updated_at = NOW()
             """,
             state_rows,

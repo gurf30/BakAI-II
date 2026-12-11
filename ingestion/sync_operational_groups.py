@@ -17,8 +17,15 @@ cur.execute("""
     updated_at = NOW()
     FROM animals a
     WHERE cms.animal_uuid = a.animal_uuid
+      AND (cms.current_group IS NULL OR cms.current_group IN ('Active Milking', 'Heifers', 'Dry / Non-Milking'))
 """)
-cur.execute("UPDATE animals a SET current_group = cms.current_group FROM cattle_master_state cms WHERE a.animal_uuid = cms.animal_uuid")
+cur.execute("""
+    UPDATE animals a
+    SET current_group = cms.current_group
+    FROM cattle_master_state cms
+    WHERE a.animal_uuid = cms.animal_uuid
+      AND (a.current_group IS NULL OR a.current_group IN ('Active Milking', 'Heifers', 'Dry / Non-Milking'))
+""")
 conn.commit()
 
 cur.execute("SELECT herd_status, current_group, COUNT(*) FROM cattle_master_state GROUP BY 1, 2 ORDER BY 1, 3 DESC")
