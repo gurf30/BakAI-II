@@ -130,3 +130,35 @@ CREATE INDEX IF NOT EXISTS idx_afimilk_metrics_date
 
 CREATE INDEX IF NOT EXISTS idx_afimilk_metrics_animal
     ON afimilk_daily_metrics (animal_uuid, report_date DESC);
+
+CREATE TABLE IF NOT EXISTS farm_reference_tables (
+    table_key VARCHAR(64) PRIMARY KEY,
+    catalog_name VARCHAR(80),
+    title TEXT,
+    hebrew_name TEXT,
+    command_id INT,
+    headers JSONB NOT NULL,
+    row_count INT NOT NULL DEFAULT 0,
+    report_date DATE,
+    source_file TEXT,
+    ingestion_id UUID REFERENCES ingestions_log(ingestion_id),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS farm_reference_rows (
+    ref_row_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    table_key VARCHAR(64) NOT NULL REFERENCES farm_reference_tables(table_key) ON DELETE CASCADE,
+    row_index INT NOT NULL,
+    item_code VARCHAR(64),
+    item_name TEXT,
+    is_active BOOLEAN,
+    row_data JSONB NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    UNIQUE (table_key, row_index)
+);
+
+CREATE INDEX IF NOT EXISTS idx_farm_ref_rows_table_code
+    ON farm_reference_rows (table_key, item_code);
+
+CREATE INDEX IF NOT EXISTS idx_farm_ref_rows_table_name
+    ON farm_reference_rows (table_key, item_name);

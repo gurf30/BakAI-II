@@ -64,6 +64,8 @@ def report_type_for(folder_rtype: str, filename: str) -> str:
     for prefix, report_type in prefixes:
         if lower.startswith(prefix) and lower.endswith(".xlsx"):
             return report_type
+    if lower.startswith("noa_ref_") and lower.endswith(".xlsx"):
+        return "noa_ref"
     if lower.endswith(".csv") and ("יעילות הזנה" in filename or folder_rtype == "AFIMILK_EXPORT"):
         return "afimilk_feed_efficiency"
     if (lower.startswith("icba") and lower.endswith(".dat")) or folder_rtype == "ICBA_MILK":

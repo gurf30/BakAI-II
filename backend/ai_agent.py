@@ -395,6 +395,65 @@ def get_reproduction_events(
         conn.close()
 
 
+def list_reference_tables(farm_id: str = "0320013") -> list:
+    """List loaded NOA system/reference tables (groups, medicines, vets, diagnoses, etc.)."""
+    conn = _get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT table_key, hebrew_name, row_count, report_date, headers
+                FROM farm_reference_tables
+                ORDER BY table_key ASC
+            """)
+            rows = [dict(r) for r in cur.fetchall()]
+        return json.loads(json.dumps(rows, default=str))
+    finally:
+        conn.close()
+
+
+def lookup_reference_table(
+    table_key: str,
+    search: str | None = None,
+    only_active: bool = False,
+    limit: int = 30,
+    farm_id: str = "0320013",
+) -> dict:
+    """Search rows in a loaded NOA system/reference table (e.g., medicines, groups, diagnoses, vets)."""
+    conn = _get_conn()
+    try:
+        with conn.cursor() as cur:
+            key = table_key.strip().lower()
+            cur.execute(
+                "SELECT table_key, hebrew_name, row_count, report_date FROM farm_reference_tables WHERE table_key = %s",
+                (key,),
+            )
+            meta = cur.fetchone()
+            if not meta:
+                return {"error": f"Reference table '{key}' is not loaded"}
+
+            where = ["table_key = %s"]
+            params: list = [key]
+            if only_active:
+                where.append("is_active = TRUE")
+            if search and search.strip():
+                term = f"%{search.strip()}%"
+                where.append("(COALESCE(item_code, '') ILIKE %s OR COALESCE(item_name, '') ILIKE %s OR row_data::text ILIKE %s)")
+                params.extend([term, term, term])
+
+            safe_limit = max(1, min(int(limit), 50))
+            cur.execute(f"""
+                SELECT item_code, item_name, is_active, row_data
+                FROM farm_reference_rows
+                WHERE {" AND ".join(where)}
+                ORDER BY row_index ASC
+                LIMIT %s
+            """, params + [safe_limit])
+            rows = [dict(r) for r in cur.fetchall()]
+        return json.loads(json.dumps({"table": dict(meta), "returned": len(rows), "rows": rows}, default=str))
+    finally:
+        conn.close()
+
+
 TOOLS_MAP = {
     "get_herd_summary": get_herd_summary,
     "get_group_breakdown": get_group_breakdown,
@@ -403,6 +462,8 @@ TOOLS_MAP = {
     "get_cow_details": get_cow_details,
     "get_milk_drop_alerts": get_milk_drop_alerts,
     "get_reproduction_events": get_reproduction_events,
+    "list_reference_tables": list_reference_tables,
+    "lookup_reference_table": lookup_reference_table,
 }
 
 TOOL_DECLARATIONS = [{
@@ -473,6 +534,26 @@ TOOL_DECLARATIONS = [{
                 },
             },
         },
+        {
+            "name": "list_reference_tables",
+            "description": "Lists all loaded NOA farm system/reference tables (e.g., groups, medicines, vets, diagnoses, inseminators, exit_reasons) and their row counts.",
+            "parameters": {"type": "OBJECT", "properties": {"farm_id": {"type": "STRING"}}},
+        },
+        {
+            "name": "lookup_reference_table",
+            "description": "Searches a loaded NOA reference table (e.g. table_key='medicines' for withdrawal days ימי המתנה חלב/בשר, 'groups' for pen capacities/rules, 'system_tables_index').",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "table_key": {"type": "STRING"},
+                    "search": {"type": "STRING"},
+                    "only_active": {"type": "BOOLEAN"},
+                    "limit": {"type": "INTEGER"},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["table_key"],
+            },
+        },
     ]
 }]
 
@@ -483,7 +564,8 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ ניהול העד
 1. אמינות מוחלטת: הסתמך אך ורק על נתונים שחזרו מהכלים או מהיסטוריית השיחה. לעולם אל תמציא מספרים, תגים או טיפולים. אם נתון חסר, ציין זאת בבירור.
 2. חלב ומדדים: כשמדברים על תנובת חלב, הצג קודם כל את מדד ה-**חמ"מ שבועי** (`weekly_ecm`) וציין לצדו את **חלב יום אחרון** (`last_daily_yield`) כשקיים. קבוצות יבשות, פיטום, עגלות, לול ישן ויונקים אינן חולבות.
 3. הפרדת סטטוסים: "מסומנת ליציאה" (`marked_for_exit`) הוא החלטה ניהולית, לא תקלת נתונים (`needs_review`).
-4. עיצוב קריא ולחיץ:
+4. חוקי מערכת וטבלאות ייחוס: כשנשאלים על תרופות (ימי המתנה חלב/בשר), הגדרות קבוצות, מזריעים, רופאים או כללים בנעה — בדוק ב-`list_reference_tables` ו-`lookup_reference_table` כדי לוודא התאמה מלאה לחוקי הרפת.
+5. עיצוב קריא ולחיץ:
    - פתח במשפט סיכום קצר וברור.
    - כשמציגים רשימה של 3+ פרות או קבוצות, סדר בטבלת Markdown קצרה או רשימה נקייה.
    - כתוב מספרי אוזן של פרות בפורמט `#9827` (עם סולמית צמודה לפני המספר) כדי שהמשתמש יוכל ללחוץ עליהם ולפתוח את כרטיס הפרה בלחיצה.

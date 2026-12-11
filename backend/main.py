@@ -24,6 +24,10 @@ from ingestion.ingest_noa_events import (
 )
 from ingestion.ingest_noa_export import ingest_file as ingest_noa_export_file
 from ingestion.ingest_noa_herd import ingest_workbook as ingest_noa_herd_workbook
+from ingestion.ingest_noa_ref import (
+    ingest_workbook as ingest_noa_ref_workbook,
+    load_catalog as load_ref_catalog,
+)
 
 load_dotenv(".env.local")
 load_dotenv()
@@ -411,6 +415,75 @@ def get_animal_card(farm_id: str, farm_tag: str):
         conn.close()
 
 
+@app.get("/api/farms/{farm_id}/reference-tables")
+def get_reference_tables(farm_id: str):
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT EXISTS (
+                SELECT 1 FROM information_schema.tables
+                WHERE table_name = 'farm_reference_tables'
+            ) AS has_tbl
+        """)
+        if not cur.fetchone()["has_tbl"]:
+            loaded = []
+        else:
+            cur.execute("""
+                SELECT table_key, catalog_name, title, hebrew_name, command_id,
+                       headers, row_count, report_date, source_file, updated_at
+                FROM farm_reference_tables
+                ORDER BY table_key ASC
+            """)
+            loaded = [dict(r) for r in cur.fetchall()]
+        catalog = load_ref_catalog()
+        return {
+            "farm_id": farm_id,
+            "loaded_count": len(loaded),
+            "catalog_total": len(catalog),
+            "tables": loaded,
+        }
+    finally:
+        conn.close()
+
+
+@app.get("/api/farms/{farm_id}/reference-tables/{table_key}")
+def get_reference_table_rows(farm_id: str, table_key: str, search: str | None = None):
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT table_key, catalog_name, title, hebrew_name, command_id,
+                   headers, row_count, report_date, source_file, updated_at
+            FROM farm_reference_tables
+            WHERE table_key = %s
+        """, (table_key.strip().lower(),))
+        meta = cur.fetchone()
+        if not meta:
+            raise HTTPException(status_code=404, detail=f"Reference table '{table_key}' not loaded yet")
+
+        if search and search.strip():
+            term = f"%{search.strip()}%"
+            cur.execute("""
+                SELECT row_index, item_code, item_name, is_active, row_data
+                FROM farm_reference_rows
+                WHERE table_key = %s
+                  AND (COALESCE(item_code, '') ILIKE %s OR COALESCE(item_name, '') ILIKE %s OR row_data::text ILIKE %s)
+                ORDER BY row_index ASC
+            """, (meta["table_key"], term, term, term))
+        else:
+            cur.execute("""
+                SELECT row_index, item_code, item_name, is_active, row_data
+                FROM farm_reference_rows
+                WHERE table_key = %s
+                ORDER BY row_index ASC
+            """, (meta["table_key"],))
+        rows = [dict(r) for r in cur.fetchall()]
+        return {"farm_id": farm_id, "table": dict(meta), "count": len(rows), "rows": rows}
+    finally:
+        conn.close()
+
+
 class AskRequest(BaseModel):
     question: str
     session_id: str | None = None
@@ -488,6 +561,9 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
         ):
             result = ingest_afimilk_csv(saved_path)
             logger.info("[INGEST_BG] Completed ingest_afimilk file=%s result=%s", saved_path.name, result)
+        elif rtype == "noa_ref" or (saved_path.suffix.lower() == ".xlsx" and saved_path.name.lower().startswith("noa_ref_")):
+            result = ingest_noa_ref_workbook(saved_path)
+            logger.info("[INGEST_BG] Completed ingest_noa_ref file=%s result=%s", saved_path.name, result)
         elif saved_path.suffix.lower() == ".xlsx":
             lower_name = saved_path.name.lower()
             if lower_name.startswith("noa_herd_"):
