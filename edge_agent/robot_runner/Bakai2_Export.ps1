@@ -12,9 +12,52 @@ $RobotDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ExportDir = Resolve-BakaiPaths -ConfigPath $ConfigPath -ExportDir $ExportDir
 . (Join-Path $RobotDir "Bakai2_HerdData.ps1") -AsLibrary -ExportDir $ExportDir -ConfigPath $ConfigPath
 
+function Get-BakaiExitsDown {
+    param(
+        [string]$ConfigPath = "",
+        [int]$Default = 14
+    )
+
+    $candidates = @()
+    if ($ConfigPath) {
+        $candidates += $ConfigPath
+        $cfgDir = Split-Path -Parent $ConfigPath
+        if ($cfgDir) { $candidates += (Join-Path $cfgDir "BakaiFarm.json") }
+    }
+    if ($script:BakaiConfigPath) {
+        $resolvedDir = Split-Path -Parent $script:BakaiConfigPath
+        if ($resolvedDir) { $candidates += (Join-Path $resolvedDir "BakaiFarm.json") }
+    }
+    $candidates += @(
+        "C:\BakAI2_Data\config\BakaiFarm.json",
+        "C:\AIShare\BakaiFarm.json",
+        "C:\AIShare\AutoCopy\BakaiFarm.json"
+    )
+    if ($env:OneDrive) { $candidates += (Join-Path (Join-Path $env:OneDrive "AIShare") "BakaiFarm.json") }
+    if ($env:USERPROFILE) { $candidates += (Join-Path $env:USERPROFILE "OneDrive\AIShare\BakaiFarm.json") }
+
+    foreach ($path in ($candidates | Where-Object { $_ } | Select-Object -Unique)) {
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        try {
+            $cfg = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($null -ne $cfg -and $null -ne $cfg.noa -and $null -ne $cfg.noa.exits_down) {
+                $parsed = 0
+                if ([int]::TryParse(([string]$cfg.noa.exits_down).Trim(), [ref]$parsed) -and $parsed -ge 0 -and $parsed -le 40) {
+                    $script:ExitsDownSource = $path
+                    return $parsed
+                }
+            }
+        } catch {}
+    }
+
+    $script:ExitsDownSource = "default"
+    return $Default
+}
+
+$ExitsDown = Get-BakaiExitsDown -ConfigPath $ConfigPath -Default 14
 $Down = @{
     AllEvents = 0; DiagTreat = 1; Insem = 6; Calvings = 7
-    Abortions = 8; DryOff = 13; Exits = 14
+    Abortions = 8; DryOff = 13; Exits = $ExitsDown
 }
 function U([int[]]$Codes) { return -join ($Codes | ForEach-Object { [char]$_ }) }
 $WantedTitle = @{
@@ -156,6 +199,9 @@ try {
     Send '{ESC}' 200
 
     if ($Down.ContainsKey($Report)) {
+        if ($Report -eq 'Exits') {
+            Log-Step "Exits down count=$ExitsDown (source=$script:ExitsDownSource)"
+        }
         Open-EventList $proc ([int]$Down[$Report])
     } elseif ($Report -eq 'VetVisits') {
         Log-Step "Opening planned veterinary visits"

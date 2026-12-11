@@ -1,0 +1,129 @@
+param(
+    [string]$RepoRoot = "",
+    [string]$DailyTime = "06:00",
+    [int]$EdgeIntervalMinutes = 5,
+    [string]$ConfigPath = "C:\BakAI2_Data\config\farm_identity.json",
+    [string]$LogDir = "C:\BakAI2_Data\logs",
+    [string]$PythonExe = "",
+    [switch]$Unregister
+)
+
+$ErrorActionPreference = "Stop"
+
+$DailyTaskName = "BakAI2-DailyExports"
+$EdgeTaskName = "BakAI2-EdgeAgent"
+
+if ($Unregister) {
+    foreach ($name in @($DailyTaskName, $EdgeTaskName)) {
+        $existing = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+        if ($existing) {
+            Unregister-ScheduledTask -TaskName $name -Confirm:$false
+            Write-Host "[REMOVED] Scheduled task '$name'"
+        } else {
+            Write-Host "[SKIP] Scheduled task '$name' not found"
+        }
+    }
+    exit 0
+}
+
+if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
+    $RepoRoot = Split-Path -Parent $PSScriptRoot
+}
+$RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
+
+$DailyScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-DailyExports.ps1"
+$EdgeScript = Join-Path $RepoRoot "edge_agent\bakai_edge_agent.py"
+
+if (-not (Test-Path -LiteralPath $DailyScript)) {
+    throw "Missing daily export script: $DailyScript"
+}
+if (-not (Test-Path -LiteralPath $EdgeScript)) {
+    throw "Missing edge agent script: $EdgeScript"
+}
+
+if ([string]::IsNullOrWhiteSpace($PythonExe)) {
+    $pyCmd = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $pyCmd) {
+        throw "Python executable not found in PATH. Pass -PythonExe explicitly."
+    }
+    $PythonExe = $pyCmd.Source
+}
+if (-not (Test-Path -LiteralPath $PythonExe)) {
+    throw "Python executable not found at: $PythonExe"
+}
+
+if ($EdgeIntervalMinutes -lt 1 -or $EdgeIntervalMinutes -gt 1440) {
+    throw "EdgeIntervalMinutes must be between 1 and 1440 (got $EdgeIntervalMinutes)"
+}
+
+$parsedDailyTime = [datetime]::ParseExact($DailyTime, "HH:mm", [System.Globalization.CultureInfo]::InvariantCulture)
+
+if (-not (Test-Path -LiteralPath $LogDir)) {
+    New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
+}
+
+$DailyLog = Join-Path $LogDir "daily_exports.log"
+$EdgeLog = Join-Path $LogDir "edge_agent.log"
+
+$Principal = New-ScheduledTaskPrincipal `
+    -UserId "$env:USERDOMAIN\$env:USERNAME" `
+    -LogonType Interactive `
+    -RunLevel Limited
+
+# 1. Daily NOA Exports (requires interactive desktop session for NOA + Excel GUI)
+$DailyCmd = "& { & '$DailyScript' -ConfigPath '$ConfigPath' *>> '$DailyLog'; exit `$LASTEXITCODE }"
+$DailyAction = New-ScheduledTaskAction `
+    -Execute "powershell.exe" `
+    -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"$DailyCmd`"" `
+    -WorkingDirectory (Split-Path -Parent $DailyScript)
+
+$DailyTrigger = New-ScheduledTaskTrigger -Daily -At $parsedDailyTime.ToString("HH:mm")
+$DailySettings = New-ScheduledTaskSettingsSet `
+    -AllowStartIfOnBatteries `
+    -DontStopIfGoingOnBatteries `
+    -StartWhenAvailable `
+    -ExecutionTimeLimit (New-TimeSpan -Hours 2) `
+    -MultipleInstances IgnoreNew
+
+Register-ScheduledTask `
+    -TaskName $DailyTaskName `
+    -Action $DailyAction `
+    -Trigger $DailyTrigger `
+    -Principal $Principal `
+    -Settings $DailySettings `
+    -Description "BakAI-II automated daily NOA exports (Run-DailyExports.ps1)" `
+    -Force | Out-Null
+
+# 2. Edge Uploader Agent (polls staging/export folders and uploads to BakAI-II backend)
+$EdgeCmd = "& { & '$PythonExe' '$EdgeScript' *>> '$EdgeLog'; exit `$LASTEXITCODE }"
+$EdgeAction = New-ScheduledTaskAction `
+    -Execute "powershell.exe" `
+    -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"$EdgeCmd`"" `
+    -WorkingDirectory $RepoRoot
+
+$EdgeTrigger = New-ScheduledTaskTrigger `
+    -Once `
+    -At (Get-Date).AddMinutes(1) `
+    -RepetitionInterval (New-TimeSpan -Minutes $EdgeIntervalMinutes)
+
+$EdgeSettings = New-ScheduledTaskSettingsSet `
+    -AllowStartIfOnBatteries `
+    -DontStopIfGoingOnBatteries `
+    -StartWhenAvailable `
+    -ExecutionTimeLimit (New-TimeSpan -Minutes 10) `
+    -MultipleInstances IgnoreNew
+
+Register-ScheduledTask `
+    -TaskName $EdgeTaskName `
+    -Action $EdgeAction `
+    -Trigger $EdgeTrigger `
+    -Principal $Principal `
+    -Settings $EdgeSettings `
+    -Description "BakAI-II edge agent uploader cycle (bakai_edge_agent.py)" `
+    -Force | Out-Null
+
+Write-Host "=== BakAI-II Scheduled Tasks Configured ==="
+Get-ScheduledTask -TaskName $DailyTaskName, $EdgeTaskName | ForEach-Object {
+    $info = Get-ScheduledTaskInfo -TaskName $_.TaskName
+    Write-Host ("Task: {0} | State: {1} | NextRunTime: {2}" -f $_.TaskName, $_.State, $info.NextRunTime)
+}
