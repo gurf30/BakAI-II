@@ -1,4 +1,15 @@
-﻿param([string]$ExportDir = "C:\BakAI2_Data\exports\noa")
+﻿param(
+    [string]$ExportDir = "",
+    [string]$ConfigPath = "",
+    [switch]$AsLibrary
+)
+
+if (-not (Get-Command Resolve-BakaiPaths -ErrorAction SilentlyContinue)) {
+    . (Join-Path $PSScriptRoot "Bakai2_Paths.ps1")
+}
+if (-not $script:BakaiNoaExe) {
+    $ExportDir = Resolve-BakaiPaths -ConfigPath $ConfigPath -ExportDir $ExportDir
+}
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 
@@ -318,9 +329,12 @@ function Get-ExcelNameMap {
 }
 
 function Find-NewHerdWorkbook($known) {
+    $needle = $HebHerd
+    if ($null -ne $script:ExportTitleNeedle) { $needle = [string]$script:ExportTitleNeedle }
     foreach ($item in @(Get-LiveExcelBooks)) {
         if ($known.ContainsKey($item.Name)) { continue }
-        if ($item.A1 -like "*$HebHerd*") { return $item }
+        if ($needle -and $item.A1 -like "*$needle*") { return $item }
+        if (-not $needle -and -not [string]::IsNullOrWhiteSpace($item.A1)) { return $item }
         if ([string]::IsNullOrWhiteSpace($item.A1)) { continue }
         Log-Step "Ignoring new workbook '$($item.Name)' because A1 is not the herd list"
         try {
@@ -332,6 +346,143 @@ function Find-NewHerdWorkbook($known) {
         }
     }
     return $null
+}
+
+function Convert-HexWord([string]$Hex) {
+    return -join ($Hex.Split(',') | ForEach-Object { [char]([Convert]::ToInt32($_.Trim(), 16)) })
+}
+
+function Get-SheetCellText($Sheet, [int]$Row, [int]$Col) {
+    $text = ''
+    try { $text = [string]$Sheet.Cells.Item($Row, $Col).Text } catch {}
+    return $text.Trim()
+}
+
+function Test-SheetDate($Sheet, [int]$Row, [int]$Col) {
+    $text = Get-SheetCellText $Sheet $Row $Col
+    if ($text -match '\d{4}-\d{2}-\d{2}') { return $true }
+    if ($text -match '\d{1,2}[./-]\d{1,2}[./-]\d{2,4}') { return $true }
+    $raw = $null
+    try { $raw = $Sheet.Cells.Item($Row, $Col).Value2 } catch {}
+    if ($raw -is [datetime]) { return $true }
+    $number = 0.0
+    if ([double]::TryParse(([string]$raw), [ref]$number) -and $number -ge 30000 -and $number -le 80000) { return $true }
+    return $false
+}
+
+function Test-SheetTag($Sheet, [int]$Row, [int]$Col) {
+    $text = (Get-SheetCellText $Sheet $Row $Col) -replace '\s', ''
+    return $text -match '^\d{1,8}$'
+}
+
+function Test-SheetGovId($Sheet, [int]$Row, [int]$Col) {
+    $text = (Get-SheetCellText $Sheet $Row $Col) -replace '\s', ''
+    if ($text -match '^\d{6,20}$') { return $true }
+    if ($text -match '^\d(\.\d+)?[eE]\+\d+$') { return $true }
+    $raw = $null
+    try { $raw = $Sheet.Cells.Item($Row, $Col).Value2 } catch {}
+    $number = 0.0
+    if ([double]::TryParse(([string]$raw), [ref]$number) -and $number -ge 100000000000) { return $true }
+    return $false
+}
+
+function Get-NoaSheetProfile([string]$Prefix) {
+    switch ($Prefix) {
+        'noa_herd' {
+            return @{ Headers = @('0023', '05DE,05E1,05E4,05E8,0020,05E7,05D1,05D5,05E6,05D4', '05D6,05D9,05D4,05D5,05D9,0020,05D1,05DF,002D,05D1,05E7,05E8', '05DE,05DE,05E9,05DC,05EA,05D9', '05DE,05D9,05DF', '05EA,05D7,05DC,05D5,05D1,05D4', '05E9,05DD,0020,05E7,05D1,05D5,05E6,05D4', '05DE,05E1,05E4,05E8,0020,05EA,05D2', '05D9,05DE,05D9,0020,05D7,05DC,05D9,05D1,05D4', '05D4,05E4,05E1,05E7,05EA,0020,05D4,05D6,05E8,05E2,05D4', '05DE,05E1,05D5,05DE,05E0,05EA,0020,05DC,05D9,05E6,05D9,05D0,05D4', '05DE,05E1,0020,05D4,05D6,05E8,0020,05D0,05D7,05E8,05D5,05E0,05D4', '05D9,05DE,05D9,05DD,0020,05DE,05D4,05D6,05E8,05E2,05D4', '05D9,05DE,05D9,05DD,0020,05D1,05D4,05E8,05D9,05D5,05DF', '05D9,05DE,05D9,05DD,0020,05DE,05D3,05E8,05D9,05E9,05D4', '05E8,05EA,0022,05E1,0020,05D0,05D7,05E8,05D5,05DF', '05DE,05DE,05D5,05E6,05E2,0020,05D7,05DC,05D1,0020,05D9,05D5,05DE,05D9', '05D7,05DC,05D1,0020,05D9,05D5,05DE,05D9,0020,05D0,05D7,05E8,05D5,05DF', '05D7,05DE,0022,05DE,0020,05E9,05D1,05D5,05E2,05D9', '05D7,05DE,0022,05DE,0020,05DE,05D5,05D0,05E8,05DA', '05D2,05D9,05DC,0020,05D1,05D7,05D5,05D3,05E9', '05DE,05D7,05DC,05D5,05EA,0020,05DE,05D3,05D1,05E7,05D5,05EA'); TagCol = 3; GovCol = 4 }
+        }
+        'noa_allevents' {
+            return @{ Headers = @('05EA,05D0,05E8,05D9,05DA', '05D6,05D4,05D5,05D9,0020,05D1,05DF,002D,05D1,05E7,05E8', '05E1,05D5,05D2,0020,05D0,05E8,05D5,05E2', '05EA,05D0,05D5,05E8,0020,05D4,05D0,05E8,05D5,05E2', '05E7,05D1,05D5,05E6,05D5,05EA,0020,05E9,05D9,05D5,05DA'); TagCol = 2; DateCol = 1 }
+        }
+        'noa_diagtreat' {
+            return @{ Headers = @('0023', '05D6,05D9,05D4,05D5,05D9,0020,05D1,05DF,0020,05D1,05E7,05E8', '05E9,05DD,0020,05E7,05D1,05D5,05E6,05D4', '05EA,05D7', '05EA,05D0,05E8,05D9,05DA,0020,05D0,05D9,05E8,05D5,05E2', '05D0,05D1,05D7,05E0,05D4', '05D8,05D9,05E4,05D5,05DC', '05EA,05E8,05D5,05E4,05D4', '05E8,05D5,05E4,05D0', '05E1,05D9,05D1,05EA,0020,05D6,05D9,05DE,05D5,05DF', '05D2,05D9,05DC,002F,05D9,05DE,05D9,0020,05D7,05DC,05D9,05D1,05D4', '05DE,05E6,05D1,0020,05D2,05D5,05E4,05E0,05D9', '05E1,05D5,05D2,0020,05DE,05E6,05D1,0020,05D2,05D5,05E4,05E0,05D9', '05D4,05E2,05E8,05D5,05EA', '05EA,05D0,05E8,05D9,05DA,0020,05D9,05E6,05D9,05D0,05D4'); TagCol = 2; DateCol = 5 }
+        }
+        'noa_insem' {
+            return @{ Headers = @('05D6,05D9,05D4,05D5,05D9,0020,05D1,05DF,0020,05D1,05E7,05E8', '05EA,05D7', '05E9,05DD,0020,05E7,05D1,05D5,05E6,05D4', '05EA,05D0,05E8,05D9,05DA,0020,05D4,05D6,05E8,05E2,05D4', '05E9,05E2,05EA,0020,05D4,05D6,05E8,05E2,05D4', '05DE,05E1,0020,05D4,05D6,05E8', '05D9,05DE,05D9,05DD,0020,05DE,05D3,05E8,05D9,05E9,05D4,0020,05D0,05D5,0020,05D4,05D6,05E8,0020,05E7,05D5,05D3,05DE,05EA', '05D2,05D9,05DC,0020,002F,0020,05D9,05DE,05D9,0020,05D7,05DC,05D9,05D1,05D4', '05D1,05D3,0020,05D4,05E8,05D9,05D5,05DF', '05EA,05D0,05E8,05D9,05DA,0020,05DE,0022,05D2,0020,05E9,05D9,05D0,0020,05D7,05DC,05D1', '05DE,0022,05D2,0020,05E9,05D9,05D0,0020,05D7,05DC,05D1', '05E1,05D9,05D1,05EA,0020,05D4,05D2,05E9,05D4', '05E9,05DD,0020,05DE,05D6,05E8,05D9,05E2', '05E7,05D5,05D3,0020,05DE,05D6,05E8,05D9,05E2', '05DE,05E1,05E4,05E8,0020,05E4,05E8', '05E9,05DD,0020,05E4,05E8', '05D6,05E8,05DE,05D4,0020,05DE,05DE,05D5,05D9,05E0,05EA', '05E7,05E8,05D1,05D4,0020,05D1,05E9,05D0,05E8,05D5,05EA,0020,0025', '05D2,05D6,05E2', '05D2,05D9,05DC,0020,05D7,05D5,05D3,05E9,0020,05D4,05D6,0020,0031', '05E9,05DD,0020,05E4,05E8,05D5,05D8,05D5,05E7,05D5,05DC,0020,05E1,05D9,05E0,05DB,05E8,05D5,05DF', '05EA,05D0,05E8,05D9,05DA,0020,05EA,05D7,05D9,05DC,05EA,0020,05E4,05E8,05D5,05D8,05D5,05E7,05D5,05DC,0020,05E1,05D9,05E0,05DB,05E8,05D5,05DF'); TagCol = 1; DateCol = 4 }
+        }
+        'noa_calvings' {
+            return @{ Headers = @('0023', '05D6,05D9,05D4,05D5,05D9,0020,05D1,05DF,002D,05D1,05E7,05E8', '05EA,05D0,05E8,05D9,05DA,0020,05D4,05DE,05DC,05D8,05D4', '05E9,05E2,05EA,0020,05D4,05DE,05DC,05D8,05D4', '05DE,05E1,0020,05D4,05DE,05DC,002E', '05D0,05D5,05E8,05DA,0020,05D4,05E8,05D9,05D5,05DF', '05D7,05DC,05D1,0020,05D1,05D9,05D1,05D5,05E9', '05D9,05DE,05D9,0020,05D9,05D5,05D1,05E9', '05D9,05DE,05D9,0020,05D7,05DC,05D9,05D1,05D4', '05E6,0022,05D2,0020,05D9,05D5,05D1,05E9', '05D0,05D5,05E4,05DF,0020,05D4,05DE,05DC,05D8,05D4', '05D4,05E2,05E8,05D4', '05DE,05E1,05E4,05E8,0020,05D0,05D1', '05E9,05DD,0020,05D0,05D1', '05DE,05E1,0020,05D5,05DC,05D3,05D5,05EA,002E', '05D6,05D9,05D4,05D5,05D9,0020,05D5,05DC,05D3,0031', '05D2,05D5,05E8,05DC,0020,0031', '05DE,05D9,05DF,0020,0031', '05D6,05D9,05D4,05D5,05D9,0020,05D5,05DC,05D3,0020,0032', '05D2,05D5,05E8,05DC,0020,0032', '05DE,05D9,05DF,0020,0032', '05EA,05D0,05E8,05D9,05DA,0020,05D9,05E6,05D9,05D0,05D4'); TagCol = 2; DateCol = 3 }
+        }
+        'noa_abortions' {
+            return @{ Headers = @('0023', '05D6,05D9,05D4,05D5,05D9,0020,05D1,05DF,002D,05D1,05E7,05E8', '05E9,05DD,0020,05E7,05D1,05D5,05E6,05D4', '05EA,05D0,05E8,05D9,05DA,0020,05D4,05E4,05DC,05D4', '05E1,05D5,05D2,0020,05D4,05E4,05E8,05D9,05D4', '05E0,05E4,05EA,05D7,05D4,0020,05EA,05D7,05DC,05D5,05D1,05D4', '05DE,05E1,0020,05EA,05D7,002E', '05DE,05E1,05E4,05E8,0020,05D5,05DC,05D3,05D5,05EA', '05D0,05D5,05E8,05DA,0020,05D4,05E8,05D9,05D5,05DF', '05D0,05D5,05E4,05DF,0020,05D4,05DE,05DC,05D8,05D4', '05DE,05E1,05E4,05E8,0020,05D0,05D1', '05E9,05DD,0020,05D0,05D1', '05EA,05D0,05E8,05D9,05DA,0020,05D9,05E6,05D9,05D0,05D4'); TagCol = 2; DateCol = 4 }
+        }
+        'noa_dryoff' {
+            return @{ Headers = @('0023', '05D6,05D9,05D4,05D5,05D9,0020,05D1,05DF,002D,05D1,05E7,05E8', '05E9,05DD,0020,05E7,05D1,05D5,05E6,05D4', '05DE,05E1,05E4,05E8,0020,05EA,05D7,05DC,05D5,05D1,05D4', '05EA,05D0,05E8,05D9,05DA,0020,05D9,05D9,05D1,05D5,05E9', '05E1,05D9,05D1,05EA,0020,05D9,05D9,05D1,05D5,05E9', '05EA,05E8,05D5,05E4,05D4,0020,05D1,05D9,05D9,05D1,05D5,05E9', '05E8,05D1,05E2,05D9,05DD,0020,05E9,05D8,05D5,05E4,05DC,05D5', '05D9,05DE,05D9,0020,05D7,05DC,05D9,05D1,05D4,0020,05E2,05D3,0020,05D9,05D9,05D1,05D5,05E9', '05D9,05DE,05D9,05DD,0020,05DE,05D4,05EA,05E2,05D1,05E8,05D5,05EA,0020,05DC,05D9,05D9,05D1,05D5,05E9', '05DE,05E1,05E4,05E8,0020,05D0,05D1', '05E9,05DD,0020,05D0,05D1'); TagCol = 2; DateCol = 5 }
+        }
+        'noa_exits' {
+            return @{ Headers = @('0023', '05D6,05D9,05D4,05D5,05D9,0020,05D1,05DF,002D,05D1,05E7,05E8', '05DE,05D9,05DF', '05E9,05DD,0020,05E7,05D1,05D5,05E6,05D4', '05EA,05D7', '05EA,05D0,05E8,05D9,05DA,0020,05D9,05E6,05D9,05D0,05D4', '05D2,05D9,05DC,0020,05D9,05E6,05D9,05D0,05D4,0020,05D1,05D9,05DE,05D9,05DD', '05D0,05D5,05DE,05D3,05DF,0020,05D4,05D5,05E8,05E9,05D4', '05E1,05D9,05D1,05EA,0020,05D9,05E6,05D9,05D0,05D4', '05D0,05D5,05E4,05DF,0020,05D9,05E6,05D9,05D0,05D4', '05DE,05E9,05E7,05DC,0020,05E0,05D8,05D5', '05E1,05DB,05D5,05DD,0020,05E1,05D4,0022,05DB', '05D9,05E2,05D3', '05EA,05E2,05D5,05D3,05EA,0020,05DE,05E9,05DC,05D5,05D7', '05D7,05E9,05D1,05D5,05E0,05D9,05EA,0020,05E7,05E9,05D5,05E8,05D4', '05D4,05D9,05EA,05E8,0020,05D4,05E2,05D1,05E8,05D4'); TagCol = 2; DateCol = 6 }
+        }
+        'noa_vetvisits' {
+            return @{ Headers = @('05D6,05D9,05D4,05D5,05D9,0020,05D1,05DF,0020,05D1,05E7,05E8', '05EA,05D0,05E8,05D9,05DA,0020,05D6,05D9,05DE,05D5,05DF', '05E1,05D5,05D2,0020,05D6,05D9,05DE,05D5,05DF', '05EA,05D0,05D5,05E8,0020,05E1,05D9,05D1,05D4', '05EA,05D0,05E8,05D9,05DA,0020,05D4,05D0,05D1,05D7,05E0,05D4'); TagCol = 1; DateCol = 2 }
+        }
+        'noa_milkreviews' {
+            return @{ Headers = @('05D7,05D5,05D3,05E9,0020,05D9,05D7,05E1', '05EA,05D0,05E8,05D9,05DA,0020,05D1,05D9,05E7,05D5,05E8,05EA', '05E9,05DD,0020,05DE,05D1,05E7,05E8', '05DE,05E6,05D1,0020,05D4,05D1,05D9,05E7,05D5,05E8,05EA', '05E1,05D5,05D2,0020,05D4,05D1,05D9,05E7,05D5,05E8,05EA'); DateCol = 2; TextCol = 4 }
+        }
+    }
+    throw "No sheet profile for $Prefix"
+}
+
+function Test-NoaSheetOnce($Book, [string]$Prefix) {
+    $profile = Get-NoaSheetProfile $Prefix
+    $sheet = $Book.Worksheets.Item(1)
+    $expected = @($profile.Headers | ForEach-Object { Convert-HexWord $_ })
+    $headerRow = 0
+    for ($row = 1; $row -le 8; $row++) {
+        $actual = @()
+        $blank = 0
+        for ($col = 1; $col -le $expected.Count; $col++) {
+            $actual += (Get-SheetCellText $sheet $row $col)
+            if ([string]::IsNullOrWhiteSpace($actual[-1])) { $blank++ }
+        }
+        if ($blank -gt 0) { continue }
+        $match = $true
+        for ($i = 0; $i -lt $expected.Count; $i++) {
+            if ($actual[$i] -ne $expected[$i]) { $match = $false; break }
+        }
+        if ($match) { $headerRow = $row; break }
+        throw "Headers do not match the $Prefix report"
+    }
+    if ($headerRow -eq 0) { return $null }
+    $dataRow = 0
+    for ($row = $headerRow + 1; $row -le ($headerRow + 3); $row++) {
+        $tagOk = $true
+        $dateOk = $true
+        $govOk = $true
+        $textOk = $true
+        if ($profile.TagCol) { $tagOk = Test-SheetTag $sheet $row $profile.TagCol }
+        if ($profile.DateCol) { $dateOk = Test-SheetDate $sheet $row $profile.DateCol }
+        if ($profile.GovCol) { $govOk = Test-SheetGovId $sheet $row $profile.GovCol }
+        if ($profile.TextCol) { $textOk = (Get-SheetCellText $sheet $row $profile.TextCol).Length -ge 2 }
+        if ($tagOk -and $dateOk -and $govOk -and $textOk) { $dataRow = $row; break }
+    }
+    if ($dataRow -eq 0) { return $null }
+    $first = @()
+    foreach ($col in @($profile.TagCol, $profile.DateCol, $profile.GovCol, $profile.TextCol)) {
+        if ($col) { $first += (Get-SheetCellText $sheet $dataRow $col) }
+    }
+    return ($first -join ' | ')
+}
+
+function Wait-NoaSheetReady($Book, [string]$Prefix) {
+    $previous = ''
+    $stable = 0
+    for ($i = 1; $i -le 40; $i++) {
+        $mark = Test-NoaSheetOnce $Book $Prefix
+        if ($mark) {
+            Log-Step "Sheet check: $mark"
+            if ($mark -eq $previous) {
+                $stable++
+                if ($stable -ge 1) { return $mark }
+            } else { $stable = 0 }
+            $previous = $mark
+        } else {
+            Log-Step 'Sheet check: headers or first data row are not ready'
+            $stable = 0
+            $previous = ''
+        }
+        Pump 1000
+    }
+    throw 'The sheet headers or the first data row did not become valid'
 }
 
 function Send-HerdExportChord($proc, $herdHwnd, [bool]$HebrewMenu) {
@@ -380,13 +531,14 @@ function Get-ActiveChildWindow($NoaProc) {
     return $null
 }
 
+if (-not $AsLibrary) {
 try {
     Get-Process excel -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -eq 0 } | Stop-Process -Force -ErrorAction SilentlyContinue
     $BannerForm = Start-Banner
     Log-Step "Bakai2_HerdData Run Report (v14)"
     Pump 2000
 
-    . "C:\Users\SagiGurfinkel\BakAI-II\edge_agent\robot_runner\NOA_RobotCore.ps1"
+    . (Join-Path $PSScriptRoot "NOA_RobotCore.ps1")
     if (-not (Test-Path $ExportDir)) { New-Item -ItemType Directory -Path $ExportDir -Force | Out-Null }
 
     Log-Step "Connecting to NOA..."
@@ -435,22 +587,10 @@ try {
     }
     if (-not $found) { throw "A new herd Excel workbook did not open" }
     Log-Step "New herd workbook detected: $($found.Name) A1=$($found.A1)"
-    $rows = 0
-    $previous = -1
-    $stable = 0
-    for ($i = 1; $i -le 40; $i++) {
-        try { $rows = [int]$found.Book.Worksheets.Item(1).UsedRange.Rows.Count } catch { $rows = 0 }
-        Log-Step "Workbook $($found.Name) rows=$rows"
-        if ($rows -ge 180 -and $rows -eq $previous) {
-            $stable++
-            if ($stable -ge 2) { break }
-        } else { $stable = 0 }
-        $previous = $rows
-        Pump 1000
-    }
-    if ($rows -lt 180) { throw "Herd workbook is incomplete ($rows rows)" }
+    $sheetMark = Wait-NoaSheetReady $found.Book "noa_herd"
+    Log-Step "Herd sheet accepted: $sheetMark"
 
-    $TargetXlsx = Join-Path $ExportDir "noa_herd_$(Get-Date -Format 'yyyyMMdd_HHmmss').xlsx"
+    $TargetXlsx = Join-Path $ExportDir "$(if ($script:ExportFilePrefix) { $script:ExportFilePrefix } else { 'noa_herd' })_$(Get-Date -Format 'yyyyMMdd_HHmmss').xlsx"
     $excel = $found.App
     $wb = $found.Book
     $excel.DisplayAlerts = $false
@@ -497,3 +637,4 @@ try {
     try { Set-Clipboard -Value ($ReportLines -join [System.Environment]::NewLine) } catch {}
 }
 exit $ExitCode
+}

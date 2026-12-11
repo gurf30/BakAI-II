@@ -1,0 +1,34 @@
+﻿param(
+    [string]$ExportDir = "",
+    [string]$ConfigPath = ""
+)
+
+$reports = @(
+    @{ Name = "HerdData"; Script = "Bakai2_HerdData.ps1"; Args = @() },
+    @{ Name = "AllEvents"; Script = "Bakai2_Export.ps1"; Args = @("-Report", "AllEvents") },
+    @{ Name = "DiagTreat"; Script = "Bakai2_Export.ps1"; Args = @("-Report", "DiagTreat") },
+    @{ Name = "Insem"; Script = "Bakai2_Export.ps1"; Args = @("-Report", "Insem") },
+    @{ Name = "Calvings"; Script = "Bakai2_Export.ps1"; Args = @("-Report", "Calvings") },
+    @{ Name = "Abortions"; Script = "Bakai2_Export.ps1"; Args = @("-Report", "Abortions") },
+    @{ Name = "DryOff"; Script = "Bakai2_Export.ps1"; Args = @("-Report", "DryOff") },
+    @{ Name = "Exits"; Script = "Bakai2_Export.ps1"; Args = @("-Report", "Exits") },
+    @{ Name = "MilkReviews"; Script = "Bakai2_Export.ps1"; Args = @("-Report", "MilkReviews") },
+    @{ Name = "VetVisits"; Script = "Bakai2_Export.ps1"; Args = @("-Report", "VetVisits") }
+)
+
+$runner = Split-Path -Parent $MyInvocation.MyCommand.Path
+$summary = New-Object System.Collections.Generic.List[string]
+foreach ($item in $reports) {
+    $path = Join-Path $runner $item.Script
+    Write-Host "=== $($item.Name) ==="
+    $argsForChild = @($item.Args)
+    if ($ExportDir) { $argsForChild += @("-ExportDir", $ExportDir) }
+    if ($ConfigPath) { $argsForChild += @("-ConfigPath", $ConfigPath) }
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $path @argsForChild
+    $code = $LASTEXITCODE
+    $summary.Add("$($item.Name)=$code")
+    Write-Host "=== $($item.Name) exit $code ==="
+}
+Write-Host ("DAILY " + ($summary -join " "))
+if (@($summary | Where-Object { $_ -notlike "*=0" }).Count -gt 0) { exit 1 }
+exit 0

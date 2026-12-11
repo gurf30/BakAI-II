@@ -305,7 +305,10 @@ function Assert-CoreVersion($min){
   return $true
 }
 
-$script:__bk_NoaLogFile   = 'C:\AIShare\NOAShare\noa_export_robot.log'
+if (-not $script:__bk_NoaLogFile) {
+  $logDir = if ($script:BakaiNoaShare) { $script:BakaiNoaShare } else { 'C:\AIShare\NOAShare' }
+  $script:__bk_NoaLogFile = Join-Path $logDir 'noa_export_robot.log'
+}
 $script:__bk_NoaFocusHwnd = [IntPtr]::Zero
 $script:__bk_NoaPid       = [uint32]0
 $script:__bk_LastMouse    = [System.Windows.Forms.Cursor]::Position
@@ -706,15 +709,21 @@ function Save-Diag($tag){
   } catch { Log "DIAG screenshot failed: $($_.Exception.Message)" }
 }
 # R1 - farm identity only (standard section 1)
+function Get-BakaiFarmGuardPath {
+  if ($script:BakaiFarmGuard -and (Test-Path -LiteralPath $script:BakaiFarmGuard)) { return $script:BakaiFarmGuard }
+  $fallback = 'C:\AIShare\AutoCopy\Bakai_FarmGuard.ps1'
+  if (Test-Path -LiteralPath $fallback) { return $fallback }
+  return $null
+}
 function Assert-Identity(){
-  $guard = @('C:\AIShare\AutoCopy\Bakai_FarmGuard.ps1') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+  $guard = Get-BakaiFarmGuardPath
   if(-not $guard){ Log 'ERROR: Bakai_FarmGuard.ps1 not found - refusing to touch NOA (exit 8)'; exit 8 }
   . $guard
   $null = Assert-BakaiFarm -Quiet
 }
 # R1 - farm identity, then attach to NOA
 function Connect-Noa(){
-  $guard = @('C:\AIShare\AutoCopy\Bakai_FarmGuard.ps1') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+  $guard = Get-BakaiFarmGuardPath
   if(-not $guard){ Log 'ERROR: Bakai_FarmGuard.ps1 not found - refusing to touch NOA (exit 8)'; exit 8 }
   . $guard
   $null = Assert-BakaiFarm -Quiet
@@ -1269,7 +1278,7 @@ function Assert-NoaDateRange($dlg, [string]$FromDigits, [string]$ToDigits, [stri
 
 function Start-NoaFront {
   param([int]$WaitStart = 15, [int]$WaitEnter = 8, [int]$Tries = 3)
-  $exe = 'C:\Program Files\NOA\hlv\application\noa.exe'
+  $exe = if ($script:BakaiNoaExe) { $script:BakaiNoaExe } else { 'C:\Program Files\NOA\hlv\application\noa.exe' }
   $p = Get-Process noa -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
   if(-not $p){
     Write-Host 'step1: NOA is closed - starting it'

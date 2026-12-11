@@ -1,0 +1,383 @@
+"""Deterministic ingest of the daily NOA export workbooks for farm 0320013.
+
+Each report has a fixed header row measured from the live export. A workbook
+whose headers differ is refused. Event rows are matched to animals by farm tag
+and written to the ledger. The same file hash is a no-op, and the same logical
+row always updates the same ledger event.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import polars as pl
+import psycopg2
+from dotenv import load_dotenv
+from psycopg2.extras import Json, execute_values
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+FARM_ID = "0320013"
+SOURCE_SYSTEM = "NOA_EVENTS"
+EXPORT_DIR = Path(r"C:\BakAI2_Data\exports\noa")
+RECEIVED = Path(__file__).resolve().parents[1] / "backend" / "received_files" / FARM_ID
+
+TYPE_CATEGORY = {
+    "אבחנות וטיפולים": "DIAG_TREAT",
+    "הזרעות": "INSEM",
+    "המלטות": "CALVING",
+    "הפלות": "ABORTION",
+    "יבושים": "DRY_OFF",
+    "יציאות": "EXIT",
+}
+
+
+class Layout(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    prefix: str
+    file_type: str
+    headers: list[str]
+    tag_index: int | None
+    date_index: int | None
+    category: str | None = None
+    type_index: int | None = None
+    snapshot_only: bool = False
+
+
+class NoaEventRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_date: date
+    farm_tag: str = Field(min_length=1, max_length=20)
+    event_type: str = Field(min_length=1, max_length=80)
+    category: str = Field(min_length=1, max_length=30)
+    fields: dict[str, str]
+
+    @field_validator("farm_tag")
+    @classmethod
+    def digits(cls, value: str) -> str:
+        if not value.isdigit():
+            raise ValueError("farm tag must be numeric")
+        return value
+
+
+LAYOUTS = [
+    Layout(
+        prefix="noa_allevents_",
+        file_type="NOA_ALLEVENTS",
+        headers=["תאריך", "זהוי בן-בקר", "סוג ארוע", "תאור הארוע", "קבוצות שיוך"],
+        tag_index=1,
+        date_index=0,
+        type_index=2,
+    ),
+    Layout(
+        prefix="noa_diagtreat_",
+        file_type="NOA_DIAGTREAT",
+        headers=["#", "זיהוי בן בקר", "שם קבוצה", "תח", "תאריך אירוע", "אבחנה", "טיפול", "תרופה", "רופא", "סיבת זימון", "גיל/ימי חליבה", "מצב גופני", "סוג מצב גופני", "הערות", "תאריך יציאה"],
+        tag_index=1,
+        date_index=4,
+        category="DIAG_TREAT",
+    ),
+    Layout(
+        prefix="noa_insem_",
+        file_type="NOA_INSEM",
+        headers=["זיהוי בן בקר", "תח", "שם קבוצה", "תאריך הזרעה", "שעת הזרעה", "מס הזר", "ימים מדרישה או הזר קודמת", "גיל / ימי חליבה", "בד הריון", "תאריך מ\"ג שיא חלב", "מ\"ג שיא חלב", "סיבת הגשה", "שם מזריע", "קוד מזריע", "מספר פר", "שם פר", "זרמה ממוינת", "קרבה בשארות %", "גזע", "גיל חודש הז 1", "שם פרוטוקול סינכרון", "תאריך תחילת פרוטוקול סינכרון"],
+        tag_index=0,
+        date_index=3,
+        category="INSEM",
+    ),
+    Layout(
+        prefix="noa_calvings_",
+        file_type="NOA_CALVINGS",
+        headers=["#", "זיהוי בן-בקר", "תאריך המלטה", "שעת המלטה", "מס המל.", "אורך הריון", "חלב ביבוש", "ימי יובש", "ימי חליבה", "צ\"ג יובש", "אופן המלטה", "הערה", "מספר אב", "שם אב", "מס ולדות.", "זיהוי ולד1", "גורל 1", "מין 1", "זיהוי ולד 2", "גורל 2", "מין 2", "תאריך יציאה"],
+        tag_index=1,
+        date_index=2,
+        category="CALVING",
+    ),
+    Layout(
+        prefix="noa_abortions_",
+        file_type="NOA_ABORTIONS",
+        headers=["#", "זיהוי בן-בקר", "שם קבוצה", "תאריך הפלה", "סוג הפריה", "נפתחה תחלובה", "מס תח.", "מספר ולדות", "אורך הריון", "אופן המלטה", "מספר אב", "שם אב", "תאריך יציאה"],
+        tag_index=1,
+        date_index=3,
+        category="ABORTION",
+    ),
+    Layout(
+        prefix="noa_dryoff_",
+        file_type="NOA_DRYOFF",
+        headers=["#", "זיהוי בן-בקר", "שם קבוצה", "מספר תחלובה", "תאריך ייבוש", "סיבת ייבוש", "תרופה בייבוש", "רבעים שטופלו", "ימי חליבה עד ייבוש", "ימים מהתעברות לייבוש", "מספר אב", "שם אב"],
+        tag_index=1,
+        date_index=4,
+        category="DRY_OFF",
+    ),
+    Layout(
+        prefix="noa_exits_",
+        file_type="NOA_EXITS",
+        headers=["#", "זיהוי בן-בקר", "מין", "שם קבוצה", "תח", "תאריך יציאה", "גיל יציאה בימים", "אומדן הורשה", "סיבת יציאה", "אופן יציאה", "משקל נטו", "סכום סה\"כ", "יעד", "תעודת משלוח", "חשבונית קשורה", "היתר העברה"],
+        tag_index=1,
+        date_index=5,
+        category="EXIT",
+    ),
+    Layout(
+        prefix="noa_vetvisits_",
+        file_type="NOA_VETVISITS",
+        headers=["זיהוי בן בקר", "תאריך זימון", "סוג זימון", "תאור סיבה", "תאריך האבחנה"],
+        tag_index=0,
+        date_index=1,
+        category="VET_VISIT",
+    ),
+    Layout(
+        prefix="noa_milkreviews_",
+        file_type="NOA_MILKREVIEWS",
+        headers=["חודש יחס", "תאריך ביקורת", "שם מבקר", "מצב הביקורת", "סוג הביקורת"],
+        tag_index=None,
+        date_index=None,
+        snapshot_only=True,
+    ),
+]
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def layout_for(path: Path) -> Layout:
+    lower = path.name.lower()
+    for layout in LAYOUTS:
+        if lower.startswith(layout.prefix):
+            return layout
+    raise ValueError(f"{path.name} is not a prepared NOA export")
+
+
+def _text(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value).strip()
+
+
+def _as_date(value) -> date | None:
+    if value is None or _text(value) == "":
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = _text(value)[:10]
+    return datetime.strptime(text, "%Y-%m-%d").date()
+
+
+def event_stamp(row: NoaEventRow) -> datetime:
+    identity = "|".join((row.event_date.isoformat(), row.farm_tag, row.category, row.event_type, str(sorted(row.fields.items()))))
+    micros = int(hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12], 16) % 86_399_000_000
+    return datetime.combine(row.event_date, datetime.min.time(), timezone.utc) + timedelta(microseconds=micros)
+
+
+def parse_workbook(path: Path) -> tuple[Layout, str, list[NoaEventRow], list[dict], list[dict]]:
+    layout = layout_for(path)
+    frame = pl.read_excel(path, has_header=False)
+    if frame.height < 2 or frame.width < len(layout.headers):
+        raise ValueError(f"{path.name} is smaller than the {layout.file_type} layout")
+    headers = [_text(value) for value in frame.row(1)[: len(layout.headers)]]
+    if headers != layout.headers:
+        raise ValueError(f"{path.name} headers do not match {layout.file_type}")
+
+    snapshots: list[dict] = []
+    rows: list[NoaEventRow] = []
+    rejected: list[dict] = []
+    seen: set[tuple] = set()
+    for index in range(2, frame.height):
+        raw = list(frame.row(index))
+        fields = {header: _text(raw[pos]) for pos, header in enumerate(layout.headers)}
+        if not any(fields.values()):
+            continue
+        if layout.snapshot_only:
+            snapshots.append(fields)
+            continue
+        event_type = fields[layout.headers[layout.type_index]] if layout.type_index is not None else layout.category
+        payload = {
+            "event_date": _as_date(raw[layout.date_index]),
+            "farm_tag": _text(raw[layout.tag_index]),
+            "event_type": event_type or layout.category,
+            "category": TYPE_CATEGORY.get(event_type or "", layout.category or "NOA_EVENT"),
+            "fields": fields,
+        }
+        try:
+            row = NoaEventRow.model_validate(payload)
+        except Exception as exc:
+            rejected.append({"excel_row": index + 1, "error": str(exc)})
+            continue
+        key = (row.event_date.isoformat(), row.farm_tag, row.category, str(sorted(row.fields.items())))
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append(row)
+    return layout, file_sha256(path), rows, rejected, snapshots
+
+
+def _connect():
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env.local")
+    load_dotenv(".env.local")
+    url = os.getenv("DATABASE_URL")
+    if not url:
+        raise RuntimeError("DATABASE_URL is not set")
+    return psycopg2.connect(url, connect_timeout=20)
+
+
+def ingest_workbook(path: Path) -> dict:
+    layout, digest, rows, rejected, snapshots = parse_workbook(path)
+    conn = _connect()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            """
+            INSERT INTO ingestions_log
+                (file_name, file_hash, file_type, status, records_processed, coverage_report)
+            VALUES (%s, %s, %s, 'PROCESSING', 0, %s)
+            ON CONFLICT (file_hash) DO UPDATE SET
+                status = CASE
+                    WHEN ingestions_log.status = 'VERIFIED' THEN ingestions_log.status
+                    ELSE 'PROCESSING'
+                END,
+                file_name = EXCLUDED.file_name,
+                file_type = EXCLUDED.file_type
+            RETURNING ingestion_id, status
+            """,
+            (path.name, digest, layout.file_type, Json({"rejected": len(rejected)})),
+        )
+        ingestion_id, status = cur.fetchone()
+        if status == "VERIFIED":
+            conn.rollback()
+            return {"file": path.name, "status": "ALREADY_VERIFIED", "sha256": digest, "rows": 0}
+
+        if not layout.snapshot_only and rows:
+            tags = sorted({row.farm_tag for row in rows})
+            cur.execute(
+                """
+                SELECT DISTINCT ON (farm_tag) farm_tag, animal_uuid
+                FROM animals
+                WHERE farm_tag = ANY(%s)
+                ORDER BY farm_tag, (herd_status = 'ACTIVE') DESC, updated_at DESC
+                """,
+                (tags,),
+            )
+            uuids = {farm_tag: animal_uuid for farm_tag, animal_uuid in cur.fetchall()}
+            missing = [tag for tag in tags if tag not in uuids]
+            if missing:
+                execute_values(
+                    cur,
+                    "INSERT INTO animals (farm_tag, herd_status) VALUES %s",
+                    [(tag, "ACTIVE") for tag in missing],
+                )
+                cur.execute(
+                    """
+                    SELECT DISTINCT ON (farm_tag) farm_tag, animal_uuid
+                    FROM animals
+                    WHERE farm_tag = ANY(%s)
+                    ORDER BY farm_tag, updated_at DESC
+                    """,
+                    (missing,),
+                )
+                uuids.update(dict(cur.fetchall()))
+            event_rows = [
+                (
+                    uuids[row.farm_tag],
+                    row.category,
+                    event_stamp(row),
+                    SOURCE_SYSTEM,
+                    ingestion_id,
+                    Json({"event_type": row.event_type, "fields": row.fields}),
+                )
+                for row in rows
+            ]
+            execute_values(
+                cur,
+                """
+                INSERT INTO events_ledger
+                    (animal_uuid, event_category, event_date, source_system, ingestion_id, payload)
+                VALUES %s
+                ON CONFLICT (animal_uuid, event_category, event_date, source_system)
+                DO UPDATE SET payload = EXCLUDED.payload, ingestion_id = EXCLUDED.ingestion_id
+                """,
+                event_rows,
+            )
+        accepted = len(snapshots) if layout.snapshot_only else len(rows)
+        cur.execute(
+            """
+            UPDATE ingestions_log
+            SET status = 'VERIFIED', records_processed = %s, coverage_report = %s
+            WHERE ingestion_id = %s
+            """,
+            (
+                accepted,
+                Json({
+                    "accepted": accepted,
+                    "rejected": len(rejected),
+                    "rejected_rows": rejected[:20],
+                    "rows": snapshots if layout.snapshot_only else None,
+                }),
+                ingestion_id,
+            ),
+        )
+        conn.commit()
+        return {"file": path.name, "status": "VERIFIED", "sha256": digest, "rows": accepted, "rejected": len(rejected)}
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cur.close()
+        conn.close()
+
+
+def discover(paths: list[str]) -> list[Path]:
+    found = [Path(item) for item in paths]
+    if found:
+        return found
+    for layout in LAYOUTS:
+        if EXPORT_DIR.exists():
+            found.extend(sorted(EXPORT_DIR.glob(layout.prefix + "*.xlsx")))
+        folder = RECEIVED / layout.prefix.rstrip("_")
+        if folder.exists():
+            found.extend(sorted(folder.glob("*.xlsx")))
+    return found
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("paths", nargs="*")
+    parser.add_argument("--parse-only", action="store_true")
+    args = parser.parse_args()
+    paths = discover(args.paths)
+    if not paths:
+        print("[NOA_EVENTS] no workbooks")
+        return 0
+    code = 0
+    for path in paths:
+        try:
+            if args.parse_only:
+                layout, digest, rows, rejected, snapshots = parse_workbook(path)
+                count = len(snapshots) if layout.snapshot_only else len(rows)
+                print(f"[PARSED] {layout.file_type} {path.name} rows={count} rejected={len(rejected)} sha256={digest[:12]}")
+                continue
+            result = ingest_workbook(path)
+        except Exception as exc:
+            print(f"[FAILED] {path.name}: {exc}")
+            code = 1
+            continue
+        print(f"[{result['status']}] {path.name} rows={result['rows']} sha256={result['sha256'][:12]}")
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

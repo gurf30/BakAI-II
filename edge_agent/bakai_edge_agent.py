@@ -49,8 +49,21 @@ DATA_SUFFIXES = {".xlsx", ".xls", ".csv", ".dat", ".bri"}
 
 def report_type_for(folder_rtype: str, filename: str) -> str:
     lower = filename.lower()
-    if lower.startswith("noa_herd_") and lower.endswith(".xlsx"):
-        return "noa_herd"
+    prefixes = (
+        ("noa_herd_", "noa_herd"),
+        ("noa_allevents_", "noa_allevents"),
+        ("noa_diagtreat_", "noa_diagtreat"),
+        ("noa_insem_", "noa_insem"),
+        ("noa_calvings_", "noa_calvings"),
+        ("noa_abortions_", "noa_abortions"),
+        ("noa_dryoff_", "noa_dryoff"),
+        ("noa_exits_", "noa_exits"),
+        ("noa_milkreviews_", "noa_milkreviews"),
+        ("noa_vetvisits_", "noa_vetvisits"),
+    )
+    for prefix, report_type in prefixes:
+        if lower.startswith(prefix) and lower.endswith(".xlsx"):
+            return report_type
     return folder_rtype
 
 def stage_exports(cfg: dict, state: dict):
