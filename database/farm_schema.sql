@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS cattle_master_state (
     current_group VARCHAR(50),
     last_milk_date DATE,
     last_daily_yield DECIMAL(6,2),
+    weekly_ecm DECIMAL(6,2),
     last_milk_source VARCHAR(30),
     data_freshness JSONB,
     marked_for_exit BOOLEAN NOT NULL DEFAULT FALSE,

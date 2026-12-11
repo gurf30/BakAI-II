@@ -247,6 +247,12 @@ def ensure_schema(cur) -> None:
     )
     cur.execute(
         """
+        ALTER TABLE cattle_master_state
+        ADD COLUMN IF NOT EXISTS weekly_ecm DECIMAL(6,2)
+        """
+    )
+    cur.execute(
+        """
         UPDATE cattle_master_state
         SET marked_for_exit = TRUE,
             needs_review = FALSE,
@@ -505,16 +511,21 @@ def ingest_workbook(path: Path) -> dict:
             "sha256": parsed.file_hash,
         }
         event_at = datetime.combine(parsed.report_date, datetime.min.time(), timezone.utc)
+        NON_MILKING_GROUPS = {"יבשות", "פיטום", "לול ישן", "יונקים", "עגלות הרות"}
         for row in parsed.rows:
+            is_non_milking = (row.group_name or "") in NON_MILKING_GROUPS
+            daily_milk = None if is_non_milking else row.last_daily_milk
+            weekly_ecm = None if is_non_milking else row.weekly_ecm
             state_rows.append(
                 (
                     uuids[row.gov_id],
                     row.farm_tag,
                     "ACTIVE",
                     row.group_name,
-                    parsed.report_date if row.last_daily_milk is not None else None,
-                    row.last_daily_milk,
-                    SOURCE_SYSTEM if row.last_daily_milk is not None else None,
+                    parsed.report_date if daily_milk is not None else None,
+                    daily_milk,
+                    weekly_ecm,
+                    SOURCE_SYSTEM if (daily_milk is not None or weekly_ecm is not None) else None,
                     Json(freshness),
                     row.marked_for_exit,
                     False,
@@ -528,7 +539,7 @@ def ingest_workbook(path: Path) -> dict:
                     event_at,
                     SOURCE_SYSTEM,
                     ingestion_id,
-                    row.last_daily_milk,
+                    daily_milk,
                     Json(row.model_dump()),
                 )
             )
@@ -538,16 +549,17 @@ def ingest_workbook(path: Path) -> dict:
             """
             INSERT INTO cattle_master_state (
                 animal_uuid, farm_tag, herd_status, current_group,
-                last_milk_date, last_daily_yield, last_milk_source,
+                last_milk_date, last_daily_yield, weekly_ecm, last_milk_source,
                 data_freshness, marked_for_exit, needs_review, review_reason
             ) VALUES %s
             ON CONFLICT (animal_uuid) DO UPDATE SET
                 farm_tag = EXCLUDED.farm_tag,
                 herd_status = EXCLUDED.herd_status,
                 current_group = COALESCE(EXCLUDED.current_group, cattle_master_state.current_group),
-                last_milk_date = COALESCE(EXCLUDED.last_milk_date, cattle_master_state.last_milk_date),
-                last_daily_yield = COALESCE(EXCLUDED.last_daily_yield, cattle_master_state.last_daily_yield),
-                last_milk_source = COALESCE(EXCLUDED.last_milk_source, cattle_master_state.last_milk_source),
+                last_milk_date = EXCLUDED.last_milk_date,
+                last_daily_yield = EXCLUDED.last_daily_yield,
+                weekly_ecm = EXCLUDED.weekly_ecm,
+                last_milk_source = EXCLUDED.last_milk_source,
                 data_freshness = EXCLUDED.data_freshness,
                 marked_for_exit = EXCLUDED.marked_for_exit,
                 needs_review = CASE

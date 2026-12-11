@@ -13,9 +13,11 @@ def get_herd_summary(farm_id: str = "0320013") -> dict:
         SELECT
             COUNT(*) FILTER (WHERE herd_status = 'ACTIVE') AS active_cows,
             COUNT(*) FILTER (WHERE herd_status = 'EXITED') AS exited_cows,
-            COUNT(*) FILTER (WHERE last_milk_date IS NOT NULL AND herd_status = 'ACTIVE') AS milking_cows,
+            COUNT(*) FILTER (WHERE last_daily_yield > 0 AND herd_status = 'ACTIVE') AS milking_cows,
             MAX(last_milk_date) AS latest_milk_date,
-            ROUND(AVG(last_daily_yield) FILTER (WHERE herd_status = 'ACTIVE'), 2) AS avg_daily_yield
+            ROUND(AVG(last_daily_yield) FILTER (WHERE herd_status = 'ACTIVE' AND last_daily_yield > 0), 2) AS avg_daily_yield,
+            ROUND(AVG(weekly_ecm) FILTER (WHERE herd_status = 'ACTIVE' AND weekly_ecm > 0), 2) AS avg_weekly_ecm,
+            ROUND(SUM(weekly_ecm) FILTER (WHERE herd_status = 'ACTIVE' AND weekly_ecm > 0), 1) AS total_weekly_ecm
         FROM cattle_master_state
     """)
     res = dict(cur.fetchone())
@@ -27,10 +29,13 @@ def get_cow_details(farm_tag: str, farm_id: str = "0320013") -> dict:
     cur = conn.cursor()
     cur.execute("""
         SELECT a.gov_id, a.farm_tag, a.birth_date, a.sex, a.breed,
-               cms.herd_status, cms.current_group, cms.last_milk_date, cms.last_daily_yield
+               cms.herd_status, cms.current_group, cms.last_milk_date,
+               cms.last_daily_yield, cms.weekly_ecm, cms.marked_for_exit
         FROM animals a
         JOIN cattle_master_state cms ON a.animal_uuid = cms.animal_uuid
         WHERE a.farm_tag = %s
+        ORDER BY (cms.herd_status = 'ACTIVE') DESC, a.updated_at DESC
+        LIMIT 1
     """, (str(farm_tag).strip(),))
     cow = cur.fetchone()
     if not cow:
@@ -79,15 +84,11 @@ def get_group_breakdown(farm_id: str = "0320013") -> list:
     cur = conn.cursor()
     cur.execute("""
         SELECT
-            CASE
-                WHEN cms.last_milk_date >= (SELECT MAX(last_milk_date) - INTERVAL '7 days' FROM cattle_master_state) THEN 'Active Milking Cows'
-                WHEN a.birth_date > CURRENT_DATE - INTERVAL '22 months' THEN 'Heifers / Young Stock'
-                ELSE 'Dry Cows / No Recent Milking'
-            END AS category,
+            COALESCE(cms.current_group, 'ללא קבוצה') AS category,
             COUNT(*) AS count,
-            ROUND(AVG(cms.last_daily_yield) FILTER (WHERE cms.last_milk_date >= (SELECT MAX(last_milk_date) - INTERVAL '7 days' FROM cattle_master_state)), 2) AS avg_yield
+            ROUND(AVG(cms.last_daily_yield) FILTER (WHERE cms.last_daily_yield > 0), 2) AS avg_yield,
+            ROUND(AVG(cms.weekly_ecm) FILTER (WHERE cms.weekly_ecm > 0), 2) AS avg_weekly_ecm
         FROM cattle_master_state cms
-        JOIN animals a ON cms.animal_uuid = a.animal_uuid
         WHERE cms.herd_status = 'ACTIVE'
         GROUP BY 1
         ORDER BY count DESC

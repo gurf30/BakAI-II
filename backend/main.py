@@ -11,6 +11,7 @@ from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel
 
 from backend.ai_agent import ask_bakai
+from ingestion.ingest_icba import ingest_icba_file
 from ingestion.ingest_noa_events import (
     LAYOUTS as NOA_EVENT_LAYOUTS,
     ingest_workbook as ingest_noa_events_workbook,
@@ -48,9 +49,10 @@ def get_herd_summary(farm_id: str):
         SELECT
             COUNT(*) FILTER (WHERE herd_status = 'ACTIVE') AS active_cows,
             COUNT(*) FILTER (WHERE herd_status = 'EXITED') AS exited_cows,
-            COUNT(*) FILTER (WHERE last_milk_date IS NOT NULL AND herd_status = 'ACTIVE') AS milking_cows,
+            COUNT(*) FILTER (WHERE last_daily_yield > 0 AND herd_status = 'ACTIVE') AS milking_cows,
             MAX(last_milk_date) AS latest_milk_date,
-            ROUND(AVG(last_daily_yield) FILTER (WHERE herd_status = 'ACTIVE'), 2) AS avg_daily_yield
+            ROUND(AVG(last_daily_yield) FILTER (WHERE herd_status = 'ACTIVE' AND last_daily_yield > 0), 2) AS avg_daily_yield,
+            ROUND(AVG(weekly_ecm) FILTER (WHERE herd_status = 'ACTIVE' AND weekly_ecm > 0), 2) AS avg_weekly_ecm
         FROM cattle_master_state
     """)
     summary = cur.fetchone()
@@ -99,6 +101,9 @@ def get_herd_group_summary(farm_id: str):
                 COUNT(*) FILTER (WHERE herd_status = 'ACTIVE' AND last_daily_yield > 0) AS milking_cows,
                 COALESCE(ROUND(SUM(last_daily_yield) FILTER (WHERE herd_status = 'ACTIVE' AND last_daily_yield IS NOT NULL), 1), 0) AS total_daily_milk,
                 COALESCE(ROUND(AVG(last_daily_yield) FILTER (WHERE herd_status = 'ACTIVE' AND last_daily_yield > 0), 2), 0) AS avg_daily_yield,
+                COUNT(*) FILTER (WHERE herd_status = 'ACTIVE' AND weekly_ecm > 0) AS weekly_ecm_cows,
+                COALESCE(ROUND(SUM(weekly_ecm) FILTER (WHERE herd_status = 'ACTIVE' AND weekly_ecm IS NOT NULL), 1), 0) AS total_weekly_ecm,
+                COALESCE(ROUND(AVG(weekly_ecm) FILTER (WHERE herd_status = 'ACTIVE' AND weekly_ecm > 0), 2), 0) AS avg_weekly_ecm,
                 COUNT(*) FILTER (WHERE herd_status = 'ACTIVE' AND marked_for_exit = TRUE) AS marked_for_exit_count,
                 COUNT(*) FILTER (WHERE herd_status = 'ACTIVE' AND needs_review = TRUE) AS needs_review_count,
                 MAX(last_milk_date) AS latest_milk_date
@@ -129,6 +134,8 @@ def get_herd_group_summary(farm_id: str):
                 COUNT(*) FILTER (WHERE ls.lactation >= 2) AS lactation_2_plus,
                 ROUND(AVG(cms.last_daily_yield) FILTER (WHERE cms.last_daily_yield > 0), 1) AS avg_milk,
                 COALESCE(ROUND(SUM(cms.last_daily_yield) FILTER (WHERE cms.last_daily_yield IS NOT NULL), 1), 0) AS total_milk,
+                ROUND(AVG(cms.weekly_ecm) FILTER (WHERE cms.weekly_ecm > 0), 1) AS avg_weekly_ecm,
+                COALESCE(ROUND(SUM(cms.weekly_ecm) FILTER (WHERE cms.weekly_ecm IS NOT NULL), 1), 0) AS total_weekly_ecm,
                 COUNT(*) FILTER (WHERE cms.marked_for_exit = TRUE) AS marked_for_exit_count
             FROM cattle_master_state cms
             LEFT JOIN latest_snap ls ON ls.animal_uuid = cms.animal_uuid
@@ -243,7 +250,7 @@ def list_farm_animals(
             params.append(needs_review)
 
         if milking_only:
-            where_clauses.append("(cms.last_daily_yield > 0 OR cms.current_group LIKE 'חולבות%%')")
+            where_clauses.append("(cms.last_daily_yield > 0 OR cms.weekly_ecm > 0 OR cms.current_group LIKE 'חולבות%%')")
 
         if recently_treated:
             where_clauses.append("""
@@ -307,6 +314,7 @@ def list_farm_animals(
                 cms.current_group,
                 cms.last_milk_date,
                 cms.last_daily_yield,
+                cms.weekly_ecm,
                 cms.marked_for_exit,
                 cms.needs_review,
                 cms.review_reason,
@@ -351,6 +359,7 @@ def get_animal_card(farm_id: str, farm_tag: str):
                 cms.current_group,
                 cms.last_milk_date,
                 cms.last_daily_yield,
+                cms.weekly_ecm,
                 cms.last_milk_source,
                 cms.marked_for_exit,
                 cms.needs_review,
@@ -434,7 +443,10 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
         elif rtype in NOA_EVENT_REPORT_TYPES:
             result = ingest_noa_events_workbook(saved_path)
             logger.info("[INGEST_BG] Completed ingest_noa_events file=%s result=%s", saved_path.name, result)
-        elif saved_path.suffix.lower() == ".xlsx" and rtype != "icba_milk":
+        elif rtype == "icba_milk":
+            result = ingest_icba_file(saved_path)
+            logger.info("[INGEST_BG] Completed ingest_icba file=%s result=%s", saved_path.name, result)
+        elif saved_path.suffix.lower() == ".xlsx":
             lower_name = saved_path.name.lower()
             if lower_name.startswith("noa_herd_"):
                 result = ingest_noa_herd_workbook(saved_path)

@@ -442,9 +442,9 @@
       <div class="kpi-sub" id="kpiActiveSub">טוען...</div>
     </div>
     <div class="kpi-card kpi-blue clickable" onclick="setQuickFilter('milking')">
-      <div class="kpi-label">סך חלב יומי וממוצע לחולבת</div>
+      <div class="kpi-label">חמ"מ שבוע אחרון וממוצע לחולבת</div>
       <div class="kpi-value" id="kpiTotalMilk">—</div>
-      <div class="kpi-sub" id="kpiAvgMilk">ממוצע לחולבת: —</div>
+      <div class="kpi-sub" id="kpiAvgMilk">ממוצע חמ"מ שבועי: —</div>
     </div>
     <div class="kpi-card kpi-warn clickable" onclick="setQuickFilter('exit')">
       <div class="kpi-label">מועמדות ליציאה</div>
@@ -521,13 +521,14 @@
             <th>קבוצה</th>
             <th>ראשים</th>
             <th>פילוח תחלובות (0 / 1 / 2+)</th>
-            <th>ממוצע חלב (ל')</th>
-            <th>סה"כ חלב יומי (ל')</th>
+            <th>ממוצע חמ"מ שבועי</th>
+            <th>סה"כ חמ"מ שבועי</th>
+            <th>חלב יום אחרון (ממוצע / סה"כ)</th>
             <th>מועמדות ליציאה</th>
           </tr>
         </thead>
         <tbody id="groupsBody">
-          <tr><td colspan="6" class="empty-state">טוען סיכום קבוצות...</td></tr>
+          <tr><td colspan="7" class="empty-state">טוען סיכום קבוצות...</td></tr>
         </tbody>
       </table>
     </div>
@@ -560,14 +561,15 @@
             <th>קבוצה נוכחית</th>
             <th>תחלובה</th>
             <th>ימי חליבה</th>
-            <th>חלב יומי אחרון (ל')</th>
+            <th>חמ"מ שבוע אחרון</th>
+            <th>חלב יום אחרון (ל')</th>
             <th>טיפולים (7 ימים)</th>
             <th>מועמדת ליציאה</th>
             <th>דורש בדיקה</th>
           </tr>
         </thead>
         <tbody id="animalsBody">
-          <tr><td colspan="8" class="empty-state">טוען רשימת פרות...</td></tr>
+          <tr><td colspan="9" class="empty-state">טוען רשימת פרות...</td></tr>
         </tbody>
       </table>
     </div>
@@ -656,8 +658,9 @@ function renderSummary(data) {
   document.getElementById('kpiActiveCows').textContent = fmtNum(k.active_cows, 0);
   document.getElementById('kpiActiveSub').textContent =
     `מתוכן ${fmtNum(k.milking_cows, 0)} חולבות | עזבו: ${fmtNum(k.exited_cows, 0)}`;
-  document.getElementById('kpiTotalMilk').textContent = `${fmtNum(k.total_daily_milk, 1)} ל'`;
-  document.getElementById('kpiAvgMilk').textContent = `ממוצע לחולבת: ${fmtNum(k.avg_daily_yield, 1)} ל'`;
+  document.getElementById('kpiTotalMilk').textContent = `${fmtNum(k.total_weekly_ecm, 1)} ק"ג חמ"מ`;
+  document.getElementById('kpiAvgMilk').textContent =
+    `ממוצע חמ"מ שבועי: ${fmtNum(k.avg_weekly_ecm, 1)} | חלב יום אחרון: ${fmtNum(k.total_daily_milk, 1)} ל' (ממוצע ${fmtNum(k.avg_daily_yield, 1)})`;
   document.getElementById('kpiMarkedExit').textContent = fmtNum(k.marked_for_exit_count, 0);
   document.getElementById('kpiNeedsReview').textContent = fmtNum(k.needs_review_count, 0);
   document.getElementById('dataFreshnessLine').textContent =
@@ -667,19 +670,23 @@ function renderSummary(data) {
   document.getElementById('groupsMeta').textContent = `${groups.length} קבוצות פעילות`;
   const tbody = document.getElementById('groupsBody');
   if (!groups.length) {
-    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">אין קבוצות פעילות להצגה.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7" class="empty-state">אין קבוצות פעילות להצגה.</td></tr>';
     return;
   }
   tbody.innerHTML = groups.map(g => {
     const isSelected = state.group === g.group_name;
     const lacText = `עגלות/0: ${g.lactation_0} | מבכירות (1): ${g.lactation_1} | בוגרות (2+): ${g.lactation_2_plus}`;
+    const lastDayText = (g.avg_milk !== null && Number(g.total_milk) > 0)
+      ? `${fmtNum(g.avg_milk, 1)} / ${fmtNum(g.total_milk, 1)} ל'`
+      : '—';
     return `
       <tr class="clickable-row ${isSelected ? 'selected-row' : ''}" onclick="toggleGroupFilter('${esc(g.group_name)}')">
         <td><strong>${esc(g.group_name)}</strong></td>
         <td><span class="badge badge-blue">${fmtNum(g.head_count, 0)}</span></td>
         <td><span class="badge badge-neutral">${esc(lacText)}</span></td>
-        <td>${g.avg_milk !== null ? fmtNum(g.avg_milk, 1) + " ל'" : '—'}</td>
-        <td>${Number(g.total_milk) > 0 ? fmtNum(g.total_milk, 1) + " ל'" : '—'}</td>
+        <td>${g.avg_weekly_ecm !== null ? `<strong>${fmtNum(g.avg_weekly_ecm, 1)}</strong>` : '—'}</td>
+        <td>${Number(g.total_weekly_ecm) > 0 ? fmtNum(g.total_weekly_ecm, 1) : '—'}</td>
+        <td>${lastDayText}</td>
         <td>${g.marked_for_exit_count > 0 ? `<span class="badge badge-warn">${g.marked_for_exit_count}</span>` : '0'}</td>
       </tr>
     `;
@@ -789,7 +796,7 @@ async function loadAnimals() {
     const list = data.animals || [];
     document.getElementById('animalsCountMeta').textContent = `מציג ${list.length} פרות`;
     if (!list.length) {
-      tbody.innerHTML = '<tr><td colspan="8" class="empty-state">לא נמצאו פרות התואמות לסינון הנוכחי.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" class="empty-state">לא נמצאו פרות התואמות לסינון הנוכחי.</td></tr>';
       return;
     }
     tbody.innerHTML = list.map(a => `
@@ -798,6 +805,7 @@ async function loadAnimals() {
         <td>${esc(a.current_group || '—')}</td>
         <td>${a.lactation !== null && a.lactation !== undefined ? esc(a.lactation) : '—'}</td>
         <td>${a.days_in_milk !== null && a.days_in_milk !== undefined ? esc(a.days_in_milk) : '—'}</td>
+        <td>${a.weekly_ecm !== null && a.weekly_ecm !== undefined ? `<strong>${fmtNum(a.weekly_ecm, 1)}</strong>` : '—'}</td>
         <td>${a.last_daily_yield !== null && a.last_daily_yield !== undefined ? fmtNum(a.last_daily_yield, 1) : '—'}</td>
         <td>${a.treatment_count_7d > 0 ? `<span class="badge badge-blue">${a.treatment_count_7d}</span>` : '0'}</td>
         <td>${a.marked_for_exit ? '<span class="badge badge-warn">מסומנת ליציאה</span>' : '—'}</td>
@@ -805,7 +813,7 @@ async function loadAnimals() {
       </tr>
     `).join('');
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="8" class="empty-state">שגיאה בטעינת רשימת פרות: ${esc(err.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="empty-state">שגיאה בטעינת רשימת פרות: ${esc(err.message)}</td></tr>`;
   }
 }
 
@@ -879,8 +887,8 @@ async function openCowCard(farmTag) {
         <div class="stat-tile"><div class="lbl">מספר ממשלתי</div><div class="val">${esc(c.gov_id || '—')}</div></div>
         <div class="stat-tile"><div class="lbl">תאריך לידה</div><div class="val">${esc(c.birth_date || '—')}</div></div>
         <div class="stat-tile"><div class="lbl">תחלובה / ימי חליבה</div><div class="val">${esc(s.lactation ?? '—')} / ${esc(s.days_in_milk ?? '—')}</div></div>
-        <div class="stat-tile"><div class="lbl">חלב יומי אחרון</div><div class="val">${c.last_daily_yield !== null ? fmtNum(c.last_daily_yield, 1) + " ל'" : '—'}</div></div>
-        <div class="stat-tile"><div class="lbl">ממוצע יומי / רת"ס</div><div class="val">${s.avg_daily_milk !== undefined ? fmtNum(s.avg_daily_milk, 1) : '—'} / ${s.last_scc ?? '—'}</div></div>
+        <div class="stat-tile"><div class="lbl">חמ"מ שבוע אחרון</div><div class="val">${c.weekly_ecm !== null && c.weekly_ecm !== undefined ? fmtNum(c.weekly_ecm, 1) + " ק\"ג" : '—'}</div></div>
+        <div class="stat-tile"><div class="lbl">חלב יום אחרון / רת"ס</div><div class="val">${c.last_daily_yield !== null ? fmtNum(c.last_daily_yield, 1) + " ל'" : '—'} / ${s.last_scc ?? '—'}</div></div>
         <div class="stat-tile"><div class="lbl">ימי הריון / הזרעה</div><div class="val">${esc(s.days_pregnant ?? '—')} / #${esc(s.last_insemination_no ?? '—')}</div></div>
       </div>
       <div>
