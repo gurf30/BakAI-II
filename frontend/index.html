@@ -315,7 +315,7 @@
     top: 0;
     left: 0;
     height: 100vh;
-    width: min(560px, 95vw);
+    width: min(620px, 96vw);
     background: var(--surface);
     border-right: 1px solid var(--border);
     box-shadow: 6px 0 32px rgba(15, 23, 42, 0.14);
@@ -378,6 +378,46 @@
   .event-desc { font-size: 13px; color: var(--text); line-height: 1.5; }
 
   /* AI Chat Drawer */
+  .chat-toolbar {
+    padding: 10px 18px;
+    border-bottom: 1px solid var(--border);
+    background: #fcfdff;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .chat-toolbar select {
+    flex: 1;
+    min-width: 180px;
+    padding: 6px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    direction: rtl;
+  }
+  .starter-chips {
+    padding: 10px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    background: #f8fafc;
+  }
+  .starter-chip {
+    background: var(--surface);
+    color: var(--accent-text);
+    border: 1px solid var(--accent-border);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .starter-chip:hover { background: var(--accent-bg); }
   .chat-messages {
     flex: 1;
     overflow-y: auto;
@@ -388,12 +428,17 @@
   .msg {
     padding: 12px 14px;
     border-radius: 10px;
-    max-width: 90%;
+    max-width: 92%;
     line-height: 1.6;
     font-size: 14px;
   }
   .msg.user { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; align-self: flex-start; font-weight: 600; }
-  .msg.bot { background: var(--mint-soft); color: var(--mint-text); border: 1px solid var(--mint-border); align-self: flex-end; }
+  .msg.bot { background: var(--mint-soft); color: var(--text); border: 1px solid var(--mint-border); align-self: flex-end; }
+  .msg.bot table { width: 100%; border-collapse: collapse; margin: 8px 0; background: #ffffff; font-size: 13px; }
+  .msg.bot th, .msg.bot td { border: 1px solid #bbf7d0; padding: 6px 8px; text-align: right; white-space: normal; }
+  .msg.bot th { background: #dcfce7; color: #14532d; }
+  .msg.bot p { margin: 4px 0; }
+  .msg.bot ul { margin: 4px 0; padding-right: 18px; }
   .chat-input-bar {
     padding: 14px 20px;
     border-top: 1px solid var(--border);
@@ -593,16 +638,31 @@
 <!-- AI Assistant Drawer -->
 <aside class="drawer" id="aiDrawer" aria-hidden="true">
   <div class="drawer-header">
-    <h2>BakAI — עוזר ניהול עדר (AI)</h2>
+    <div>
+      <h2 style="margin:0;">BakAI — יועץ העדר האישי</h2>
+      <div style="font-size:12px; color:var(--muted);" id="chatMemoryInfo">זיכרון שיחה פעיל (14 ימים · עד 60 הודעות רצופות + סיכום)</div>
+    </div>
     <button class="btn" onclick="closeDrawers()">סגור ✕</button>
+  </div>
+  <div class="chat-toolbar">
+    <select id="chatSessionSelect" onchange="switchChatSession(this.value)">
+      <option value="">שיחה חדשה...</option>
+    </select>
+    <button class="btn btn-mint" onclick="startNewChatSession()">+ שיחה חדשה</button>
+  </div>
+  <div class="starter-chips">
+    <button class="starter-chip" onclick="askStarter('בוקר טוב, מה המצב בעדר היום ומה דורש תשומת לב?')">מה דורש תשומת לב היום?</button>
+    <button class="starter-chip" onclick="askStarter('תן לי סיכום קבוצות עם חמ&quot;מ שבועי')">סיכום קבוצות וחמ"מ</button>
+    <button class="starter-chip" onclick="askStarter('אילו פרות טופלו השבוע או ממתינות לרופא?')">טיפולים וזימוני רופא</button>
+    <button class="starter-chip" onclick="askStarter('מי הפרות המועמדות ליציאה בולטות?')">מועמדות ליציאה</button>
   </div>
   <div class="drawer-body">
     <div class="chat-messages" id="chatMessages">
-      <div class="msg bot">שלום! אפשר לשאול אותי כל שאלה על מצב העדר, קבוצות, תנובות חלב או פרה מסוימת.</div>
+      <div class="msg bot">שלום! אני בקאי. אפשר לשאול אותי כל שאלה על מצב העדר, קבוצות, חמ"מ, טיפולים או פרה מסוימת — ואני זוכר את השיחה שלנו לאורך זמן.</div>
     </div>
   </div>
   <div class="chat-input-bar">
-    <input type="text" id="aiQuestion" placeholder="כתוב שאלה בעברית..." onkeypress="if(event.key==='Enter') sendAiQuestion()">
+    <input type="text" id="aiQuestion" placeholder="שאל כל שאלה בעברית (למשל: מה מצב #9827?)..." onkeypress="if(event.key==='Enter') sendAiQuestion()">
     <button class="btn btn-primary" id="aiSendBtn" onclick="sendAiQuestion()">שלח</button>
   </div>
 </aside>
@@ -911,11 +971,138 @@ async function openCowCard(farmTag) {
   }
 }
 
-function openAiDrawer() {
+const CHAT_STORAGE_KEY = `bakai_chat_session_${FARM_ID}`;
+let currentChatSessionId = localStorage.getItem(CHAT_STORAGE_KEY) || '';
+
+function formatInlineMarkdown(text) {
+  let s = esc(text);
+  s = s.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+  // Turn #1234 into clickable cow-card button
+  s = s.replace(/#(\d{2,6})\b/g, `<button class="tag-link" onclick="openCowCard('$1')">#$1</button>`);
+  return s;
+}
+
+function renderChatMarkdown(text) {
+  const lines = String(text || '').split('\n');
+  let html = '';
+  let inTable = false;
+  let inList = false;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+      if (inList) { html += '</ul>'; inList = false; }
+      const cells = trimmed.slice(1, -1).split('|').map(c => c.trim());
+      if (cells.every(c => /^[:\-]+$/.test(c))) continue;
+      if (!inTable) {
+        html += '<table><thead><tr>' + cells.map(c => `<th>${formatInlineMarkdown(c)}</th>`).join('') + '</tr></thead><tbody>';
+        inTable = true;
+      } else {
+        html += '<tr>' + cells.map(c => `<td>${formatInlineMarkdown(c)}</td>`).join('') + '</tr>';
+      }
+    } else {
+      if (inTable) { html += '</tbody></table>'; inTable = false; }
+      if (/^[-*]\s+/.test(trimmed)) {
+        if (!inList) { html += '<ul>'; inList = true; }
+        html += `<li>${formatInlineMarkdown(trimmed.replace(/^[-*]\s+/, ''))}</li>`;
+      } else {
+        if (inList) { html += '</ul>'; inList = false; }
+        if (/^#{1,3}\s+/.test(trimmed)) {
+          html += `<p style="font-weight:700; margin:8px 0 4px;">${formatInlineMarkdown(trimmed.replace(/^#{1,3}\s+/, ''))}</p>`;
+        } else if (trimmed) {
+          html += `<p>${formatInlineMarkdown(trimmed)}</p>`;
+        }
+      }
+    }
+  }
+  if (inList) html += '</ul>';
+  if (inTable) html += '</tbody></table>';
+  return html || `<p>${formatInlineMarkdown(text)}</p>`;
+}
+
+function appendChatMessage(role, content) {
+  const box = document.getElementById('chatMessages');
+  const div = document.createElement('div');
+  div.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
+  if (role === 'user') {
+    div.textContent = content;
+  } else {
+    div.innerHTML = renderChatMarkdown(content);
+  }
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+  return div;
+}
+
+async function refreshChatSessions(selectLatest = false) {
+  try {
+    const data = await fetchJson(`/api/farms/${FARM_ID}/chat/sessions?days=14`);
+    const sessions = data.sessions || [];
+    const sel = document.getElementById('chatSessionSelect');
+    sel.innerHTML = '<option value="">+ שיחה חדשה</option>' + sessions.map(s => {
+      const dt = (s.updated_at || '').slice(0, 16).replace('T', ' ');
+      return `<option value="${esc(s.session_id)}">${esc(s.title)} (${s.message_count} הודעות · ${esc(dt)})</option>`;
+    }).join('');
+    if (selectLatest && !currentChatSessionId && sessions.length) {
+      currentChatSessionId = sessions[0].session_id;
+      localStorage.setItem(CHAT_STORAGE_KEY, currentChatSessionId);
+    }
+    sel.value = currentChatSessionId || '';
+  } catch (_) {}
+}
+
+async function loadChatSession(sessionId) {
+  const box = document.getElementById('chatMessages');
+  if (!sessionId) {
+    box.innerHTML = '<div class="msg bot">שלום! אני בקאי. אפשר לשאול אותי כל שאלה על מצב העדר, קבוצות, חמ"מ, טיפולים או פרה מסוימת — ואני זוכר את השיחה שלנו לאורך זמן.</div>';
+    return;
+  }
+  try {
+    const data = await fetchJson(`/api/farms/${FARM_ID}/chat/sessions/${encodeURIComponent(sessionId)}?days=14`);
+    const msgs = data.messages || [];
+    box.innerHTML = '';
+    if (!msgs.length) {
+      box.innerHTML = '<div class="msg bot">שיחה זו מוכנה. במה אוכל לעזור?</div>';
+      return;
+    }
+    for (const m of msgs) {
+      appendChatMessage(m.role, m.content);
+    }
+  } catch (err) {
+    currentChatSessionId = '';
+    localStorage.removeItem(CHAT_STORAGE_KEY);
+    box.innerHTML = '<div class="msg bot">מתחיל שיחה חדשה. במה אוכל לעזור?</div>';
+  }
+}
+
+async function switchChatSession(sessionId) {
+  currentChatSessionId = sessionId || '';
+  if (currentChatSessionId) localStorage.setItem(CHAT_STORAGE_KEY, currentChatSessionId);
+  else localStorage.removeItem(CHAT_STORAGE_KEY);
+  await loadChatSession(currentChatSessionId);
+}
+
+async function startNewChatSession() {
+  currentChatSessionId = '';
+  localStorage.removeItem(CHAT_STORAGE_KEY);
+  document.getElementById('chatSessionSelect').value = '';
+  await loadChatSession('');
+  document.getElementById('aiQuestion').focus();
+}
+
+async function openAiDrawer() {
   closeDrawers();
   document.getElementById('drawerBackdrop').classList.add('open');
   document.getElementById('aiDrawer').classList.add('open');
+  await refreshChatSessions(true);
+  await loadChatSession(currentChatSessionId);
   document.getElementById('aiQuestion').focus();
+}
+
+function askStarter(text) {
+  document.getElementById('aiQuestion').value = text;
+  sendAiQuestion();
 }
 
 function closeDrawers() {
@@ -931,10 +1118,7 @@ async function sendAiQuestion() {
   const q = input.value.trim();
   if (!q) return;
 
-  const uDiv = document.createElement('div');
-  uDiv.className = 'msg user';
-  uDiv.textContent = q;
-  box.appendChild(uDiv);
+  appendChatMessage('user', q);
   input.value = '';
   btn.disabled = true;
 
@@ -948,10 +1132,19 @@ async function sendAiQuestion() {
     const res = await fetch(`/api/farms/${FARM_ID}/ask`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: q }),
+      body: JSON.stringify({ question: q, session_id: currentChatSessionId || null }),
     });
     const data = await res.json();
-    bDiv.textContent = data.answer || 'לא התקבלה תשובה.';
+    if (data.session_id) {
+      currentChatSessionId = data.session_id;
+      localStorage.setItem(CHAT_STORAGE_KEY, currentChatSessionId);
+    }
+    bDiv.innerHTML = renderChatMarkdown(data.answer || 'לא התקבלה תשובה.');
+    if (data.message_count) {
+      document.getElementById('chatMemoryInfo').textContent =
+        `זיכרון שיחה פעיל (14 ימים · ${data.message_count} הודעות בשיחה זו)`;
+    }
+    refreshChatSessions(false);
   } catch (err) {
     bDiv.textContent = 'שגיאה בתקשורת: ' + err.message;
   } finally {

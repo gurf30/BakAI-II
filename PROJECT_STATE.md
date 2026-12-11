@@ -21,9 +21,9 @@
   - `ingestion/sync_operational_groups.py` - Preserves NOA Hebrew operational groups without overwriting them with English fallbacks.
   - `database/farm_schema.sql` - Includes `cattle_master_state.marked_for_exit BOOLEAN NOT NULL DEFAULT FALSE`.
 - **Backend Core API & UI:**
-  - `backend/main.py` - Deduplicated routes; `POST /api/farms/{farm_id}/ingest` automatically dispatches `BackgroundTasks` ingestion (`ingest_noa_herd`, `ingest_noa_events`, `ingest_noa_export`) into Neon after `VERIFIED_RECEIVED` without blocking the HTTP response. Also serves Herd & Daily Tasks endpoints: `GET /api/farms/{farm_id}/herd/summary`, `GET /api/farms/{farm_id}/daily-tasks`, `GET /api/farms/{farm_id}/animals`, and `GET /api/farms/{farm_id}/animals/{farm_tag}`.
-  - `frontend/index.html` - Light-theme Hebrew RTL Herd & Daily Tasks dashboard at `GET /` (4 KPI cards, side-by-side VetVisits & 7-day DiagTreat panels, interactive group breakdown table, searchable/filterable animals table, cow card side drawer, and AI assistant drawer).
-- **AI Agent:** `backend/ai_agent.py` - Verified deterministic tool-calling with Gemini Flash models.
+  - `backend/main.py` - Deduplicated routes; `POST /api/farms/{farm_id}/ingest` automatically dispatches `BackgroundTasks` ingestion (`ingest_noa_herd`, `ingest_noa_events`, `ingest_noa_export`, `ingest_icba`) into Neon after `VERIFIED_RECEIVED`. Serves Herd & Daily Tasks endpoints (`herd/summary`, `daily-tasks`, `animals`, `animals/{farm_tag}`) and persistent chat endpoints (`chat/sessions`, `chat/sessions/{session_id}`, `ask`).
+  - `frontend/index.html` - Light-theme Hebrew RTL Herd & Daily Tasks dashboard at `GET /`, plus a persistent conversational AI assistant drawer with 14-day session history, quick starter chips, Markdown tables, and clickable `#tag` cow card links.
+- **AI Agent:** `backend/ai_agent.py` - Conversational herd advisor with 7 Neon tools (`get_herd_summary`, `get_group_breakdown`, `get_daily_tasks`, `search_animals`, `get_cow_details`, `get_milk_drop_alerts`, `get_reproduction_events`) and persistent PostgreSQL multi-turn memory (`chat_sessions` / `chat_messages`: 14-day retention, 60-message context window + rolling summary).
 
 ## Live Verification Summary (Farm 0320013, 2026-12-10 / 2026-12-11)
 - All 10 daily NOA exports verified live on Gurfinkel PC (`DESKTOP-2M361MD`) into `C:\BakAI2_Data\exports\noa`:

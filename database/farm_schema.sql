@@ -62,3 +62,28 @@ CREATE TABLE IF NOT EXISTS events_ledger (
     payload JSONB NOT NULL,
     UNIQUE (animal_uuid, event_category, event_date, source_system)
 );
+
+CREATE TABLE IF NOT EXISTS chat_sessions (
+    session_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL,
+    title TEXT,
+    summary TEXT,
+    summarized_count INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_sessions_farm_updated
+    ON chat_sessions (farm_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    message_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    session_id UUID NOT NULL REFERENCES chat_sessions(session_id) ON DELETE CASCADE,
+    role VARCHAR(20) NOT NULL CHECK (role IN ('user', 'assistant')),
+    content TEXT NOT NULL,
+    tool_calls JSONB,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_messages_session_created
+    ON chat_messages (session_id, created_at ASC);

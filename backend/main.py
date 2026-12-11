@@ -10,7 +10,12 @@ from fastapi.responses import FileResponse
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel
 
-from backend.ai_agent import ask_bakai
+from backend.ai_agent import (
+    ask_bakai_chat,
+    create_chat_session,
+    get_chat_session_messages,
+    list_chat_sessions,
+)
 from ingestion.ingest_icba import ingest_icba_file
 from ingestion.ingest_noa_events import (
     LAYOUTS as NOA_EVENT_LAYOUTS,
@@ -407,14 +412,45 @@ def get_animal_card(farm_id: str, farm_tag: str):
 
 class AskRequest(BaseModel):
     question: str
+    session_id: str | None = None
+
+
+class CreateSessionRequest(BaseModel):
+    title: str | None = None
+
+
+@app.get("/api/farms/{farm_id}/chat/sessions")
+def get_farm_chat_sessions(farm_id: str, days: int = 14):
+    if farm_id != "0320013":
+        raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
+    sessions = list_chat_sessions(farm_id=farm_id, days=days)
+    return {"farm_id": farm_id, "days": days, "sessions": sessions}
+
+
+@app.post("/api/farms/{farm_id}/chat/sessions")
+def create_farm_chat_session(farm_id: str, req: CreateSessionRequest | None = None):
+    if farm_id != "0320013":
+        raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
+    sess = create_chat_session(farm_id=farm_id, title=(req.title if req else None))
+    return {"farm_id": farm_id, "session": sess}
+
+
+@app.get("/api/farms/{farm_id}/chat/sessions/{session_id}")
+def get_farm_chat_session_detail(farm_id: str, session_id: str, days: int = 14):
+    if farm_id != "0320013":
+        raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
+    detail = get_chat_session_messages(farm_id=farm_id, session_id=session_id, days=days)
+    if not detail:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    return {"farm_id": farm_id, **detail}
 
 
 @app.post("/api/farms/{farm_id}/ask")
 def ask_farm_agent(farm_id: str, req: AskRequest):
     if farm_id != "0320013":
         raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
-    answer = ask_bakai(req.question, farm_id=farm_id)
-    return {"farm_id": farm_id, "question": req.question, "answer": answer}
+    result = ask_bakai_chat(question=req.question, farm_id=farm_id, session_id=req.session_id)
+    return {"farm_id": farm_id, "question": req.question, **result}
 
 
 @app.get("/")
