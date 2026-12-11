@@ -12,9 +12,10 @@ $ErrorActionPreference = "Stop"
 
 $DailyTaskName = "BakAI2-DailyExports"
 $EdgeTaskName = "BakAI2-EdgeAgent"
+$BackendTaskName = "BakAI2-Backend"
 
 if ($Unregister) {
-    foreach ($name in @($DailyTaskName, $EdgeTaskName)) {
+    foreach ($name in @($DailyTaskName, $EdgeTaskName, $BackendTaskName)) {
         $existing = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
         if ($existing) {
             Unregister-ScheduledTask -TaskName $name -Confirm:$false
@@ -64,6 +65,7 @@ if (-not (Test-Path -LiteralPath $LogDir)) {
 
 $DailyLog = Join-Path $LogDir "daily_exports.log"
 $EdgeLog = Join-Path $LogDir "edge_agent.log"
+$BackendLog = Join-Path $LogDir "backend.log"
 
 $Principal = New-ScheduledTaskPrincipal `
     -UserId "$env:USERDOMAIN\$env:USERNAME" `
@@ -122,8 +124,34 @@ Register-ScheduledTask `
     -Description "BakAI-II edge agent uploader cycle (bakai_edge_agent.py)" `
     -Force | Out-Null
 
+# 3. Persistent Core Backend API (uvicorn on 127.0.0.1:8000, starts at logon)
+$BackendCmd = "& { & '$PythonExe' -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 *>> '$BackendLog'; exit `$LASTEXITCODE }"
+$BackendAction = New-ScheduledTaskAction `
+    -Execute "powershell.exe" `
+    -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"$BackendCmd`"" `
+    -WorkingDirectory $RepoRoot
+
+$BackendTrigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+$BackendSettings = New-ScheduledTaskSettingsSet `
+    -AllowStartIfOnBatteries `
+    -DontStopIfGoingOnBatteries `
+    -StartWhenAvailable `
+    -ExecutionTimeLimit ([TimeSpan]::Zero) `
+    -RestartCount 3 `
+    -RestartInterval (New-TimeSpan -Minutes 1) `
+    -MultipleInstances IgnoreNew
+
+Register-ScheduledTask `
+    -TaskName $BackendTaskName `
+    -Action $BackendAction `
+    -Trigger $BackendTrigger `
+    -Principal $Principal `
+    -Settings $BackendSettings `
+    -Description "BakAI-II Core FastAPI backend (127.0.0.1:8000)" `
+    -Force | Out-Null
+
 Write-Host "=== BakAI-II Scheduled Tasks Configured ==="
-Get-ScheduledTask -TaskName $DailyTaskName, $EdgeTaskName | ForEach-Object {
+Get-ScheduledTask -TaskName $DailyTaskName, $EdgeTaskName, $BackendTaskName | ForEach-Object {
     $info = Get-ScheduledTaskInfo -TaskName $_.TaskName
     Write-Host ("Task: {0} | State: {1} | NextRunTime: {2}" -f $_.TaskName, $_.State, $info.NextRunTime)
 }
