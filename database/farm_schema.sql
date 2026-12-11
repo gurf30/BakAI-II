@@ -87,3 +87,46 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 
 CREATE INDEX IF NOT EXISTS idx_chat_messages_session_created
     ON chat_messages (session_id, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS afimilk_daily_metrics (
+    metric_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    animal_uuid UUID REFERENCES animals(animal_uuid),
+    farm_tag VARCHAR(20) NOT NULL,
+    report_date DATE NOT NULL,
+    report_slot VARCHAR(10) NOT NULL,
+    report_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    ingestion_id UUID REFERENCES ingestions_log(ingestion_id),
+    group_no VARCHAR(20),
+    lactation INT,
+    days_in_milk INT,
+    insem_count INT,
+    days_after_insem INT,
+    gynecological_status VARCHAR(50),
+    daily_yield DECIMAL(6,2),
+    total_milk_yield DECIMAL(10,2),
+    ecm_today DECIMAL(6,2),
+    ecm_lactation DECIMAL(10,2),
+    daily_fat DECIMAL(6,3),
+    avg_fat_lactation DECIMAL(6,3),
+    daily_protein DECIMAL(6,3),
+    avg_protein_lactation DECIMAL(6,3),
+    peak_milk_yield DECIMAL(6,2),
+    persistency_pct DECIMAL(6,2),
+    intake_day_minus_1 DECIMAL(8,2),
+    intake_day_minus_2 DECIMAL(8,2),
+    iof_21_49 DECIMAL(8,2),
+    iof_21_70 DECIMAL(8,2),
+    iof_21_98 DECIMAL(8,2),
+    iof_21_147 DECIMAL(8,2),
+    rumination_minutes INT,
+    eating_minutes INT,
+    dry_quarter VARCHAR(30),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    UNIQUE (farm_tag, report_date, report_slot)
+);
+
+CREATE INDEX IF NOT EXISTS idx_afimilk_metrics_date
+    ON afimilk_daily_metrics (report_date DESC, report_slot DESC);
+
+CREATE INDEX IF NOT EXISTS idx_afimilk_metrics_animal
+    ON afimilk_daily_metrics (animal_uuid, report_date DESC);

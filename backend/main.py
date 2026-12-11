@@ -16,6 +16,7 @@ from backend.ai_agent import (
     get_chat_session_messages,
     list_chat_sessions,
 )
+from ingestion.ingest_afimilk import ingest_afimilk_csv
 from ingestion.ingest_icba import ingest_icba_file
 from ingestion.ingest_noa_events import (
     LAYOUTS as NOA_EVENT_LAYOUTS,
@@ -482,6 +483,11 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
         elif rtype == "icba_milk":
             result = ingest_icba_file(saved_path)
             logger.info("[INGEST_BG] Completed ingest_icba file=%s result=%s", saved_path.name, result)
+        elif rtype in ("afimilk_feed_efficiency", "afimilk_feed") or (
+            saved_path.suffix.lower() == ".csv" and "יעילות הזנה" in saved_path.name
+        ):
+            result = ingest_afimilk_csv(saved_path)
+            logger.info("[INGEST_BG] Completed ingest_afimilk file=%s result=%s", saved_path.name, result)
         elif saved_path.suffix.lower() == ".xlsx":
             lower_name = saved_path.name.lower()
             if lower_name.startswith("noa_herd_"):

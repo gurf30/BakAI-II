@@ -64,6 +64,10 @@ def report_type_for(folder_rtype: str, filename: str) -> str:
     for prefix, report_type in prefixes:
         if lower.startswith(prefix) and lower.endswith(".xlsx"):
             return report_type
+    if lower.endswith(".csv") and ("יעילות הזנה" in filename or folder_rtype == "AFIMILK_EXPORT"):
+        return "afimilk_feed_efficiency"
+    if (lower.startswith("icba") and lower.endswith(".dat")) or folder_rtype == "ICBA_MILK":
+        return "ICBA_MILK"
     return folder_rtype
 
 def stage_exports(cfg: dict, state: dict):
@@ -77,10 +81,11 @@ def stage_exports(cfg: dict, state: dict):
             shutil.copy2(icba_src, PENDING_DIR / staged_name)
             print(f"[STAGED] Copied updated ICBA source -> {staged_name}")
 
-    # 2. Stage new files from isolated NOA and Afimilk export folders
+    # 2. Stage new files from isolated NOA, Afimilk, and ICBA export folders
     sources = [
         (Path(cfg["noa_export_dir"]), "NOA_EXPORT"),
         (Path(cfg["afimilk_export_dir"]), "AFIMILK_EXPORT"),
+        (Path(cfg.get("icba_export_dir", str(ROOT_DIR / "exports" / "icba"))), "ICBA_MILK"),
     ]
     for folder, folder_rtype in sources:
         if not folder.exists():
