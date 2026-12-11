@@ -20,8 +20,8 @@
   - `ingestion/sync_operational_groups.py` - Preserves NOA Hebrew operational groups without overwriting them with English fallbacks.
   - `database/farm_schema.sql` - Includes `cattle_master_state.marked_for_exit BOOLEAN NOT NULL DEFAULT FALSE`.
 - **Backend Core API & UI:**
-  - `backend/main.py` - Deduplicated routes; `POST /api/farms/{farm_id}/ingest` automatically dispatches `BackgroundTasks` ingestion (`ingest_noa_herd`, `ingest_noa_events`, `ingest_noa_export`) into Neon after `VERIFIED_RECEIVED` without blocking the HTTP response.
-  - `frontend/index.html` - Light-theme RTL chat UI served at `GET /`.
+  - `backend/main.py` - Deduplicated routes; `POST /api/farms/{farm_id}/ingest` automatically dispatches `BackgroundTasks` ingestion (`ingest_noa_herd`, `ingest_noa_events`, `ingest_noa_export`) into Neon after `VERIFIED_RECEIVED` without blocking the HTTP response. Also serves Herd & Daily Tasks endpoints: `GET /api/farms/{farm_id}/herd/summary`, `GET /api/farms/{farm_id}/daily-tasks`, `GET /api/farms/{farm_id}/animals`, and `GET /api/farms/{farm_id}/animals/{farm_tag}`.
+  - `frontend/index.html` - Light-theme Hebrew RTL Herd & Daily Tasks dashboard at `GET /` (4 KPI cards, side-by-side VetVisits & 7-day DiagTreat panels, interactive group breakdown table, searchable/filterable animals table, cow card side drawer, and AI assistant drawer).
 - **AI Agent:** `backend/ai_agent.py` - Verified deterministic tool-calling with Gemini Flash models.
 
 ## Live Verification Summary (Farm 0320013, 2026-12-10 / 2026-12-11)

@@ -87,6 +87,315 @@ def get_cow_card(farm_id: str, farm_tag: str):
     return {"farm_id": farm_id, "cow": cow, "recent_events": history}
 
 
+@app.get("/api/farms/{farm_id}/herd/summary")
+def get_herd_group_summary(farm_id: str):
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT
+                COUNT(*) FILTER (WHERE herd_status = 'ACTIVE') AS active_cows,
+                COUNT(*) FILTER (WHERE herd_status = 'EXITED') AS exited_cows,
+                COUNT(*) FILTER (WHERE herd_status = 'ACTIVE' AND last_daily_yield > 0) AS milking_cows,
+                COALESCE(ROUND(SUM(last_daily_yield) FILTER (WHERE herd_status = 'ACTIVE' AND last_daily_yield IS NOT NULL), 1), 0) AS total_daily_milk,
+                COALESCE(ROUND(AVG(last_daily_yield) FILTER (WHERE herd_status = 'ACTIVE' AND last_daily_yield > 0), 2), 0) AS avg_daily_yield,
+                COUNT(*) FILTER (WHERE herd_status = 'ACTIVE' AND marked_for_exit = TRUE) AS marked_for_exit_count,
+                COUNT(*) FILTER (WHERE herd_status = 'ACTIVE' AND needs_review = TRUE) AS needs_review_count,
+                MAX(last_milk_date) AS latest_milk_date
+            FROM cattle_master_state
+        """)
+        kpis = dict(cur.fetchone())
+
+        cur.execute("SELECT MAX(event_date::date) AS latest_snapshot_date FROM events_ledger WHERE event_category = 'HERD_SNAPSHOT'")
+        snap_row = cur.fetchone()
+        kpis["latest_snapshot_date"] = snap_row["latest_snapshot_date"] if snap_row else None
+
+        cur.execute("""
+            WITH latest_snap AS (
+                SELECT DISTINCT ON (animal_uuid)
+                    animal_uuid,
+                    NULLIF(payload->>'lactation', '')::int AS lactation
+                FROM events_ledger
+                WHERE event_category = 'HERD_SNAPSHOT'
+                ORDER BY animal_uuid, event_date DESC
+            )
+            SELECT
+                COALESCE(cms.current_group, 'ללא קבוצה') AS group_name,
+                COUNT(*) AS head_count,
+                COUNT(*) FILTER (WHERE COALESCE(ls.lactation, 0) = 0) AS lactation_0,
+                COUNT(*) FILTER (WHERE ls.lactation = 1) AS lactation_1,
+                COUNT(*) FILTER (WHERE ls.lactation = 2) AS lactation_2,
+                COUNT(*) FILTER (WHERE ls.lactation >= 3) AS lactation_3_plus,
+                COUNT(*) FILTER (WHERE ls.lactation >= 2) AS lactation_2_plus,
+                ROUND(AVG(cms.last_daily_yield) FILTER (WHERE cms.last_daily_yield > 0), 1) AS avg_milk,
+                COALESCE(ROUND(SUM(cms.last_daily_yield) FILTER (WHERE cms.last_daily_yield IS NOT NULL), 1), 0) AS total_milk,
+                COUNT(*) FILTER (WHERE cms.marked_for_exit = TRUE) AS marked_for_exit_count
+            FROM cattle_master_state cms
+            LEFT JOIN latest_snap ls ON ls.animal_uuid = cms.animal_uuid
+            WHERE cms.herd_status = 'ACTIVE'
+            GROUP BY COALESCE(cms.current_group, 'ללא קבוצה')
+            ORDER BY head_count DESC, group_name ASC
+        """)
+        groups = [dict(r) for r in cur.fetchall()]
+        return {"farm_id": farm_id, "kpis": kpis, "groups": groups}
+    finally:
+        conn.close()
+
+
+@app.get("/api/farms/{farm_id}/daily-tasks")
+def get_daily_tasks(farm_id: str, days: int = 7):
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT
+                a.animal_uuid::text AS animal_uuid,
+                a.farm_tag,
+                cms.current_group,
+                cms.herd_status,
+                e.event_date::date AS visit_date,
+                COALESCE(e.payload->'fields'->>'סוג זימון', '') AS visit_type,
+                COALESCE(e.payload->'fields'->>'תאור סיבה', '') AS reason,
+                LEFT(COALESCE(e.payload->'fields'->>'תאריך האבחנה', ''), 10) AS diagnosis_date
+            FROM events_ledger e
+            JOIN animals a ON a.animal_uuid = e.animal_uuid
+            LEFT JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
+            WHERE e.event_category = 'VET_VISIT'
+            ORDER BY e.event_date DESC, a.farm_tag ASC
+        """)
+        vet_visits = [dict(r) for r in cur.fetchall()]
+
+        cur.execute("""
+            SELECT MAX(event_date::date) AS max_dt
+            FROM events_ledger
+            WHERE event_category = 'DIAG_TREAT'
+              AND payload->>'event_type' = 'DIAG_TREAT'
+        """)
+        max_dt_row = cur.fetchone()
+        as_of_date = max_dt_row["max_dt"] if max_dt_row and max_dt_row["max_dt"] else None
+
+        recent_treatments = []
+        if as_of_date is not None:
+            cur.execute("""
+                SELECT
+                    a.animal_uuid::text AS animal_uuid,
+                    a.farm_tag,
+                    COALESCE(cms.current_group, e.payload->'fields'->>'שם קבוצה', '') AS current_group,
+                    cms.herd_status,
+                    e.event_date::date AS event_date,
+                    COALESCE(NULLIF(e.payload->'fields'->>'אבחנה', ''), NULLIF(e.payload->'fields'->>'סיבת זימון', ''), '') AS diagnosis,
+                    COALESCE(e.payload->'fields'->>'טיפול', '') AS treatment,
+                    COALESCE(e.payload->'fields'->>'תרופה', '') AS medication,
+                    COALESCE(e.payload->'fields'->>'סיבת זימון', '') AS reason,
+                    COALESCE(e.payload->'fields'->>'רופא', '') AS vet_name
+                FROM events_ledger e
+                JOIN animals a ON a.animal_uuid = e.animal_uuid
+                LEFT JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
+                WHERE e.event_category = 'DIAG_TREAT'
+                  AND e.payload->>'event_type' = 'DIAG_TREAT'
+                  AND e.event_date::date >= (%s::date - (%s || ' days')::interval)::date
+                ORDER BY e.event_date DESC, a.farm_tag ASC
+            """, (as_of_date, days))
+            recent_treatments = [dict(r) for r in cur.fetchall()]
+
+        return {
+            "farm_id": farm_id,
+            "window_days": days,
+            "as_of_date": as_of_date,
+            "vet_visits": vet_visits,
+            "recent_treatments": recent_treatments,
+        }
+    finally:
+        conn.close()
+
+
+@app.get("/api/farms/{farm_id}/animals")
+def list_farm_animals(
+    farm_id: str,
+    group: str | None = None,
+    marked_for_exit: bool | None = None,
+    needs_review: bool | None = None,
+    milking_only: bool = False,
+    recently_treated: bool = False,
+    search: str | None = None,
+    herd_status: str = "ACTIVE",
+):
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        where_clauses = []
+        params: list = []
+
+        if herd_status and herd_status.upper() != "ALL":
+            where_clauses.append("cms.herd_status = %s")
+            params.append(herd_status.upper())
+
+        if group:
+            where_clauses.append("cms.current_group = %s")
+            params.append(group)
+
+        if marked_for_exit is not None:
+            where_clauses.append("cms.marked_for_exit = %s")
+            params.append(marked_for_exit)
+
+        if needs_review is not None:
+            where_clauses.append("cms.needs_review = %s")
+            params.append(needs_review)
+
+        if milking_only:
+            where_clauses.append("(cms.last_daily_yield > 0 OR cms.current_group LIKE 'חולבות%%')")
+
+        if recently_treated:
+            where_clauses.append("""
+                EXISTS (
+                    SELECT 1 FROM events_ledger dt
+                    WHERE dt.animal_uuid = a.animal_uuid
+                      AND dt.event_category = 'DIAG_TREAT'
+                      AND dt.payload->>'event_type' = 'DIAG_TREAT'
+                      AND dt.event_date::date >= (
+                          SELECT COALESCE(MAX(event_date::date), CURRENT_DATE) - INTERVAL '7 days'
+                          FROM events_ledger
+                          WHERE event_category = 'DIAG_TREAT'
+                            AND payload->>'event_type' = 'DIAG_TREAT'
+                      )
+                )
+            """)
+
+        if search and search.strip():
+            term = f"%{search.strip()}%"
+            where_clauses.append("(a.farm_tag ILIKE %s OR COALESCE(a.gov_id, '') ILIKE %s)")
+            params.extend([term, term])
+
+        where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
+
+        cur.execute(f"""
+            WITH latest_snap AS (
+                SELECT DISTINCT ON (animal_uuid)
+                    animal_uuid,
+                    NULLIF(payload->>'lactation', '')::int AS lactation,
+                    NULLIF(payload->>'days_in_milk', '')::int AS days_in_milk,
+                    NULLIF(payload->>'days_pregnant', '')::int AS days_pregnant,
+                    NULLIF(payload->>'last_scc', '')::numeric AS last_scc,
+                    NULLIF(payload->>'age_months', '')::numeric AS age_months
+                FROM events_ledger
+                WHERE event_category = 'HERD_SNAPSHOT'
+                ORDER BY animal_uuid, event_date DESC
+            ),
+            recent_diag AS (
+                SELECT
+                    animal_uuid,
+                    COUNT(*) AS treatment_count_7d,
+                    MAX(event_date::date) AS last_treatment_date
+                FROM events_ledger
+                WHERE event_category = 'DIAG_TREAT'
+                  AND payload->>'event_type' = 'DIAG_TREAT'
+                  AND event_date::date >= (
+                      SELECT COALESCE(MAX(event_date::date), CURRENT_DATE) - INTERVAL '7 days'
+                      FROM events_ledger
+                      WHERE event_category = 'DIAG_TREAT'
+                        AND payload->>'event_type' = 'DIAG_TREAT'
+                  )
+                GROUP BY animal_uuid
+            )
+            SELECT
+                a.animal_uuid::text AS animal_uuid,
+                a.farm_tag,
+                a.gov_id,
+                a.sex,
+                a.birth_date,
+                cms.herd_status,
+                cms.current_group,
+                cms.last_milk_date,
+                cms.last_daily_yield,
+                cms.marked_for_exit,
+                cms.needs_review,
+                cms.review_reason,
+                ls.lactation,
+                ls.days_in_milk,
+                ls.days_pregnant,
+                ls.last_scc,
+                ls.age_months,
+                COALESCE(rd.treatment_count_7d, 0) AS treatment_count_7d,
+                rd.last_treatment_date
+            FROM animals a
+            JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
+            LEFT JOIN latest_snap ls ON ls.animal_uuid = a.animal_uuid
+            LEFT JOIN recent_diag rd ON rd.animal_uuid = a.animal_uuid
+            {where_sql}
+            ORDER BY
+                CASE WHEN a.farm_tag ~ '^\\d+$' THEN a.farm_tag::bigint ELSE 999999999 END ASC,
+                a.farm_tag ASC
+        """, params)
+        animals = [dict(r) for r in cur.fetchall()]
+        return {"farm_id": farm_id, "count": len(animals), "animals": animals}
+    finally:
+        conn.close()
+
+
+@app.get("/api/farms/{farm_id}/animals/{farm_tag}")
+def get_animal_card(farm_id: str, farm_tag: str):
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT
+                a.animal_uuid::text AS animal_uuid,
+                a.gov_id,
+                a.farm_tag,
+                a.rfid_chip,
+                a.dam_gov_id,
+                a.birth_date,
+                a.sex,
+                a.breed,
+                cms.herd_status,
+                cms.current_group,
+                cms.last_milk_date,
+                cms.last_daily_yield,
+                cms.last_milk_source,
+                cms.marked_for_exit,
+                cms.needs_review,
+                cms.review_reason,
+                cms.updated_at
+            FROM animals a
+            JOIN cattle_master_state cms ON a.animal_uuid = cms.animal_uuid
+            WHERE a.farm_tag = %s
+            ORDER BY (cms.herd_status = 'ACTIVE') DESC, a.updated_at DESC
+            LIMIT 1
+        """, (farm_tag.strip(),))
+        cow = cur.fetchone()
+        if not cow:
+            raise HTTPException(status_code=404, detail=f"Cow {farm_tag} not found in farm {farm_id}")
+
+        cow_dict = dict(cow)
+        cur.execute("""
+            SELECT payload
+            FROM events_ledger
+            WHERE animal_uuid = %s::uuid AND event_category = 'HERD_SNAPSHOT'
+            ORDER BY event_date DESC
+            LIMIT 1
+        """, (cow_dict["animal_uuid"],))
+        snap = cur.fetchone()
+        cow_dict["snapshot"] = snap["payload"] if snap else {}
+
+        cur.execute("""
+            SELECT
+                event_id::text AS event_id,
+                event_category,
+                event_date::date AS date,
+                source_system,
+                numeric_value,
+                payload
+            FROM events_ledger
+            WHERE animal_uuid = %s::uuid
+            ORDER BY event_date DESC
+            LIMIT 40
+        """, (cow_dict["animal_uuid"],))
+        history = [dict(r) for r in cur.fetchall()]
+        return {"farm_id": farm_id, "cow": cow_dict, "recent_events": history}
+    finally:
+        conn.close()
+
+
 class AskRequest(BaseModel):
     question: str
 

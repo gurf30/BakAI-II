@@ -3,94 +3,956 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BakAI - Smart Herd Assistant</title>
+<title>BakAI-II | לוח בקרה לעדר — רפת גורפינקל (0320013)</title>
 <style>
-  body { font-family: Arial, sans-serif; background: #f8fafc; color: #1e293b; margin: 0; padding: 20px; display: flex; justify-content: center; direction: rtl; }
-  .chat-box { width: 100%; max-width: 780px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 6px 24px rgba(15, 23, 42, 0.06); display: flex; flex-direction: column; height: 88vh; }
-  .header { background: linear-gradient(135deg, #e0f2fe 0%, #dcfce7 100%); color: #0f172a; border-bottom: 1px solid #bae6fd; padding: 16px 20px; border-radius: 12px 12px 0 0; font-size: 20px; font-weight: bold; text-align: right; }
-  .messages { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; background: #ffffff; }
-  .msg { padding: 14px 18px; border-radius: 10px; max-width: 85%; line-height: 1.6; direction: rtl; text-align: right; }
-  .user { background: #eff6ff; align-self: flex-start; color: #1e40af; border: 1px solid #bfdbfe; font-weight: bold; }
-  .bot { background: #f0fdf4; align-self: flex-end; color: #166534; border: 1px solid #bbf7d0; }
-  .bot table { border-collapse: collapse; width: 100%; margin: 10px 0; background: #ffffff; direction: rtl; }
-  .bot th, .bot td { border: 1px solid #bbf7d0; padding: 8px 12px; text-align: right; }
-  .bot th { background: #dcfce7; color: #14532d; font-weight: bold; }
-  .input-area { display: flex; padding: 15px; background: #f8fafc; border-top: 1px solid #e2e8f0; border-radius: 0 0 12px 12px; gap: 10px; }
-  input { flex: 1; padding: 12px; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; direction: rtl; text-align: right; }
-  button { background: #7dd3fc; color: #0c4a6e; border: 1px solid #38bdf8; padding: 12px 24px; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; }
-  button:hover { background: #bae6fd; }
-  button:disabled { background: #e2e8f0; color: #64748b; border-color: #cbd5e1; cursor: default; }
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-soft: #f1f5f9;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent-bg: #e0f2fe;
+    --accent-border: #7dd3fc;
+    --accent-text: #0369a1;
+    --mint-bg: #dcfce7;
+    --mint-soft: #f0fdf4;
+    --mint-border: #86efac;
+    --mint-text: #166534;
+    --warn-bg: #fef3c7;
+    --warn-border: #fcd34d;
+    --warn-text: #92400e;
+    --danger-bg: #fee2e2;
+    --danger-border: #fca5a5;
+    --danger-text: #991b1b;
+    --shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    margin: 0;
+    padding: 0;
+    direction: rtl;
+  }
+  .topbar {
+    background: linear-gradient(135deg, #e0f2fe 0%, #dcfce7 100%);
+    border-bottom: 1px solid #bae6fd;
+    padding: 14px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .brand {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 20px;
+    color: var(--text);
+  }
+  .brand .sub {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .btn {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .btn:hover { background: var(--surface-soft); }
+  .btn-primary {
+    background: var(--accent-bg);
+    color: var(--accent-text);
+    border-color: var(--accent-border);
+  }
+  .btn-primary:hover { background: #bae6fd; }
+  .btn-mint {
+    background: var(--mint-bg);
+    color: var(--mint-text);
+    border-color: var(--mint-border);
+  }
+  .btn-mint:hover { background: #bbf7d0; }
+
+  .container {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  /* KPI Cards */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .kpi-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: transform 0.12s, border-color 0.12s;
+  }
+  .kpi-card.clickable { cursor: pointer; }
+  .kpi-card.clickable:hover { transform: translateY(-2px); border-color: var(--accent-border); }
+  .kpi-label { font-size: 13px; color: var(--muted); font-weight: 600; }
+  .kpi-value { font-size: 28px; font-weight: 700; color: var(--text); }
+  .kpi-sub { font-size: 13px; color: var(--muted); }
+  .kpi-mint { border-top: 4px solid #4ade80; }
+  .kpi-blue { border-top: 4px solid #38bdf8; }
+  .kpi-warn { border-top: 4px solid #fbbf24; }
+  .kpi-alert { border-top: 4px solid #f87171; }
+
+  /* Panels */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  .panel-header {
+    padding: 14px 18px;
+    background: var(--surface-soft);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .panel-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .panel-meta {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .panel-body {
+    padding: 0;
+    overflow-x: auto;
+  }
+
+  /* Two-column Daily Tasks */
+  .tasks-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .scroll-box {
+    max-height: 320px;
+    overflow-y: auto;
+  }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    text-align: right;
+  }
+  th, td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  td.wrap { white-space: normal; }
+  th {
+    background: #f8fafc;
+    color: var(--muted);
+    font-weight: 700;
+    font-size: 12px;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  tbody tr:hover { background: #f8fafc; }
+  tbody tr.selected-row { background: var(--accent-bg); }
+  tbody tr.clickable-row { cursor: pointer; }
+
+  .tag-link {
+    display: inline-block;
+    background: var(--accent-bg);
+    color: var(--accent-text);
+    border: 1px solid var(--accent-border);
+    border-radius: 6px;
+    padding: 2px 9px;
+    font-weight: 700;
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .tag-link:hover { background: #bae6fd; }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid transparent;
+  }
+  .badge-mint { background: var(--mint-bg); color: var(--mint-text); border-color: var(--mint-border); }
+  .badge-blue { background: var(--accent-bg); color: var(--accent-text); border-color: var(--accent-border); }
+  .badge-warn { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-border); }
+  .badge-danger { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
+  .badge-neutral { background: var(--surface-soft); color: var(--muted); border-color: var(--border); }
+
+  /* Filters bar */
+  .filters-bar {
+    padding: 14px 18px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--border);
+    background: #fcfdff;
+  }
+  .filter-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .pill {
+    background: var(--surface);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .pill:hover { background: var(--surface-soft); color: var(--text); }
+  .pill.active {
+    background: var(--accent-bg);
+    color: var(--accent-text);
+    border-color: var(--accent-border);
+  }
+  .search-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .search-box input {
+    padding: 8px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-size: 14px;
+    min-width: 220px;
+    background: var(--surface);
+    color: var(--text);
+    direction: rtl;
+  }
+  .active-group-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--mint-bg);
+    color: var(--mint-text);
+    border: 1px solid var(--mint-border);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .active-group-chip button {
+    background: none;
+    border: none;
+    color: var(--mint-text);
+    font-weight: 700;
+    cursor: pointer;
+    padding: 0;
+    font-size: 14px;
+  }
+
+  .empty-state {
+    padding: 24px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  /* Side Drawer (Cow Card & AI Chat) */
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.25);
+    z-index: 40;
+    display: none;
+  }
+  .drawer-backdrop.open { display: block; }
+  .drawer {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    width: min(560px, 95vw);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    box-shadow: 6px 0 32px rgba(15, 23, 42, 0.14);
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease-out;
+  }
+  .drawer.open { transform: translateX(0); }
+  .drawer-header {
+    padding: 16px 20px;
+    background: linear-gradient(135deg, #e0f2fe 0%, #f0fdf4 100%);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .drawer-header h2 { margin: 0; font-size: 18px; }
+  .drawer-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .cow-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .stat-tile {
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .stat-tile .lbl { font-size: 11px; color: var(--muted); }
+  .stat-tile .val { font-size: 16px; font-weight: 700; margin-top: 2px; }
+  .event-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .event-item {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    background: #fcfdff;
+  }
+  .event-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  .event-desc { font-size: 13px; color: var(--text); line-height: 1.5; }
+
+  /* AI Chat Drawer */
+  .chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .msg {
+    padding: 12px 14px;
+    border-radius: 10px;
+    max-width: 90%;
+    line-height: 1.6;
+    font-size: 14px;
+  }
+  .msg.user { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; align-self: flex-start; font-weight: 600; }
+  .msg.bot { background: var(--mint-soft); color: var(--mint-text); border: 1px solid var(--mint-border); align-self: flex-end; }
+  .chat-input-bar {
+    padding: 14px 20px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-soft);
+    display: flex;
+    gap: 8px;
+  }
+  .chat-input-bar input {
+    flex: 1;
+    padding: 10px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-size: 14px;
+    direction: rtl;
+  }
+
+  @media (max-width: 1024px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tasks-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 600px) {
+    .kpi-grid { grid-template-columns: 1fr; }
+    .cow-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
 </style>
 </head>
 <body>
-<div class="chat-box">
-  <div class="header">BakAI - עוזר ניהול עדר חכם (רפת 0320013)</div>
-  <div class="messages" id="messages">
-    <div class="msg bot">שלום! אני בקאי. אפשר לשאול אותי כל שאלה על מצב העדר, קבוצות, תנובות חלב או פרה מסוימת.</div>
+
+<header class="topbar">
+  <div class="brand">
+    <h1>BakAI-II — מערכת ניהול עדר חכמה | רפת גורפינקל (0320013)</h1>
+    <div class="sub" id="dataFreshnessLine">טוען נתונים מ-Neon DB...</div>
   </div>
-  <div class="input-area">
-    <input type="text" id="q" placeholder="כתוב שאלה בעברית..." onkeypress="if(event.key==='Enter') send()">
-    <button id="btn" onclick="send()">שלח</button>
+  <div class="topbar-actions">
+    <button class="btn" onclick="loadDashboard()">רענן נתונים</button>
+    <button class="btn btn-primary" onclick="openAiDrawer()">שאל את BakAI (AI)</button>
   </div>
-</div>
+</header>
+
+<main class="container">
+  <!-- 1. Top KPI Cards -->
+  <section class="kpi-grid">
+    <div class="kpi-card kpi-mint clickable" onclick="setQuickFilter('all')">
+      <div class="kpi-label">סך מצבה חיה</div>
+      <div class="kpi-value" id="kpiActiveCows">—</div>
+      <div class="kpi-sub" id="kpiActiveSub">טוען...</div>
+    </div>
+    <div class="kpi-card kpi-blue clickable" onclick="setQuickFilter('milking')">
+      <div class="kpi-label">סך חלב יומי וממוצע לחולבת</div>
+      <div class="kpi-value" id="kpiTotalMilk">—</div>
+      <div class="kpi-sub" id="kpiAvgMilk">ממוצע לחולבת: —</div>
+    </div>
+    <div class="kpi-card kpi-warn clickable" onclick="setQuickFilter('exit')">
+      <div class="kpi-label">מועמדות ליציאה</div>
+      <div class="kpi-value" id="kpiMarkedExit">—</div>
+      <div class="kpi-sub">סטטוס ניהולי מנעה (לסינון לחץ כאן)</div>
+    </div>
+    <div class="kpi-card kpi-alert clickable" onclick="setQuickFilter('review')">
+      <div class="kpi-label">דורש בדיקה</div>
+      <div class="kpi-value" id="kpiNeedsReview">—</div>
+      <div class="kpi-sub">חריגות איכות נתונים בלבד</div>
+    </div>
+  </section>
+
+  <!-- 2. Daily Tasks & Treatments -->
+  <section class="tasks-grid">
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">זימוני רופא פתוחים / קרובים (VetVisits)</h2>
+        <span class="panel-meta" id="vetVisitsCount">0 זימונים</span>
+      </div>
+      <div class="panel-body scroll-box">
+        <table>
+          <thead>
+            <tr>
+              <th>מס' אוזן</th>
+              <th>קבוצה</th>
+              <th>תאריך זימון</th>
+              <th>סוג</th>
+              <th>סיבה</th>
+              <th>תאריך אבחנה</th>
+            </tr>
+          </thead>
+          <tbody id="vetVisitsBody">
+            <tr><td colspan="6" class="empty-state">טוען זימוני רופא...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">פרות שטופלו ב-7 הימים האחרונים (DiagTreat)</h2>
+        <span class="panel-meta" id="recentTreatmentsCount">0 טיפולים</span>
+      </div>
+      <div class="panel-body scroll-box">
+        <table>
+          <thead>
+            <tr>
+              <th>מס' אוזן</th>
+              <th>קבוצה</th>
+              <th>תאריך</th>
+              <th>אבחנה / סיבה</th>
+              <th>טיפול / תרופה</th>
+            </tr>
+          </thead>
+          <tbody id="recentTreatmentsBody">
+            <tr><td colspan="5" class="empty-state">טוען טיפולים אחרונים...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Interactive Groups Table -->
+  <section class="panel">
+    <div class="panel-header">
+      <h2 class="panel-title">סיכום לפי קבוצות נעה (לחץ על קבוצה לסינון הפרות)</h2>
+      <span class="panel-meta" id="groupsMeta">—</span>
+    </div>
+    <div class="panel-body">
+      <table>
+        <thead>
+          <tr>
+            <th>קבוצה</th>
+            <th>ראשים</th>
+            <th>פילוח תחלובות (0 / 1 / 2+)</th>
+            <th>ממוצע חלב (ל')</th>
+            <th>סה"כ חלב יומי (ל')</th>
+            <th>מועמדות ליציאה</th>
+          </tr>
+        </thead>
+        <tbody id="groupsBody">
+          <tr><td colspan="6" class="empty-state">טוען סיכום קבוצות...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 4. Animals Table with Search & Quick Filters -->
+  <section class="panel" id="animalsSection">
+    <div class="panel-header">
+      <h2 class="panel-title">רשימת פרות בעדר</h2>
+      <span class="panel-meta" id="animalsCountMeta">טוען...</span>
+    </div>
+    <div class="filters-bar">
+      <div class="filter-pills">
+        <button class="pill active" data-filter="all" onclick="setQuickFilter('all')">הכל</button>
+        <button class="pill" data-filter="milking" onclick="setQuickFilter('milking')">חולבות</button>
+        <button class="pill" data-filter="exit" onclick="setQuickFilter('exit')">מועמדות ליציאה</button>
+        <button class="pill" data-filter="treated" onclick="setQuickFilter('treated')">מטופלות לאחרונה</button>
+        <button class="pill" data-filter="review" onclick="setQuickFilter('review')">דורש בדיקה</button>
+        <span id="selectedGroupChip"></span>
+      </div>
+      <div class="search-box">
+        <input type="search" id="animalSearch" placeholder="חיפוש לפי מס' אוזן או ממשלתי..." oninput="debouncedLoadAnimals()">
+      </div>
+    </div>
+    <div class="panel-body">
+      <table>
+        <thead>
+          <tr>
+            <th>מס' אוזן</th>
+            <th>קבוצה נוכחית</th>
+            <th>תחלובה</th>
+            <th>ימי חליבה</th>
+            <th>חלב יומי אחרון (ל')</th>
+            <th>טיפולים (7 ימים)</th>
+            <th>מועמדת ליציאה</th>
+            <th>דורש בדיקה</th>
+          </tr>
+        </thead>
+        <tbody id="animalsBody">
+          <tr><td colspan="8" class="empty-state">טוען רשימת פרות...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<!-- Side Drawer Backdrop -->
+<div class="drawer-backdrop" id="drawerBackdrop" onclick="closeDrawers()"></div>
+
+<!-- Cow Card Drawer -->
+<aside class="drawer" id="cowDrawer" aria-hidden="true">
+  <div class="drawer-header">
+    <h2 id="cowDrawerTitle">כרטיס פרה</h2>
+    <button class="btn" onclick="closeDrawers()">סגור ✕</button>
+  </div>
+  <div class="drawer-body" id="cowDrawerBody">
+    <div class="empty-state">בחר פרה להצגת פרטים.</div>
+  </div>
+</aside>
+
+<!-- AI Assistant Drawer -->
+<aside class="drawer" id="aiDrawer" aria-hidden="true">
+  <div class="drawer-header">
+    <h2>BakAI — עוזר ניהול עדר (AI)</h2>
+    <button class="btn" onclick="closeDrawers()">סגור ✕</button>
+  </div>
+  <div class="drawer-body">
+    <div class="chat-messages" id="chatMessages">
+      <div class="msg bot">שלום! אפשר לשאול אותי כל שאלה על מצב העדר, קבוצות, תנובות חלב או פרה מסוימת.</div>
+    </div>
+  </div>
+  <div class="chat-input-bar">
+    <input type="text" id="aiQuestion" placeholder="כתוב שאלה בעברית..." onkeypress="if(event.key==='Enter') sendAiQuestion()">
+    <button class="btn btn-primary" id="aiSendBtn" onclick="sendAiQuestion()">שלח</button>
+  </div>
+</aside>
+
 <script>
-function formatReply(text) {
-  let lines = text.split('\n');
-  let html = '';
-  let inTable = false;
-  for (let line of lines) {
-    let trimmed = line.trim();
-    if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
-      let cells = trimmed.slice(1, -1).split('|').map(c => c.trim());
-      if (cells.every(c => /^[:\-]+$/.test(c))) continue;
-      if (!inTable) {
-        html += '<table><thead><tr>' + cells.map(c => '<th>' + c + '</th>').join('') + '</tr></thead><tbody>';
-        inTable = true;
-      } else {
-        html += '<tr>' + cells.map(c => '<td>' + c + '</td>').join('') + '</tr>';
-      }
-    } else {
-      if (inTable) { html += '</tbody></table>'; inTable = false; }
-      let formatted = trimmed.replace(/\*\*(.*?)\*\*/g, '<strong></strong>');
-      html += (formatted ? '<p style="margin:4px 0;">' + formatted + '</p>' : '<br>');
-    }
-  }
-  if (inTable) html += '</tbody></table>';
-  return html;
+const FARM_ID = '0320013';
+let state = {
+  filter: 'all',
+  group: null,
+  search: '',
+  searchTimer: null,
+};
+
+function esc(val) {
+  if (val === null || val === undefined) return '';
+  return String(val)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-async function send() {
-  const input = document.getElementById('q');
-  const btn = document.getElementById('btn');
-  const text = input.value.trim();
-  if (!text) return;
-  addMsg(text, 'user', false);
+function fmtNum(val, decimals = 1) {
+  if (val === null || val === undefined || val === '') return '—';
+  const n = Number(val);
+  if (Number.isNaN(n)) return esc(val);
+  return n.toLocaleString('he-IL', { maximumFractionDigits: decimals, minimumFractionDigits: decimals === 0 ? 0 : 0 });
+}
+
+async function fetchJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+async function loadDashboard() {
+  try {
+    const [summaryData, tasksData] = await Promise.all([
+      fetchJson(`/api/farms/${FARM_ID}/herd/summary`),
+      fetchJson(`/api/farms/${FARM_ID}/daily-tasks?days=7`),
+    ]);
+    renderSummary(summaryData);
+    renderDailyTasks(tasksData);
+    await loadAnimals();
+  } catch (err) {
+    document.getElementById('dataFreshnessLine').textContent = 'שגיאה בטעינת נתונים: ' + err.message;
+  }
+}
+
+function renderSummary(data) {
+  const k = data.kpis || {};
+  document.getElementById('kpiActiveCows').textContent = fmtNum(k.active_cows, 0);
+  document.getElementById('kpiActiveSub').textContent =
+    `מתוכן ${fmtNum(k.milking_cows, 0)} חולבות | עזבו: ${fmtNum(k.exited_cows, 0)}`;
+  document.getElementById('kpiTotalMilk').textContent = `${fmtNum(k.total_daily_milk, 1)} ל'`;
+  document.getElementById('kpiAvgMilk').textContent = `ממוצע לחולבת: ${fmtNum(k.avg_daily_yield, 1)} ל'`;
+  document.getElementById('kpiMarkedExit').textContent = fmtNum(k.marked_for_exit_count, 0);
+  document.getElementById('kpiNeedsReview').textContent = fmtNum(k.needs_review_count, 0);
+  document.getElementById('dataFreshnessLine').textContent =
+    `תאריך מצבת נעה: ${k.latest_snapshot_date || '—'} | חליבה אחרונה: ${k.latest_milk_date || '—'}`;
+
+  const groups = data.groups || [];
+  document.getElementById('groupsMeta').textContent = `${groups.length} קבוצות פעילות`;
+  const tbody = document.getElementById('groupsBody');
+  if (!groups.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">אין קבוצות פעילות להצגה.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = groups.map(g => {
+    const isSelected = state.group === g.group_name;
+    const lacText = `עגלות/0: ${g.lactation_0} | מבכירות (1): ${g.lactation_1} | בוגרות (2+): ${g.lactation_2_plus}`;
+    return `
+      <tr class="clickable-row ${isSelected ? 'selected-row' : ''}" onclick="toggleGroupFilter('${esc(g.group_name)}')">
+        <td><strong>${esc(g.group_name)}</strong></td>
+        <td><span class="badge badge-blue">${fmtNum(g.head_count, 0)}</span></td>
+        <td><span class="badge badge-neutral">${esc(lacText)}</span></td>
+        <td>${g.avg_milk !== null ? fmtNum(g.avg_milk, 1) + " ל'" : '—'}</td>
+        <td>${Number(g.total_milk) > 0 ? fmtNum(g.total_milk, 1) + " ל'" : '—'}</td>
+        <td>${g.marked_for_exit_count > 0 ? `<span class="badge badge-warn">${g.marked_for_exit_count}</span>` : '0'}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function renderDailyTasks(data) {
+  const visits = data.vet_visits || [];
+  document.getElementById('vetVisitsCount').textContent = `${visits.length} זימונים`;
+  const vBody = document.getElementById('vetVisitsBody');
+  if (!visits.length) {
+    vBody.innerHTML = '<tr><td colspan="6" class="empty-state">אין זימוני רופא פתוחים.</td></tr>';
+  } else {
+    vBody.innerHTML = visits.map(v => `
+      <tr>
+        <td><button class="tag-link" onclick="openCowCard('${esc(v.farm_tag)}')">${esc(v.farm_tag)}</button></td>
+        <td>${esc(v.current_group || '—')}</td>
+        <td>${esc(v.visit_date || '—')}</td>
+        <td><span class="badge badge-blue">${esc(v.visit_type || '—')}</span></td>
+        <td class="wrap">${esc(v.reason || '—')}</td>
+        <td>${esc(v.diagnosis_date || 'פתוח')}</td>
+      </tr>
+    `).join('');
+  }
+
+  const treatments = data.recent_treatments || [];
+  document.getElementById('recentTreatmentsCount').textContent =
+    `${treatments.length} טיפולים (עד ${data.as_of_date || '—'})`;
+  const tBody = document.getElementById('recentTreatmentsBody');
+  if (!treatments.length) {
+    tBody.innerHTML = '<tr><td colspan="5" class="empty-state">אין טיפולים ב-7 הימים האחרונים.</td></tr>';
+  } else {
+    tBody.innerHTML = treatments.map(t => {
+      const txParts = [t.treatment, t.medication].filter(x => x && x !== 'כללי');
+      const txText = txParts.length ? txParts.join(' · ') : (t.treatment || t.medication || '—');
+      return `
+        <tr>
+          <td><button class="tag-link" onclick="openCowCard('${esc(t.farm_tag)}')">${esc(t.farm_tag)}</button></td>
+          <td>${esc(t.current_group || '—')}</td>
+          <td>${esc(t.event_date || '—')}</td>
+          <td class="wrap">${esc(t.diagnosis || t.reason || '—')}</td>
+          <td class="wrap">${esc(txText)}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+}
+
+function setQuickFilter(filterName) {
+  state.filter = filterName;
+  document.querySelectorAll('.pill[data-filter]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.filter === filterName);
+  });
+  loadAnimals();
+  if (filterName === 'exit' || filterName === 'review') {
+    document.getElementById('animalsSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function toggleGroupFilter(groupName) {
+  state.group = (state.group === groupName) ? null : groupName;
+  renderSelectedGroupChip();
+  // Re-highlight rows in groups table
+  document.querySelectorAll('#groupsBody tr').forEach(tr => {
+    const firstTd = tr.querySelector('td strong');
+    if (firstTd) {
+      tr.classList.toggle('selected-row', state.group === firstTd.textContent);
+    }
+  });
+  loadAnimals();
+}
+
+function clearGroupFilter() {
+  state.group = null;
+  renderSelectedGroupChip();
+  document.querySelectorAll('#groupsBody tr').forEach(tr => tr.classList.remove('selected-row'));
+  loadAnimals();
+}
+
+function renderSelectedGroupChip() {
+  const host = document.getElementById('selectedGroupChip');
+  if (!state.group) {
+    host.innerHTML = '';
+    return;
+  }
+  host.innerHTML = `<span class="active-group-chip">קבוצה: ${esc(state.group)} <button onclick="clearGroupFilter()" title="נקה סינון קבוצה">✕</button></span>`;
+}
+
+function debouncedLoadAnimals() {
+  state.search = document.getElementById('animalSearch').value.trim();
+  clearTimeout(state.searchTimer);
+  state.searchTimer = setTimeout(loadAnimals, 200);
+}
+
+async function loadAnimals() {
+  const params = new URLSearchParams();
+  if (state.group) params.set('group', state.group);
+  if (state.search) params.set('search', state.search);
+  if (state.filter === 'milking') params.set('milking_only', 'true');
+  if (state.filter === 'exit') params.set('marked_for_exit', 'true');
+  if (state.filter === 'treated') params.set('recently_treated', 'true');
+  if (state.filter === 'review') params.set('needs_review', 'true');
+
+  const tbody = document.getElementById('animalsBody');
+  try {
+    const data = await fetchJson(`/api/farms/${FARM_ID}/animals?${params.toString()}`);
+    const list = data.animals || [];
+    document.getElementById('animalsCountMeta').textContent = `מציג ${list.length} פרות`;
+    if (!list.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="empty-state">לא נמצאו פרות התואמות לסינון הנוכחי.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = list.map(a => `
+      <tr class="clickable-row" onclick="openCowCard('${esc(a.farm_tag)}')">
+        <td><span class="tag-link">${esc(a.farm_tag)}</span></td>
+        <td>${esc(a.current_group || '—')}</td>
+        <td>${a.lactation !== null && a.lactation !== undefined ? esc(a.lactation) : '—'}</td>
+        <td>${a.days_in_milk !== null && a.days_in_milk !== undefined ? esc(a.days_in_milk) : '—'}</td>
+        <td>${a.last_daily_yield !== null && a.last_daily_yield !== undefined ? fmtNum(a.last_daily_yield, 1) : '—'}</td>
+        <td>${a.treatment_count_7d > 0 ? `<span class="badge badge-blue">${a.treatment_count_7d}</span>` : '0'}</td>
+        <td>${a.marked_for_exit ? '<span class="badge badge-warn">מסומנת ליציאה</span>' : '—'}</td>
+        <td>${a.needs_review ? `<span class="badge badge-danger">${esc(a.review_reason || 'דורש בדיקה')}</span>` : '<span class="badge badge-mint">תקין</span>'}</td>
+      </tr>
+    `).join('');
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-state">שגיאה בטעינת רשימת פרות: ${esc(err.message)}</td></tr>`;
+  }
+}
+
+function formatEventDetails(ev) {
+  const p = ev.payload || {};
+  const f = p.fields || p;
+  if (ev.event_category === 'MILKING') {
+    const milkings = Array.isArray(p.milkings) ? ` (${p.milkings.join(' / ')})` : '';
+    return `סה"כ חליבה יומית: <strong>${fmtNum(ev.numeric_value, 2)} ל'</strong>${esc(milkings)}`;
+  }
+  if (ev.event_category === 'HERD_SNAPSHOT') {
+    return `מצבת עדר: קבוצה ${esc(p.group_name || '—')} | תחלובה ${esc(p.lactation ?? '—')} | חלב אחרון ${fmtNum(p.last_daily_milk, 1)} ל'`;
+  }
+  if (ev.event_category === 'DIAG_TREAT') {
+    const parts = [];
+    if (f['אבחנה']) parts.push(`אבחנה: ${esc(f['אבחנה'])}`);
+    if (f['טיפול']) parts.push(`טיפול: ${esc(f['טיפול'])}`);
+    if (f['תרופה']) parts.push(`תרופה: ${esc(f['תרופה'])}`);
+    if (f['רופא']) parts.push(`רופא: ${esc(f['רופא'])}`);
+    if (f['תאור הארוע']) parts.push(esc(f['תאור הארוע']));
+    return parts.join(' · ') || esc(p.event_type || 'טיפול');
+  }
+  if (ev.event_category === 'VET_VISIT') {
+    return `זימון רופא (${esc(f['סוג זימון'] || '')}): ${esc(f['תאור סיבה'] || '')}`;
+  }
+  if (f['תאור הארוע']) return esc(f['תאור הארוע']);
+  const entries = Object.entries(f).filter(([k, v]) => v && k !== '#').slice(0, 5);
+  return entries.map(([k, v]) => `${esc(k)}: ${esc(v)}`).join(' · ') || esc(ev.event_category);
+}
+
+const CATEGORY_LABELS = {
+  MILKING: 'חליבה',
+  HERD_SNAPSHOT: 'מצבת נעה',
+  DIAG_TREAT: 'אבחנה וטיפול',
+  VET_VISIT: 'זימון רופא',
+  INSEM: 'הזרעה',
+  INSEMINATION: 'הזרעה',
+  CALVING: 'המלטה',
+  ABORTION: 'הפלה',
+  DRY_OFF: 'ייבוש',
+  EXIT: 'יציאה',
+  PREG_CHECK: 'בדיקת הריון',
+  NOA_EVENT: 'אירוע נעה',
+};
+
+async function openCowCard(farmTag) {
+  closeDrawers();
+  document.getElementById('drawerBackdrop').classList.add('open');
+  const drawer = document.getElementById('cowDrawer');
+  drawer.classList.add('open');
+  document.getElementById('cowDrawerTitle').textContent = `כרטיס פרה #${farmTag}`;
+  const body = document.getElementById('cowDrawerBody');
+  body.innerHTML = '<div class="empty-state">טוען כרטיס פרה...</div>';
+
+  try {
+    const data = await fetchJson(`/api/farms/${FARM_ID}/animals/${encodeURIComponent(farmTag)}`);
+    const c = data.cow || {};
+    const s = c.snapshot || {};
+    const events = data.recent_events || [];
+
+    const badges = [
+      `<span class="badge badge-blue">${esc(c.current_group || 'ללא קבוצה')}</span>`,
+      c.marked_for_exit ? '<span class="badge badge-warn">מסומנת ליציאה</span>' : '',
+      c.needs_review ? `<span class="badge badge-danger">${esc(c.review_reason || 'דורש בדיקה')}</span>` : '',
+      s.infectious_diseases ? `<span class="badge badge-danger">${esc(s.infectious_diseases)}</span>` : '',
+    ].filter(Boolean).join(' ');
+
+    body.innerHTML = `
+      <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">${badges}</div>
+      <div class="cow-stats-grid">
+        <div class="stat-tile"><div class="lbl">מספר ממשלתי</div><div class="val">${esc(c.gov_id || '—')}</div></div>
+        <div class="stat-tile"><div class="lbl">תאריך לידה</div><div class="val">${esc(c.birth_date || '—')}</div></div>
+        <div class="stat-tile"><div class="lbl">תחלובה / ימי חליבה</div><div class="val">${esc(s.lactation ?? '—')} / ${esc(s.days_in_milk ?? '—')}</div></div>
+        <div class="stat-tile"><div class="lbl">חלב יומי אחרון</div><div class="val">${c.last_daily_yield !== null ? fmtNum(c.last_daily_yield, 1) + " ל'" : '—'}</div></div>
+        <div class="stat-tile"><div class="lbl">ממוצע יומי / רת"ס</div><div class="val">${s.avg_daily_milk !== undefined ? fmtNum(s.avg_daily_milk, 1) : '—'} / ${s.last_scc ?? '—'}</div></div>
+        <div class="stat-tile"><div class="lbl">ימי הריון / הזרעה</div><div class="val">${esc(s.days_pregnant ?? '—')} / #${esc(s.last_insemination_no ?? '—')}</div></div>
+      </div>
+      <div>
+        <h3 style="margin:6px 0 10px; font-size:15px;">היסטוריית אירועים וטיפולים (${events.length})</h3>
+        <div class="event-list">
+          ${events.length ? events.map(ev => `
+            <div class="event-item">
+              <div class="event-top">
+                <span class="badge badge-neutral">${esc(CATEGORY_LABELS[ev.event_category] || ev.event_category)}</span>
+                <span style="font-size:12px; color:var(--muted);">${esc(ev.date)} · ${esc(ev.source_system)}</span>
+              </div>
+              <div class="event-desc">${formatEventDetails(ev)}</div>
+            </div>
+          `).join('') : '<div class="empty-state">אין היסטוריית אירועים.</div>'}
+        </div>
+      </div>
+    `;
+  } catch (err) {
+    body.innerHTML = `<div class="empty-state">שגיאה בטעינת כרטיס פרה: ${esc(err.message)}</div>`;
+  }
+}
+
+function openAiDrawer() {
+  closeDrawers();
+  document.getElementById('drawerBackdrop').classList.add('open');
+  document.getElementById('aiDrawer').classList.add('open');
+  document.getElementById('aiQuestion').focus();
+}
+
+function closeDrawers() {
+  document.getElementById('drawerBackdrop').classList.remove('open');
+  document.getElementById('cowDrawer').classList.remove('open');
+  document.getElementById('aiDrawer').classList.remove('open');
+}
+
+async function sendAiQuestion() {
+  const input = document.getElementById('aiQuestion');
+  const btn = document.getElementById('aiSendBtn');
+  const box = document.getElementById('chatMessages');
+  const q = input.value.trim();
+  if (!q) return;
+
+  const uDiv = document.createElement('div');
+  uDiv.className = 'msg user';
+  uDiv.textContent = q;
+  box.appendChild(uDiv);
   input.value = '';
   btn.disabled = true;
-  const loading = addMsg('בודק נתונים ברפת...', 'bot', false);
+
+  const bDiv = document.createElement('div');
+  bDiv.className = 'msg bot';
+  bDiv.textContent = 'בודק נתונים ברפת...';
+  box.appendChild(bDiv);
+  box.scrollTop = box.scrollHeight;
+
   try {
-    const res = await fetch('/api/farms/0320013/ask', {
+    const res = await fetch(`/api/farms/${FARM_ID}/ask`, {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({question: text})
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: q }),
     });
     const data = await res.json();
-    loading.innerHTML = formatReply(data.answer || 'לא התקבלה תשובה.');
-  } catch (e) {
-    loading.textContent = 'שגיאת תקשורת מול השרת: ' + e.message;
+    bDiv.textContent = data.answer || 'לא התקבלה תשובה.';
+  } catch (err) {
+    bDiv.textContent = 'שגיאה בתקשורת: ' + err.message;
+  } finally {
+    btn.disabled = false;
+    box.scrollTop = box.scrollHeight;
   }
-  btn.disabled = false;
-  input.focus();
 }
-function addMsg(text, cls, isHtml) {
-  const div = document.createElement('div');
-  div.className = 'msg ' + cls;
-  if (isHtml) div.innerHTML = text; else div.textContent = text;
-  const box = document.getElementById('messages');
-  box.appendChild(div);
-  box.scrollTop = box.scrollHeight;
-  return div;
-}
+
+loadDashboard();
 </script>
 </body>
 </html>

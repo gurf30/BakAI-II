@@ -577,6 +577,38 @@ def ingest_workbook(path: Path) -> dict:
             """,
             event_rows,
         )
+
+        # Reconcile stale ACTIVE rows (e.g. legacy VS_HERD_V2 / stubs) when this is the latest herd census
+        cur.execute(
+            "SELECT MAX(event_date::date) FROM events_ledger WHERE event_category = %s",
+            (EVENT_CATEGORY,),
+        )
+        latest_snapshot_date = cur.fetchone()[0]
+        if latest_snapshot_date is None or parsed.report_date >= latest_snapshot_date:
+            active_uuids = [str(uid) for uid in uuids.values()]
+            cur.execute(
+                """
+                UPDATE animals
+                SET herd_status = 'EXITED',
+                    current_group = 'EXITED',
+                    updated_at = NOW()
+                WHERE herd_status = 'ACTIVE'
+                  AND NOT (animal_uuid = ANY(%s::uuid[]))
+                """,
+                (active_uuids,),
+            )
+            cur.execute(
+                """
+                UPDATE cattle_master_state
+                SET herd_status = 'EXITED',
+                    current_group = 'EXITED',
+                    marked_for_exit = FALSE,
+                    updated_at = NOW()
+                WHERE herd_status = 'ACTIVE'
+                  AND NOT (animal_uuid = ANY(%s::uuid[]))
+                """,
+                (active_uuids,),
+            )
         coverage = {
             "farm_id": FARM_ID,
             "accepted": len(parsed.rows),
