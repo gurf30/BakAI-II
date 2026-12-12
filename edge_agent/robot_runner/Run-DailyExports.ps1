@@ -13,7 +13,11 @@ $reports = @(
     @{ Name = "DryOff"; Script = "Bakai2_Export.ps1"; Args = @("-Report", "DryOff") },
     @{ Name = "Exits"; Script = "Bakai2_Export.ps1"; Args = @("-Report", "Exits") },
     @{ Name = "MilkReviews"; Script = "Bakai2_Export.ps1"; Args = @("-Report", "MilkReviews") },
-    @{ Name = "VetVisits"; Script = "Bakai2_Export.ps1"; Args = @("-Report", "VetVisits") }
+    @{ Name = "VetVisits"; Script = "Bakai2_Export.ps1"; Args = @("-Report", "VetVisits") },
+    @{ Name = "MilkDaily"; Script = "Bakai2_MilkDaily.ps1"; Args = @(
+        "-FromDate", (Get-Date).AddDays(-7).ToString("yyyy-MM-dd"),
+        "-ToDate", (Get-Date).AddDays(-1).ToString("yyyy-MM-dd")
+    ) }
 )
 
 $runner = Split-Path -Parent $MyInvocation.MyCommand.Path

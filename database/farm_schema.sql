@@ -187,6 +187,30 @@ CREATE INDEX IF NOT EXISTS idx_afimilk_rum_tag_date
 CREATE INDEX IF NOT EXISTS idx_afimilk_rum_uuid_date
     ON afimilk_rumination_history (animal_uuid, report_date DESC);
 
+CREATE TABLE IF NOT EXISTS noa_daily_milk (
+    milk_id BIGSERIAL PRIMARY KEY,
+    animal_uuid UUID REFERENCES animals(animal_uuid),
+    farm_tag TEXT NOT NULL,
+    milk_date DATE NOT NULL,
+    lactation INTEGER,
+    days_in_milk INTEGER,
+    group_name TEXT,
+    milk_kg NUMERIC(8,2),
+    milkings_count INTEGER,
+    aff_group_1 TEXT,
+    aff_group_2 TEXT,
+    aff_group_3 TEXT,
+    ingestion_id UUID REFERENCES ingestions_log(ingestion_id),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (farm_tag, milk_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_noa_daily_milk_tag_date
+    ON noa_daily_milk (farm_tag, milk_date DESC);
+
+CREATE INDEX IF NOT EXISTS idx_noa_daily_milk_uuid_date
+    ON noa_daily_milk (animal_uuid, milk_date DESC);
+
 -- ---------------------------------------------------------------------------
 -- Canonical Event View: deduplicates cross-source overlap while preserving raw ledger
 -- Priority 1: Dedicated NOA reports (DIAG_TREAT, INSEM, CALVING, ABORTION, DRY_OFF, EXIT, VET_VISIT*)

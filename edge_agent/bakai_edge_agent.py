@@ -59,6 +59,7 @@ def report_type_for(folder_rtype: str, filename: str) -> str:
         ("noa_dryoff_", "noa_dryoff"),
         ("noa_exits_", "noa_exits"),
         ("noa_milkreviews_", "noa_milkreviews"),
+        ("noa_milkdaily_", "noa_milkdaily"),
         ("noa_vetvisit_detail_", "noa_vetvisit_detail"),
         ("noa_vetvisits_list_", "noa_vetvisits_list"),
         ("noa_vetvisits_", "noa_vetvisits"),

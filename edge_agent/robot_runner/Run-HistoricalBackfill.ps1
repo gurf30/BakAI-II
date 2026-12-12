@@ -1,5 +1,6 @@
 ﻿param(
     [string]$StartDate = "2021-01-01",
+    [string]$EndDate = "",
     [int]$YearsBack = 0,
     [int]$ChunkMonths = 6,
     [string[]]$Reports = @('Exits','Calvings','Abortions','DryOff','Insem','DiagTreat','AllEvents'),
@@ -14,6 +15,7 @@
 $ErrorActionPreference = "Stop"
 $RunnerDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ExportScript = Join-Path $RunnerDir "Bakai2_Export.ps1"
+$MilkDailyScript = Join-Path $RunnerDir "Bakai2_MilkDaily.ps1"
 
 $logDir = Split-Path -Parent $LogFile
 if ($logDir -and -not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
@@ -39,6 +41,17 @@ function Log-Backfill([string]$Msg) {
 }
 
 $endDt = (Get-Date).Date
+if ($EndDate) {
+    $parsedEnd = $null
+    foreach ($fmt in @('yyyy-MM-dd', 'dd/MM/yyyy', 'dd-MM-yyyy')) {
+        try {
+            $parsedEnd = [datetime]::ParseExact($EndDate.Trim(), $fmt, [System.Globalization.CultureInfo]::InvariantCulture).Date
+            break
+        } catch {}
+    }
+    if (-not $parsedEnd) { throw "Invalid -EndDate '$EndDate'. Use yyyy-MM-dd or dd/MM/yyyy." }
+    $endDt = $parsedEnd
+}
 if ($YearsBack -gt 0) {
     $startDt = $endDt.AddYears(-$YearsBack)
 } else {
@@ -79,14 +92,25 @@ foreach ($rep in $Reports) {
         }
         $ran++
         Log-Backfill "[RUN] $rep range=$($c.Label) ($($c.From)-$($c.To))"
-        $argsList = @(
-            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ExportScript,
-            '-Report', $rep,
-            '-FromDate', $c.From,
-            '-ToDate', $c.To,
-            '-WaitExcelSeconds', '90',
-            '-TitlePollCount', '15'
-        )
+        if ($rep -eq 'MilkDaily') {
+            $argsList = @(
+                '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $MilkDailyScript,
+                '-FromDate', $c.From,
+                '-ToDate', $c.To,
+                '-WaitReportSeconds', '300',
+                '-WaitExcelSeconds', '180',
+                '-WaitSheetSeconds', '1200'
+            )
+        } else {
+            $argsList = @(
+                '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ExportScript,
+                '-Report', $rep,
+                '-FromDate', $c.From,
+                '-ToDate', $c.To,
+                '-WaitExcelSeconds', '90',
+                '-TitlePollCount', '15'
+            )
+        }
         if ($ExportDir) { $argsList += @('-ExportDir', $ExportDir) }
         if ($ConfigPath) { $argsList += @('-ConfigPath', $ConfigPath) }
 

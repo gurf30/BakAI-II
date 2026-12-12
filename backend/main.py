@@ -26,6 +26,7 @@ from ingestion.ingest_noa_events import (
 )
 from ingestion.ingest_noa_export import ingest_file as ingest_noa_export_file
 from ingestion.ingest_noa_herd import ingest_workbook as ingest_noa_herd_workbook
+from ingestion.ingest_noa_milkdaily import ingest_workbook as ingest_noa_milkdaily_workbook
 from ingestion.ingest_noa_ref import (
     ingest_workbook as ingest_noa_ref_workbook,
     load_catalog as load_ref_catalog,
@@ -469,12 +470,22 @@ def get_animal_card(farm_id: str, farm_tag: str):
             LIMIT 30
         """, (cow_dict["animal_uuid"],))
         rumination_history = [dict(r) for r in cur.fetchall()]
+
+        cur.execute("""
+            SELECT milk_date, lactation, days_in_milk, group_name, milk_kg, milkings_count
+            FROM noa_daily_milk
+            WHERE animal_uuid = %s::uuid
+            ORDER BY milk_date DESC
+            LIMIT 30
+        """, (cow_dict["animal_uuid"],))
+        noa_milk_history = [dict(r) for r in cur.fetchall()]
         return {
             "farm_id": farm_id,
             "cow": cow_dict,
             "recent_events": history,
             "afimilk_metrics": afimilk_metrics,
             "rumination_history": rumination_history,
+            "noa_milk_history": noa_milk_history,
         }
     finally:
         conn.close()
@@ -598,6 +609,13 @@ def get_history_coverage(farm_id: str):
         """)
         rum_stats = dict(cur.fetchone())
 
+        cur.execute("""
+            SELECT COUNT(*) AS rows, MIN(milk_date) AS min_date, MAX(milk_date) AS max_date,
+                   COUNT(DISTINCT animal_uuid) AS distinct_animals
+            FROM noa_daily_milk
+        """)
+        milkdaily_stats = dict(cur.fetchone())
+
         return {
             "farm_id": farm_id,
             "retention_policy": "PERMANENT_APPEND_ONLY_MIN_5_YEARS",
@@ -607,6 +625,7 @@ def get_history_coverage(farm_id: str):
             "events_by_year": by_year,
             "afimilk": afi_stats,
             "afimilk_rumination_history": rum_stats,
+            "noa_daily_milk": milkdaily_stats,
         }
     finally:
         conn.close()
@@ -701,6 +720,9 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
             ):
                 result = ingest_afimilk_savefile_csv(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_afimilk_savefile file=%s result=%s", saved_path.name, result)
+            elif rtype == "noa_milkdaily":
+                result = ingest_noa_milkdaily_workbook(saved_path)
+                logger.info("[INGEST_BG] Completed ingest_noa_milkdaily file=%s result=%s", saved_path.name, result)
             elif rtype == "noa_ref" or (saved_path.suffix.lower() == ".xlsx" and saved_path.name.lower().startswith("noa_ref_")):
                 result = ingest_noa_ref_workbook(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_noa_ref file=%s result=%s", saved_path.name, result)
@@ -710,6 +732,13 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                     result = ingest_noa_herd_workbook(saved_path)
                     logger.info(
                         "[INGEST_BG] Completed ingest_noa_herd (filename match) file=%s result=%s",
+                        saved_path.name,
+                        result,
+                    )
+                elif lower_name.startswith("noa_milkdaily_"):
+                    result = ingest_noa_milkdaily_workbook(saved_path)
+                    logger.info(
+                        "[INGEST_BG] Completed ingest_noa_milkdaily (filename match) file=%s result=%s",
                         saved_path.name,
                         result,
                     )

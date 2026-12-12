@@ -532,6 +532,62 @@ def lookup_reference_table(
         conn.close()
 
 
+def get_noa_milk_history(
+    farm_tag: str | None = None,
+    days: int = 30,
+    min_date: str | None = None,
+    max_date: str | None = None,
+    limit: int = 40,
+    farm_id: str = "0320013",
+) -> dict:
+    """Query daily individual cow milk yields from NOA W257 (noa_daily_milk)."""
+    conn = _get_conn()
+    try:
+        with conn.cursor() as cur:
+            where = ["1=1"]
+            params: list = []
+            if farm_tag and str(farm_tag).strip():
+                where.append("farm_tag = %s")
+                params.append(str(farm_tag).strip())
+            if min_date:
+                where.append("milk_date >= %s::date")
+                params.append(min_date)
+            if max_date:
+                where.append("milk_date <= %s::date")
+                params.append(max_date)
+            if not min_date and not max_date and days:
+                if farm_tag and str(farm_tag).strip():
+                    where.append("milk_date >= (SELECT COALESCE(MAX(milk_date), CURRENT_DATE) - (%s || ' days')::interval FROM noa_daily_milk WHERE farm_tag = %s)::date")
+                    params.extend([int(days), str(farm_tag).strip()])
+                else:
+                    where.append("milk_date >= (SELECT COALESCE(MAX(milk_date), CURRENT_DATE) - (%s || ' days')::interval FROM noa_daily_milk)::date")
+                    params.append(int(days))
+
+            safe_limit = max(1, min(int(limit), 120))
+            cur.execute(f"""
+                SELECT farm_tag, milk_date, lactation, days_in_milk, group_name, milk_kg, milkings_count
+                FROM noa_daily_milk
+                WHERE {" AND ".join(where)}
+                ORDER BY milk_date DESC, farm_tag ASC
+                LIMIT %s
+            """, params + [safe_limit])
+            rows = [dict(r) for r in cur.fetchall()]
+
+            cur.execute(f"""
+                SELECT COUNT(*) AS row_count,
+                       ROUND(AVG(milk_kg) FILTER (WHERE milk_kg > 0), 2) AS avg_milk_kg,
+                       ROUND(MAX(milk_kg), 2) AS max_milk_kg,
+                       MIN(milk_date) AS from_date,
+                       MAX(milk_date) AS to_date
+                FROM noa_daily_milk
+                WHERE {" AND ".join(where)}
+            """, params)
+            summary = dict(cur.fetchone())
+        return json.loads(json.dumps({"summary": summary, "rows": rows}, default=str))
+    finally:
+        conn.close()
+
+
 TOOLS_MAP = {
     "get_herd_summary": get_herd_summary,
     "get_group_breakdown": get_group_breakdown,
@@ -543,6 +599,7 @@ TOOLS_MAP = {
     "list_reference_tables": list_reference_tables,
     "lookup_reference_table": lookup_reference_table,
     "get_afimilk_metrics": get_afimilk_metrics,
+    "get_noa_milk_history": get_noa_milk_history,
 }
 
 TOOL_DECLARATIONS = [{
@@ -642,6 +699,21 @@ TOOL_DECLARATIONS = [{
                 "properties": {
                     "farm_tag": {"type": "STRING", "description": "Optional specific cow ear tag"},
                     "low_rumination_below": {"type": "INTEGER", "description": "Filter latest snapshot for rumination_minutes <= threshold (e.g. 350)"},
+                    "limit": {"type": "INTEGER"},
+                    "farm_id": {"type": "STRING"},
+                },
+            },
+        },
+        {
+            "name": "get_noa_milk_history",
+            "description": "Queries multi-year daily individual milk weights (kg), milkings count, lactation, and DIM from NOA W257 (noa_daily_milk).",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "farm_tag": {"type": "STRING"},
+                    "days": {"type": "INTEGER"},
+                    "min_date": {"type": "STRING", "description": "YYYY-MM-DD"},
+                    "max_date": {"type": "STRING", "description": "YYYY-MM-DD"},
                     "limit": {"type": "INTEGER"},
                     "farm_id": {"type": "STRING"},
                 },
