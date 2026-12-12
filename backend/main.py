@@ -631,6 +631,37 @@ def get_history_coverage(farm_id: str):
         conn.close()
 
 
+@app.get("/api/farms/{farm_id}/onboarding-status")
+def get_onboarding_status(farm_id: str):
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT COUNT(*) AS cnt, MAX(ingested_at) AS last_at, MAX(file_name) AS last_file
+            FROM ingestions_log
+            WHERE file_type = 'NOA_HERD_ALL' AND status = 'VERIFIED'
+        """)
+        herd_all = dict(cur.fetchone())
+        cur.execute("""
+            SELECT COUNT(*) AS cnt
+            FROM ingestions_log
+            WHERE file_type = 'NOA_HERD' AND status = 'VERIFIED'
+        """)
+        herd_daily = dict(cur.fetchone())
+        done = bool((herd_all.get("cnt") or 0) > 0)
+        return {
+            "farm_id": farm_id,
+            "herd_all_bootstrap_done": done,
+            "farm_ready": done,
+            "herd_all_verified_count": herd_all.get("cnt") or 0,
+            "herd_all_last_file": herd_all.get("last_file"),
+            "herd_all_last_ingested_at": herd_all.get("last_at"),
+            "herd_daily_verified_count": herd_daily.get("cnt") or 0,
+        }
+    finally:
+        conn.close()
+
+
 class AskRequest(BaseModel):
     question: str
     session_id: str | None = None
@@ -696,9 +727,9 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
     )
     try:
         with _BG_INGEST_LOCK:
-            if rtype == "noa_herd":
+            if rtype in ("noa_herd_all", "noa_herd"):
                 result = ingest_noa_herd_workbook(saved_path)
-                logger.info("[INGEST_BG] Completed ingest_noa_herd file=%s result=%s", saved_path.name, result)
+                logger.info("[INGEST_BG] Completed ingest_noa_herd (%s) file=%s result=%s", rtype, saved_path.name, result)
             elif rtype in NOA_EVENT_REPORT_TYPES:
                 result = ingest_noa_events_workbook(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_noa_events file=%s result=%s", saved_path.name, result)
@@ -728,7 +759,14 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                 logger.info("[INGEST_BG] Completed ingest_noa_ref file=%s result=%s", saved_path.name, result)
             elif saved_path.suffix.lower() == ".xlsx":
                 lower_name = saved_path.name.lower()
-                if lower_name.startswith("noa_herd_"):
+                if lower_name.startswith("noa_herd_all_"):
+                    result = ingest_noa_herd_workbook(saved_path)
+                    logger.info(
+                        "[INGEST_BG] Completed ingest_noa_herd (noa_herd_all filename match) file=%s result=%s",
+                        saved_path.name,
+                        result,
+                    )
+                elif lower_name.startswith("noa_herd_"):
                     result = ingest_noa_herd_workbook(saved_path)
                     logger.info(
                         "[INGEST_BG] Completed ingest_noa_herd (filename match) file=%s result=%s",

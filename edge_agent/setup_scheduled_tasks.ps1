@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$RepoRoot = "",
     [string]$DailyTime = "06:00",
     [int]$EdgeIntervalMinutes = 5,
@@ -12,12 +12,13 @@ param(
 $ErrorActionPreference = "Stop"
 
 $DailyTaskName = "BakAI2-DailyExports"
+$HerdAllTaskName = "BakAI2-HerdAllWeekly"
 $EdgeTaskName = "BakAI2-EdgeAgent"
 $BackendTaskName = "BakAI2-Backend"
 $VetWatchTaskName = "BakAI2-VetVisitWatch"
 
 if ($Unregister) {
-    foreach ($name in @($DailyTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName)) {
+    foreach ($name in @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName)) {
         $existing = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
         if ($existing) {
             Unregister-ScheduledTask -TaskName $name -Confirm:$false
@@ -35,11 +36,15 @@ if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 
 $DailyScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-DailyExports.ps1"
+$HerdAllScript = Join-Path $RepoRoot "edge_agent\robot_runner\Bakai2_HerdDataAll.ps1"
 $VetSyncScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-VetVisitSync.ps1"
 $EdgeScript = Join-Path $RepoRoot "edge_agent\bakai_edge_agent.py"
 
 if (-not (Test-Path -LiteralPath $DailyScript)) {
     throw "Missing daily export script: $DailyScript"
+}
+if (-not (Test-Path -LiteralPath $HerdAllScript)) {
+    throw "Missing full herd export script: $HerdAllScript"
 }
 if (-not (Test-Path -LiteralPath $VetSyncScript)) {
     throw "Missing vet visit sync script: $VetSyncScript"
@@ -187,8 +192,36 @@ Register-ScheduledTask `
     -Description "BakAI-II intra-week planned vet visit detail watcher (every ${VetWatchIntervalHours}h)" `
     -Force | Out-Null
 
+# 5. Weekly Full Herd (All Cattle: Active + Exited + Pension) on Sundays at 05:30
+$HerdAllLog = Join-Path $LogDir "herd_all_weekly.log"
+$HerdAllCmd = "& { & '$HerdAllScript' *>> '$HerdAllLog'; exit `$LASTEXITCODE }"
+$HerdAllAction = New-ScheduledTaskAction `
+    -Execute "powershell.exe" `
+    -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"$HerdAllCmd`"" `
+    -WorkingDirectory (Split-Path -Parent $HerdAllScript)
+
+$HerdAllTrigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At "05:30"
+$HerdAllSettings = New-ScheduledTaskSettingsSet `
+    -AllowStartIfOnBatteries `
+    -DontStopIfGoingOnBatteries `
+    -StartWhenAvailable `
+    -ExecutionTimeLimit (New-TimeSpan -Minutes 45) `
+    -MultipleInstances IgnoreNew
+
+Register-ScheduledTask `
+    -TaskName $HerdAllTaskName `
+    -Action $HerdAllAction `
+    -Trigger $HerdAllTrigger `
+    -Principal $Principal `
+    -Settings $HerdAllSettings `
+    -Description "BakAI-II weekly full NOA herd export (active + exited + pension)" `
+    -Force | Out-Null
+
+# Ensure persistent backend task is running right after registration
+Start-ScheduledTask -TaskName $BackendTaskName -ErrorAction SilentlyContinue
+
 Write-Host "=== BakAI-II Scheduled Tasks Configured ==="
-Get-ScheduledTask -TaskName $DailyTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName | ForEach-Object {
+Get-ScheduledTask -TaskName $DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName | ForEach-Object {
     $info = Get-ScheduledTaskInfo -TaskName $_.TaskName
     Write-Host ("Task: {0} | State: {1} | NextRunTime: {2}" -f $_.TaskName, $_.State, $info.NextRunTime)
 }

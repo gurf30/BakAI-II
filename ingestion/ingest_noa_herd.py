@@ -24,8 +24,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 FARM_ID = "0320013"
 FILE_TYPE = "NOA_HERD"
+FILE_TYPE_ALL = "NOA_HERD_ALL"
 SOURCE_SYSTEM = "NOA_HERD"
+SOURCE_SYSTEM_ALL = "NOA_HERD_ALL"
 EVENT_CATEGORY = "HERD_SNAPSHOT"
+EVENT_CATEGORY_ALL = "HERD_ALL_SNAPSHOT"
+IGNORED_HERD_FILES = {"noa_herd_all_20261212_211148.xlsx"}
+ONBOARDING_STATE_PATH = Path(r"C:\BakAI2_Data\config\farm_onboarding.json")
 YES = "\u05db\u05df"
 
 EXPECTED_HEADERS = [
@@ -155,7 +160,8 @@ def parse_report_date(title: str, path: Path) -> date:
     if match:
         day, month, year = (int(match.group(i)) for i in (1, 2, 3))
         return date(year, month, day)
-    named = re.search(r"noa_herd_(\d{4})(\d{2})(\d{2})", path.name)
+    orig = path.name.split("__", 2)[-1]
+    named = re.search(r"noa_herd_(?:all_)?(\d{4})(\d{2})(\d{2})", orig)
     if named:
         return date(int(named.group(1)), int(named.group(2)), int(named.group(3)))
     raise ValueError(f"report date missing from title and filename: {path.name}")
@@ -318,10 +324,14 @@ def _merge_animal_pair(cur, canon_uuid, dup_uuid) -> None:
         """,
         (dup_uuid, canon_uuid),
     )
-    cur.execute(
-        "UPDATE events_ledger SET animal_uuid = %s WHERE animal_uuid = %s",
-        (canon_uuid, dup_uuid),
-    )
+    cur.execute("UPDATE events_ledger SET animal_uuid = %s WHERE animal_uuid = %s", (canon_uuid, dup_uuid))
+    for tbl in ("afimilk_daily_metrics", "afimilk_rumination_history", "noa_daily_milk"):
+        cur.execute(
+            "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = %s)",
+            (tbl,),
+        )
+        if cur.fetchone()[0]:
+            cur.execute(f"UPDATE {tbl} SET animal_uuid = %s WHERE animal_uuid = %s", (canon_uuid, dup_uuid))
     cur.execute(
         """
         DELETE FROM animal_identifiers dup_id
@@ -342,13 +352,18 @@ def _merge_animal_pair(cur, canon_uuid, dup_uuid) -> None:
     cur.execute("DELETE FROM animals WHERE animal_uuid = %s", (dup_uuid,))
 
 
-def resolve_and_upsert_animals(cur, rows: list[NoaHerdRow], report_date: date) -> dict[str, str]:
+def resolve_and_upsert_animals(
+    cur,
+    rows: list[NoaHerdRow],
+    report_date: date,
+    all_cattle: bool = False,
+) -> dict[str, str]:
     """Match NOA herd rows to existing 14/15-digit gov_id or NULL-gov_id stub rows and merge duplicates."""
     bases = sorted({_gov_base(row.gov_id) for row in rows if _gov_base(row.gov_id)})
     tags = sorted({row.farm_tag for row in rows})
     cur.execute(
         """
-        SELECT animal_uuid, gov_id, farm_tag, birth_date, created_at
+        SELECT animal_uuid, gov_id, farm_tag, birth_date, herd_status, created_at
         FROM animals
         WHERE (gov_id IS NOT NULL AND LEFT(gov_id, 14) = ANY(%s))
            OR (gov_id IS NULL AND farm_tag = ANY(%s))
@@ -357,12 +372,13 @@ def resolve_and_upsert_animals(cur, rows: list[NoaHerdRow], report_date: date) -
     )
     by_base: dict[str, list[dict]] = {}
     null_by_tag: dict[str, list[dict]] = {}
-    for animal_uuid, gov_id, farm_tag, birth_date, created_at in cur.fetchall():
+    for animal_uuid, gov_id, farm_tag, birth_date, herd_status, created_at in cur.fetchall():
         rec = {
             "animal_uuid": animal_uuid,
             "gov_id": gov_id,
             "farm_tag": farm_tag,
             "birth_date": birth_date,
+            "herd_status": herd_status,
             "created_at": created_at,
         }
         if gov_id:
@@ -374,23 +390,32 @@ def resolve_and_upsert_animals(cur, rows: list[NoaHerdRow], report_date: date) -
     to_update: list[tuple] = []
     to_insert: list[tuple] = []
     alias_rows: list[tuple] = []
+    default_new_status = "EXITED" if all_cattle else "ACTIVE"
 
     for row in rows:
         base = _gov_base(row.gov_id)
         seen_ids: set[str] = set()
         candidates: list[dict] = []
-        for item in by_base.get(base, []) + null_by_tag.pop(row.farm_tag, []):
+        matched_base = by_base.get(base, [])
+        tag_stubs = null_by_tag.get(row.farm_tag, [])
+        if all_cattle and matched_base and any(c["herd_status"] == "ACTIVE" for c in matched_base) and any(s["herd_status"] == "EXITED" for s in tag_stubs):
+            stub_matches = []
+        else:
+            stub_matches = null_by_tag.pop(row.farm_tag, [])
+        for item in matched_base + stub_matches:
             key = str(item["animal_uuid"])
             if key not in seen_ids:
                 seen_ids.add(key)
                 candidates.append(item)
 
         if not candidates:
-            to_insert.append((row.gov_id, row.farm_tag, row.sex, "ACTIVE", row.group_name))
+            new_group = (row.group_name or "EXITED") if all_cattle else row.group_name
+            to_insert.append((row.gov_id, row.farm_tag, row.sex, default_new_status, new_group))
             continue
 
         candidates.sort(
             key=lambda c: (
+                0 if c["herd_status"] == "ACTIVE" else 1,
                 0 if c["gov_id"] else 1,
                 0 if (c["gov_id"] and len(c["gov_id"]) == 15) else 1,
                 0 if c["birth_date"] else 1,
@@ -413,32 +438,50 @@ def resolve_and_upsert_animals(cur, rows: list[NoaHerdRow], report_date: date) -
         uuids[row.gov_id] = canon_uuid
 
     if to_update:
-        execute_values(
-            cur,
-            """
-            UPDATE animals AS a
-            SET farm_tag = v.farm_tag,
-                sex = COALESCE(v.sex, a.sex),
-                herd_status = 'ACTIVE',
-                current_group = COALESCE(v.current_group, a.current_group),
-                updated_at = NOW()
-            FROM (VALUES %s) AS v(animal_uuid, farm_tag, sex, current_group)
-            WHERE a.animal_uuid = v.animal_uuid::uuid
-            """,
-            to_update,
-        )
+        if all_cattle:
+            execute_values(
+                cur,
+                """
+                UPDATE animals AS a
+                SET farm_tag = COALESCE(NULLIF(a.farm_tag, ''), v.farm_tag),
+                    sex = COALESCE(a.sex, v.sex),
+                    updated_at = NOW()
+                FROM (VALUES %s) AS v(animal_uuid, farm_tag, sex, current_group)
+                WHERE a.animal_uuid = v.animal_uuid::uuid
+                """,
+                to_update,
+            )
+        else:
+            execute_values(
+                cur,
+                """
+                UPDATE animals AS a
+                SET farm_tag = v.farm_tag,
+                    sex = COALESCE(v.sex, a.sex),
+                    herd_status = 'ACTIVE',
+                    current_group = COALESCE(v.current_group, a.current_group),
+                    updated_at = NOW()
+                FROM (VALUES %s) AS v(animal_uuid, farm_tag, sex, current_group)
+                WHERE a.animal_uuid = v.animal_uuid::uuid
+                """,
+                to_update,
+            )
 
     if to_insert:
+        conflict_set = (
+            "herd_status = animals.herd_status"
+            if all_cattle
+            else "herd_status = 'ACTIVE', current_group = COALESCE(EXCLUDED.current_group, animals.current_group)"
+        )
         inserted = execute_values(
             cur,
-            """
+            f"""
             INSERT INTO animals (gov_id, farm_tag, sex, herd_status, current_group)
             VALUES %s
             ON CONFLICT (gov_id) DO UPDATE SET
                 farm_tag = EXCLUDED.farm_tag,
                 sex = COALESCE(EXCLUDED.sex, animals.sex),
-                herd_status = 'ACTIVE',
-                current_group = COALESCE(EXCLUDED.current_group, animals.current_group),
+                {conflict_set},
                 updated_at = NOW()
             RETURNING gov_id, animal_uuid
             """,
@@ -461,7 +504,35 @@ def resolve_and_upsert_animals(cur, rows: list[NoaHerdRow], report_date: date) -
     return uuids
 
 
+def _mark_bootstrap_done(file_name: str, rows_count: int) -> None:
+    try:
+        ONBOARDING_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        payload = {}
+        if ONBOARDING_STATE_PATH.exists():
+            try:
+                payload = json.loads(ONBOARDING_STATE_PATH.read_text(encoding="utf-8"))
+            except Exception:
+                payload = {}
+        payload["farm_id"] = FARM_ID
+        payload["herd_all_bootstrap_done"] = True
+        payload["herd_all_last_file"] = file_name
+        payload["herd_all_rows"] = rows_count
+        payload["herd_all_verified_at"] = datetime.now(timezone.utc).isoformat()
+        ONBOARDING_STATE_PATH.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
 def ingest_workbook(path: Path) -> dict:
+    orig_name = path.name.split("__", 2)[-1]
+    if orig_name.lower() in IGNORED_HERD_FILES:
+        return {"file": path.name, "status": "IGNORED_INCOMPLETE", "rows": 0}
+
+    all_cattle = orig_name.lower().startswith("noa_herd_all_")
+    target_file_type = FILE_TYPE_ALL if all_cattle else FILE_TYPE
+    target_source_system = SOURCE_SYSTEM_ALL if all_cattle else SOURCE_SYSTEM
+    target_event_category = EVENT_CATEGORY_ALL if all_cattle else EVENT_CATEGORY
+
     parsed = parse_noa_herd_xlsx(path)
     if not parsed.rows:
         raise RuntimeError(f"{path.name} produced no valid herd rows")
@@ -469,6 +540,7 @@ def ingest_workbook(path: Path) -> dict:
     conn = _connect()
     cur = conn.cursor()
     try:
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext('ingest_noa_herd'))")
         ensure_schema(cur)
         cur.execute(
             """
@@ -477,26 +549,30 @@ def ingest_workbook(path: Path) -> dict:
             VALUES (%s, %s, %s, 'PROCESSING', %s)
             ON CONFLICT (file_hash) DO UPDATE SET
                 status = CASE
-                    WHEN ingestions_log.status = 'VERIFIED' THEN ingestions_log.status
+                    WHEN ingestions_log.status = 'VERIFIED'
+                         AND ingestions_log.file_type = EXCLUDED.file_type THEN ingestions_log.status
                     ELSE 'PROCESSING'
                 END,
                 file_name = EXCLUDED.file_name,
                 file_type = EXCLUDED.file_type
             RETURNING ingestion_id, status
             """,
-            (path.name, parsed.file_hash, FILE_TYPE, datetime.combine(parsed.report_date, datetime.min.time(), timezone.utc)),
+            (path.name, parsed.file_hash, target_file_type, datetime.combine(parsed.report_date, datetime.min.time(), timezone.utc)),
         )
         ingestion_id, status = cur.fetchone()
         if status == "VERIFIED":
             conn.commit()
+            if all_cattle:
+                _mark_bootstrap_done(path.name, len(parsed.rows))
             return {
                 "file": path.name,
                 "status": "ALREADY_VERIFIED",
+                "file_type": target_file_type,
                 "sha256": parsed.file_hash,
                 "rows": 0,
             }
 
-        uuids = resolve_and_upsert_animals(cur, parsed.rows, parsed.report_date)
+        uuids = resolve_and_upsert_animals(cur, parsed.rows, parsed.report_date, all_cattle=all_cattle)
         missing = [row.gov_id for row in parsed.rows if row.gov_id not in uuids]
         if missing:
             raise RuntimeError(f"animals missing after upsert: {missing[:5]}")
@@ -504,7 +580,7 @@ def ingest_workbook(path: Path) -> dict:
         state_rows = []
         event_rows = []
         freshness = {
-            "source": SOURCE_SYSTEM,
+            "source": target_source_system,
             "farm_id": FARM_ID,
             "report_date": parsed.report_date.isoformat(),
             "file": path.name,
@@ -514,18 +590,18 @@ def ingest_workbook(path: Path) -> dict:
         NON_MILKING_GROUPS = {"יבשות", "פיטום", "לול ישן", "יונקים", "עגלות הרות"}
         for row in parsed.rows:
             is_non_milking = (row.group_name or "") in NON_MILKING_GROUPS
-            daily_milk = None if is_non_milking else row.last_daily_milk
-            weekly_ecm = None if is_non_milking else row.weekly_ecm
+            daily_milk = None if (all_cattle or is_non_milking) else row.last_daily_milk
+            weekly_ecm = None if (all_cattle or is_non_milking) else row.weekly_ecm
             state_rows.append(
                 (
                     uuids[row.gov_id],
                     row.farm_tag,
-                    "ACTIVE",
-                    row.group_name,
+                    "EXITED" if all_cattle else "ACTIVE",
+                    (row.group_name or "EXITED") if all_cattle else row.group_name,
                     parsed.report_date if daily_milk is not None else None,
                     daily_milk,
                     weekly_ecm,
-                    SOURCE_SYSTEM if (daily_milk is not None or weekly_ecm is not None) else None,
+                    target_source_system if (daily_milk is not None or weekly_ecm is not None) else None,
                     Json(freshness),
                     row.marked_for_exit,
                     False,
@@ -535,45 +611,59 @@ def ingest_workbook(path: Path) -> dict:
             event_rows.append(
                 (
                     uuids[row.gov_id],
-                    EVENT_CATEGORY,
+                    target_event_category,
                     event_at,
-                    SOURCE_SYSTEM,
+                    target_source_system,
                     ingestion_id,
-                    daily_milk,
+                    None if is_non_milking else row.last_daily_milk,
                     Json(row.model_dump()),
                 )
             )
 
-        execute_values(
-            cur,
-            """
-            INSERT INTO cattle_master_state (
-                animal_uuid, farm_tag, herd_status, current_group,
-                last_milk_date, last_daily_yield, weekly_ecm, last_milk_source,
-                data_freshness, marked_for_exit, needs_review, review_reason
-            ) VALUES %s
-            ON CONFLICT (animal_uuid) DO UPDATE SET
-                farm_tag = EXCLUDED.farm_tag,
-                herd_status = EXCLUDED.herd_status,
-                current_group = COALESCE(EXCLUDED.current_group, cattle_master_state.current_group),
-                last_milk_date = EXCLUDED.last_milk_date,
-                last_daily_yield = EXCLUDED.last_daily_yield,
-                weekly_ecm = EXCLUDED.weekly_ecm,
-                last_milk_source = EXCLUDED.last_milk_source,
-                data_freshness = EXCLUDED.data_freshness,
-                marked_for_exit = EXCLUDED.marked_for_exit,
-                needs_review = CASE
-                    WHEN cattle_master_state.review_reason = 'marked_for_exit' THEN FALSE
-                    ELSE cattle_master_state.needs_review
-                END,
-                review_reason = CASE
-                    WHEN cattle_master_state.review_reason = 'marked_for_exit' THEN NULL
-                    ELSE cattle_master_state.review_reason
-                END,
-                updated_at = NOW()
-            """,
-            state_rows,
-        )
+        if all_cattle:
+            execute_values(
+                cur,
+                """
+                INSERT INTO cattle_master_state (
+                    animal_uuid, farm_tag, herd_status, current_group,
+                    last_milk_date, last_daily_yield, weekly_ecm, last_milk_source,
+                    data_freshness, marked_for_exit, needs_review, review_reason
+                ) VALUES %s
+                ON CONFLICT (animal_uuid) DO NOTHING
+                """,
+                state_rows,
+            )
+        else:
+            execute_values(
+                cur,
+                """
+                INSERT INTO cattle_master_state (
+                    animal_uuid, farm_tag, herd_status, current_group,
+                    last_milk_date, last_daily_yield, weekly_ecm, last_milk_source,
+                    data_freshness, marked_for_exit, needs_review, review_reason
+                ) VALUES %s
+                ON CONFLICT (animal_uuid) DO UPDATE SET
+                    farm_tag = EXCLUDED.farm_tag,
+                    herd_status = EXCLUDED.herd_status,
+                    current_group = COALESCE(EXCLUDED.current_group, cattle_master_state.current_group),
+                    last_milk_date = EXCLUDED.last_milk_date,
+                    last_daily_yield = EXCLUDED.last_daily_yield,
+                    weekly_ecm = EXCLUDED.weekly_ecm,
+                    last_milk_source = EXCLUDED.last_milk_source,
+                    data_freshness = EXCLUDED.data_freshness,
+                    marked_for_exit = EXCLUDED.marked_for_exit,
+                    needs_review = CASE
+                        WHEN cattle_master_state.review_reason = 'marked_for_exit' THEN FALSE
+                        ELSE cattle_master_state.needs_review
+                    END,
+                    review_reason = CASE
+                        WHEN cattle_master_state.review_reason = 'marked_for_exit' THEN NULL
+                        ELSE cattle_master_state.review_reason
+                    END,
+                    updated_at = NOW()
+                """,
+                state_rows,
+            )
         execute_values(
             cur,
             """
@@ -590,39 +680,41 @@ def ingest_workbook(path: Path) -> dict:
             event_rows,
         )
 
-        # Reconcile stale ACTIVE rows (e.g. legacy VS_HERD_V2 / stubs) when this is the latest herd census
-        cur.execute(
-            "SELECT MAX(event_date::date) FROM events_ledger WHERE event_category = %s",
-            (EVENT_CATEGORY,),
-        )
-        latest_snapshot_date = cur.fetchone()[0]
-        if latest_snapshot_date is None or parsed.report_date >= latest_snapshot_date:
-            active_uuids = [str(uid) for uid in uuids.values()]
+        # Reconcile stale ACTIVE rows ONLY on active daily census (never on noa_herd_all)
+        if not all_cattle:
             cur.execute(
-                """
-                UPDATE animals
-                SET herd_status = 'EXITED',
-                    current_group = 'EXITED',
-                    updated_at = NOW()
-                WHERE herd_status = 'ACTIVE'
-                  AND NOT (animal_uuid = ANY(%s::uuid[]))
-                """,
-                (active_uuids,),
+                "SELECT MAX(event_date::date) FROM events_ledger WHERE event_category = %s",
+                (EVENT_CATEGORY,),
             )
-            cur.execute(
-                """
-                UPDATE cattle_master_state
-                SET herd_status = 'EXITED',
-                    current_group = 'EXITED',
-                    marked_for_exit = FALSE,
-                    updated_at = NOW()
-                WHERE herd_status = 'ACTIVE'
-                  AND NOT (animal_uuid = ANY(%s::uuid[]))
-                """,
-                (active_uuids,),
-            )
+            latest_snapshot_date = cur.fetchone()[0]
+            if latest_snapshot_date is None or parsed.report_date >= latest_snapshot_date:
+                active_uuids = [str(uid) for uid in uuids.values()]
+                cur.execute(
+                    """
+                    UPDATE animals
+                    SET herd_status = 'EXITED',
+                        current_group = 'EXITED',
+                        updated_at = NOW()
+                    WHERE herd_status = 'ACTIVE'
+                      AND NOT (animal_uuid = ANY(%s::uuid[]))
+                    """,
+                    (active_uuids,),
+                )
+                cur.execute(
+                    """
+                    UPDATE cattle_master_state
+                    SET herd_status = 'EXITED',
+                        current_group = 'EXITED',
+                        marked_for_exit = FALSE,
+                        updated_at = NOW()
+                    WHERE herd_status = 'ACTIVE'
+                      AND NOT (animal_uuid = ANY(%s::uuid[]))
+                    """,
+                    (active_uuids,),
+                )
         coverage = {
             "farm_id": FARM_ID,
+            "mode": target_file_type,
             "accepted": len(parsed.rows),
             "rejected": len(parsed.rejected),
             "marked_for_exit": sum(1 for row in parsed.rows if row.marked_for_exit),
@@ -637,9 +729,12 @@ def ingest_workbook(path: Path) -> dict:
             (len(parsed.rows), Json(coverage), ingestion_id),
         )
         conn.commit()
+        if all_cattle:
+            _mark_bootstrap_done(path.name, len(parsed.rows))
         return {
             "file": path.name,
             "status": "VERIFIED",
+            "file_type": target_file_type,
             "sha256": parsed.file_hash,
             "rows": len(parsed.rows),
             "rejected": len(parsed.rejected),

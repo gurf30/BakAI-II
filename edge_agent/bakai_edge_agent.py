@@ -50,6 +50,7 @@ DATA_SUFFIXES = {".xlsx", ".xls", ".csv", ".dat", ".bri"}
 def report_type_for(folder_rtype: str, filename: str) -> str:
     lower = filename.lower()
     prefixes = (
+        ("noa_herd_all_", "noa_herd_all"),
         ("noa_herd_", "noa_herd"),
         ("noa_allevents_", "noa_allevents"),
         ("noa_diagtreat_", "noa_diagtreat"),
