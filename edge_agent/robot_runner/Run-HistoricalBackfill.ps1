@@ -1,11 +1,13 @@
 ﻿param(
-    [int]$YearsBack = 5,
+    [string]$StartDate = "2021-01-01",
+    [int]$YearsBack = 0,
     [int]$ChunkMonths = 6,
     [string[]]$Reports = @('Exits','Calvings','Abortions','DryOff','Insem','DiagTreat','AllEvents'),
     [string]$ExportDir = "",
     [string]$ConfigPath = "",
     [string]$StateFile = "C:\BakAI2_Data\config\backfill_done.json",
     [string]$LogFile = "C:\BakAI2_Data\logs\historical_backfill.log",
+    [int]$MaxChunks = 0,
     [switch]$ResetState
 )
 
@@ -37,7 +39,18 @@ function Log-Backfill([string]$Msg) {
 }
 
 $endDt = (Get-Date).Date
-$startDt = $endDt.AddYears(-$YearsBack)
+if ($YearsBack -gt 0) {
+    $startDt = $endDt.AddYears(-$YearsBack)
+} else {
+    $startDt = $null
+    foreach ($fmt in @('yyyy-MM-dd', 'dd/MM/yyyy', 'dd-MM-yyyy')) {
+        try {
+            $startDt = [datetime]::ParseExact($StartDate.Trim(), $fmt, [System.Globalization.CultureInfo]::InvariantCulture).Date
+            break
+        } catch {}
+    }
+    if (-not $startDt) { throw "Invalid -StartDate '$StartDate'. Use yyyy-MM-dd or dd/MM/yyyy." }
+}
 
 $chunks = New-Object System.Collections.Generic.List[object]
 $cursor = $startDt
@@ -52,16 +65,19 @@ while ($cursor -lt $endDt) {
     $cursor = $next.AddDays(1)
 }
 
-Log-Backfill "Starting $YearsBack-year backfill ($($chunks.Count) chunks x $($Reports.Count) reports)"
+Log-Backfill "Starting historical backfill from $($startDt.ToString('yyyy-MM-dd')) ($($chunks.Count) chunks x $($Reports.Count) reports, maxChunks=$MaxChunks)"
+$ran = 0
 $failed = 0
 
 foreach ($rep in $Reports) {
     foreach ($c in $chunks) {
+        if ($MaxChunks -gt 0 -and $ran -ge $MaxChunks) { break }
         $key = "${rep}|$($c.From)|$($c.To)"
         if ($done.ContainsKey($key)) {
             Log-Backfill "[SKIP DONE] $key ($($c.Label))"
             continue
         }
+        $ran++
         Log-Backfill "[RUN] $rep range=$($c.Label) ($($c.From)-$($c.To))"
         $argsList = @(
             '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ExportScript,
@@ -89,6 +105,7 @@ foreach ($rep in $Reports) {
             }
         }
     }
+    if ($MaxChunks -gt 0 -and $ran -ge $MaxChunks) { break }
 }
 
 Log-Backfill "Backfill complete. Failed chunks=$failed"

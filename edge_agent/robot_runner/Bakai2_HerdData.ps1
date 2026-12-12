@@ -438,6 +438,12 @@ function Get-NoaSheetProfile([string]$Prefix) {
         'noa_milkreviews' {
             return @{ Headers = @('05D7,05D5,05D3,05E9,0020,05D9,05D7,05E1', '05EA,05D0,05E8,05D9,05DA,0020,05D1,05D9,05E7,05D5,05E8,05EA', '05E9,05DD,0020,05DE,05D1,05E7,05E8', '05DE,05E6,05D1,0020,05D4,05D1,05D9,05E7,05D5,05E8,05EA', '05E1,05D5,05D2,0020,05D4,05D1,05D9,05E7,05D5,05E8,05EA'); DateCol = 2; TextCol = 4 }
         }
+        'noa_vetvisits_list' {
+            return @{ Headers = @('05EA,05D0,05E8,05D9,05DA,0020,05D1,05D9,05E7,05D5,05E8', '05E8,05E4,05EA,05DF', '05E1,05D5,05D2,0020,05D1,05D9,05E7,05D5,05E8', '05D4,05E2,05E8,05D4', '05DE,05E1,0020,05D1,05E0,05D9,0020,05D1,05E7,05E8'); DateCol = 1; TextCol = 3 }
+        }
+        'noa_vetvisit_detail' {
+            return @{ Headers = @('05E1,05DE,05DF', '0023', '05D3,05D5,05D5,05D7', '05D6,05D9,05D4,05D5,05D9,0020,05D1,05DF,0020,05D1,05E7,05E8', '05E1,05D9,05D1,05EA,0020,05D6,05D9,05DE,05D5,05DF', '05DE,05D9,05DF', '05E7,05D1,05D5,05E6,05D4', '05D2,05D9,05DC,0020,05D7,05D5,05D3,05E9', '05E1,05D5,05D2,0020,05D6,05D9,05DE,05D5,05DF'); TagCol = 4 }
+        }
     }
     throw "No sheet profile for $Prefix"
 }
@@ -445,6 +451,18 @@ function Get-NoaSheetProfile([string]$Prefix) {
 function Test-NoaSheetOnce($Book, [string]$Prefix) {
     $profile = Get-NoaSheetProfile $Prefix
     $sheet = $Book.Worksheets.Item(1)
+    if ($profile.FlexibleMinCols) {
+        $usedRows = 0
+        $usedCols = 0
+        try {
+            $usedRows = [int]$sheet.UsedRange.Rows.Count
+            $usedCols = [int]$sheet.UsedRange.Columns.Count
+        } catch {}
+        if ($usedRows -ge 2 -and $usedCols -ge [int]$profile.FlexibleMinCols) {
+            return "flexible_${usedRows}x${usedCols}"
+        }
+        return $null
+    }
     $expected = @($profile.Headers | ForEach-Object { Convert-HexWord $_ })
     $headerRow = 0
     for ($row = 1; $row -le 8; $row++) {
@@ -462,7 +480,22 @@ function Test-NoaSheetOnce($Book, [string]$Prefix) {
         if ($match) { $headerRow = $row; break }
         throw "Headers do not match the $Prefix report"
     }
-    if ($headerRow -eq 0) { return $null }
+    if ($headerRow -eq 0) {
+        $a1Text = Get-SheetCellText $sheet 1 1
+        $usedRows = 0
+        try { $usedRows = [int]$sheet.UsedRange.Rows.Count } catch {}
+        if (-not [string]::IsNullOrWhiteSpace($a1Text) -and $usedRows -le 3) {
+            $hasRow23 = $false
+            for ($r0 = 2; $r0 -le 3; $r0++) {
+                for ($c0 = 1; $c0 -le $expected.Count; $c0++) {
+                    if (-not [string]::IsNullOrWhiteSpace((Get-SheetCellText $sheet $r0 $c0))) { $hasRow23 = $true; break }
+                }
+                if ($hasRow23) { break }
+            }
+            if (-not $hasRow23) { return 'EMPTY_SHEET' }
+        }
+        return $null
+    }
     $dataRow = 0
     for ($row = $headerRow + 1; $row -le ($headerRow + 3); $row++) {
         $tagOk = $true
@@ -475,7 +508,19 @@ function Test-NoaSheetOnce($Book, [string]$Prefix) {
         if ($profile.TextCol) { $textOk = (Get-SheetCellText $sheet $row $profile.TextCol).Length -ge 2 }
         if ($tagOk -and $dateOk -and $govOk -and $textOk) { $dataRow = $row; break }
     }
-    if ($dataRow -eq 0) { return $null }
+    if ($dataRow -eq 0) {
+        $usedRows = 0
+        $anyCell = $false
+        for ($r2 = $headerRow + 1; $r2 -le ($headerRow + 3); $r2++) {
+            for ($c2 = 1; $c2 -le $expected.Count; $c2++) {
+                if (-not [string]::IsNullOrWhiteSpace((Get-SheetCellText $sheet $r2 $c2))) { $anyCell = $true; break }
+            }
+            if ($anyCell) { break }
+        }
+        try { $usedRows = [int]$sheet.UsedRange.Rows.Count } catch {}
+        if (-not $anyCell -and $usedRows -le ($headerRow + 2)) { return 'EMPTY_SHEET' }
+        return $null
+    }
     $first = @()
     foreach ($col in @($profile.TagCol, $profile.DateCol, $profile.GovCol, $profile.TextCol)) {
         if ($col) { $first += (Get-SheetCellText $sheet $dataRow $col) }
@@ -486,9 +531,17 @@ function Test-NoaSheetOnce($Book, [string]$Prefix) {
 function Wait-NoaSheetReady($Book, [string]$Prefix) {
     $previous = ''
     $stable = 0
+    $emptyStable = 0
     for ($i = 1; $i -le 40; $i++) {
         $mark = Test-NoaSheetOnce $Book $Prefix
-        if ($mark) {
+        if ($mark -eq 'EMPTY_SHEET') {
+            $emptyStable++
+            $stable = 0
+            $previous = ''
+            Log-Step "Sheet check: headers ready, 0 data rows ($emptyStable/3)"
+            if ($emptyStable -ge 6) { return 'EMPTY_SHEET' }
+        } elseif ($mark) {
+            $emptyStable = 0
             Log-Step "Sheet check: $mark"
             if ($mark -eq $previous) {
                 $stable++
@@ -496,6 +549,7 @@ function Wait-NoaSheetReady($Book, [string]$Prefix) {
             } else { $stable = 0 }
             $previous = $mark
         } else {
+            $emptyStable = 0
             Log-Step 'Sheet check: headers or first data row are not ready'
             $stable = 0
             $previous = ''

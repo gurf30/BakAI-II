@@ -2,6 +2,7 @@ param(
     [string]$RepoRoot = "",
     [string]$DailyTime = "06:00",
     [int]$EdgeIntervalMinutes = 5,
+    [int]$VetWatchIntervalHours = 3,
     [string]$ConfigPath = "C:\BakAI2_Data\config\farm_identity.json",
     [string]$LogDir = "C:\BakAI2_Data\logs",
     [string]$PythonExe = "",
@@ -13,9 +14,10 @@ $ErrorActionPreference = "Stop"
 $DailyTaskName = "BakAI2-DailyExports"
 $EdgeTaskName = "BakAI2-EdgeAgent"
 $BackendTaskName = "BakAI2-Backend"
+$VetWatchTaskName = "BakAI2-VetVisitWatch"
 
 if ($Unregister) {
-    foreach ($name in @($DailyTaskName, $EdgeTaskName, $BackendTaskName)) {
+    foreach ($name in @($DailyTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName)) {
         $existing = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
         if ($existing) {
             Unregister-ScheduledTask -TaskName $name -Confirm:$false
@@ -33,10 +35,14 @@ if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 
 $DailyScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-DailyExports.ps1"
+$VetSyncScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-VetVisitSync.ps1"
 $EdgeScript = Join-Path $RepoRoot "edge_agent\bakai_edge_agent.py"
 
 if (-not (Test-Path -LiteralPath $DailyScript)) {
     throw "Missing daily export script: $DailyScript"
+}
+if (-not (Test-Path -LiteralPath $VetSyncScript)) {
+    throw "Missing vet visit sync script: $VetSyncScript"
 }
 if (-not (Test-Path -LiteralPath $EdgeScript)) {
     throw "Missing edge agent script: $EdgeScript"
@@ -150,8 +156,39 @@ Register-ScheduledTask `
     -Description "BakAI-II Core FastAPI backend (127.0.0.1:8000)" `
     -Force | Out-Null
 
+# 4. Intra-week Vet Visit Detail Watcher (checks every N hours for new/changed vet visits)
+$VetWatchLog = Join-Path $LogDir "vetvisit_sync.log"
+$VetWatchCmd = "& { & '$VetSyncScript' -ConfigPath '$ConfigPath' *>> '$VetWatchLog'; exit `$LASTEXITCODE }"
+$VetWatchAction = New-ScheduledTaskAction `
+    -Execute "powershell.exe" `
+    -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"$VetWatchCmd`"" `
+    -WorkingDirectory (Split-Path -Parent $VetSyncScript)
+
+$vetAnchor = (Get-Date).Date.AddHours(8).AddMinutes(30)
+if ($vetAnchor -lt (Get-Date)) { $vetAnchor = (Get-Date).AddMinutes(15) }
+$VetWatchTrigger = New-ScheduledTaskTrigger `
+    -Once `
+    -At $vetAnchor `
+    -RepetitionInterval (New-TimeSpan -Hours $VetWatchIntervalHours)
+
+$VetWatchSettings = New-ScheduledTaskSettingsSet `
+    -AllowStartIfOnBatteries `
+    -DontStopIfGoingOnBatteries `
+    -StartWhenAvailable `
+    -ExecutionTimeLimit (New-TimeSpan -Minutes 30) `
+    -MultipleInstances IgnoreNew
+
+Register-ScheduledTask `
+    -TaskName $VetWatchTaskName `
+    -Action $VetWatchAction `
+    -Trigger $VetWatchTrigger `
+    -Principal $Principal `
+    -Settings $VetWatchSettings `
+    -Description "BakAI-II intra-week planned vet visit detail watcher (every ${VetWatchIntervalHours}h)" `
+    -Force | Out-Null
+
 Write-Host "=== BakAI-II Scheduled Tasks Configured ==="
-Get-ScheduledTask -TaskName $DailyTaskName, $EdgeTaskName, $BackendTaskName | ForEach-Object {
+Get-ScheduledTask -TaskName $DailyTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName | ForEach-Object {
     $info = Get-ScheduledTaskInfo -TaskName $_.TaskName
     Write-Host ("Task: {0} | State: {1} | NextRunTime: {2}" -f $_.TaskName, $_.State, $info.NextRunTime)
 }

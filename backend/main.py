@@ -216,11 +216,33 @@ def get_daily_tasks(farm_id: str, days: int = 7):
             """, (as_of_date, days))
             recent_treatments = [dict(r) for r in cur.fetchall()]
 
+        cur.execute("""
+            SELECT
+                a.animal_uuid::text AS animal_uuid,
+                a.farm_tag,
+                cms.current_group,
+                cms.herd_status,
+                e.event_date::date AS visit_date,
+                COALESCE(e.payload->'fields'->>'סיבת זימון', '') AS reason,
+                COALESCE(e.payload->'fields'->>'סוג זימון', '') AS visit_type,
+                COALESCE(e.payload->'fields'->>'בוצע ביקור', '') AS completed
+            FROM events_ledger e
+            JOIN animals a ON a.animal_uuid = e.animal_uuid
+            LEFT JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
+            WHERE e.event_category = 'VET_VISIT_DETAIL'
+              AND e.event_date::date = (
+                  SELECT MAX(event_date::date) FROM events_ledger WHERE event_category = 'VET_VISIT_DETAIL'
+              )
+            ORDER BY a.farm_tag ASC
+        """)
+        vet_visit_details = [dict(r) for r in cur.fetchall()]
+
         return {
             "farm_id": farm_id,
             "window_days": days,
             "as_of_date": as_of_date,
             "vet_visits": vet_visits,
+            "vet_visit_details": vet_visit_details,
             "recent_treatments": recent_treatments,
         }
     finally:
@@ -405,13 +427,38 @@ def get_animal_card(farm_id: str, farm_tag: str):
                 source_system,
                 numeric_value,
                 payload
-            FROM events_ledger
+            FROM v_canonical_events
             WHERE animal_uuid = %s::uuid
             ORDER BY event_date DESC
             LIMIT 40
         """, (cow_dict["animal_uuid"],))
         history = [dict(r) for r in cur.fetchall()]
-        return {"farm_id": farm_id, "cow": cow_dict, "recent_events": history}
+
+        cur.execute("""
+            SELECT
+                report_at,
+                report_date,
+                report_slot,
+                daily_yield,
+                total_milk_yield,
+                ecm_today,
+                ecm_lactation,
+                daily_fat,
+                daily_protein,
+                peak_milk_yield,
+                persistency_pct,
+                rumination_minutes,
+                eating_minutes,
+                iof_21_49,
+                iof_21_70,
+                dry_quarter
+            FROM afimilk_daily_metrics
+            WHERE animal_uuid = %s::uuid
+            ORDER BY report_at DESC
+            LIMIT 10
+        """, (cow_dict["animal_uuid"],))
+        afimilk_metrics = [dict(r) for r in cur.fetchall()]
+        return {"farm_id": farm_id, "cow": cow_dict, "recent_events": history, "afimilk_metrics": afimilk_metrics}
     finally:
         conn.close()
 

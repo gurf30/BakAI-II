@@ -327,13 +327,24 @@ def get_cow_details(farm_tag: str, farm_id: str = "0320013") -> dict:
 
             cur.execute("""
                 SELECT event_category, event_date::date AS date, source_system, numeric_value, payload
-                FROM events_ledger
+                FROM v_canonical_events
                 WHERE animal_uuid = %s::uuid
                 ORDER BY event_date DESC
                 LIMIT 20
             """, (cow_dict["animal_uuid"],))
             events = [dict(r) for r in cur.fetchall()]
-        return json.loads(json.dumps({"cow": cow_dict, "recent_events": events}, default=str))
+
+            cur.execute("""
+                SELECT report_at, daily_yield, ecm_today, daily_fat, daily_protein,
+                       peak_milk_yield, persistency_pct, rumination_minutes, eating_minutes,
+                       iof_21_49, iof_21_70, dry_quarter
+                FROM afimilk_daily_metrics
+                WHERE animal_uuid = %s::uuid
+                ORDER BY report_at DESC
+                LIMIT 5
+            """, (cow_dict["animal_uuid"],))
+            afimilk = [dict(r) for r in cur.fetchall()]
+        return json.loads(json.dumps({"cow": cow_dict, "recent_events": events, "afimilk_metrics": afimilk}, default=str))
     finally:
         conn.close()
 
@@ -379,7 +390,7 @@ def get_reproduction_events(
     conn = _get_conn()
     try:
         with conn.cursor() as cur:
-            allowed = ("INSEM", "INSEMINATION", "CALVING", "ABORTION", "DRY_OFF", "EXIT")
+            allowed = ("INSEM", "INSEMINATION", "CALVING", "ABORTION", "DRY_OFF", "EXIT", "VET_VISIT_DETAIL")
             cats = [event_category.upper()] if (event_category and event_category.upper() in allowed) else list(allowed)
             where = ["e.event_category = ANY(%s)", "e.event_date::date >= (CURRENT_DATE - (%s || ' days')::interval)::date"]
             params: list = [cats, int(days)]
@@ -388,13 +399,63 @@ def get_reproduction_events(
                 params.append(farm_tag.strip())
             cur.execute(f"""
                 SELECT a.farm_tag, cms.current_group, e.event_category, e.event_date::date AS date, e.payload
-                FROM events_ledger e
+                FROM v_canonical_events e
                 JOIN animals a ON a.animal_uuid = e.animal_uuid
                 LEFT JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
                 WHERE {" AND ".join(where)}
                 ORDER BY e.event_date DESC, a.farm_tag ASC
                 LIMIT 40
             """, params)
+            rows = [dict(r) for r in cur.fetchall()]
+        return json.loads(json.dumps(rows, default=str))
+    finally:
+        conn.close()
+
+
+def get_afimilk_metrics(
+    farm_tag: str | None = None,
+    low_rumination_below: int | None = None,
+    limit: int = 20,
+    farm_id: str = "0320013",
+) -> list:
+    """Query latest AfiFarm efficiency, rumination, eating time, components, and IOF telemetry."""
+    conn = _get_conn()
+    try:
+        with conn.cursor() as cur:
+            if farm_tag and str(farm_tag).strip():
+                cur.execute("""
+                    SELECT m.farm_tag, m.report_at, COALESCE(cms.current_group, m.group_no::text) AS group_name,
+                           m.lactation, m.days_in_milk,
+                           m.daily_yield, m.ecm_today, m.daily_fat, m.daily_protein,
+                           m.peak_milk_yield, m.persistency_pct, m.rumination_minutes, m.eating_minutes,
+                           m.iof_21_49, m.iof_21_70, m.dry_quarter
+                    FROM afimilk_daily_metrics m
+                    LEFT JOIN cattle_master_state cms ON cms.animal_uuid = m.animal_uuid
+                    WHERE m.farm_tag = %s
+                    ORDER BY m.report_at DESC
+                    LIMIT %s
+                """, (str(farm_tag).strip(), min(max(int(limit), 1), 60)))
+            else:
+                where = ["1=1"]
+                params: list = []
+                if low_rumination_below is not None:
+                    where.append("m.rumination_minutes IS NOT NULL AND m.rumination_minutes <= %s")
+                    params.append(int(low_rumination_below))
+                params.append(min(max(int(limit), 1), 60))
+                cur.execute(f"""
+                    WITH latest_dt AS (SELECT MAX(report_at) AS max_at FROM afimilk_daily_metrics)
+                    SELECT m.farm_tag, m.report_at, COALESCE(cms.current_group, m.group_no::text) AS group_name,
+                           m.lactation, m.days_in_milk,
+                           m.daily_yield, m.ecm_today, m.daily_fat, m.daily_protein,
+                           m.peak_milk_yield, m.persistency_pct, m.rumination_minutes, m.eating_minutes,
+                           m.iof_21_49, m.dry_quarter
+                    FROM afimilk_daily_metrics m
+                    JOIN latest_dt l ON m.report_at = l.max_at
+                    LEFT JOIN cattle_master_state cms ON cms.animal_uuid = m.animal_uuid
+                    WHERE {" AND ".join(where)}
+                    ORDER BY m.rumination_minutes ASC NULLS LAST, m.ecm_today DESC NULLS LAST
+                    LIMIT %s
+                """, params)
             rows = [dict(r) for r in cur.fetchall()]
         return json.loads(json.dumps(rows, default=str))
     finally:
@@ -470,6 +531,7 @@ TOOLS_MAP = {
     "get_reproduction_events": get_reproduction_events,
     "list_reference_tables": list_reference_tables,
     "lookup_reference_table": lookup_reference_table,
+    "get_afimilk_metrics": get_afimilk_metrics,
 }
 
 TOOL_DECLARATIONS = [{
@@ -559,6 +621,19 @@ TOOL_DECLARATIONS = [{
                     "farm_id": {"type": "STRING"},
                 },
                 "required": ["table_key"],
+            },
+        },
+        {
+            "name": "get_afimilk_metrics",
+            "description": "Queries AfiFarm telemetry (rumination minutes, eating minutes, fat%, protein%, ECM, milk peak, IOF 21-49/21-70, dry quarter) for a cow or the latest herd snapshot.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "farm_tag": {"type": "STRING", "description": "Optional specific cow ear tag"},
+                    "low_rumination_below": {"type": "INTEGER", "description": "Filter latest snapshot for rumination_minutes <= threshold (e.g. 350)"},
+                    "limit": {"type": "INTEGER"},
+                    "farm_id": {"type": "STRING"},
+                },
             },
         },
     ]

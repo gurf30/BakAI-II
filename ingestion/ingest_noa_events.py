@@ -131,6 +131,22 @@ LAYOUTS = [
         category="VET_VISIT",
     ),
     Layout(
+        prefix="noa_vetvisits_list_",
+        file_type="NOA_VETVISITS_LIST",
+        headers=["תאריך ביקור", "רפתן", "סוג ביקור", "הערה", "מס בני בקר"],
+        tag_index=None,
+        date_index=None,
+        snapshot_only=True,
+    ),
+    Layout(
+        prefix="noa_vetvisit_detail_",
+        file_type="NOA_VETVISIT_DETAIL",
+        headers=["סמן", "#", "דווח", "זיהוי בן בקר", "סיבת זימון", "מין", "קבוצה", "גיל חודש", "סוג זימון"],
+        tag_index=3,
+        date_index=None,
+        category="VET_VISIT_DETAIL",
+    ),
+    Layout(
         prefix="noa_milkreviews_",
         file_type="NOA_MILKREVIEWS",
         headers=["חודש יחס", "תאריך ביקורת", "שם מבקר", "מצב הביקורת", "סוג הביקורת"],
@@ -151,7 +167,7 @@ def file_sha256(path: Path) -> str:
 
 def layout_for(path: Path) -> Layout:
     lower = path.name.lower()
-    for layout in LAYOUTS:
+    for layout in sorted(LAYOUTS, key=lambda item: len(item.prefix), reverse=True):
         if lower.startswith(layout.prefix):
             return layout
     raise ValueError(f"{path.name} is not a prepared NOA export")
@@ -199,6 +215,18 @@ def parse_workbook(path: Path) -> tuple[Layout, str, list[NoaEventRow], list[dic
     if headers != layout.headers:
         raise ValueError(f"{path.name} headers do not match {layout.file_type}")
 
+    title_text = _text(frame.row(0)[0]) if frame.width > 0 else ""
+    title_date: date | None = None
+    if layout.date_index is None and not layout.snapshot_only:
+        import re as _re
+        m_title = _re.search(r"בתאריך\s+(\d{2}/\d{2}/\d{2,4})", title_text)
+        if m_title:
+            title_date = _as_date(m_title.group(1))
+        if title_date is None:
+            m_fname = _re.search(r"_(\d{8})_", path.name)
+            if m_fname:
+                title_date = datetime.strptime(m_fname.group(1), "%d%m%Y").date()
+
     snapshots: list[dict] = []
     rows: list[NoaEventRow] = []
     rejected: list[dict] = []
@@ -211,9 +239,15 @@ def parse_workbook(path: Path) -> tuple[Layout, str, list[NoaEventRow], list[dic
         if layout.snapshot_only:
             snapshots.append(fields)
             continue
+        if layout.file_type == "NOA_VETVISIT_DETAIL":
+            if title_date is not None:
+                fields["תאריך ביקור"] = title_date.isoformat()
+            raw_rep = fields.get("דווח", "")
+            fields["בוצע ביקור"] = "כן" if raw_rep in ("\uf0fc", "", "V", "v", "כן", "1", "True", "true") else "לא"
         event_type = fields[layout.headers[layout.type_index]] if layout.type_index is not None else layout.category
+        parsed_date = _as_date(raw[layout.date_index]) if layout.date_index is not None else title_date
         payload = {
-            "event_date": _as_date(raw[layout.date_index]),
+            "event_date": parsed_date,
             "farm_tag": _text(raw[layout.tag_index]),
             "event_type": event_type or layout.category,
             "category": TYPE_CATEGORY.get(event_type or "", layout.category or "NOA_EVENT"),
@@ -253,7 +287,8 @@ def ingest_workbook(path: Path) -> dict:
             VALUES (%s, %s, %s, 'PROCESSING', 0, %s)
             ON CONFLICT (file_hash) DO UPDATE SET
                 status = CASE
-                    WHEN ingestions_log.status = 'VERIFIED' THEN ingestions_log.status
+                    WHEN ingestions_log.status = 'VERIFIED'
+                         AND ingestions_log.file_type = EXCLUDED.file_type THEN ingestions_log.status
                     ELSE 'PROCESSING'
                 END,
                 file_name = EXCLUDED.file_name,

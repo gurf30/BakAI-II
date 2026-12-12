@@ -162,3 +162,64 @@ CREATE INDEX IF NOT EXISTS idx_farm_ref_rows_table_code
 
 CREATE INDEX IF NOT EXISTS idx_farm_ref_rows_table_name
     ON farm_reference_rows (table_key, item_name);
+
+-- ---------------------------------------------------------------------------
+-- Canonical Event View: deduplicates cross-source overlap while preserving raw ledger
+-- Priority 1: Dedicated NOA reports (DIAG_TREAT, INSEM, CALVING, ABORTION, DRY_OFF, EXIT, VET_VISIT*)
+-- Priority 2: Bulk legacy / snapshot / milking (NOA_YEZIA, ICBA_DAT, NOA_HERD)
+-- Priority 3: Summary noa_allevents duplicates (kept only when Priority 1/2 absent on same cow+day+category)
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW v_canonical_events AS
+WITH normalized AS (
+    SELECT
+        event_id,
+        animal_uuid,
+        CASE
+            WHEN event_category = 'INSEMINATION' THEN 'INSEM'
+            ELSE event_category
+        END AS canonical_category,
+        event_category AS raw_category,
+        event_date,
+        event_date::date AS event_day,
+        source_system,
+        ingestion_id,
+        numeric_value,
+        payload,
+        CASE
+            WHEN source_system = 'NOA_EVENTS'
+                 AND COALESCE(payload->>'event_type', '') NOT IN (
+                     'אבחנות וטיפולים', 'הזרעות', 'המלטות', 'הפלות', 'יבושים', 'יציאות'
+                 ) THEN 1
+            WHEN source_system = 'NOA_YEZIA' THEN 2
+            WHEN source_system = 'NOA_EVENTS' THEN 3
+            ELSE 2
+        END AS source_priority
+    FROM events_ledger
+),
+best_tier AS (
+    SELECT
+        animal_uuid,
+        canonical_category,
+        event_day,
+        MIN(source_priority) AS min_priority
+    FROM normalized
+    GROUP BY animal_uuid, canonical_category, event_day
+)
+SELECT
+    n.event_id,
+    n.animal_uuid,
+    n.canonical_category AS event_category,
+    n.raw_category,
+    n.event_date,
+    n.event_day,
+    n.source_system,
+    n.ingestion_id,
+    n.numeric_value,
+    n.payload,
+    n.source_priority
+FROM normalized n
+JOIN best_tier b
+  ON n.animal_uuid = b.animal_uuid
+ AND n.canonical_category = b.canonical_category
+ AND n.event_day = b.event_day
+ AND n.source_priority = b.min_priority;

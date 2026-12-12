@@ -903,6 +903,10 @@ function formatEventDetails(ev) {
   if (ev.event_category === 'VET_VISIT') {
     return `זימון רופא (${esc(f['סוג זימון'] || '')}): ${esc(f['תאור סיבה'] || '')}`;
   }
+  if (ev.event_category === 'VET_VISIT_DETAIL') {
+    const doneTxt = f['בוצע ביקור'] === 'כן' ? ' · דווח ✓' : '';
+    return `ביקור רופא (${esc(f['סוג זימון'] || '')}): ${esc(f['סיבת זימון'] || '')}${doneTxt}`;
+  }
   if (f['תאור הארוע']) return esc(f['תאור הארוע']);
   const entries = Object.entries(f).filter(([k, v]) => v && k !== '#').slice(0, 5);
   return entries.map(([k, v]) => `${esc(k)}: ${esc(v)}`).join(' · ') || esc(ev.event_category);
@@ -913,6 +917,7 @@ const CATEGORY_LABELS = {
   HERD_SNAPSHOT: 'מצבת נעה',
   DIAG_TREAT: 'אבחנה וטיפול',
   VET_VISIT: 'זימון רופא',
+  VET_VISIT_DETAIL: 'פירוט ביקור רופא',
   INSEM: 'הזרעה',
   INSEMINATION: 'הזרעה',
   CALVING: 'המלטה',
@@ -937,6 +942,7 @@ async function openCowCard(farmTag) {
     const c = data.cow || {};
     const s = c.snapshot || {};
     const events = data.recent_events || [];
+    const afi = (data.afimilk_metrics && data.afimilk_metrics[0]) || null;
 
     const badges = [
       `<span class="badge badge-blue">${esc(c.current_group || 'ללא קבוצה')}</span>`,
@@ -954,6 +960,11 @@ async function openCowCard(farmTag) {
         <div class="stat-tile"><div class="lbl">חמ"מ שבוע אחרון</div><div class="val">${c.weekly_ecm !== null && c.weekly_ecm !== undefined ? fmtNum(c.weekly_ecm, 1) + " ק\"ג" : '—'}</div></div>
         <div class="stat-tile"><div class="lbl">חלב יום אחרון / רת"ס</div><div class="val">${c.last_daily_yield !== null ? fmtNum(c.last_daily_yield, 1) + " ל'" : '—'} / ${s.last_scc ?? '—'}</div></div>
         <div class="stat-tile"><div class="lbl">ימי הריון / הזרעה</div><div class="val">${esc(s.days_pregnant ?? '—')} / #${esc(s.last_insemination_no ?? '—')}</div></div>
+        ${afi ? `
+          <div class="stat-tile"><div class="lbl">העלאת גרה / אכילה (דק')</div><div class="val">${esc(afi.rumination_minutes ?? '—')} / ${esc(afi.eating_minutes ?? '—')}</div></div>
+          <div class="stat-tile"><div class="lbl">שומן% / חלבון% (אפימילק)</div><div class="val">${afi.daily_fat !== null && afi.daily_fat !== undefined ? fmtNum(afi.daily_fat, 2) + '%' : '—'} / ${afi.daily_protein !== null && afi.daily_protein !== undefined ? fmtNum(afi.daily_protein, 2) + '%' : '—'}</div></div>
+          <div class="stat-tile"><div class="lbl">יעילות הזנה IOF 21-49</div><div class="val">${afi.iof_21_49 !== null && afi.iof_21_49 !== undefined ? fmtNum(afi.iof_21_49, 1) : '—'}</div></div>
+        ` : ''}
       </div>
       <div>
         <h3 style="margin:6px 0 10px; font-size:15px;">היסטוריית אירועים וטיפולים (${events.length})</h3>

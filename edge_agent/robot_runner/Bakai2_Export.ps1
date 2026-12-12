@@ -1,11 +1,13 @@
 ﻿param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('AllEvents','DiagTreat','Insem','Calvings','Abortions','DryOff','Exits','MilkReviews','VetVisits')]
+    [ValidateSet('AllEvents','DiagTreat','Insem','Calvings','Abortions','DryOff','Exits','MilkReviews','VetVisits','VetVisitsList','VetVisitDetail')]
     [string]$Report,
     [string]$ExportDir = "",
     [string]$ConfigPath = "",
     [string]$FromDate = "",
     [string]$ToDate = "",
+    [int]$VisitRow = 0,
+    [string]$VisitDate = "",
     [int]$WaitExcelSeconds = 25,
     [int]$TitlePollCount = 8
 )
@@ -94,6 +96,7 @@ $Prefix = @{
     AllEvents = "noa_allevents"; DiagTreat = "noa_diagtreat"; Insem = "noa_insem"
     Calvings = "noa_calvings"; Abortions = "noa_abortions"; DryOff = "noa_dryoff"
     Exits = "noa_exits"; MilkReviews = "noa_milkreviews"; VetVisits = "noa_vetvisits"
+    VetVisitsList = "noa_vetvisits_list"; VetVisitDetail = "noa_vetvisit_detail"
 }
 
 function Close-EveryInnerWindow($NoaProc) {
@@ -219,10 +222,53 @@ try {
         }
         Open-EventList $proc ([int]$Down[$Report])
     } elseif ($Report -eq 'VetVisits') {
-        Log-Step "Opening planned veterinary visits"
+        Log-Step "Opening planned veterinary callups (10052)"
         Post-NoaCommand 10052
         Focus-NewestInner $proc
         Pump 3000
+    } elseif ($Report -eq 'VetVisitsList') {
+        Log-Step "Opening planned veterinary visits list (10042)"
+        Post-NoaCommand 10042
+        Focus-NewestInner $proc
+        Pump 2500
+    } elseif ($Report -eq 'VetVisitDetail') {
+        if ($VisitRow -lt 1) { throw "VetVisitDetail requires -VisitRow >= 1" }
+        Log-Step "Opening planned visits list (10042) for VetVisitDetail row=$VisitRow"
+        Post-NoaCommand 10042
+        Focus-NewestInner $proc
+        Pump 2500
+        $inners = @(Get-NoaInnerList $proc)
+        if ($inners.Count -gt 0) { [void][NoaWin32]::FocusLargestGrid([IntPtr]$inners[-1]); Pump 250 }
+        1..5 | ForEach-Object { Send '{UP}' 40 }
+        if ($VisitRow -gt 1) {
+            1..($VisitRow - 1) | ForEach-Object { Send '{DOWN}' 65 }
+        }
+        Pump 800
+        Log-Step "Opening VetVisitDetail row=$VisitRow via command 10244"
+        Post-NoaCommand 10244
+        Pump 2500
+        $detailNeedle = U @(0x05D1,0x05E0,0x05D9,0x002D,0x05D1,0x05E7,0x05E8,0x0020,0x05DC,0x05D8,0x05D9,0x05E4,0x05D5,0x05DC,0x0020,0x05E8,0x05D5,0x05E4,0x05D0)
+        $detailWin = $null
+        for ($w = 1; $w -le 8; $w++) {
+            foreach ($inH in @(Get-NoaInnerList $proc)) {
+                $wt = ""
+                try { $wt = [string](Get-NoaTitle $inH) } catch {}
+                if ($wt -like "*$detailNeedle*") { $detailWin = $inH; break }
+            }
+            if ($detailWin) { break }
+            Pump 500
+        }
+        if (-not $detailWin) { throw "VetVisitDetail window did not open for row=$VisitRow" }
+        $detailTitle = [string](Get-NoaTitle $detailWin)
+        if ($VisitDate -match '^(\d{2})(\d{2})\d{2}(\d{2})$') {
+            $expectedShort = "$($Matches[1])/$($Matches[2])/$($Matches[3])"
+            if ($detailTitle -notlike "*$expectedShort*") {
+                throw "VetVisitDetail date mismatch for row=${VisitRow}: expected '$expectedShort', got '$detailTitle'"
+            }
+        }
+        [void][NoaWin32]::ActivateMdi([IntPtr]$detailWin)
+        Log-Step "VetVisitDetail window: $detailTitle"
+        Pump 1200
     } else {
         Log-Step "Opening milk-review list"
         Post-NoaCommand 10128
@@ -236,7 +282,31 @@ try {
     $script:ExportFilePrefix = $Prefix[$Report]
     Log-Step ("Export file prefix " + $script:ExportFilePrefix)
 
-    Invoke-ProvenHerdExport $proc
+    if (@('VetVisitsList', 'VetVisitDetail') -contains $Report) {
+        if (-not (Dismiss-NoaPrompts $proc)) { throw "A NOA dialog is still open, export was not started" }
+        $grids = @(Get-NoaGrids $script:NoaHwnd)
+        if ($grids.Count -le 0) { throw "No pbdw grid found for $Report" }
+        $expCmd = if ($Report -eq 'VetVisitDetail') { 10306 } else { 10223 }
+        Post-NoaCommand $expCmd
+        $selector = $null
+        for ($s = 1; $s -le 10; $s++) {
+            Pump 500
+            $fg = [NOACore]::GetForegroundWindow()
+            $t = ""
+            try { $t = [string](Get-NoaTitle $fg) } catch {}
+            if ($t -like "*$HebExport*") { $selector = $fg; break }
+            foreach ($dlg in @(Get-NoaDialogs $proc)) {
+                $dt = ""
+                try { $dt = [string](Get-NoaTitle $dlg) } catch {}
+                if ($dt -like "*$HebExport*") { $selector = $dlg; break }
+            }
+            if ($selector) { break }
+        }
+        if (-not $selector) { throw "Export selector did not open after WM_COMMAND 10223" }
+        if (-not (Confirm-ExportSelector $selector)) { throw "Export selector buttons were not clicked" }
+    } else {
+        Invoke-ProvenHerdExport $proc
+    }
     $found = $null
     for ($i = 1; $i -le $WaitExcelSeconds; $i++) {
         Pump 1000
@@ -247,19 +317,26 @@ try {
     Log-Step "New workbook $($found.Name) A1=$($found.A1)"
 
     $sheetMark = Wait-NoaSheetReady $found.Book $script:ExportFilePrefix
-    Log-Step "Sheet accepted: $sheetMark"
-
-    $rangeTag = if ($FromDate -or $ToDate) {
-        $fTag = if ($FromDate) { Format-NoaDateDdMmYy $FromDate } else { "30d" }
-        $tTag = if ($ToDate) { Format-NoaDateDdMmYy $ToDate } else { "now" }
-        "_hist_${fTag}_${tTag}"
-    } else { "" }
-    $target = Join-Path $ExportDir "$($script:ExportFilePrefix)${rangeTag}_$(Get-Date -Format 'yyyyMMdd_HHmmss').xlsx"
     $excel = $found.App
     $wb = $found.Book
-    $excel.DisplayAlerts = $false
-    $wb.SaveAs($target, 51)
-    Log-Step "SUCCESS: Saved $target ($((Get-Item $target).Length) bytes)"
+    if ($sheetMark -eq 'EMPTY_SHEET') {
+        Log-Step "EMPTY_OK: 0 data rows for $Report ($FromDate..$ToDate); skipping file save"
+    } else {
+        Log-Step "Sheet accepted: $sheetMark"
+        $rangeTag = if ($Report -eq 'VetVisitDetail') {
+            $vTag = ($VisitDate -replace '[^0-9]', '')
+            if (-not $vTag) { $vTag = (Get-Date -Format 'ddMMyyyy') }
+            "_${vTag}_r${VisitRow}"
+        } elseif ($FromDate -or $ToDate) {
+            $fTag = if ($FromDate) { Format-NoaDateDdMmYy $FromDate } else { "30d" }
+            $tTag = if ($ToDate) { Format-NoaDateDdMmYy $ToDate } else { "now" }
+            "_hist_${fTag}_${tTag}"
+        } else { "" }
+        $target = Join-Path $ExportDir "$($script:ExportFilePrefix)${rangeTag}_$(Get-Date -Format 'yyyyMMdd_HHmmss').xlsx"
+        $excel.DisplayAlerts = $false
+        $wb.SaveAs($target, 51)
+        Log-Step "SUCCESS: Saved $target ($((Get-Item $target).Length) bytes)"
+    }
     $wb.Saved = $true
     $wb.Close($false)
     $remaining = 0
