@@ -19,7 +19,7 @@
   - `ingestion/ingest_afimilk.py` - Deterministic, idempotent Polars + Pydantic parser for AfiFarm `יעילות הזנה כל הפרות 2 *.csv` (handles 4-line Hebrew header, Windows-1255/UTF-8, `--` nulls) into `afimilk_daily_metrics` (verified: 28 files / 5,110 rows across 189 cows from `2026-11-28` to `2026-12-11`, 100% matched to `animal_uuid`).
   - `ingestion/ingest_icba.py` - Multi-session `ICBA.DAT` parser and Israeli ECM (`חמ"מ`) calculator (`Milk * (0.327 + 0.1295 * Fat% + 0.0765 * Protein%)`), skipping non-milking groups.
   - `ingestion/ingest_noa_events.py` - Deterministic, idempotent Polars + Pydantic parser for all 9 daily NOA event/review/vet exports (verified live + `ALREADY_VERIFIED` on second pass).
-  - `ingestion/ingest_noa_ref.py` - Deterministic, idempotent Polars + Pydantic parser for `noa_ref_*.xlsx` system & reference tables into `farm_reference_tables` + `farm_reference_rows` (verified live on `groups`, `medicines`, and `system_tables_index`).
+  - `ingestion/ingest_noa_ref.py` - Deterministic, idempotent Polars + Pydantic parser for `noa_ref_*.xlsx` system & reference tables into `farm_reference_tables` + `farm_reference_rows` (advisory-locked + deadlock-retry safe; verified all 26 catalog tables + `system_tables_index`).
   - `ingestion/ingest_noa_export.py` - Idempotent receipt logger for non-owned `.xlsx` exports.
   - `ingestion/ingest_noa.py` - Legacy/V2 idempotent ingestion (VS demographics/groups, Yezia events/exits, ICBA milkings), preferring `ACTIVE` animals on reused tags.
   - `ingestion/sync_operational_groups.py` - Preserves NOA Hebrew operational groups without overwriting them with English fallbacks.

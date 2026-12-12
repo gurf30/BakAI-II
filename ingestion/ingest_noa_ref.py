@@ -14,6 +14,8 @@ import hashlib
 import json
 import os
 import re
+import threading
+import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -246,54 +248,60 @@ def _connect():
     return psycopg2.connect(url, connect_timeout=20)
 
 
+_REF_SCHEMA_READY = False
+_REF_SCHEMA_LOCK = threading.Lock()
+_REF_ADVISORY_LOCK_KEY = 7287238
+
+
 def ensure_ref_schema(cur) -> None:
-    cur.execute(
-        """
-        CREATE TABLE IF NOT EXISTS farm_reference_tables (
-            table_key VARCHAR(64) PRIMARY KEY,
-            catalog_name VARCHAR(80),
-            title TEXT,
-            hebrew_name TEXT,
-            command_id INT,
-            headers JSONB NOT NULL,
-            row_count INT NOT NULL DEFAULT 0,
-            report_date DATE,
-            source_file TEXT,
-            ingestion_id UUID REFERENCES ingestions_log(ingestion_id),
-            updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-        );
+    global _REF_SCHEMA_READY
+    if _REF_SCHEMA_READY:
+        return
+    with _REF_SCHEMA_LOCK:
+        if _REF_SCHEMA_READY:
+            return
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS farm_reference_tables (
+                table_key VARCHAR(64) PRIMARY KEY,
+                catalog_name VARCHAR(80),
+                title TEXT,
+                hebrew_name TEXT,
+                command_id INT,
+                headers JSONB NOT NULL,
+                row_count INT NOT NULL DEFAULT 0,
+                report_date DATE,
+                source_file TEXT,
+                ingestion_id UUID REFERENCES ingestions_log(ingestion_id),
+                updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+            );
 
-        CREATE TABLE IF NOT EXISTS farm_reference_rows (
-            ref_row_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-            table_key VARCHAR(64) NOT NULL REFERENCES farm_reference_tables(table_key) ON DELETE CASCADE,
-            row_index INT NOT NULL,
-            item_code VARCHAR(64),
-            item_name TEXT,
-            is_active BOOLEAN,
-            row_data JSONB NOT NULL,
-            updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-            UNIQUE (table_key, row_index)
-        );
+            CREATE TABLE IF NOT EXISTS farm_reference_rows (
+                ref_row_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                table_key VARCHAR(64) NOT NULL REFERENCES farm_reference_tables(table_key) ON DELETE CASCADE,
+                row_index INT NOT NULL,
+                item_code VARCHAR(64),
+                item_name TEXT,
+                is_active BOOLEAN,
+                row_data JSONB NOT NULL,
+                updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+                UNIQUE (table_key, row_index)
+            );
 
-        CREATE INDEX IF NOT EXISTS idx_farm_ref_rows_table_code
-            ON farm_reference_rows (table_key, item_code);
-        CREATE INDEX IF NOT EXISTS idx_farm_ref_rows_table_name
-            ON farm_reference_rows (table_key, item_name);
-        """
-    )
+            CREATE INDEX IF NOT EXISTS idx_farm_ref_rows_table_code
+                ON farm_reference_rows (table_key, item_code);
+            CREATE INDEX IF NOT EXISTS idx_farm_ref_rows_table_name
+                ON farm_reference_rows (table_key, item_name);
+            """
+        )
+        _REF_SCHEMA_READY = True
 
 
-def ingest_workbook(path: Path) -> dict:
-    parsed = parse_noa_ref_xlsx(path)
-    catalog = load_catalog()
-    meta = catalog.get(parsed.table_key, {})
-    catalog_name = meta.get("name") or parsed.table_key
-    hebrew_name = meta.get("description") or parsed.title or parsed.table_key
-    command_id = meta.get("command_id")
-
+def _ingest_workbook_once(path: Path, parsed: RefWorkbook, catalog_name: str, hebrew_name: str, command_id: int | None) -> dict:
     conn = _connect()
     cur = conn.cursor()
     try:
+        cur.execute("SELECT pg_advisory_xact_lock(%s)", (_REF_ADVISORY_LOCK_KEY,))
         ensure_ref_schema(cur)
         exported_at = (
             datetime.combine(parsed.report_date, datetime.min.time(), timezone.utc)
@@ -318,7 +326,6 @@ def ingest_workbook(path: Path) -> dict:
         )
         ingestion_id, status = cur.fetchone()
         if status == "VERIFIED":
-            # Also ensure farm_reference_tables already has this table_key populated
             cur.execute(
                 "SELECT 1 FROM farm_reference_tables WHERE table_key = %s",
                 (parsed.table_key,),
@@ -416,6 +423,23 @@ def ingest_workbook(path: Path) -> dict:
     finally:
         cur.close()
         conn.close()
+
+
+def ingest_workbook(path: Path) -> dict:
+    parsed = parse_noa_ref_xlsx(path)
+    catalog = load_catalog()
+    meta = catalog.get(parsed.table_key, {})
+    catalog_name = meta.get("name") or parsed.table_key
+    hebrew_name = meta.get("description") or parsed.title or parsed.table_key
+    command_id = meta.get("command_id")
+
+    for attempt in range(4):
+        try:
+            return _ingest_workbook_once(path, parsed, catalog_name, hebrew_name, command_id)
+        except psycopg2.errors.DeadlockDetected:
+            if attempt == 3:
+                raise
+            time.sleep(0.35 * (attempt + 1))
 
 
 def discover(paths: list[str]) -> list[Path]:

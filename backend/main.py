@@ -1,6 +1,7 @@
 import hashlib
 import logging
 import os
+import threading
 from pathlib import Path
 
 import psycopg2
@@ -535,65 +536,67 @@ def serve_chat_ui():
 INBOX_DIR = Path("backend/received_files")
 INBOX_DIR.mkdir(parents=True, exist_ok=True)
 NOA_EVENT_REPORT_TYPES = {layout.prefix.rstrip("_").lower() for layout in NOA_EVENT_LAYOUTS}
+_BG_INGEST_LOCK = threading.Lock()
 
 
 def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) -> None:
-    """Dispatch a verified upload to the appropriate ingestion module in a background worker."""
+    """Dispatch a verified upload to the appropriate ingestion module in a serialized worker queue."""
     rtype = report_type.strip().lower()
     logger.info(
-        "[INGEST_BG] Starting background ingestion farm_id=%s report_type=%s file=%s",
+        "[INGEST_BG] Queued/starting background ingestion farm_id=%s report_type=%s file=%s",
         farm_id,
         report_type,
         saved_path.name,
     )
     try:
-        if rtype == "noa_herd":
-            result = ingest_noa_herd_workbook(saved_path)
-            logger.info("[INGEST_BG] Completed ingest_noa_herd file=%s result=%s", saved_path.name, result)
-        elif rtype in NOA_EVENT_REPORT_TYPES:
-            result = ingest_noa_events_workbook(saved_path)
-            logger.info("[INGEST_BG] Completed ingest_noa_events file=%s result=%s", saved_path.name, result)
-        elif rtype == "icba_milk":
-            result = ingest_icba_file(saved_path)
-            logger.info("[INGEST_BG] Completed ingest_icba file=%s result=%s", saved_path.name, result)
-        elif rtype in ("afimilk_feed_efficiency", "afimilk_feed") or (
-            saved_path.suffix.lower() == ".csv" and "יעילות הזנה" in saved_path.name
-        ):
-            result = ingest_afimilk_csv(saved_path)
-            logger.info("[INGEST_BG] Completed ingest_afimilk file=%s result=%s", saved_path.name, result)
-        elif rtype == "noa_ref" or (saved_path.suffix.lower() == ".xlsx" and saved_path.name.lower().startswith("noa_ref_")):
-            result = ingest_noa_ref_workbook(saved_path)
-            logger.info("[INGEST_BG] Completed ingest_noa_ref file=%s result=%s", saved_path.name, result)
-        elif saved_path.suffix.lower() == ".xlsx":
-            lower_name = saved_path.name.lower()
-            if lower_name.startswith("noa_herd_"):
+        with _BG_INGEST_LOCK:
+            if rtype == "noa_herd":
                 result = ingest_noa_herd_workbook(saved_path)
-                logger.info(
-                    "[INGEST_BG] Completed ingest_noa_herd (filename match) file=%s result=%s",
-                    saved_path.name,
-                    result,
-                )
-            elif any(lower_name.startswith(layout.prefix) for layout in NOA_EVENT_LAYOUTS):
+                logger.info("[INGEST_BG] Completed ingest_noa_herd file=%s result=%s", saved_path.name, result)
+            elif rtype in NOA_EVENT_REPORT_TYPES:
                 result = ingest_noa_events_workbook(saved_path)
-                logger.info(
-                    "[INGEST_BG] Completed ingest_noa_events (filename match) file=%s result=%s",
-                    saved_path.name,
-                    result,
-                )
+                logger.info("[INGEST_BG] Completed ingest_noa_events file=%s result=%s", saved_path.name, result)
+            elif rtype == "icba_milk":
+                result = ingest_icba_file(saved_path)
+                logger.info("[INGEST_BG] Completed ingest_icba file=%s result=%s", saved_path.name, result)
+            elif rtype in ("afimilk_feed_efficiency", "afimilk_feed") or (
+                saved_path.suffix.lower() == ".csv" and "יעילות הזנה" in saved_path.name
+            ):
+                result = ingest_afimilk_csv(saved_path)
+                logger.info("[INGEST_BG] Completed ingest_afimilk file=%s result=%s", saved_path.name, result)
+            elif rtype == "noa_ref" or (saved_path.suffix.lower() == ".xlsx" and saved_path.name.lower().startswith("noa_ref_")):
+                result = ingest_noa_ref_workbook(saved_path)
+                logger.info("[INGEST_BG] Completed ingest_noa_ref file=%s result=%s", saved_path.name, result)
+            elif saved_path.suffix.lower() == ".xlsx":
+                lower_name = saved_path.name.lower()
+                if lower_name.startswith("noa_herd_"):
+                    result = ingest_noa_herd_workbook(saved_path)
+                    logger.info(
+                        "[INGEST_BG] Completed ingest_noa_herd (filename match) file=%s result=%s",
+                        saved_path.name,
+                        result,
+                    )
+                elif any(lower_name.startswith(layout.prefix) for layout in NOA_EVENT_LAYOUTS):
+                    result = ingest_noa_events_workbook(saved_path)
+                    logger.info(
+                        "[INGEST_BG] Completed ingest_noa_events (filename match) file=%s result=%s",
+                        saved_path.name,
+                        result,
+                    )
+                else:
+                    status = ingest_noa_export_file(saved_path, report_type)
+                    logger.info(
+                        "[INGEST_BG] Completed ingest_noa_export file=%s report_type=%s status=%s",
+                        saved_path.name,
+                        report_type,
+                        status,
+                    )
             else:
-                status = ingest_noa_export_file(saved_path, report_type)
                 logger.info(
-                    "[INGEST_BG] Completed ingest_noa_export file=%s report_type=%s status=%s",
-                    saved_path.name,
+                    "[INGEST_BG] Skipping automatic ingestion for report_type=%s file=%s",
                     report_type,
-                    status,
+                    saved_path.name,
                 )
-        else:
-            logger.info(
-                "[INGEST_BG] Skipping automatic ingestion for report_type=%s file=%s",
-                report_type,
-                saved_path.name,
-            )
     except Exception:
         logger.exception(
             "[INGEST_BG] Failed background ingestion farm_id=%s report_type=%s file=%s",

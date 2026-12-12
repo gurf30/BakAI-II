@@ -135,6 +135,7 @@ function Decode-HexStr([string]$hex) {
 
 $HebBanner = Decode-HexStr "05E805D505D105D505D8002000420061006B00410049002D00490049002005E405D505E205DC002005DB05E205EA0020002D002005E005D0002005DC05D0002005DC05D205E205EA002005D105DE05E705DC05D305EA002005D505D105E205DB05D105E80021"
 $HebBackup = Decode-HexStr "05D405D005DD002005DC05D205D105D505EA"
+$HebAutoBackup = Decode-HexStr "05D205D905D105D505D9002005D005D505D805D505DE05D805D9"
 $HebSave   = Decode-HexStr "05D405D005DD002005DC05E905DE05D505E8"
 $HebHerd   = Decode-HexStr "05D405E605D205EA002005E005EA05D505E005D905DD"
 $HebNo     = Decode-HexStr "05DC05D0"
@@ -189,6 +190,25 @@ function Dismiss-NoaPrompts($NoaProc) {
             Log-Step "Dialog '$title' buttons=$btns"
             if ($title -like "*$HebExport*") { Log-Step "Leaving the export selector for the transfer button"; continue }
             if (Get-Command Front-Win -ErrorAction SilentlyContinue) { Front-Win $h }
+            if ($title -like "*$HebAutoBackup*") {
+                # Never send Enter here: it may trigger the "start backup" button. Cancel (1002), else Wait (1005).
+                $pressed = $false
+                foreach ($id in @(1002, 1005)) {
+                    $b = [BkBtn]::Find($h, $id)
+                    if ($b -ne [IntPtr]::Zero) {
+                        Log-Step "Auto-backup prompt: pressing button id=$id"
+                        [BkBtn]::Click($b)
+                        $pressed = $true
+                        break
+                    }
+                }
+                if (-not $pressed) {
+                    Log-Step "Auto-backup prompt: posting WM_COMMAND id=1002"
+                    [void][NoaWin32]::PostMessage([IntPtr]$h, 0x0111, [IntPtr]1002, [IntPtr]::Zero)
+                }
+                Pump 900
+                continue
+            }
             $needles = @($HebOk)
             if ($title -like "*$HebBackup*" -or $title -like "*$HebSave*") { $needles = @($HebNo, $HebCancel) }
             $clicked = $false

@@ -75,7 +75,7 @@ function Wait-GenericSheetReady($Book) {
     $sheet = $Book.Worksheets.Item(1)
     $prevSig = ""
     $stable = 0
-    for ($i = 1; $i -le 30; $i++) {
+    for ($i = 1; $i -le 120; $i++) {
         $rows = 0
         $cols = 0
         try {
@@ -163,6 +163,50 @@ public class NoaMouse {
 "@
 }
 
+if (-not ('NoaUniType' -as [type])) {
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class NoaUniType {
+    [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+    [StructLayout(LayoutKind.Explicit)] public struct InputUnion { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+    [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public InputUnion u; }
+    [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
+    static void Key(char c, bool up) {
+        INPUT[] a = new INPUT[1];
+        a[0].type = 1;
+        if (c == ' ') {
+            a[0].u.ki.wVk = 0x20;
+            a[0].u.ki.dwFlags = up ? 0x0002u : 0u;
+        } else {
+            a[0].u.ki.wScan = (ushort)c;
+            a[0].u.ki.dwFlags = up ? 0x0006u : 0x0004u;
+        }
+        SendInput(1, a, Marshal.SizeOf(typeof(INPUT)));
+    }
+    public static void Type(string text, int delayMs) {
+        foreach (char c in text) {
+            Key(c, false);
+            Key(c, true);
+            System.Threading.Thread.Sleep(delayMs);
+        }
+    }
+}
+"@
+}
+
+function Close-NewExcel($Found, $ExistingPids) {
+    try { $Found.Book.Saved = $true; $Found.Book.Close($false) } catch {}
+    try { [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($Found.Book) } catch {}
+    try { [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($Found.App) } catch {}
+    [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+    Pump 600
+    foreach ($ex in @(Get-Process excel -ErrorAction SilentlyContinue)) {
+        if ($ExistingPids -notcontains $ex.Id) { Stop-Process -Id $ex.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 function Send-GridDblClick([IntPtr]$Hwnd, [int]$OffsetY = 36) {
     $rect = New-Object NoaWin32+RECT
     if (-not [NoaWin32]::GetWindowRect($Hwnd, [ref]$rect)) {
@@ -187,25 +231,33 @@ function Export-SingleTarget($NoaProc, $Target) {
     $child = Focus-NewestChild $NoaProc
     Pump 800
 
+    $name = ""
     if ($Target.system_table) {
         $name = ([string]$Target.system_table).Trim()
         $selectorHwnd = $child
         Log-Step "Filtering system table list for '$name'"
-        if (Get-Command Type-Focused -ErrorAction SilentlyContinue) {
-            [void](Type-Focused $name)
+        $field = [NOACore]::FocusedHandle()
+        if ($field -eq [IntPtr]::Zero) { throw "The table-name field is not focused in the system table list" }
+        if ([string][NOACore]::Text($field)) {
+            [void][NOACore]::SetText($field, '')
+            Pump 300
+            [void][NOACore]::FocusIt($field)
         }
-        Pump 250
-        Send ' ' 150
-        Send '{BACKSPACE}' 250
-        Pump 700
+        Mark-OwnInput (1500 + 150 * $name.Length)
+        [NoaUniType]::Type($name, 120)
+        Pump 1200
+        Log-Step "Table-name field holds '$([NOACore]::Text($field))'"
         $listGrid = [NoaWin32]::FocusLargestGrid([IntPtr]$selectorHwnd)
         Log-Step "System table list grid handle=$listGrid"
         Send-GridDblClick ([IntPtr]$listGrid) 36
-        Pump 2500
         $opened = $null
-        foreach ($h in @(Get-NoaInnerList $NoaProc)) {
-            if ([IntPtr]$h -ne [IntPtr]$selectorHwnd) { $opened = $h }
+        for ($w = 1; $w -le 30 -and -not $opened; $w++) {
+            Pump 1000
+            foreach ($h in @(Get-NoaInnerList $NoaProc)) {
+                if ([IntPtr]$h -ne [IntPtr]$selectorHwnd) { $opened = $h }
+            }
         }
+        Pump 1500
         if (-not $opened) { throw "System table '$name' did not open after double-click" }
         $child = $opened
         [void][NoaWin32]::ActivateMdi([IntPtr]$child)
@@ -220,13 +272,17 @@ function Export-SingleTarget($NoaProc, $Target) {
     Invoke-GenericExport $NoaProc $child
 
     $found = $null
-    for ($i = 1; $i -le 25; $i++) {
+    for ($i = 1; $i -le 150; $i++) {
         Pump 1000
         $found = Find-NewHerdWorkbook $knownBooks
         if ($found) { break }
     }
     if (-not $found) { throw "A new Excel workbook did not open for $($Target.name)" }
     Log-Step "New workbook $($found.Name) A1=$($found.A1)"
+    if ($name -and ([string]$found.A1) -notlike "*$name*") {
+        Close-NewExcel $found $existingExcelPids
+        throw "Wrong table opened: A1='$($found.A1)' does not contain '$name' - nothing was saved"
+    }
 
     $sig = Wait-GenericSheetReady $found.Book
     $outFile = Join-Path $ExportDir "$($Target.prefix)_$(Get-Date -Format 'yyyyMMdd_HHmmss').xlsx"
