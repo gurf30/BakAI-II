@@ -609,8 +609,8 @@ if (-not $AsLibrary) {
 try {
     Get-Process excel -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -eq 0 } | Stop-Process -Force -ErrorAction SilentlyContinue
     $BannerForm = Start-Banner
-    Log-Step "Bakai2_HerdData Run Report (v14)"
-    Pump 2000
+    Log-Step "Bakai2_HerdData Run Report (v14) - waiting 5s banner lead-time"
+    Pump 5000
 
     . (Join-Path $PSScriptRoot "NOA_RobotCore.ps1")
     if (-not (Test-Path $ExportDir)) { New-Item -ItemType Directory -Path $ExportDir -Force | Out-Null }
