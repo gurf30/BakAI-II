@@ -485,6 +485,61 @@ def get_reference_table_rows(farm_id: str, table_key: str, search: str | None = 
         conn.close()
 
 
+@app.get("/api/farms/{farm_id}/history-coverage")
+def get_history_coverage(farm_id: str):
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT
+                COUNT(*) AS total_animals,
+                COUNT(*) FILTER (WHERE herd_status = 'ACTIVE') AS active_animals,
+                COUNT(*) FILTER (WHERE herd_status = 'EXITED') AS exited_animals,
+                MIN(birth_date) AS earliest_birth_date
+            FROM animals
+        """)
+        animal_stats = dict(cur.fetchone())
+
+        cur.execute("""
+            SELECT
+                COUNT(*) AS total_events,
+                MIN(event_date::date) AS earliest_event_date,
+                MAX(event_date::date) AS latest_event_date,
+                COUNT(DISTINCT animal_uuid) AS distinct_animals_with_events
+            FROM events_ledger
+        """)
+        event_stats = dict(cur.fetchone())
+
+        cur.execute("""
+            SELECT
+                EXTRACT(YEAR FROM event_date)::int AS year,
+                COUNT(*) AS event_count,
+                COUNT(DISTINCT animal_uuid) AS distinct_animals
+            FROM events_ledger
+            GROUP BY 1
+            ORDER BY 1 DESC
+        """)
+        by_year = [dict(r) for r in cur.fetchall()]
+
+        cur.execute("""
+            SELECT COUNT(*) AS rows, MIN(report_date) AS min_date, MAX(report_date) AS max_date
+            FROM afimilk_daily_metrics
+        """)
+        afi_stats = dict(cur.fetchone())
+
+        return {
+            "farm_id": farm_id,
+            "retention_policy": "PERMANENT_APPEND_ONLY_MIN_5_YEARS",
+            "target_years": 5,
+            "animals": animal_stats,
+            "events": event_stats,
+            "events_by_year": by_year,
+            "afimilk": afi_stats,
+        }
+    finally:
+        conn.close()
+
+
 class AskRequest(BaseModel):
     question: str
     session_id: str | None = None

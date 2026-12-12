@@ -587,11 +587,13 @@
     </div>
     <div class="filters-bar">
       <div class="filter-pills">
-        <button class="pill active" data-filter="all" onclick="setQuickFilter('all')">הכל</button>
+        <button class="pill active" data-filter="all" onclick="setQuickFilter('all')">הכל (פעילות)</button>
         <button class="pill" data-filter="milking" onclick="setQuickFilter('milking')">חולבות</button>
         <button class="pill" data-filter="exit" onclick="setQuickFilter('exit')">מועמדות ליציאה</button>
         <button class="pill" data-filter="treated" onclick="setQuickFilter('treated')">מטופלות לאחרונה</button>
         <button class="pill" data-filter="review" onclick="setQuickFilter('review')">דורש בדיקה</button>
+        <button class="pill" data-filter="exited" onclick="setQuickFilter('exited')">ארכיון (פרות שיצאו)</button>
+        <button class="pill" data-filter="all_history" onclick="setQuickFilter('all_history')">כל ההיסטוריה</button>
         <span id="selectedGroupChip"></span>
       </div>
       <div class="search-box">
@@ -849,6 +851,8 @@ async function loadAnimals() {
   if (state.filter === 'exit') params.set('marked_for_exit', 'true');
   if (state.filter === 'treated') params.set('recently_treated', 'true');
   if (state.filter === 'review') params.set('needs_review', 'true');
+  if (state.filter === 'exited') params.set('herd_status', 'EXITED');
+  if (state.filter === 'all_history') params.set('herd_status', 'ALL');
 
   const tbody = document.getElementById('animalsBody');
   try {

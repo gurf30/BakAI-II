@@ -3,8 +3,23 @@
     [ValidateSet('AllEvents','DiagTreat','Insem','Calvings','Abortions','DryOff','Exits','MilkReviews','VetVisits')]
     [string]$Report,
     [string]$ExportDir = "",
-    [string]$ConfigPath = ""
+    [string]$ConfigPath = "",
+    [string]$FromDate = "",
+    [string]$ToDate = "",
+    [int]$WaitExcelSeconds = 25,
+    [int]$TitlePollCount = 8
 )
+
+function Format-NoaDateDdMmYy([string]$Raw) {
+    $t = $Raw.Trim()
+    if ($t -match '^\d{6}$') { return $t }
+    foreach ($fmt in @('yyyy-MM-dd', 'dd/MM/yyyy', 'dd-MM-yyyy', 'ddMMyyyy')) {
+        try {
+            return [datetime]::ParseExact($t, $fmt, [System.Globalization.CultureInfo]::InvariantCulture).ToString('ddMMyy')
+        } catch {}
+    }
+    throw "Invalid date '$Raw'. Use ddMMyy, yyyy-MM-dd, or dd/MM/yyyy."
+}
 
 $ErrorActionPreference = "Stop"
 $RobotDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -125,8 +140,8 @@ function Open-EventList($proc, $DownCount) {
     1..20 | ForEach-Object { Send '{UP}' 60 }
     if ($DownCount -gt 0) { 1..$DownCount | ForEach-Object { Send '{DOWN}' 80 } }
     Pump 400
-    $from = (Get-Date).AddDays(-30).ToString('ddMMyy')
-    $to = (Get-Date).ToString('ddMMyy')
+    $from = if ($FromDate) { Format-NoaDateDdMmYy $FromDate } else { (Get-Date).AddDays(-30).ToString('ddMMyy') }
+    $to = if ($ToDate) { Format-NoaDateDdMmYy $ToDate } else { (Get-Date).ToString('ddMMyy') }
     Log-Step "Event range $from-$to"
     Send '{TAB}' 200
     Send $from 150
@@ -141,7 +156,7 @@ function Open-EventList($proc, $DownCount) {
 
 function Wait-ReportTitle {
     $wanted = @($WantedTitle[$Report])
-    for ($poll = 1; $poll -le 8; $poll++) {
+    for ($poll = 1; $poll -le $TitlePollCount; $poll++) {
         Pump 3000
         $titles = @()
         $noa = Get-Process noa -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
@@ -223,7 +238,7 @@ try {
 
     Invoke-ProvenHerdExport $proc
     $found = $null
-    for ($i = 1; $i -le 25; $i++) {
+    for ($i = 1; $i -le $WaitExcelSeconds; $i++) {
         Pump 1000
         $found = Find-NewHerdWorkbook $knownBooks
         if ($found) { break }
@@ -234,7 +249,12 @@ try {
     $sheetMark = Wait-NoaSheetReady $found.Book $script:ExportFilePrefix
     Log-Step "Sheet accepted: $sheetMark"
 
-    $target = Join-Path $ExportDir "$($script:ExportFilePrefix)_$(Get-Date -Format 'yyyyMMdd_HHmmss').xlsx"
+    $rangeTag = if ($FromDate -or $ToDate) {
+        $fTag = if ($FromDate) { Format-NoaDateDdMmYy $FromDate } else { "30d" }
+        $tTag = if ($ToDate) { Format-NoaDateDdMmYy $ToDate } else { "now" }
+        "_hist_${fTag}_${tTag}"
+    } else { "" }
+    $target = Join-Path $ExportDir "$($script:ExportFilePrefix)${rangeTag}_$(Get-Date -Format 'yyyyMMdd_HHmmss').xlsx"
     $excel = $found.App
     $wb = $found.Book
     $excel.DisplayAlerts = $false

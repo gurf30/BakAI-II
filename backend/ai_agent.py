@@ -201,14 +201,19 @@ def search_animals(
     min_weekly_ecm: float | None = None,
     max_weekly_ecm: float | None = None,
     search: str | None = None,
+    herd_status: str = "ACTIVE",
     limit: int = 30,
     farm_id: str = "0320013",
 ) -> dict:
     conn = _get_conn()
     try:
         with conn.cursor() as cur:
-            where = ["cms.herd_status = 'ACTIVE'"]
+            where = []
             params: list = []
+            st = (herd_status or "ACTIVE").strip().upper()
+            if st != "ALL":
+                where.append("cms.herd_status = %s")
+                params.append(st)
             if group:
                 where.append("cms.current_group = %s")
                 params.append(group.strip())
@@ -243,7 +248,7 @@ def search_animals(
                 where.append("(a.farm_tag ILIKE %s OR COALESCE(a.gov_id, '') ILIKE %s)")
                 params.extend([term, term])
 
-            where_sql = "WHERE " + " AND ".join(where)
+            where_sql = ("WHERE " + " AND ".join(where)) if where else ""
             safe_limit = max(1, min(int(limit), 50))
             cur.execute(f"""
                 WITH latest_snap AS (
@@ -259,6 +264,7 @@ def search_animals(
                 )
                 SELECT
                     a.farm_tag,
+                    cms.herd_status,
                     cms.current_group,
                     ls.lactation,
                     ls.days_in_milk,
@@ -488,7 +494,7 @@ TOOL_DECLARATIONS = [{
         },
         {
             "name": "search_animals",
-            "description": "Filters and lists active cows by NOA group, marked_for_exit, milking_only, recently_treated, weekly_ecm range, or tag search.",
+            "description": "Filters and lists cows by herd_status ('ACTIVE', 'EXITED', or 'ALL'), NOA group, marked_for_exit, milking_only, recently_treated, weekly_ecm range, or tag search.",
             "parameters": {
                 "type": "OBJECT",
                 "properties": {
@@ -499,6 +505,7 @@ TOOL_DECLARATIONS = [{
                     "min_weekly_ecm": {"type": "NUMBER"},
                     "max_weekly_ecm": {"type": "NUMBER"},
                     "search": {"type": "STRING"},
+                    "herd_status": {"type": "STRING"},
                     "limit": {"type": "INTEGER"},
                     "farm_id": {"type": "STRING"},
                 },

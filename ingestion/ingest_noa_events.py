@@ -174,8 +174,14 @@ def _as_date(value) -> date | None:
         return value.date()
     if isinstance(value, date):
         return value
-    text = _text(value)[:10]
-    return datetime.strptime(text, "%Y-%m-%d").date()
+    raw = _text(value)
+    text = raw[:10]
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d/%m/%y"):
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    raise ValueError(f"Unsupported date format: {raw!r}")
 
 
 def event_stamp(row: NoaEventRow) -> datetime:
@@ -262,37 +268,104 @@ def ingest_workbook(path: Path) -> dict:
             return {"file": path.name, "status": "ALREADY_VERIFIED", "sha256": digest, "rows": 0}
 
         if not layout.snapshot_only and rows:
+            cur.execute("SELECT MAX(event_date::date) FROM events_ledger WHERE event_category = 'HERD_SNAPSHOT'")
+            latest_herd_date = cur.fetchone()[0]
+
             tags = sorted({row.farm_tag for row in rows})
             cur.execute(
                 """
-                SELECT DISTINCT ON (farm_tag) farm_tag, animal_uuid
-                FROM animals
-                WHERE farm_tag = ANY(%s)
-                ORDER BY farm_tag, (herd_status = 'ACTIVE') DESC, updated_at DESC
+                SELECT a.farm_tag, a.animal_uuid, a.herd_status, a.birth_date, a.updated_at,
+                       MAX(e.event_date::date) FILTER (WHERE e.event_category = 'EXIT') AS exit_date
+                FROM animals a
+                LEFT JOIN events_ledger e ON e.animal_uuid = a.animal_uuid AND e.event_category = 'EXIT'
+                WHERE a.farm_tag = ANY(%s)
+                GROUP BY a.farm_tag, a.animal_uuid, a.herd_status, a.birth_date, a.updated_at
+                ORDER BY a.farm_tag, (a.herd_status = 'ACTIVE') DESC, a.updated_at DESC
                 """,
                 (tags,),
             )
-            uuids = {farm_tag: animal_uuid for farm_tag, animal_uuid in cur.fetchall()}
-            missing = [tag for tag in tags if tag not in uuids]
-            if missing:
+            candidates_by_tag: dict[str, list[dict]] = {}
+            for farm_tag, animal_uuid, herd_status, birth_date, updated_at, exit_date in cur.fetchall():
+                candidates_by_tag.setdefault(farm_tag, []).append({
+                    "animal_uuid": animal_uuid,
+                    "herd_status": herd_status,
+                    "birth_date": birth_date,
+                    "updated_at": updated_at,
+                    "exit_date": exit_date,
+                })
+
+            def _pick_animal(row: NoaEventRow):
+                cands = candidates_by_tag.get(row.farm_tag, [])
+                # Reject candidates born strictly after the event date (protects against reused tags)
+                plausible = [c for c in cands if c["birth_date"] is None or c["birth_date"] <= row.event_date]
+                if not plausible:
+                    return None
+                if row.category == "EXIT":
+                    exited = [c for c in plausible if c["herd_status"] == "EXITED"]
+                    if exited:
+                        return exited[0]["animal_uuid"]
+                    # Only match an ACTIVE animal to an EXIT if no herd snapshot is newer than the exit
+                    if latest_herd_date is None or row.event_date >= latest_herd_date:
+                        return plausible[0]["animal_uuid"]
+                    return None
+                # For historical events (>30d before latest herd snapshot), prefer animal alive at that date
+                in_life = [
+                    c for c in plausible
+                    if c["exit_date"] is None or row.event_date <= c["exit_date"]
+                ]
+                pool = in_life or plausible
+                return pool[0]["animal_uuid"]
+
+            uuids_by_key: dict[tuple[str, date, str], str] = {}
+            missing_to_create: dict[tuple[str, str], tuple[str, str]] = {}
+            for row in rows:
+                matched = _pick_animal(row)
+                if matched is not None:
+                    uuids_by_key[(row.farm_tag, row.event_date, row.category)] = matched
+                else:
+                    # Historical events / exits not in the active herd belong to EXITED cows
+                    is_historical_exit = (
+                        row.category == "EXIT"
+                        or (latest_herd_date is not None and row.event_date < (latest_herd_date - timedelta(days=30)))
+                    )
+                    inferred_status = "EXITED" if is_historical_exit else "ACTIVE"
+                    key = (row.farm_tag, inferred_status)
+                    missing_to_create[key] = (row.farm_tag, inferred_status)
+
+            if missing_to_create:
+                created = execute_values(
+                    cur,
+                    """
+                    INSERT INTO animals (farm_tag, herd_status, current_group)
+                    VALUES %s
+                    RETURNING farm_tag, herd_status, animal_uuid
+                    """,
+                    [(tag, st, "EXITED" if st == "EXITED" else None) for tag, st in missing_to_create.values()],
+                    fetch=True,
+                )
+                created_map = {(tag, st): uid for tag, st, uid in created}
                 execute_values(
                     cur,
-                    "INSERT INTO animals (farm_tag, herd_status) VALUES %s",
-                    [(tag, "ACTIVE") for tag in missing],
-                )
-                cur.execute(
                     """
-                    SELECT DISTINCT ON (farm_tag) farm_tag, animal_uuid
-                    FROM animals
-                    WHERE farm_tag = ANY(%s)
-                    ORDER BY farm_tag, updated_at DESC
+                    INSERT INTO cattle_master_state (animal_uuid, farm_tag, herd_status, current_group)
+                    VALUES %s
+                    ON CONFLICT (animal_uuid) DO NOTHING
                     """,
-                    (missing,),
+                    [(uid, tag, st, "EXITED" if st == "EXITED" else None) for (tag, st), uid in created_map.items()],
                 )
-                uuids.update(dict(cur.fetchall()))
+                for row in rows:
+                    k = (row.farm_tag, row.event_date, row.category)
+                    if k not in uuids_by_key:
+                        is_historical_exit = (
+                            row.category == "EXIT"
+                            or (latest_herd_date is not None and row.event_date < (latest_herd_date - timedelta(days=30)))
+                        )
+                        st = "EXITED" if is_historical_exit else "ACTIVE"
+                        uuids_by_key[k] = created_map[(row.farm_tag, st)]
+
             event_rows = [
                 (
-                    uuids[row.farm_tag],
+                    uuids_by_key[(row.farm_tag, row.event_date, row.category)],
                     row.category,
                     event_stamp(row),
                     SOURCE_SYSTEM,
