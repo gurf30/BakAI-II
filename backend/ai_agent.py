@@ -435,6 +435,17 @@ def get_afimilk_metrics(
                     ORDER BY m.report_at DESC
                     LIMIT %s
                 """, (str(farm_tag).strip(), min(max(int(limit), 1), 60)))
+                daily_rows = [dict(r) for r in cur.fetchall()]
+                cur.execute("""
+                    SELECT report_date, daily_rumination_min, daily_eating_min,
+                           rumin_deviation_pct, eating_deviation_pct
+                    FROM afimilk_rumination_history
+                    WHERE farm_tag = %s
+                    ORDER BY report_date DESC
+                    LIMIT 30
+                """, (str(farm_tag).strip(),))
+                hist_rows = [dict(r) for r in cur.fetchall()]
+                return json.loads(json.dumps({"feed_efficiency": daily_rows, "rumination_history_30d": hist_rows}, default=str))
             else:
                 where = ["1=1"]
                 params: list = []

@@ -18,6 +18,7 @@ from backend.ai_agent import (
     list_chat_sessions,
 )
 from ingestion.ingest_afimilk import ingest_afimilk_csv
+from ingestion.ingest_afimilk_savefile import ingest_single_savefile as ingest_afimilk_savefile_csv
 from ingestion.ingest_icba import ingest_icba_file
 from ingestion.ingest_noa_events import (
     LAYOUTS as NOA_EVENT_LAYOUTS,
@@ -458,7 +459,23 @@ def get_animal_card(farm_id: str, farm_tag: str):
             LIMIT 10
         """, (cow_dict["animal_uuid"],))
         afimilk_metrics = [dict(r) for r in cur.fetchall()]
-        return {"farm_id": farm_id, "cow": cow_dict, "recent_events": history, "afimilk_metrics": afimilk_metrics}
+
+        cur.execute("""
+            SELECT report_date, daily_rumination_min, daily_eating_min,
+                   rumin_deviation_pct, eating_deviation_pct, source_name
+            FROM afimilk_rumination_history
+            WHERE animal_uuid = %s::uuid
+            ORDER BY report_date DESC
+            LIMIT 30
+        """, (cow_dict["animal_uuid"],))
+        rumination_history = [dict(r) for r in cur.fetchall()]
+        return {
+            "farm_id": farm_id,
+            "cow": cow_dict,
+            "recent_events": history,
+            "afimilk_metrics": afimilk_metrics,
+            "rumination_history": rumination_history,
+        }
     finally:
         conn.close()
 
@@ -574,6 +591,13 @@ def get_history_coverage(farm_id: str):
         """)
         afi_stats = dict(cur.fetchone())
 
+        cur.execute("""
+            SELECT COUNT(*) AS rows, MIN(report_date) AS min_date, MAX(report_date) AS max_date,
+                   COUNT(DISTINCT animal_uuid) AS distinct_animals
+            FROM afimilk_rumination_history
+        """)
+        rum_stats = dict(cur.fetchone())
+
         return {
             "farm_id": farm_id,
             "retention_policy": "PERMANENT_APPEND_ONLY_MIN_5_YEARS",
@@ -582,6 +606,7 @@ def get_history_coverage(farm_id: str):
             "events": event_stats,
             "events_by_year": by_year,
             "afimilk": afi_stats,
+            "afimilk_rumination_history": rum_stats,
         }
     finally:
         conn.close()
@@ -666,6 +691,16 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
             ):
                 result = ingest_afimilk_csv(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_afimilk file=%s result=%s", saved_path.name, result)
+            elif rtype in ("afimilk_eat_rumin", "afimilk_distress", "afimilk_ingestion_data") or (
+                saved_path.suffix.lower() == ".csv"
+                and (
+                    "אכילה ורומינציה" in saved_path.name
+                    or "במצוקה" in saved_path.name
+                    or saved_path.name.lower().startswith("ingestion_data")
+                )
+            ):
+                result = ingest_afimilk_savefile_csv(saved_path)
+                logger.info("[INGEST_BG] Completed ingest_afimilk_savefile file=%s result=%s", saved_path.name, result)
             elif rtype == "noa_ref" or (saved_path.suffix.lower() == ".xlsx" and saved_path.name.lower().startswith("noa_ref_")):
                 result = ingest_noa_ref_workbook(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_noa_ref file=%s result=%s", saved_path.name, result)

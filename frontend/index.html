@@ -907,6 +907,13 @@ function formatEventDetails(ev) {
     const doneTxt = f['בוצע ביקור'] === 'כן' ? ' · דווח ✓' : '';
     return `ביקור רופא (${esc(f['סוג זימון'] || '')}): ${esc(f['סיבת זימון'] || '')}${doneTxt}`;
   }
+  if (ev.event_category === 'AFIMILK_DISTRESS') {
+    const parts = [];
+    if (f['משך']) parts.push(`משך: ${esc(f['משך'])}`);
+    if (f['מצב גניקולוגי']) parts.push(`סטטוס: ${esc(f['מצב גניקולוגי'])}`);
+    if (f['אירועי בריאות אחרונים']) parts.push(`בריאות: ${esc(f['אירועי בריאות אחרונים'])}`);
+    return parts.join(' · ') || 'התראת מצוקה באפיפארם';
+  }
   if (f['תאור הארוע']) return esc(f['תאור הארוע']);
   const entries = Object.entries(f).filter(([k, v]) => v && k !== '#').slice(0, 5);
   return entries.map(([k, v]) => `${esc(k)}: ${esc(v)}`).join(' · ') || esc(ev.event_category);
@@ -918,6 +925,7 @@ const CATEGORY_LABELS = {
   DIAG_TREAT: 'אבחנה וטיפול',
   VET_VISIT: 'זימון רופא',
   VET_VISIT_DETAIL: 'פירוט ביקור רופא',
+  AFIMILK_DISTRESS: 'מצוקה (אפיפארם)',
   INSEM: 'הזרעה',
   INSEMINATION: 'הזרעה',
   CALVING: 'המלטה',
@@ -943,6 +951,10 @@ async function openCowCard(farmTag) {
     const s = c.snapshot || {};
     const events = data.recent_events || [];
     const afi = (data.afimilk_metrics && data.afimilk_metrics[0]) || null;
+    const rumHist = data.rumination_history || [];
+    const rumDays = rumHist.filter(r => r.daily_rumination_min !== null);
+    const rumAvg = rumDays.length ? Math.round(rumDays.reduce((a, b) => a + b.daily_rumination_min, 0) / rumDays.length) : null;
+    const latestDev = rumHist.find(r => r.rumin_deviation_pct !== null);
 
     const badges = [
       `<span class="badge badge-blue">${esc(c.current_group || 'ללא קבוצה')}</span>`,
@@ -964,6 +976,9 @@ async function openCowCard(farmTag) {
           <div class="stat-tile"><div class="lbl">העלאת גרה / אכילה (דק')</div><div class="val">${esc(afi.rumination_minutes ?? '—')} / ${esc(afi.eating_minutes ?? '—')}</div></div>
           <div class="stat-tile"><div class="lbl">שומן% / חלבון% (אפימילק)</div><div class="val">${afi.daily_fat !== null && afi.daily_fat !== undefined ? fmtNum(afi.daily_fat, 2) + '%' : '—'} / ${afi.daily_protein !== null && afi.daily_protein !== undefined ? fmtNum(afi.daily_protein, 2) + '%' : '—'}</div></div>
           <div class="stat-tile"><div class="lbl">יעילות הזנה IOF 21-49</div><div class="val">${afi.iof_21_49 !== null && afi.iof_21_49 !== undefined ? fmtNum(afi.iof_21_49, 1) : '—'}</div></div>
+        ` : ''}
+        ${rumAvg !== null ? `
+          <div class="stat-tile"><div class="lbl">ממוצע גרה 30 יום / חריגה</div><div class="val">${rumAvg} דק'${latestDev ? ` (${latestDev.rumin_deviation_pct > 0 ? '+' : ''}${fmtNum(latestDev.rumin_deviation_pct, 0)}%)` : ''}</div></div>
         ` : ''}
       </div>
       <div>

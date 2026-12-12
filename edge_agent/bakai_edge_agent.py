@@ -70,6 +70,12 @@ def report_type_for(folder_rtype: str, filename: str) -> str:
         return "noa_ref"
     if lower.endswith(".csv") and ("יעילות הזנה" in filename or folder_rtype == "AFIMILK_EXPORT"):
         return "afimilk_feed_efficiency"
+    if lower.endswith(".csv") and "אכילה ורומינציה" in filename:
+        return "afimilk_eat_rumin"
+    if lower.endswith(".csv") and "במצוקה" in filename:
+        return "afimilk_distress"
+    if lower.endswith(".csv") and lower.startswith("ingestion_data"):
+        return "afimilk_ingestion_data"
     if (lower.startswith("icba") and lower.endswith(".dat")) or folder_rtype == "ICBA_MILK":
         return "ICBA_MILK"
     return folder_rtype
@@ -113,6 +119,45 @@ def stage_exports(cfg: dict, state: dict):
             staged_name = f"{rtype}__{ts}__{item.name}"
             shutil.move(str(item), str(PENDING_DIR / staged_name))
             print(f"[STAGED] Moved export -> {staged_name}")
+
+    # 3. Stage ONLY newly created SAVEFILE CSVs (copy read-only; never move or delete AfiFarm files)
+    savefile_dir = Path(cfg.get("afimilk_savefile_dir", r"C:\AFIFARM\SAVEFILE"))
+    if savefile_dir.exists():
+        import time as _time
+        watermark = float(state.get("savefile_watermark_ts") or _time.time())
+        max_seen_ts = watermark
+        scan_dirs = [savefile_dir, savefile_dir / "old"]
+        for sdir in scan_dirs:
+            if not sdir.exists():
+                continue
+            for entry in os.scandir(sdir):
+                if not entry.is_file() or not entry.name.lower().endswith(".csv"):
+                    continue
+                if not (
+                    "אכילה ורומינציה" in entry.name
+                    or "במצוקה" in entry.name
+                    or entry.name.lower().startswith("ingestion_data")
+                ):
+                    continue
+                st = entry.stat()
+                if st.st_size == 0 or st.st_mtime <= watermark:
+                    continue
+                item = Path(entry.path)
+                try:
+                    digest = sha256_file(item)
+                except PermissionError:
+                    continue
+                if st.st_mtime > max_seen_ts:
+                    max_seen_ts = st.st_mtime
+                if digest in state["sent_hashes"]:
+                    continue
+                rtype = report_type_for("AFIMILK_SAVEFILE", item.name)
+                ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+                staged_name = f"{rtype}__{ts}__{item.name}"
+                shutil.copy2(item, PENDING_DIR / staged_name)
+                print(f"[STAGED SAVEFILE] Copied new AfiFarm CSV -> {staged_name}")
+        state["savefile_watermark_ts"] = max_seen_ts
+        save_state(state)
 
 def flush_pending_queue(cfg: dict, state: dict):
     farm_id = cfg["farm_id"]
