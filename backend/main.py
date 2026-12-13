@@ -3,11 +3,12 @@ import logging
 import os
 import threading
 from pathlib import Path
+from urllib.parse import quote
 
 import psycopg2
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel
 
@@ -17,6 +18,14 @@ from backend.ai_agent import (
     create_chat_session,
     get_chat_session_messages,
     list_chat_sessions,
+)
+from backend.reports import (
+    get_report,
+    parse_markdown_to_sections,
+    render_report_csv,
+    render_report_docx,
+    render_report_html,
+    save_report,
 )
 from backend.auth import (
     COOKIE_NAME,
@@ -974,6 +983,76 @@ def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
         channel=req.channel,
     )
     return {"farm_id": farm_id, "question": req.question, **result}
+
+
+class ReportFromTextRequest(BaseModel):
+    title: str = "דוח BakAI-II"
+    markdown_content: str
+
+
+@app.post("/api/farms/{farm_id}/reports/from-text")
+def create_report_from_text(farm_id: str, req: ReportFromTextRequest, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=True)
+    summary, sections = parse_markdown_to_sections(req.markdown_content)
+    rec = save_report(
+        farm_id=farm_id,
+        title=req.title or "דוח BakAI-II",
+        summary=summary,
+        sections=sections,
+    )
+    rid = rec["report_id"]
+    base = f"/api/farms/{farm_id}/reports/{rid}"
+    return {
+        "report_id": rid,
+        "view_url": f"{base}/view",
+        "docx_url": f"{base}/download?format=docx",
+        "html_url": f"{base}/download?format=html",
+        "csv_url": f"{base}/download?format=csv",
+    }
+
+
+@app.get("/api/farms/{farm_id}/reports/{report_id}/view")
+def view_generated_report(farm_id: str, report_id: str, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=True)
+    report = get_report(farm_id, report_id)
+    if not report:
+        raise HTTPException(status_code=404, detail="Report not found")
+    return HTMLResponse(content=render_report_html(report, standalone_download=False))
+
+
+@app.get("/api/farms/{farm_id}/reports/{report_id}/download")
+def download_generated_report(farm_id: str, report_id: str, request: Request, format: str = "docx"):
+    require_farm_access(request, farm_id, allow_viewer=True)
+    report = get_report(farm_id, report_id)
+    if not report:
+        raise HTTPException(status_code=404, detail="Report not found")
+    fmt = format.strip().lower()
+    safe_base = f"BakAI_Report_{farm_id}_{report_id[:8]}"
+    heb_title = (report.get("title") or safe_base).replace('"', "").strip()
+
+    if fmt == "docx":
+        data = render_report_docx(report)
+        media = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        ext = "docx"
+    elif fmt == "html":
+        data = render_report_html(report, standalone_download=True).encode("utf-8")
+        media = "text/html; charset=utf-8"
+        ext = "html"
+    elif fmt == "csv":
+        data = render_report_csv(report)
+        media = "text/csv; charset=utf-8"
+        ext = "csv"
+    else:
+        raise HTTPException(status_code=400, detail="Unsupported format. Use docx, html, or csv.")
+
+    encoded_name = quote(f"{heb_title}.{ext}")
+    return Response(
+        content=data,
+        media_type=media,
+        headers={
+            "Content-Disposition": f"attachment; filename=\"{safe_base}.{ext}\"; filename*=UTF-8''{encoded_name}"
+        },
+    )
 
 
 @app.get("/")

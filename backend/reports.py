@@ -1,0 +1,465 @@
+from __future__ import annotations
+
+import csv
+import html
+import io
+import json
+import re
+import zipfile
+from typing import Any
+from xml.sax.saxutils import escape as xml_escape
+
+from backend.auth import get_core_conn
+
+_REPORTS_SCHEMA_READY = False
+
+
+def ensure_reports_schema(conn=None) -> None:
+    global _REPORTS_SCHEMA_READY
+    if _REPORTS_SCHEMA_READY:
+        return
+    own = conn is None
+    if own:
+        conn = get_core_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS generated_reports (
+                    report_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    farm_id VARCHAR(20) NOT NULL,
+                    title TEXT NOT NULL,
+                    subtitle TEXT,
+                    summary TEXT,
+                    sections JSONB NOT NULL DEFAULT '[]'::jsonb,
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+                );
+                CREATE INDEX IF NOT EXISTS idx_generated_reports_farm_created
+                    ON generated_reports (farm_id, created_at DESC);
+            """)
+        conn.commit()
+        _REPORTS_SCHEMA_READY = True
+    finally:
+        if own:
+            conn.close()
+
+
+def save_report(
+    farm_id: str,
+    title: str,
+    subtitle: str = "",
+    summary: str = "",
+    sections: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    conn = get_core_conn()
+    try:
+        ensure_reports_schema(conn)
+        clean_sections = sections or []
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO generated_reports (farm_id, title, subtitle, summary, sections)
+                VALUES (%s, %s, %s, %s, %s::jsonb)
+                RETURNING report_id::text AS report_id, farm_id, title, subtitle, summary, sections, created_at
+                """,
+                (farm_id, (title or "דוח בקאי").strip(), (subtitle or "").strip(), (summary or "").strip(), json.dumps(clean_sections, ensure_ascii=False)),
+            )
+            row = dict(cur.fetchone())
+        conn.commit()
+        return row
+    finally:
+        conn.close()
+
+
+def get_report(farm_id: str, report_id: str) -> dict[str, Any] | None:
+    conn = get_core_conn()
+    try:
+        ensure_reports_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT r.report_id::text AS report_id, r.farm_id, r.title, r.subtitle, r.summary,
+                       r.sections, r.created_at, COALESCE(f.farm_name, 'משק ' || r.farm_id) AS farm_name
+                FROM generated_reports r
+                LEFT JOIN farms f ON f.farm_id = r.farm_id
+                WHERE r.report_id = %s::uuid AND r.farm_id = %s
+                """,
+                (report_id, farm_id),
+            )
+            row = cur.fetchone()
+            return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def parse_markdown_to_sections(markdown_text: str) -> tuple[str, list[dict[str, Any]]]:
+    """Parse chat Markdown (paragraphs, lists, pipe tables) into structured report sections."""
+    lines = str(markdown_text or "").splitlines()
+    sections: list[dict[str, Any]] = []
+    text_buf: list[str] = []
+    table_headers: list[str] = []
+    table_rows: list[list[str]] = []
+    current_heading = ""
+
+    def flush_text():
+        nonlocal text_buf, current_heading
+        txt = "\n".join(text_buf).strip()
+        text_buf = []
+        if txt:
+            sections.append({"heading": current_heading, "text": txt})
+            current_heading = ""
+
+    def flush_table():
+        nonlocal table_headers, table_rows, current_heading
+        if table_headers or table_rows:
+            sections.append({"heading": current_heading, "headers": table_headers, "rows": table_rows})
+            table_headers = []
+            table_rows = []
+            current_heading = ""
+
+    for raw in lines:
+        s = raw.strip()
+        if s.startswith("|") and s.endswith("|"):
+            flush_text()
+            cells = [c.strip() for c in s[1:-1].split("|")]
+            if all(re.fullmatch(r"[:\-\s]+", c or "-") for c in cells):
+                continue
+            if not table_headers:
+                table_headers = cells
+            else:
+                table_rows.append(cells)
+        else:
+            flush_table()
+            if re.match(r"^#{1,3}\s+", s):
+                flush_text()
+                current_heading = re.sub(r"^#{1,3}\s+", "", s).strip()
+            elif s:
+                text_buf.append(s)
+
+    flush_table()
+    flush_text()
+    summary = ""
+    if sections and "text" in sections[0] and len(sections) > 1 and not sections[0].get("heading"):
+        summary = sections.pop(0)["text"]
+    return summary, sections
+
+
+def _clean_md_text(text: str) -> str:
+    s = str(text or "")
+    s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
+    s = re.sub(r"\*\*(.*?)\*\*", r"\1", s)
+    s = re.sub(r"`([^`]+)`", r"\1", s)
+    return s.strip()
+
+
+def _inline_html(text: str) -> str:
+    s = html.escape(str(text or ""))
+    s = re.sub(r"\*\*(.*?)\*\*", r"<strong>\1</strong>", s)
+    s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+    s = re.sub(r"#(\d{2,6})\b", r'<span class="tag-pill">#\1</span>', s)
+    return s
+
+
+def render_report_html(report: dict[str, Any], standalone_download: bool = False) -> str:
+    farm_id = report["farm_id"]
+    farm_name = report.get("farm_name") or f"משק {farm_id}"
+    report_id = report["report_id"]
+    title = report.get("title") or "דוח BakAI-II"
+    subtitle = report.get("subtitle") or ""
+    summary = report.get("summary") or ""
+    created = str(report.get("created_at") or "")[:16].replace("T", " ")
+    sections = report.get("sections") or []
+
+    sec_html: list[str] = []
+    for sec in sections:
+        heading = sec.get("heading") or ""
+        kpis = sec.get("kpis") or []
+        text = sec.get("text") or ""
+        headers = sec.get("headers") or []
+        rows = sec.get("rows") or []
+
+        parts: list[str] = ['<section class="sec">']
+        if heading:
+            parts.append(f"<h2>{html.escape(heading)}</h2>")
+        if kpis:
+            parts.append('<div class="kpi-row">')
+            for k in kpis:
+                parts.append(
+                    f'<div class="kpi-box"><div class="kpi-lbl">{html.escape(str(k.get("label","")))}</div>'
+                    f'<div class="kpi-val">{html.escape(str(k.get("value","")))}</div></div>'
+                )
+            parts.append("</div>")
+        if text:
+            bullets: list[str] = []
+            paras: list[str] = []
+            for ln in str(text).splitlines():
+                t = ln.strip()
+                if not t:
+                    continue
+                if re.match(r"^[-*•]\s+", t):
+                    bullets.append(re.sub(r"^[-*•]\s+", "", t))
+                else:
+                    if bullets:
+                        paras.append("<ul>" + "".join(f"<li>{_inline_html(b)}</li>" for b in bullets) + "</ul>")
+                        bullets = []
+                    paras.append(f"<p>{_inline_html(t)}</p>")
+            if bullets:
+                paras.append("<ul>" + "".join(f"<li>{_inline_html(b)}</li>" for b in bullets) + "</ul>")
+            parts.append("".join(paras))
+        if headers or rows:
+            parts.append('<div class="tbl-wrap"><table><thead><tr>')
+            for h in headers:
+                parts.append(f"<th>{_inline_html(h)}</th>")
+            parts.append("</tr></thead><tbody>")
+            for row in rows:
+                parts.append("<tr>" + "".join(f"<td>{_inline_html(c)}</td>" for c in row) + "</tr>")
+            parts.append("</tbody></table></div>")
+        parts.append("</section>")
+        sec_html.append("".join(parts))
+
+    toolbar = ""
+    if not standalone_download:
+        base_dl = f"/api/farms/{html.escape(farm_id)}/reports/{html.escape(report_id)}/download"
+        toolbar = f"""
+        <div class="toolbar no-print">
+          <button class="btn primary" onclick="window.print()">🖨️ הדפס / שמור כ-PDF</button>
+          <a class="btn" href="{base_dl}?format=docx">📄 הורד Word (.docx)</a>
+          <a class="btn" href="{base_dl}?format=html">🌐 הורד HTML</a>
+          <a class="btn" href="{base_dl}?format=csv">📊 הורד Excel (CSV)</a>
+        </div>
+        """
+
+    return f"""<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{html.escape(title)} | {html.escape(farm_name)}</title>
+<style>
+  @page {{ size: A4; margin: 14mm; }}
+  * {{ box-sizing: border-box; }}
+  body {{
+    font-family: "Segoe UI", Arial, sans-serif;
+    background: #f8fafc;
+    color: #0f172a;
+    margin: 0;
+    padding: 24px 16px;
+    direction: rtl;
+  }}
+  .page {{
+    max-width: 960px;
+    margin: 0 auto;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 28px 32px;
+    box-shadow: 0 8px 30px rgba(15, 23, 42, 0.06);
+  }}
+  .toolbar {{
+    max-width: 960px;
+    margin: 0 auto 14px auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }}
+  .btn {{
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 15px;
+    border-radius: 9px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f172a;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+  }}
+  .btn:hover {{ background: #f1f5f9; }}
+  .btn.primary {{ background: #0369a1; color: #ffffff; border-color: #0369a1; }}
+  .btn.primary:hover {{ background: #0284c7; }}
+  .hdr {{
+    border-bottom: 2px solid #0369a1;
+    padding-bottom: 14px;
+    margin-bottom: 18px;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+  }}
+  .hdr h1 {{ margin: 0; font-size: 22px; color: #0f172a; }}
+  .hdr .sub {{ color: #475569; font-size: 14px; margin-top: 4px; }}
+  .hdr .meta {{ color: #64748b; font-size: 12px; text-align: left; }}
+  .summary {{
+    background: #f0f9ff;
+    border: 1px solid #bae6fd;
+    border-radius: 10px;
+    padding: 12px 16px;
+    margin-bottom: 20px;
+    font-size: 14px;
+    line-height: 1.6;
+  }}
+  .sec {{ margin-bottom: 22px; }}
+  .sec h2 {{ font-size: 16px; margin: 0 0 10px 0; color: #0369a1; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }}
+  .kpi-row {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }}
+  .kpi-box {{ background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; }}
+  .kpi-lbl {{ font-size: 12px; color: #475569; }}
+  .kpi-val {{ font-size: 18px; font-weight: 700; margin-top: 3px; }}
+  p {{ margin: 6px 0; line-height: 1.65; font-size: 14px; }}
+  ul {{ margin: 6px 0; padding-right: 20px; line-height: 1.65; font-size: 14px; }}
+  .tbl-wrap {{ overflow-x: auto; margin-top: 8px; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 13px; text-align: right; }}
+  th, td {{ border: 1px solid #cbd5e1; padding: 8px 10px; }}
+  th {{ background: #e0f2fe; color: #0c4a6e; font-weight: 700; }}
+  tbody tr:nth-child(even) {{ background: #f8fafc; }}
+  .tag-pill {{ background: #e0f2fe; color: #0369a1; border-radius: 5px; padding: 1px 6px; font-weight: 700; }}
+  @media print {{
+    body {{ background: #ffffff; padding: 0; }}
+    .page {{ box-shadow: none; border: none; padding: 0; max-width: 100%; }}
+    .no-print {{ display: none !important; }}
+    tr {{ break-inside: avoid; }}
+  }}
+</style>
+</head>
+<body>
+  {toolbar}
+  <article class="page">
+    <header class="hdr">
+      <div>
+        <h1>{html.escape(title)}</h1>
+        {f'<div class="sub">{html.escape(subtitle)}</div>' if subtitle else ''}
+      </div>
+      <div class="meta">
+        <div><strong>{html.escape(farm_name)}</strong> ({html.escape(farm_id)})</div>
+        <div>הופק: {html.escape(created)}</div>
+      </div>
+    </header>
+    {f'<div class="summary">{_inline_html(summary)}</div>' if summary else ''}
+    {''.join(sec_html)}
+  </article>
+</body>
+</html>"""
+
+
+def _docx_paragraph(text: str, bold: bool = False, size_half_pt: int = 22, color: str | None = None, space_after: int = 120) -> str:
+    rpr = [f'<w:sz w:val="{size_half_pt}"/><w:szCs w:val="{size_half_pt}"/><w:rtl/>']
+    if bold:
+        rpr.append("<w:b/><w:bCs/>")
+    if color:
+        rpr.append(f'<w:color w:val="{color}"/>')
+    return (
+        f'<w:p><w:pPr><w:bidi/><w:spacing w:after="{space_after}"/></w:pPr>'
+        f'<w:r><w:rPr>{"".join(rpr)}</w:rPr>'
+        f'<w:t xml:space="preserve">{xml_escape(text)}</w:t></w:r></w:p>'
+    )
+
+
+def _docx_table(headers: list[str], rows: list[list[Any]]) -> str:
+    col_count = max(len(headers), max((len(r) for r in rows), default=0), 1)
+    grid = "".join('<w:gridCol w:w="1800"/>' for _ in range(col_count))
+    borders = (
+        "<w:tblBorders>"
+        '<w:top w:val="single" w:sz="6" w:space="0" w:color="CBD5E1"/>'
+        '<w:bottom w:val="single" w:sz="6" w:space="0" w:color="CBD5E1"/>'
+        '<w:left w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
+        '<w:right w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
+        '<w:insideH w:val="single" w:sz="4" w:space="0" w:color="E2E8F0"/>'
+        '<w:insideV w:val="single" w:sz="4" w:space="0" w:color="E2E8F0"/>'
+        "</w:tblBorders>"
+    )
+    tbl_pr = f'<w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:bidiVisual/>{borders}</w:tblPr>'
+
+    def make_row(cells: list[Any], is_header: bool = False) -> str:
+        padded = list(cells) + [""] * (col_count - len(cells))
+        xml_cells = []
+        for c in padded[:col_count]:
+            shd = '<w:shd w:val="clear" w:color="auto" w:fill="E0F2FE"/>' if is_header else ""
+            txt = _clean_md_text(str(c if c is not None else ""))
+            p = _docx_paragraph(txt, bold=is_header, size_half_pt=20, color="0C4A6E" if is_header else None, space_after=40)
+            xml_cells.append(f'<w:tc><w:tcPr>{shd}<w:tcMar><w:top w:w="80" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tcMar></w:tcPr>{p}</w:tc>')
+        tr_pr = "<w:trPr><w:tblHeader/></w:trPr>" if is_header else ""
+        return f"<w:tr>{tr_pr}{''.join(xml_cells)}</w:tr>"
+
+    row_xml = ([make_row(headers, is_header=True)] if headers else []) + [make_row(r, is_header=False) for r in rows]
+    return f"<w:tbl>{tbl_pr}<w:tblGrid>{grid}</w:tblGrid>{''.join(row_xml)}</w:tbl>"
+
+
+def render_report_docx(report: dict[str, Any]) -> bytes:
+    """Build a valid RTL Hebrew .docx OOXML document using Python stdlib zipfile."""
+    farm_id = report["farm_id"]
+    farm_name = report.get("farm_name") or f"משק {farm_id}"
+    title = report.get("title") or "דוח BakAI-II"
+    subtitle = report.get("subtitle") or ""
+    summary = report.get("summary") or ""
+    created = str(report.get("created_at") or "")[:16].replace("T", " ")
+
+    body_parts: list[str] = [
+        _docx_paragraph(title, bold=True, size_half_pt=32, color="0369A1", space_after=80),
+        _docx_paragraph(f"{farm_name} ({farm_id}) · הופק בתאריך {created}" + (f" · {subtitle}" if subtitle else ""), size_half_pt=19, color="475569", space_after=180),
+    ]
+    if summary:
+        body_parts.append(_docx_paragraph(_clean_md_text(summary), size_half_pt=22, space_after=180))
+
+    for sec in report.get("sections") or []:
+        if sec.get("heading"):
+            body_parts.append(_docx_paragraph(_clean_md_text(sec["heading"]), bold=True, size_half_pt=25, color="0369A1", space_after=100))
+        if sec.get("kpis"):
+            kpi_line = " | ".join(f"{k.get('label','')}: {k.get('value','')}" for k in sec["kpis"])
+            body_parts.append(_docx_paragraph(kpi_line, bold=True, size_half_pt=21, space_after=120))
+        if sec.get("text"):
+            for ln in str(sec["text"]).splitlines():
+                if ln.strip():
+                    body_parts.append(_docx_paragraph(_clean_md_text(ln), size_half_pt=21, space_after=90))
+        if sec.get("headers") or sec.get("rows"):
+            body_parts.append(_docx_table(sec.get("headers") or [], sec.get("rows") or []))
+            body_parts.append(_docx_paragraph("", size_half_pt=12, space_after=120))
+
+    doc_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f'<w:body>{"".join(body_parts)}'
+        '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
+        '<w:pgMar w:top="1000" w:right="1000" w:bottom="1000" w:left="1000"/></w:sectPr>'
+        "</w:body></w:document>"
+    )
+    content_types = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/word/document.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+        "</Types>"
+    )
+    rels = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '
+        'Target="word/document.xml"/>'
+        "</Relationships>"
+    )
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", content_types.encode("utf-8"))
+        zf.writestr("_rels/.rels", rels.encode("utf-8"))
+        zf.writestr("word/document.xml", doc_xml.encode("utf-8"))
+    return buf.getvalue()
+
+
+def render_report_csv(report: dict[str, Any]) -> bytes:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([report.get("title") or "דוח BakAI-II", report.get("farm_name") or report["farm_id"]])
+    if report.get("summary"):
+        writer.writerow([_clean_md_text(report["summary"])])
+    for sec in report.get("sections") or []:
+        if sec.get("heading"):
+            writer.writerow([])
+            writer.writerow([_clean_md_text(sec["heading"])])
+        if sec.get("headers"):
+            writer.writerow([_clean_md_text(str(h)) for h in sec["headers"]])
+        for row in sec.get("rows") or []:
+            writer.writerow([_clean_md_text(str(c if c is not None else "")) for c in row])
+    return ("\ufeff" + buf.getvalue()).encode("utf-8")

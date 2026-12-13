@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 from psycopg2.extras import Json, RealDictCursor
 
 from backend.auth import resolve_farm_db_conn
+from backend.reports import save_report
 
 load_dotenv(".env.local")
 load_dotenv()
@@ -810,6 +811,33 @@ def get_annual_herd_statistics(
         conn.close()
 
 
+def create_report_document(
+    title: str,
+    sections: list[dict],
+    subtitle: str = "",
+    summary: str = "",
+    farm_id: str = "0320013",
+) -> dict:
+    """Persist a structured report in Neon and return browser popup + Word/HTML/CSV download links."""
+    rec = save_report(
+        farm_id=farm_id,
+        title=title,
+        subtitle=subtitle,
+        summary=summary,
+        sections=sections,
+    )
+    rid = rec["report_id"]
+    base = f"/api/farms/{farm_id}/reports/{rid}"
+    return {
+        "report_id": rid,
+        "title": rec["title"],
+        "view_url": f"{base}/view",
+        "docx_url": f"{base}/download?format=docx",
+        "html_url": f"{base}/download?format=html",
+        "csv_url": f"{base}/download?format=csv",
+    }
+
+
 TOOLS_MAP = {
     "get_herd_summary": get_herd_summary,
     "get_group_breakdown": get_group_breakdown,
@@ -823,6 +851,7 @@ TOOLS_MAP = {
     "get_afimilk_metrics": get_afimilk_metrics,
     "get_noa_milk_history": get_noa_milk_history,
     "get_annual_herd_statistics": get_annual_herd_statistics,
+    "create_report_document": create_report_document,
 }
 
 TOOL_DECLARATIONS = [{
@@ -954,6 +983,43 @@ TOOL_DECLARATIONS = [{
                 },
             },
         },
+        {
+            "name": "create_report_document",
+            "description": "Saves a structured RTL Hebrew report and returns clickable URLs to open it in a separate browser window (with Print/Save as PDF) and download Word (.docx), HTML, or Excel CSV.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "title": {"type": "STRING", "description": "Report title in Hebrew"},
+                    "subtitle": {"type": "STRING"},
+                    "summary": {"type": "STRING"},
+                    "sections": {
+                        "type": "ARRAY",
+                        "description": "Sections list; each section supports optional heading (STRING), text (STRING), kpis (ARRAY of {label, value}), headers (ARRAY of STRING), rows (ARRAY of ARRAY of STRING).",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "heading": {"type": "STRING"},
+                                "text": {"type": "STRING"},
+                                "headers": {"type": "ARRAY", "items": {"type": "STRING"}},
+                                "rows": {"type": "ARRAY", "items": {"type": "ARRAY", "items": {"type": "STRING"}}},
+                                "kpis": {
+                                    "type": "ARRAY",
+                                    "items": {
+                                        "type": "OBJECT",
+                                        "properties": {
+                                            "label": {"type": "STRING"},
+                                            "value": {"type": "STRING"},
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["title", "sections"],
+            },
+        },
     ]
 }]
 
@@ -966,7 +1032,15 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ ניהול העד
 3. הפרדת סטטוסים: "מסומנת ליציאה" (`marked_for_exit`) הוא החלטה ניהולית, לא תקלת נתונים (`needs_review`).
 4. חוקי מערכת וטבלאות ייחוס: כשנשאלים על תרופות (ימי המתנה חלב/בשר), הגדרות קבוצות, מזריעים, רופאים או כללים בנעה — בדוק ב-`list_reference_tables` ו-`lookup_reference_table` כדי לוודא התאמה מלאה לחוקי הרפת.
 5. סטטיסטיקה שנתית והיסטוריה: כשנשאלים על סיכום רב-שנתי (יציאות פרות/עגלות/עגלים, פנסיון, תמותת פרות/יונקים, המלטות ומצבת תחילת/סוף שנה), השתמש תמיד בכלי `get_annual_herd_statistics`.
-6. עיצוב קריא ולחיץ:
+6. הפקת דוחות, חלון נפרד, HTML / Word / PDF:
+   - לעולם אל תכתוב תגיות HTML גולמיות (`<div>`, `<table>`, `<html>`) בתוך הצ'אט!
+   - בכל פעם שהמשתמש מבקש לפתוח דוח בחלון נפרד / בדפדפן / בקישור, או מבקש מסמך Word / PDF / HTML / Excel: הפק קודם את הנתונים האמיתיים מהכלים, ואז קרא לכלי `create_report_document` עם כותרת, תקציר, טבלאות (`headers` + `rows`) ומדדים (`kpis`).
+   - בתשובה הצג קישורי Markdown לחיצים בדיוק בנתיבים היחסיים שהוחזרו מהכלי:
+     - `[🌐 פתח דוח בחלון נפרד / הדפס כ-PDF](view_url)`
+     - `[📄 הורד מסמך Word (.docx)](docx_url)`
+     - `[💾 הורד דוח HTML](html_url)`
+     - `[📊 הורד Excel (CSV)](csv_url)`
+7. עיצוב קריא ולחיץ:
    - פתח במשפט סיכום קצר וברור.
    - כשמציגים רשימה של 3+ פרות או קבוצות או נתונים שנתיים, סדר בטבלת Markdown קצרה או רשימה נקייה.
    - כתוב מספרי אוזן של פרות בפורמט `#9827` (עם סולמית צמודה לפני המספר) כדי שהמשתמש יוכל ללחוץ עליהם ולפתוח את כרטיס הפרה בלחיצה.

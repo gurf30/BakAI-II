@@ -444,6 +444,40 @@
   .msg.bot th { background: #dcfce7; color: #14532d; }
   .msg.bot p { margin: 4px 0; }
   .msg.bot ul { margin: 4px 0; padding-right: 18px; }
+  .chat-report-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--accent-bg);
+    color: var(--accent-text);
+    border: 1px solid var(--accent-border);
+    border-radius: 8px;
+    padding: 4px 10px;
+    margin: 3px 2px;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .chat-report-link:hover { background: #bae6fd; }
+  .msg-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--mint-border);
+  }
+  .msg-action-btn {
+    background: #ffffff;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .msg-action-btn:hover { background: var(--accent-bg); color: var(--accent-text); border-color: var(--accent-border); }
   .chat-input-bar {
     padding: 14px 20px;
     border-top: 1px solid var(--border);
@@ -1319,10 +1353,14 @@ async function openCowCard(farmTag) {
   }
 }
 
-let currentChatSessionId_unused = '';
+const botMessagesCache = [];
 
 function formatInlineMarkdown(text) {
   let s = esc(text);
+  // Render safe internal report/API links [label](/api/...)
+  s = s.replace(/\[([^\]]+)\]\((\/api\/[^)\s]+)\)/g, (_, lbl, url) =>
+    `<a class="chat-report-link" href="${url}" target="_blank" rel="noopener">${lbl}</a>`
+  );
   s = s.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
   s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
   // Turn #1234 into clickable cow-card button
@@ -1368,6 +1406,48 @@ function renderChatMarkdown(text) {
   return html || `<p>${formatInlineMarkdown(text)}</p>`;
 }
 
+function setBotMessageContent(div, content) {
+  const raw = String(content || '');
+  const idx = botMessagesCache.push(raw) - 1;
+  div.innerHTML = renderChatMarkdown(raw) + `
+    <div class="msg-actions">
+      <button class="msg-action-btn" onclick="exportBotMessage(${idx}, 'view')">🔗 פתח בחלון נפרד / PDF</button>
+      <button class="msg-action-btn" onclick="exportBotMessage(${idx}, 'docx')">📄 Word</button>
+      <button class="msg-action-btn" onclick="exportBotMessage(${idx}, 'html')">🌐 HTML</button>
+      <button class="msg-action-btn" onclick="exportBotMessage(${idx}, 'csv')">📊 Excel</button>
+    </div>
+  `;
+}
+
+async function exportBotMessage(idx, mode) {
+  const raw = botMessagesCache[idx] || '';
+  if (!raw.trim()) return;
+  const firstLine = raw.split('\n').map(x => x.trim()).find(Boolean) || 'דוח BakAI-II';
+  const title = firstLine.replace(/[#*`]/g, '').slice(0, 60) || 'דוח BakAI-II';
+  // Open blank tab synchronously on click for 'view' so mobile Safari/Chrome never block popups
+  const popup = (mode === 'view') ? window.open('about:blank', '_blank') : null;
+  try {
+    const data = await fetchJson(`/api/farms/${FARM_ID}/reports/from-text`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, markdown_content: raw }),
+    });
+    if (mode === 'view') {
+      if (popup) popup.location.href = data.view_url;
+      else window.open(data.view_url, '_blank', 'noopener');
+    } else if (mode === 'docx') {
+      window.location.href = data.docx_url;
+    } else if (mode === 'html') {
+      window.location.href = data.html_url;
+    } else if (mode === 'csv') {
+      window.location.href = data.csv_url;
+    }
+  } catch (err) {
+    if (popup) popup.close();
+    alert('שגיאה בהפקת דוח: ' + err.message);
+  }
+}
+
 function appendChatMessage(role, content) {
   const box = document.getElementById('chatMessages');
   const div = document.createElement('div');
@@ -1375,7 +1455,7 @@ function appendChatMessage(role, content) {
   if (role === 'user') {
     div.textContent = content;
   } else {
-    div.innerHTML = renderChatMarkdown(content);
+    setBotMessageContent(div, content);
   }
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
@@ -1616,7 +1696,7 @@ async function sendAiQuestion() {
       currentChatSessionId = data.session_id;
       localStorage.setItem(getChatStorageKey(), currentChatSessionId);
     }
-    bDiv.innerHTML = renderChatMarkdown(data.answer || 'לא התקבלה תשובה.');
+    setBotMessageContent(bDiv, data.answer || 'לא התקבלה תשובה.');
     if (data.message_count) {
       document.getElementById('chatMemoryInfo').textContent =
         `זיכרון שיחה פעיל (180 ימים · ${data.message_count} הודעות בשיחה זו)`;
