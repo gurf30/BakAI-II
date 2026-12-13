@@ -1447,19 +1447,49 @@ const CATEGORY_LABELS = {
   NOA_EVENT: 'אירוע נעה',
 };
 
-let currentCowMilkState = { farmTag: '', rows: [], lacSummary: [], events: [], mode: 'chart', selectedLac: 'ALL', rangeDays: 'ALL' };
+let currentCowMilkState = {
+  farmTag: '',
+  rows: [],
+  lacSummary: [],
+  events: [],
+  mode: 'chart',
+  selectedLac: 'ALL',
+  rangeDays: 'LAC',
+  zoomStart: null,
+  zoomEnd: null,
+};
+
+function getCowMilkBaseRows() {
+  const { rows, rangeDays, selectedLac } = currentCowMilkState;
+  const chrono = [...rows].reverse().filter(r =>
+    (r.milk_kg !== null && r.milk_kg !== undefined) || (r.ecm_kg !== null && r.ecm_kg !== undefined)
+  );
+  if (rangeDays === 'LAC') {
+    if (selectedLac === 'ALL') return chrono;
+    return chrono.filter(r => String(r.lactation ?? '') === String(selectedLac));
+  }
+  const n = Number(rangeDays);
+  if (n > 0 && chrono.length > n) return chrono.slice(chrono.length - n);
+  return chrono;
+}
 
 function renderCowMilkSection() {
   const host = document.getElementById('cowMilkChartBox');
   if (!host) return;
-  const { rows, lacSummary, events, mode, selectedLac, rangeDays } = currentCowMilkState;
-  const lacFiltered = selectedLac === 'ALL'
-    ? rows
-    : rows.filter(r => String(r.lactation ?? '') === String(selectedLac));
+  const { lacSummary, events, mode, rangeDays, zoomStart, zoomEnd } = currentCowMilkState;
 
+  const lacSelect = document.getElementById('cowMilkLacSelect');
+  if (lacSelect) {
+    lacSelect.style.display = (rangeDays === 'LAC' || mode === 'table') ? 'inline-block' : 'none';
+  }
+  ['10', '30', '90', 'LAC'].forEach(k => {
+    document.getElementById(`cowRangeBtn_${k}`)?.classList.toggle('active', rangeDays === k);
+  });
+
+  const basePts = getCowMilkBaseRows();
   const chartArea = document.getElementById('cowMilkVisualArea');
-  if (!lacFiltered.length) {
-    chartArea.innerHTML = '<div class="empty-state" style="padding:12px;">אין נתוני חליבה מתועדים לתחלובה זו.</div>';
+  if (!basePts.length) {
+    chartArea.innerHTML = '<div class="empty-state" style="padding:12px;">אין נתוני חליבה מתועדים לתקופה זו.</div>';
     return;
   }
 
@@ -1469,6 +1499,7 @@ function renderCowMilkSection() {
   });
 
   if (mode === 'table') {
+    const tblRows = [...basePts].reverse();
     const sumHtml = lacSummary.length ? `
       <div style="overflow-x:auto; margin-bottom:10px;">
         <table style="font-size:12px;">
@@ -1496,7 +1527,7 @@ function renderCowMilkSection() {
         <table style="font-size:12px;">
           <thead><tr><th>תאריך</th><th>תח׳</th><th>ימי חל׳</th><th style="color:#1d4ed8">חלב (ק"ג)</th><th style="color:#8b4513">חמ"מ (ק"ג)</th><th style="color:#d97706">שומן%</th><th style="color:#0b7a63">חלבון%</th><th>אירועים</th></tr></thead>
           <tbody>
-            ${lacFiltered.slice(0, 150).map(r => {
+            ${tblRows.slice(0, 150).map(r => {
               const ev = eventMap[r.milk_date];
               return `<tr>
               <td>${esc(r.milk_date)}</td>
@@ -1515,17 +1546,11 @@ function renderCowMilkSection() {
     return;
   }
 
-  // Chronological order for chart (oldest -> newest)
-  let pts = [...lacFiltered].reverse().filter(r =>
-    (r.milk_kg !== null && r.milk_kg !== undefined) || (r.ecm_kg !== null && r.ecm_kg !== undefined)
-  );
-  if (rangeDays && rangeDays !== 'ALL') {
-    const n = Number(rangeDays);
-    if (n > 0 && pts.length > n) pts = pts.slice(pts.length - n);
-  }
-  if (!pts.length) {
-    chartArea.innerHTML = '<div class="empty-state" style="padding:12px;">אין מדידות חלב או חמ"מ להצגה בגרף.</div>';
-    return;
+  let pts = basePts;
+  const isZoomed = Boolean(zoomStart && zoomEnd);
+  if (isZoomed) {
+    const zPts = basePts.filter(r => r.milk_date >= zoomStart && r.milk_date <= zoomEnd);
+    if (zPts.length >= 2) pts = zPts;
   }
 
   const milkVals = pts.map(p => p.milk_kg !== null && p.milk_kg !== undefined ? Number(p.milk_kg) : null).filter(v => v !== null);
@@ -1548,7 +1573,7 @@ function renderCowMilkSection() {
     pctMax = Math.max(pctMin + 1.5, Math.ceil((rawMax + 0.5) * 2) / 2);
   }
 
-  const W = 590, H = 228, padL = 40, padR = 42, padT = 30, padB = 26;
+  const W = 590, H = 232, padL = 40, padR = 42, padT = 30, padB = 26;
   const plotW = W - padL - padR, plotH = H - padT - padB;
   const xAt = (i) => pts.length === 1 ? padL + plotW / 2 : padL + (i / (pts.length - 1)) * plotW;
   const yKg = (v) => padT + plotH - (Math.max(0, v) / maxKg) * plotH;
@@ -1578,7 +1603,6 @@ function renderCowMilkSection() {
   const fatSer = buildSeriesPath(p => p.fat_pct, yPct);
   const protSer = buildSeriesPath(p => p.protein_pct, yPct);
 
-  // Events on chart timeline
   const minDate = pts[0].milk_date;
   const maxDate = pts[pts.length - 1].milk_date;
   const visEvents = (events || []).filter(ev => ev.date >= minDate && ev.date <= maxDate);
@@ -1589,19 +1613,11 @@ function renderCowMilkSection() {
     const col = ev.color || '#7c3aed';
     return `
       <g style="cursor:pointer" onmouseover="showCowMilkEvent(${ei})" onclick="showCowMilkEvent(${ei})">
-        <line x1="${ex}" y1="${padT - 3}" x2="${ex}" y2="${padT + plotH}" stroke="${col}" stroke-width="1" stroke-dasharray="3 2" opacity="0.55"/>
+        <line x1="${ex}" y1="${padT - 3}" x2="${ex}" y2="${padT + plotH}" stroke="${col}" stroke-width="1" stroke-dasharray="3 2" opacity="0.55" style="pointer-events:none"/>
         <rect x="${Number(ex) - 8}" y="${padT - 24}" width="16" height="16" rx="8" fill="${col}" stroke="#ffffff" stroke-width="1.2"/>
-        <text x="${ex}" y="${padT - 13}" text-anchor="middle" font-size="8.5" font-weight="800" fill="#ffffff">${esc(ev.code || 'א')}</text>
+        <text x="${ex}" y="${padT - 13}" text-anchor="middle" font-size="8.5" font-weight="800" fill="#ffffff" style="pointer-events:none">${esc(ev.code || 'א')}</text>
       </g>
     `;
-  }).join('');
-
-  const sliceW = pts.length > 1 ? Math.max(4, plotW / (pts.length - 1)) : plotW;
-  const hoverBands = pts.map((p, i) => {
-    const cx = xAt(i);
-    const hx = Math.max(padL, cx - sliceW / 2).toFixed(1);
-    return `<rect x="${hx}" y="${padT}" width="${sliceW.toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:crosshair"
-      onmouseover="showCowMilkPoint(${i})" onclick="showCowMilkPoint(${i})"/>`;
   }).join('');
 
   const dotStep = pts.length > 75 ? 4 : (pts.length > 40 ? 2 : 1);
@@ -1613,29 +1629,36 @@ function renderCowMilkSection() {
   window.__cowMilkChartPts = pts.map(p => ({ ...p, ev: eventMap[p.milk_date] || null }));
   window.__cowMilkChartEvents = visEvents;
   window.__cowMilkChartGeom = pts.map((_, i) => xAt(i));
+  window.__cowMilkSvgMeta = { W, H, padL, padR, padT, plotW, plotH, count: pts.length };
+  window.__cowMilkDrag = { active: false, startX: 0, curX: 0 };
 
   const pctMid = ((pctMin + pctMax) / 2).toFixed(1);
   const kgMid = (maxKg / 2).toFixed(0);
 
   chartArea.innerHTML = `
-    <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; font-size:12px;">
+    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; font-size:12px;">
       <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
         <span style="display:inline-flex; align-items:center; gap:4px;"><span style="width:12px;height:3px;background:#1d4ed8;display:inline-block;"></span><strong style="color:#1d4ed8">חלב (כחול)</strong>${avgMilk !== null ? ` (${fmtNum(avgMilk, 1)})` : ''}</span>
         <span style="display:inline-flex; align-items:center; gap:4px;"><span style="width:12px;height:3px;background:#8b4513;display:inline-block;"></span><strong style="color:#8b4513">חמ"מ (חום)</strong>${avgEcm !== null ? ` (${fmtNum(avgEcm, 1)})` : ''}</span>
         <span style="display:inline-flex; align-items:center; gap:4px;"><span style="width:12px;height:0;border-top:2px dashed #d97706;display:inline-block;"></span><span style="color:#b45309;font-weight:700;">שומן% (משני)</span></span>
         <span style="display:inline-flex; align-items:center; gap:4px;"><span style="width:12px;height:0;border-top:2px dashed #0b7a63;display:inline-block;"></span><span style="color:#0b7a63;font-weight:700;">חלבון% (משני)</span></span>
-        <span style="color:var(--muted);">📍 אירועים בגרף: ${visEvents.length}</span>
+        <span style="color:var(--muted);">📍 אירועים: ${visEvents.length}</span>
       </div>
-      <div style="display:flex; gap:4px;">
-        <button class="milk-tab-btn ${rangeDays === 'ALL' ? 'active' : ''}" onclick="setCowMilkRange('ALL')">הכל</button>
-        <button class="milk-tab-btn ${rangeDays === '60' ? 'active' : ''}" onclick="setCowMilkRange('60')">60 יום</button>
-        <button class="milk-tab-btn ${rangeDays === '30' ? 'active' : ''}" onclick="setCowMilkRange('30')">30 יום</button>
+      <div style="display:flex; flex-wrap:wrap; gap:4px; align-items:center;">
+        <button class="milk-tab-btn" onclick="zoomCowMilkStep(0.5)" title="התקרב למרכז התקופה">🔍+ זום</button>
+        ${isZoomed ? `
+          <button class="milk-tab-btn" onclick="panCowMilk(-1)" title="הזז לתקופה מוקדמת יותר">◀</button>
+          <button class="milk-tab-btn" onclick="panCowMilk(1)" title="הזז לתקופה מאוחרת יותר">▶</button>
+          <button class="milk-tab-btn active" onclick="resetCowMilkZoom()">↺ איפוס זום</button>
+        ` : ''}
       </div>
     </div>
-    <div id="cowMilkPointInfo" style="font-size:12px; color:var(--muted); min-height:18px;">העבר עכבר על הגרף או על סמני האירועים למעלה לפירוט יומי</div>
+    <div id="cowMilkPointInfo" style="font-size:12px; color:var(--muted); min-height:18px;">
+      ${isZoomed ? `<strong style="color:#004d40">טווח בזום: ${esc(minDate)} עד ${esc(maxDate)} (${pts.length} ימים)</strong> · ` : ''}גרור על הגרף לבחירת זום, או העבר עכבר על יום / סמן אירוע
+    </div>
     <div id="cowMilkEventInfo" style="display:none; font-size:12px; padding:6px 10px; border-radius:8px; background:#fdf3e3; border:1px solid #e6c687; color:#0f1b18;"></div>
-    <svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block; background:#ffffff; border:1px solid var(--border); border-radius:10px;">
-      <!-- Primary Y axis (Left: kg) & gridlines -->
+    <svg id="cowMilkSvg" viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block; background:#ffffff; border:1px solid var(--border); border-radius:10px; user-select:none;"
+         ondblclick="resetCowMilkZoom()">
       <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#dfe6e3" stroke-width="1"/>
       <line x1="${padL}" y1="${padT + plotH / 2}" x2="${W - padR}" y2="${padT + plotH / 2}" stroke="#eef4f1" stroke-width="1"/>
       <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#dfe6e3" stroke-width="1"/>
@@ -1644,32 +1667,146 @@ function renderCowMilkSection() {
       <text x="${padL - 5}" y="${padT + plotH}" text-anchor="end" font-size="10" fill="#3c4f49">0</text>
       <text x="${padL - 4}" y="${padT - 8}" text-anchor="end" font-size="9.5" font-weight="700" fill="#3c4f49">ק"ג</text>
 
-      <!-- Secondary Y axis (Right: Fat% / Protein%) -->
       <line x1="${W - padR}" y1="${padT}" x2="${W - padR}" y2="${padT + plotH}" stroke="#dfe6e3" stroke-width="1"/>
       <text x="${W - padR + 5}" y="${padT + 5}" text-anchor="start" font-size="10" fill="#b45309">${pctMax.toFixed(1)}%</text>
       <text x="${W - padR + 5}" y="${(padT + plotH / 2 + 3).toFixed(1)}" text-anchor="start" font-size="10" fill="#0b7a63">${pctMid}%</text>
       <text x="${W - padR + 5}" y="${padT + plotH}" text-anchor="start" font-size="10" fill="#64748b">${pctMin.toFixed(1)}%</text>
       <text x="${W - padR + 5}" y="${padT - 8}" text-anchor="start" font-size="9.5" font-weight="700" fill="#b45309">%</text>
 
-      <!-- Data lines: Milk (blue), ECM (brown), Fat% (amber dashed), Protein% (emerald dashed) -->
-      ${milkSer.segs.map(s => `<polyline points="${s.join(' ')}" fill="none" stroke="#1d4ed8" stroke-width="2.1" stroke-linejoin="round"/>`).join('')}
-      ${ecmSer.segs.map(s => `<polyline points="${s.join(' ')}" fill="none" stroke="#8b4513" stroke-width="2.2" stroke-linejoin="round"/>`).join('')}
-      ${fatSer.segs.map(s => `<polyline points="${s.join(' ')}" fill="none" stroke="#d97706" stroke-width="1.6" stroke-dasharray="4 2" stroke-linejoin="round"/>`).join('')}
-      ${protSer.segs.map(s => `<polyline points="${s.join(' ')}" fill="none" stroke="#0b7a63" stroke-width="1.6" stroke-dasharray="3 2" stroke-linejoin="round"/>`).join('')}
+      ${milkSer.segs.map(s => `<polyline points="${s.join(' ')}" fill="none" stroke="#1d4ed8" stroke-width="2.1" stroke-linejoin="round" style="pointer-events:none"/>`).join('')}
+      ${ecmSer.segs.map(s => `<polyline points="${s.join(' ')}" fill="none" stroke="#8b4513" stroke-width="2.2" stroke-linejoin="round" style="pointer-events:none"/>`).join('')}
+      ${fatSer.segs.map(s => `<polyline points="${s.join(' ')}" fill="none" stroke="#d97706" stroke-width="1.6" stroke-dasharray="4 2" stroke-linejoin="round" style="pointer-events:none"/>`).join('')}
+      ${protSer.segs.map(s => `<polyline points="${s.join(' ')}" fill="none" stroke="#0b7a63" stroke-width="1.6" stroke-dasharray="3 2" stroke-linejoin="round" style="pointer-events:none"/>`).join('')}
 
       ${renderDots(milkSer.dots, '#1d4ed8', 2.1)}
       ${renderDots(ecmSer.dots, '#8b4513', 2.2)}
       ${renderDots(fatSer.dots, '#d97706', 1.9)}
       ${renderDots(protSer.dots, '#0b7a63', 1.9)}
 
+      <rect id="cowMilkZoomBand" x="${padL}" y="${padT}" width="0" height="${plotH}" fill="rgba(0, 77, 64, 0.14)" stroke="#004d40" stroke-width="1" stroke-dasharray="3 2" style="display:none; pointer-events:none;"/>
       <line id="cowMilkHoverLine" x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#004d40" stroke-width="1" stroke-dasharray="2 2" style="display:none; pointer-events:none;"/>
-      ${hoverBands}
+
+      <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair"
+            onmousedown="cowMilkDragStart(event)"
+            onmousemove="cowMilkPlotMove(event)"
+            onmouseup="cowMilkDragEnd(event)"
+            onmouseleave="cowMilkDragCancel()"/>
       ${evPins}
 
       <text x="${padL}" y="${H - 6}" text-anchor="start" font-size="10" fill="#64748b">${esc(minDate)}</text>
       <text x="${W - padR}" y="${H - 6}" text-anchor="end" font-size="10" fill="#64748b">${esc(maxDate)}</text>
     </svg>
   `;
+}
+
+function svgClientXToViewBox(evt) {
+  const svg = document.getElementById('cowMilkSvg');
+  const m = window.__cowMilkSvgMeta;
+  if (!svg || !m) return 0;
+  const r = svg.getBoundingClientRect();
+  if (!r.width) return m.padL;
+  const x = ((evt.clientX - r.left) / r.width) * m.W;
+  return Math.max(m.padL, Math.min(m.padL + m.plotW, x));
+}
+
+function svgXToIndex(svgX) {
+  const m = window.__cowMilkSvgMeta;
+  if (!m || m.count <= 1) return 0;
+  const ratio = (svgX - m.padL) / m.plotW;
+  return Math.max(0, Math.min(m.count - 1, Math.round(ratio * (m.count - 1))));
+}
+
+function cowMilkDragStart(evt) {
+  if (evt.button !== 0) return;
+  const sx = svgClientXToViewBox(evt);
+  window.__cowMilkDrag = { active: true, startX: sx, curX: sx };
+  const band = document.getElementById('cowMilkZoomBand');
+  if (band) {
+    band.setAttribute('x', sx.toFixed(1));
+    band.setAttribute('width', '0');
+    band.style.display = 'block';
+  }
+}
+
+function cowMilkPlotMove(evt) {
+  const sx = svgClientXToViewBox(evt);
+  const d = window.__cowMilkDrag;
+  if (d && d.active) {
+    d.curX = sx;
+    const x1 = Math.min(d.startX, d.curX);
+    const x2 = Math.max(d.startX, d.curX);
+    const band = document.getElementById('cowMilkZoomBand');
+    if (band) {
+      band.setAttribute('x', x1.toFixed(1));
+      band.setAttribute('width', (x2 - x1).toFixed(1));
+    }
+    const pts = window.__cowMilkChartPts || [];
+    const i1 = svgXToIndex(x1), i2 = svgXToIndex(x2);
+    const info = document.getElementById('cowMilkPointInfo');
+    if (info && pts[i1] && pts[i2]) {
+      info.innerHTML = `<strong style="color:#004d40">בחירת זום: ${esc(pts[i1].milk_date)} עד ${esc(pts[i2].milk_date)} (${i2 - i1 + 1} ימים)</strong> — שחרר להתקרבות`;
+    }
+    return;
+  }
+  showCowMilkPoint(svgXToIndex(sx));
+}
+
+function cowMilkDragEnd(evt) {
+  const d = window.__cowMilkDrag;
+  if (!d || !d.active) return;
+  d.active = false;
+  const band = document.getElementById('cowMilkZoomBand');
+  if (band) band.style.display = 'none';
+  const endX = svgClientXToViewBox(evt);
+  const span = Math.abs(endX - d.startX);
+  const i1 = svgXToIndex(Math.min(d.startX, endX));
+  const i2 = svgXToIndex(Math.max(d.startX, endX));
+  const pts = window.__cowMilkChartPts || [];
+  if (span >= 12 && (i2 - i1) >= 2 && pts[i1] && pts[i2]) {
+    currentCowMilkState.zoomStart = pts[i1].milk_date;
+    currentCowMilkState.zoomEnd = pts[i2].milk_date;
+    renderCowMilkSection();
+  }
+}
+
+function cowMilkDragCancel() {
+  if (window.__cowMilkDrag) window.__cowMilkDrag.active = false;
+  const band = document.getElementById('cowMilkZoomBand');
+  if (band) band.style.display = 'none';
+}
+
+function zoomCowMilkStep(fraction) {
+  const pts = window.__cowMilkChartPts || [];
+  if (pts.length < 6) return;
+  const keep = Math.max(5, Math.round(pts.length * fraction));
+  const startIdx = Math.floor((pts.length - keep) / 2);
+  const endIdx = Math.min(pts.length - 1, startIdx + keep - 1);
+  currentCowMilkState.zoomStart = pts[startIdx].milk_date;
+  currentCowMilkState.zoomEnd = pts[endIdx].milk_date;
+  renderCowMilkSection();
+}
+
+function panCowMilk(dir) {
+  const basePts = getCowMilkBaseRows();
+  const { zoomStart, zoomEnd } = currentCowMilkState;
+  if (!zoomStart || !zoomEnd || !basePts.length) return;
+  let i1 = basePts.findIndex(r => r.milk_date >= zoomStart);
+  let i2 = basePts.findIndex(r => r.milk_date >= zoomEnd);
+  if (i1 < 0) i1 = 0;
+  if (i2 < 0) i2 = basePts.length - 1;
+  const win = Math.max(2, i2 - i1 + 1);
+  const shift = Math.max(1, Math.round(win * 0.4)) * dir;
+  let n1 = Math.max(0, Math.min(basePts.length - win, i1 + shift));
+  let n2 = Math.min(basePts.length - 1, n1 + win - 1);
+  currentCowMilkState.zoomStart = basePts[n1].milk_date;
+  currentCowMilkState.zoomEnd = basePts[n2].milk_date;
+  renderCowMilkSection();
+}
+
+function resetCowMilkZoom() {
+  currentCowMilkState.zoomStart = null;
+  currentCowMilkState.zoomEnd = null;
+  renderCowMilkSection();
 }
 
 function showCowMilkPoint(idx) {
@@ -1714,6 +1851,8 @@ function showCowMilkEvent(evIdx) {
 
 function setCowMilkRange(days) {
   currentCowMilkState.rangeDays = days;
+  currentCowMilkState.zoomStart = null;
+  currentCowMilkState.zoomEnd = null;
   renderCowMilkSection();
 }
 
@@ -1726,6 +1865,8 @@ function switchCowMilkMode(mode) {
 
 function filterCowMilkLac(lacVal) {
   currentCowMilkState.selectedLac = lacVal;
+  currentCowMilkState.zoomStart = null;
+  currentCowMilkState.zoomEnd = null;
   renderCowMilkSection();
 }
 
@@ -1761,7 +1902,9 @@ async function openCowCard(farmTag) {
       events: chartEvents,
       mode: 'chart',
       selectedLac: lacSummary.length ? String(lacSummary[0].lactation) : 'ALL',
-      rangeDays: 'ALL',
+      rangeDays: 'LAC',
+      zoomStart: null,
+      zoomEnd: null,
     };
 
     const badges = [
@@ -1799,7 +1942,11 @@ async function openCowCard(farmTag) {
         <div class="milk-chart-toolbar">
           <div style="font-weight:700; font-size:14px;">📈 תנובת חלב, חמ"מ, רכיבים ואירועים</div>
           <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
-            <select class="admin-select" style="width:auto; padding:4px 8px; font-size:12px;" onchange="filterCowMilkLac(this.value)">${lacOptions}</select>
+            <button class="milk-tab-btn" id="cowRangeBtn_10" onclick="setCowMilkRange('10')">10 ימים</button>
+            <button class="milk-tab-btn" id="cowRangeBtn_30" onclick="setCowMilkRange('30')">30 ימים</button>
+            <button class="milk-tab-btn" id="cowRangeBtn_90" onclick="setCowMilkRange('90')">90 ימים</button>
+            <button class="milk-tab-btn active" id="cowRangeBtn_LAC" onclick="setCowMilkRange('LAC')">תחלובה שלמה</button>
+            <select class="admin-select" id="cowMilkLacSelect" style="width:auto; padding:4px 8px; font-size:12px;" onchange="filterCowMilkLac(this.value)">${lacOptions}</select>
             <button class="milk-tab-btn active" id="cowMilkTabChart" onclick="switchCowMilkMode('chart')">גרף</button>
             <button class="milk-tab-btn" id="cowMilkTabTable" onclick="switchCowMilkMode('table')">טבלה</button>
             <a class="panel-detail-link" href="${milkDrill}" target="_blank" rel="noopener">🔗 דף מלא</a>
