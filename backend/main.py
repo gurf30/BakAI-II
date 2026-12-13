@@ -1489,6 +1489,11 @@ def serve_chat_ui():
     return FileResponse("frontend/index.html")
 
 
+@app.get("/logo.png")
+def serve_logo():
+    return FileResponse("frontend/bakai_logo.png", media_type="image/png")
+
+
 INBOX_DIR = Path("backend/received_files")
 INBOX_DIR.mkdir(parents=True, exist_ok=True)
 NOA_EVENT_REPORT_TYPES = {layout.prefix.rstrip("_").lower() for layout in NOA_EVENT_LAYOUTS}

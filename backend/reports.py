@@ -436,18 +436,21 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
     gap: 12px;
   }}
   .bakai-logo {{
-    width: 44px;
-    height: 44px;
+    width: 48px;
+    height: 48px;
     border-radius: 13px;
-    background: #004d40;
-    color: #ffffff;
+    background: #ffffff;
+    border: 1.5px solid #004d40;
+    padding: 3px;
+    overflow: hidden;
+    color: #004d40;
     display: grid;
     place-items: center;
     font-weight: 800;
     font-size: 18px;
-    letter-spacing: -0.5px;
     flex: 0 0 auto;
   }}
+  .bakai-logo img {{ width: 100%; height: 100%; object-fit: contain; display: block; }}
   .hdr h1 {{ margin: 0; font-size: 22px; font-weight: 800; color: #0f1b18; }}
   .hdr .sub {{ color: #3c4f49; font-size: 14px; margin-top: 4px; }}
   .hdr .meta {{ color: #3c4f49; font-size: 12px; text-align: left; font-variant-numeric: tabular-nums; }}
@@ -497,7 +500,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
   <article class="page">
     <header class="hdr">
       <div class="hdr-brand">
-        <div class="bakai-logo">בק</div>
+        <div class="bakai-logo">{'<img src="/logo.png" alt="בקאי">' if not standalone_download else 'בק'}</div>
         <div>
           <h1>{html.escape(title)}</h1>
           {f'<div class="sub">{html.escape(subtitle)}</div>' if subtitle else ''}
