@@ -262,16 +262,23 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
         sec_html.append("".join(parts))
 
     toolbar = ""
+    footer_nav = ""
     cow_drawer_html = ""
+    home_href = f"/?farm={html.escape(farm_id)}"
     if not standalone_download:
         base_dl = f"/api/farms/{html.escape(farm_id)}/reports/{html.escape(report_id)}/download"
         toolbar = f"""
         <div class="toolbar no-print">
-          <a class="btn" href="/?farm={html.escape(farm_id)}">🏠 חזרה למסך הראשי</a>
+          <a class="btn home-btn" href="{home_href}">🏠 דף הבית (חזרה לדף הפתיחה)</a>
           <button class="btn primary" onclick="window.print()">🖨️ הדפס / שמור כ-PDF</button>
           <a class="btn" href="{base_dl}?format=docx">📄 הורד Word (.docx)</a>
           <a class="btn" href="{base_dl}?format=html">🌐 הורד HTML</a>
           <a class="btn" href="{base_dl}?format=csv">📊 הורד Excel (CSV)</a>
+        </div>
+        """
+        footer_nav = f"""
+        <div class="footer-nav no-print">
+          <a class="btn home-btn" href="{home_href}">🏠 דף הבית — חזרה לדף הפתיחה</a>
         </div>
         """
         cow_drawer_html = f"""
@@ -279,7 +286,10 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
         <aside class="rep-drawer no-print" id="repCowDrawer" aria-hidden="true">
           <div class="rep-drawer-hdr">
             <h2 id="repCowTitle" style="margin:0; font-size:18px; color:#004d40;">כרטיס פרה</h2>
-            <button class="btn" style="padding:5px 10px;" onclick="closeReportCowCard()">סגור ✕</button>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <a class="btn home-btn" style="padding:5px 10px; font-size:13px;" href="{home_href}">🏠 דף הבית</a>
+              <button class="btn" style="padding:5px 10px;" onclick="closeReportCowCard()">סגור ✕</button>
+            </div>
           </div>
           <div class="rep-drawer-body" id="repCowBody">
             <div style="color:#3c4f49;">בחר מספר פרה מהדוח.</div>
@@ -323,6 +333,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
               <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
                 <a class="btn primary" href="${{dashUrl}}">📈 פתח כרטיס מלא (גרף + זום)</a>
                 <a class="btn" href="${{drillUrl}}" target="_blank" rel="noopener">📊 דוח תנובה מפורט</a>
+                <a class="btn home-btn" href="{home_href}">🏠 דף הבית</a>
               </div>
               <div style="display:flex; flex-wrap:wrap; gap:6px;">
                 <span class="tag-pill">${{escHtml(c.current_group || 'ללא קבוצה')}}</span>
@@ -422,6 +433,9 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
   .btn:hover {{ background: #E0F2F1; border-color: #80cbc4; }}
   .btn.primary {{ background: #004D40; color: #ffffff; border-color: #004D40; }}
   .btn.primary:hover {{ background: #00695c; border-color: #00695c; }}
+  .btn.home-btn {{ background: #e3efe9; color: #004D40; border-color: #80cbc4; font-weight: 700; }}
+  .btn.home-btn:hover {{ background: #cde4da; border-color: #004D40; }}
+  .footer-nav {{ max-width: 960px; margin: 14px auto 0 auto; display: flex; justify-content: flex-start; gap: 10px; }}
   .hdr {{
     border-bottom: 2px solid #004D40;
     padding-bottom: 14px;
@@ -501,7 +515,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
   <article class="page">
     <header class="hdr">
       <div class="hdr-brand">
-        <div class="bakai-logo">{'<img src="/logo.png" alt="בקאי">' if not standalone_download else 'בק'}</div>
+        {f'<a class="bakai-logo" href="{home_href}" title="דף הבית — חזרה לדף הפתיחה" style="text-decoration:none;"><img src="/logo.png" alt="בקאי"></a>' if not standalone_download else '<div class="bakai-logo">בק</div>'}
         <div>
           <h1>{html.escape(title)}</h1>
           {f'<div class="sub">{html.escape(subtitle)}</div>' if subtitle else ''}
@@ -515,6 +529,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
     {f'<div class="summary">{_inline_html(summary, farm_id=farm_id, interactive=(not standalone_download))}</div>' if summary else ''}
     {''.join(sec_html)}
   </article>
+  {footer_nav}
   {cow_drawer_html}
 </body>
 </html>"""
