@@ -37,11 +37,12 @@
 
 ## Live Verification Summary (Farm 0320013, 2026-12-13)
 - **Full Robot Suite Integrated & Owned under BakAI-II (`edge_agent/robot_runner/`):** All 9 production PowerShell robot/runner scripts (including `Bakai2_HerdDataAll.ps1`, `Bakai2_HerdData.ps1`, `Bakai2_MilkDaily.ps1`, `Bakai2_Export.ps1`, `Bakai2_GenericExport.ps1`, `NOA_RobotCore.ps1`, `Run-DailyExports.ps1`, `Run-HistoricalBackfill.ps1`, `Run-VetVisitSync.ps1`, `Run-FarmOnboarding.ps1`) verified with UTF-8 BOM, 5-second banner lead-time, and 0 parse errors.
-- **Overnight Backfill & Morning Automation (2026-12-13 01:05..08:23):**
+- **Overnight & Morning Completion (2026-12-13 01:05..09:46):**
   - `BakAI2-MilkDailyBackfill`: `exit 0` (`Failed chunks=0`) -> `noa_daily_milk` populated with **203,679** daily milk rows (`2021-09-30`..`2026-12-12`, 323 cows).
-  - `BakAI2-HistoricalBackfill`: `events_ledger` populated with **35,904** events (`2021-01-01`..`2026-12-17`, 909 distinct animals; only 1 chunk `Exits|010123|300623` pending retry).
-  - `BakAI2-HerdAllWeekly` (`05:30`), `BakAI2-DailyExports` (`06:00`), `BakAI2-EdgeAgent`: all `exit 0`. Auto-backup prompt `00:01` dismissed automatically via `id=1002`.
+  - `BakAI2-HistoricalBackfill`: `exit 0` (`Failed chunks=0`, after fixing NOA cold-start password Enter via `Phys-Key 0x0D` in `NOA_RobotCore.ps1`) -> `events_ledger` populated with **38,110** total events (`2021-01-01`..`2026-12-17`, 909 distinct animals, including `1,153` `EXIT` events).
+  - `BakAI2-VetVisitBackfill1Y`: `exit 0` (`Exported=59 Failed=0 TotalDone=67`) -> `VET_VISIT_DETAIL` populated with **1,998** rows across all **67** distinct vet visit dates (`2025-12-18`..`2026-12-10`).
+  - `BakAI2-HerdAllWeekly` (`05:30`), `BakAI2-DailyExports` (`06:00`), `BakAI2-VetVisitWatch` (`08:30`, `exit 0`), `BakAI2-EdgeAgent`: all operational with 0 pending or failed queue files. Auto-backup prompt `00:01` dismissed automatically via `id=1002`.
   - Total Neon coverage: **913** animals (`228 ACTIVE`, `685 EXITED`), `5,653` AfiFarm rows (`2026-11-28`..`2026-12-13`), `116,927` rumination rows (`2025-04-23`..`2026-12-13`), `27` reference tables, and canonical view `v_canonical_events`.
 
 ## Next Steps
-- Fixed `Run-VetVisitSync.ps1` (ASCII JSON pipe + flat array unwrapping) and `setup_scheduled_tasks.ps1` (removed outer log redirection lock on `BakAI2-VetVisitWatch`). Rescheduled `BakAI2-VetVisitBackfill1Y` (`2026-12-14 01:05`) and `BakAI2-HistoricalBackfill` (`2026-12-14 01:30` for remaining `Exits|010123|300623` chunk).
+- All one-time historical & 1-year vet-visit backfills completed and verified; ongoing standing tasks (`BakAI2-DailyExports`, `BakAI2-HerdAllWeekly`, `BakAI2-VetVisitWatch`, `BakAI2-EdgeAgent`, `BakAI2-Backend`) remain active.

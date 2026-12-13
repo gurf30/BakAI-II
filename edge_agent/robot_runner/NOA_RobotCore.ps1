@@ -1394,7 +1394,8 @@ function Start-NoaFront {
     $i++
     Write-Host "step1: password dialog - pressing Enter ($i/$Tries)"
     Front-Win $p.MainWindowHandle
-    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    Start-Sleep -Milliseconds 300
+    Phys-Key 0x0D
     Wait-Pump ([int]($WaitEnter*1000))
     $p = Get-Process noa -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
     if(-not $p){ Write-Host 'step1: FAIL - NOA disappeared'; return $null }
