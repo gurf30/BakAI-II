@@ -63,6 +63,10 @@ if ([string]::IsNullOrWhiteSpace($PythonExe)) {
 if (-not (Test-Path -LiteralPath $PythonExe)) {
     throw "Python executable not found at: $PythonExe"
 }
+$PythonWExe = Join-Path (Split-Path -Parent $PythonExe) "pythonw.exe"
+if (-not (Test-Path -LiteralPath $PythonWExe)) {
+    $PythonWExe = $PythonExe
+}
 
 if ($EdgeIntervalMinutes -lt 1 -or $EdgeIntervalMinutes -gt 1440) {
     throw "EdgeIntervalMinutes must be between 1 and 1440 (got $EdgeIntervalMinutes)"
@@ -107,11 +111,10 @@ Register-ScheduledTask `
     -Description "BakAI-II automated daily NOA exports (Run-DailyExports.ps1)" `
     -Force | Out-Null
 
-# 2. Edge Uploader Agent (polls staging/export folders and uploads to BakAI-II backend)
-$EdgeCmd = "& { & '$PythonExe' '$EdgeScript' *>> '$EdgeLog'; exit `$LASTEXITCODE }"
+# 2. Edge Uploader Agent (polls staging/export folders and uploads to BakAI-II backend cleanly via pythonw.exe with zero console window)
 $EdgeAction = New-ScheduledTaskAction `
-    -Execute "powershell.exe" `
-    -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"$EdgeCmd`"" `
+    -Execute $PythonWExe `
+    -Argument "`"$EdgeScript`" --log-file `"$EdgeLog`"" `
     -WorkingDirectory $RepoRoot
 
 $EdgeTrigger = New-ScheduledTaskTrigger `

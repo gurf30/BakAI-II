@@ -1,8 +1,10 @@
 ﻿import os
+import sys
 import json
 import time
 import shutil
 import hashlib
+import argparse
 from datetime import datetime, timezone
 from pathlib import Path
 import httpx
@@ -218,4 +220,15 @@ def run_cycle():
     flush_pending_queue(cfg, state)
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--log-file", default="")
+    args, _ = parser.parse_known_args()
+    log_target = args.log_file
+    if not log_target and os.path.basename(sys.executable).lower() == "pythonw.exe":
+        log_target = str(ROOT_DIR / "logs" / "edge_agent.log")
+    if log_target:
+        Path(log_target).parent.mkdir(parents=True, exist_ok=True)
+        log_fh = open(log_target, "a", encoding="utf-8", buffering=1)
+        sys.stdout = log_fh
+        sys.stderr = log_fh
     run_cycle()
