@@ -39,6 +39,7 @@ $DailyScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-DailyExports.ps1
 $HerdAllScript = Join-Path $RepoRoot "edge_agent\robot_runner\Bakai2_HerdDataAll.ps1"
 $VetSyncScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-VetVisitSync.ps1"
 $EdgeScript = Join-Path $RepoRoot "edge_agent\bakai_edge_agent.py"
+$BackendScript = Join-Path $RepoRoot "backend\run_backend_silent.py"
 
 if (-not (Test-Path -LiteralPath $DailyScript)) {
     throw "Missing daily export script: $DailyScript"
@@ -51,6 +52,9 @@ if (-not (Test-Path -LiteralPath $VetSyncScript)) {
 }
 if (-not (Test-Path -LiteralPath $EdgeScript)) {
     throw "Missing edge agent script: $EdgeScript"
+}
+if (-not (Test-Path -LiteralPath $BackendScript)) {
+    throw "Missing silent backend launcher: $BackendScript"
 }
 
 if ([string]::IsNullOrWhiteSpace($PythonExe)) {
@@ -138,11 +142,10 @@ Register-ScheduledTask `
     -Description "BakAI-II edge agent uploader cycle (bakai_edge_agent.py)" `
     -Force | Out-Null
 
-# 3. Persistent Core Backend API (uvicorn on 127.0.0.1:8000, starts at logon)
-$BackendCmd = "& { & '$PythonExe' -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 *>> '$BackendLog'; exit `$LASTEXITCODE }"
+# 3. Persistent Core Backend API (uvicorn on 127.0.0.1:8000, starts at logon cleanly via pythonw.exe with zero console window)
 $BackendAction = New-ScheduledTaskAction `
-    -Execute "powershell.exe" `
-    -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"$BackendCmd`"" `
+    -Execute $PythonWExe `
+    -Argument "`"$BackendScript`" --host 127.0.0.1 --port 8000 --log-file `"$BackendLog`"" `
     -WorkingDirectory $RepoRoot
 
 $BackendTrigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"

@@ -745,30 +745,161 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
         rumination_history = [dict(r) for r in cur.fetchall()]
 
         cur.execute("""
-            SELECT milk_date, lactation, days_in_milk, group_name, milk_kg, milkings_count
-            FROM noa_daily_milk
-            WHERE animal_uuid = %s::uuid
-            ORDER BY milk_date DESC
-            LIMIT 365
-        """, (cow_dict["animal_uuid"],))
+            WITH icba_daily AS (
+                SELECT
+                    event_day,
+                    MAX(NULLIF(payload->>'milk_kg', '')::numeric) AS icba_milk,
+                    MAX(NULLIF(payload->>'daily_ecm', '')::numeric) AS icba_ecm,
+                    MAX(NULLIF(payload->>'fat_pct', '')::numeric) AS fat_pct,
+                    MAX(NULLIF(payload->>'protein_pct', '')::numeric) AS protein_pct
+                FROM v_canonical_events
+                WHERE animal_uuid = %s::uuid AND event_category = 'MILKING'
+                GROUP BY event_day
+            ),
+            afi_daily AS (
+                SELECT
+                    report_date,
+                    MAX(ecm_today) FILTER (WHERE ecm_today IS NOT NULL AND ecm_today > 0) AS afi_ecm
+                FROM afimilk_daily_metrics
+                WHERE animal_uuid = %s::uuid
+                GROUP BY report_date
+            ),
+            ndm_recent AS (
+                SELECT milk_date, lactation, days_in_milk, group_name, milk_kg, milkings_count
+                FROM noa_daily_milk
+                WHERE animal_uuid = %s::uuid
+                ORDER BY milk_date DESC
+                LIMIT 730
+            ),
+            latest_lac AS (
+                SELECT lactation, group_name
+                FROM noa_daily_milk
+                WHERE animal_uuid = %s::uuid
+                ORDER BY milk_date DESC
+                LIMIT 1
+            )
+            SELECT
+                COALESCE(ndm.milk_date, ic.event_day) AS milk_date,
+                COALESCE(ndm.lactation, ll.lactation) AS lactation,
+                ndm.days_in_milk,
+                COALESCE(ndm.group_name, ll.group_name) AS group_name,
+                COALESCE(ndm.milk_kg, ic.icba_milk) AS milk_kg,
+                COALESCE(ic.icba_ecm, af.afi_ecm) AS ecm_kg,
+                ic.fat_pct,
+                ic.protein_pct,
+                ndm.milkings_count
+            FROM ndm_recent ndm
+            FULL OUTER JOIN icba_daily ic ON ic.event_day = ndm.milk_date
+            LEFT JOIN afi_daily af ON af.report_date = COALESCE(ndm.milk_date, ic.event_day)
+            LEFT JOIN latest_lac ll ON TRUE
+            ORDER BY 1 DESC
+            LIMIT 730
+        """, (cow_dict["animal_uuid"], cow_dict["animal_uuid"], cow_dict["animal_uuid"], cow_dict["animal_uuid"]))
         noa_milk_history = [dict(r) for r in cur.fetchall()]
 
         cur.execute("""
+            WITH icba_daily AS (
+                SELECT
+                    event_day,
+                    MAX(NULLIF(payload->>'daily_ecm', '')::numeric) AS icba_ecm,
+                    MAX(NULLIF(payload->>'fat_pct', '')::numeric) AS fat_pct,
+                    MAX(NULLIF(payload->>'protein_pct', '')::numeric) AS protein_pct
+                FROM v_canonical_events
+                WHERE animal_uuid = %s::uuid AND event_category = 'MILKING'
+                GROUP BY event_day
+            ),
+            afi_daily AS (
+                SELECT
+                    report_date,
+                    MAX(ecm_today) FILTER (WHERE ecm_today IS NOT NULL AND ecm_today > 0) AS afi_ecm
+                FROM afimilk_daily_metrics
+                WHERE animal_uuid = %s::uuid
+                GROUP BY report_date
+            )
             SELECT
-                lactation,
+                ndm.lactation,
                 COUNT(*) AS days_recorded,
-                MIN(milk_date) AS from_date,
-                MAX(milk_date) AS to_date,
-                MAX(days_in_milk) AS max_dim,
-                ROUND(AVG(milk_kg) FILTER (WHERE milk_kg > 0), 1) AS avg_milk,
-                ROUND(MAX(milk_kg), 1) AS peak_milk,
-                ROUND(SUM(milk_kg), 0) AS total_milk
-            FROM noa_daily_milk
-            WHERE animal_uuid = %s::uuid
-            GROUP BY lactation
-            ORDER BY lactation DESC NULLS LAST
-        """, (cow_dict["animal_uuid"],))
+                MIN(ndm.milk_date) AS from_date,
+                MAX(ndm.milk_date) AS to_date,
+                MAX(ndm.days_in_milk) AS max_dim,
+                ROUND(AVG(ndm.milk_kg) FILTER (WHERE ndm.milk_kg > 0), 1) AS avg_milk,
+                ROUND(MAX(ndm.milk_kg), 1) AS peak_milk,
+                ROUND(SUM(ndm.milk_kg), 0) AS total_milk,
+                COUNT(COALESCE(ic.icba_ecm, af.afi_ecm)) FILTER (WHERE COALESCE(ic.icba_ecm, af.afi_ecm) > 0) AS ecm_days_recorded,
+                ROUND(AVG(COALESCE(ic.icba_ecm, af.afi_ecm)) FILTER (WHERE COALESCE(ic.icba_ecm, af.afi_ecm) > 0), 1) AS avg_ecm,
+                ROUND(MAX(COALESCE(ic.icba_ecm, af.afi_ecm)), 1) AS peak_ecm,
+                ROUND(SUM(COALESCE(ic.icba_ecm, af.afi_ecm)), 0) AS total_ecm,
+                ROUND(AVG(ic.fat_pct) FILTER (WHERE ic.fat_pct > 0), 2) AS avg_fat_pct,
+                ROUND(AVG(ic.protein_pct) FILTER (WHERE ic.protein_pct > 0), 2) AS avg_protein_pct
+            FROM noa_daily_milk ndm
+            LEFT JOIN icba_daily ic ON ic.event_day = ndm.milk_date
+            LEFT JOIN afi_daily af ON af.report_date = ndm.milk_date
+            WHERE ndm.animal_uuid = %s::uuid
+            GROUP BY ndm.lactation
+            ORDER BY ndm.lactation DESC NULLS LAST
+        """, (cow_dict["animal_uuid"], cow_dict["animal_uuid"], cow_dict["animal_uuid"]))
         lactation_milk_summary = [dict(r) for r in cur.fetchall()]
+
+        cur.execute("""
+            SELECT
+                event_date::date AS date,
+                event_category,
+                payload
+            FROM v_canonical_events
+            WHERE animal_uuid = %s::uuid
+              AND event_category NOT IN ('MILKING', 'HERD_SNAPSHOT', 'HERD_ALL_SNAPSHOT', 'VET_VISIT_DETAIL')
+            ORDER BY event_date DESC
+            LIMIT 300
+        """, (cow_dict["animal_uuid"],))
+        ev_by_date: dict[str, dict] = {}
+        ev_meta = {
+            "CALVING": ("המ", "#b3261e", "המלטה"),
+            "INSEM": ("הז", "#1d4ed8", "הזרעה"),
+            "PREG_CHECK": ("הר", "#0b7a63", "בדיקת הריון"),
+            "DIAG_TREAT": ("ט", "#d97706", "אבחנה וטיפול"),
+            "DRY_OFF": ("יב", "#64748b", "ייבוש"),
+            "ABORTION": ("הפ", "#991b1b", "הפלה"),
+            "EXIT": ("יצ", "#475569", "יציאה"),
+            "AFIMILK_DISTRESS": ("מצ", "#dc2626", "מצוקה"),
+            "VET_VISIT": ("רו", "#004d40", "זימון רופא"),
+            "NOA_EVENT": ("א", "#7c3aed", "אירוע נעה"),
+        }
+        for row in cur.fetchall():
+            dt_str = str(row["date"])
+            cat = row["event_category"] or "NOA_EVENT"
+            p = row["payload"] or {}
+            f = p.get("fields") or p
+            subtype = p.get("event_type") or cat
+            code, color, default_lbl = ev_meta.get(cat, ("א", "#475569", cat))
+            parts = []
+            for k in ("אבחנה", "טיפול", "תרופה", "תאור הארוע", "סיבת זימון", "שם קבוצה", "מספר עגל"):
+                val = f.get(k)
+                if val and str(val).strip():
+                    parts.append(f"{k}: {str(val).strip()}")
+            label = subtype if cat == "NOA_EVENT" and subtype else default_lbl
+            detail = f"{label}" + (f" ({', '.join(parts[:3])})" if parts else "")
+            bucket = ev_by_date.setdefault(dt_str, {
+                "date": dt_str,
+                "category": cat,
+                "code": code,
+                "color": color,
+                "label": label,
+                "details": [],
+            })
+            if detail not in bucket["details"]:
+                bucket["details"].append(detail)
+        chart_events = [
+            {
+                "date": v["date"],
+                "category": v["category"],
+                "code": v["code"],
+                "color": v["color"],
+                "label": v["label"],
+                "summary": " | ".join(v["details"][:5]),
+                "count": len(v["details"]),
+            }
+            for v in sorted(ev_by_date.values(), key=lambda x: x["date"])
+        ]
 
         return {
             "farm_id": farm_id,
@@ -778,6 +909,7 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
             "rumination_history": rumination_history,
             "noa_milk_history": noa_milk_history,
             "lactation_milk_summary": lactation_milk_summary,
+            "chart_events": chart_events,
         }
     finally:
         conn.close()
@@ -1251,31 +1383,48 @@ def drilldown_report_view(
             card = get_animal_card(farm_id, farm_tag, request)
             cow = card["cow"]
             lac_sum = card.get("lactation_milk_summary") or []
-            cur.execute("""
-                SELECT milk_date, lactation, days_in_milk, group_name, milk_kg, milkings_count
-                FROM noa_daily_milk
-                WHERE animal_uuid = %s::uuid
-                ORDER BY milk_date DESC
-                LIMIT 1000
-            """, (cow["animal_uuid"],))
-            milk_rows = cur.fetchall()
-            title = f"פירוט תנובת חלב — פרה #{cow['farm_tag']}"
-            subtitle = f"קבוצה: {cow.get('current_group') or '—'} | חמ\"מ שבועי: {cow.get('weekly_ecm') or '—'} ק\"ג"
-            summary = f"היסטוריית חלב מלאה מנעה ({len(milk_rows)} ימי חליבה מתועדים על פני {len(lac_sum)} תחלובות)."
+            milk_rows = card.get("noa_milk_history") or []
+            title = f"פירוט תנובת חלב וחמ\"מ — פרה #{cow['farm_tag']}"
+            subtitle = f"קבוצה: {cow.get('current_group') or '—'} | חמ\"מ שבועי: {cow.get('weekly_ecm') or '—'} ק\"ג | חלב אחרון: {cow.get('last_daily_yield') or '—'} ק\"ג"
+            summary = f"היסטוריית חלב וחמ\"מ מאוחדת ({len(milk_rows)} ימי חליבה על פני {len(lac_sum)} תחלובות)."
             if lac_sum:
                 sections.append({
-                    "heading": "סיכום לפי תחלובה",
-                    "headers": ["תחלובה", "ימים מתועדים", "מתאריך", "עד תאריך", "ימי חליבה מקס׳", "ממוצע יומי (ק\"ג)", "שיא (ק\"ג)", "סה\"כ מתועד (ק\"ג)"],
+                    "heading": "סיכום תחלובות (חלב + חמ\"מ + רכיבים)",
+                    "headers": ["תחלובה", "ימים", "מתאריך", "עד תאריך", "ימי חל׳", "ממוצע חלב", "ממוצע חמ\"מ", "שיא חלב", "שיא חמ\"מ", "סה\"כ חלב", "סה\"כ חמ\"מ", "שומן%", "חלבון%"],
                     "rows": [
-                        [str(l["lactation"]), str(l["days_recorded"]), str(l["from_date"]), str(l["to_date"]), str(l["max_dim"] or "—"), str(l["avg_milk"] or "—"), str(l["peak_milk"] or "—"), str(l["total_milk"] or "—")]
+                        [
+                            str(l["lactation"]),
+                            str(l["days_recorded"]),
+                            str(l["from_date"]),
+                            str(l["to_date"]),
+                            str(l["max_dim"] or "—"),
+                            str(l["avg_milk"] or "—"),
+                            str(l["avg_ecm"] or "—"),
+                            str(l["peak_milk"] or "—"),
+                            str(l["peak_ecm"] or "—"),
+                            str(l["total_milk"] or "—"),
+                            str(l["total_ecm"] or "—"),
+                            str(l["avg_fat_pct"] or "—"),
+                            str(l["avg_protein_pct"] or "—"),
+                        ]
                         for l in lac_sum
                     ],
                 })
             sections.append({
-                "heading": "טבלת חליבות יומיות (נעה W257)",
-                "headers": ["תאריך", "תחלובה", "ימים מהמלטה", "קבוצה", "חלב (ק\"ג)", "מס׳ חליבות"],
+                "heading": "טבלת חליבות ורכיבים יומיות (נעה + ICBA + אפימילק)",
+                "headers": ["תאריך", "תחלובה", "ימי חל׳", "קבוצה", "חלב (ק\"ג)", "חמ\"מ (ק\"ג)", "שומן %", "חלבון %", "חליבות"],
                 "rows": [
-                    [str(r["milk_date"]), str(r["lactation"] or "—"), str(r["days_in_milk"] or "—"), r["group_name"] or "—", str(r["milk_kg"] or "—"), str(r["milkings_count"] or "—")]
+                    [
+                        str(r["milk_date"]),
+                        str(r["lactation"] if r["lactation"] is not None else "—"),
+                        str(r["days_in_milk"] if r["days_in_milk"] is not None else "—"),
+                        r["group_name"] or "—",
+                        str(r["milk_kg"] if r["milk_kg"] is not None else "—"),
+                        str(r["ecm_kg"] if r["ecm_kg"] is not None else "—"),
+                        str(r["fat_pct"] if r["fat_pct"] is not None else "—"),
+                        str(r["protein_pct"] if r["protein_pct"] is not None else "—"),
+                        str(r["milkings_count"] if r["milkings_count"] is not None else "—"),
+                    ]
                     for r in milk_rows
                 ],
             })
