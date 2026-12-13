@@ -238,7 +238,14 @@ def extract_token_from_request(request: Request) -> str | None:
 
 
 def get_current_user(request: Request) -> dict[str, Any]:
-    """Authenticate cookie/Bearer session and verify code is still active in Neon."""
+    """Authenticate cookie/Bearer session or X-Access-Code header and verify code is active in Neon."""
+    access_hdr = (request.headers.get("x-access-code") or "").strip()
+    if access_hdr:
+        info = verify_plain_code(access_hdr)
+        if not info:
+            raise HTTPException(status_code=401, detail="Invalid or inactive X-Access-Code")
+        return info
+
     tok = extract_token_from_request(request)
     payload = decode_session_token(tok or "")
     if not payload:

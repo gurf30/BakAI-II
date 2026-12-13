@@ -934,6 +934,7 @@ def get_onboarding_status(farm_id: str, request: Request, x_api_key: str | None 
 class AskRequest(BaseModel):
     question: str
     session_id: str | None = None
+    channel: str = "web"
 
 
 class CreateSessionRequest(BaseModel):
@@ -966,7 +967,12 @@ def get_farm_chat_session_detail(farm_id: str, session_id: str, request: Request
 @app.post("/api/farms/{farm_id}/ask")
 def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
     require_farm_access(request, farm_id, allow_viewer=True)
-    result = ask_bakai_chat(question=req.question, farm_id=farm_id, session_id=req.session_id)
+    result = ask_bakai_chat(
+        question=req.question,
+        farm_id=farm_id,
+        session_id=req.session_id,
+        channel=req.channel,
+    )
     return {"farm_id": farm_id, "question": req.question, **result}
 
 

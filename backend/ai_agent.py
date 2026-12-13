@@ -1126,7 +1126,12 @@ def _build_gemini_history(rows: list[dict]) -> list[dict]:
     return contents
 
 
-def ask_bakai_chat(question: str, farm_id: str = "0320013", session_id: str | None = None) -> dict:
+def ask_bakai_chat(
+    question: str,
+    farm_id: str = "0320013",
+    session_id: str | None = None,
+    channel: str = "web",
+) -> dict:
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is missing in .env.local")
@@ -1196,6 +1201,10 @@ def ask_bakai_chat(question: str, farm_id: str = "0320013", session_id: str | No
         BASE_SYSTEM_INSTRUCTION.format(farm_label=farm_label),
         f"\nהזמן הנוכחי: {datetime.now().strftime('%Y-%m-%d %H:%M')}.",
     ]
+    if (channel or "").strip().lower() == "whatsapp":
+        system_parts.append(
+            "\nערוץ תגובה: WhatsApp (טלפון נייד). כתוב תשובה תמציתית וקריאה לנייד בבולטים קצרים (*כותרת:* ערך) בלי טבלאות Markdown רחבות."
+        )
     if summary:
         system_parts.append(f"\nסיכום שיחה מוקדמת יותר באותו סשן:\n{summary}")
     full_system = "\n".join(system_parts)
