@@ -151,11 +151,37 @@ def _clean_md_text(text: str) -> str:
     return s.strip()
 
 
-def _inline_html(text: str) -> str:
+def _cow_tag_link(tag: str, farm_id: str | None = None, interactive: bool = True) -> str:
+    clean = str(tag or "").strip().lstrip("#")
+    if not clean:
+        return ""
+    if farm_id and interactive:
+        href = f"/?farm={html.escape(farm_id)}&amp;cow={html.escape(clean)}"
+        js_tag = clean.replace("'", "")
+        return (
+            f'<a class="tag-pill" href="{href}" target="_blank" rel="noopener" '
+            f'onclick="return openReportCowCard(event, \'{js_tag}\')">#{html.escape(clean)}</a>'
+        )
+    return f'<span class="tag-pill">#{html.escape(clean)}</span>'
+
+
+def _inline_html(
+    text: str,
+    farm_id: str | None = None,
+    interactive: bool = True,
+    is_cow_col: bool = False,
+) -> str:
+    raw = str(text or "").strip()
+    if is_cow_col and re.fullmatch(r"#?\d{1,6}", raw):
+        return _cow_tag_link(raw, farm_id=farm_id, interactive=interactive)
     s = html.escape(str(text or ""))
     s = re.sub(r"\*\*(.*?)\*\*", r"<strong>\1</strong>", s)
     s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
-    s = re.sub(r"#(\d{2,6})\b", r'<span class="tag-pill">#\1</span>', s)
+    s = re.sub(
+        r"#(\d{1,6})\b",
+        lambda m: _cow_tag_link(m.group(1), farm_id=farm_id, interactive=interactive),
+        s,
+    )
     return s
 
 
@@ -178,6 +204,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
         rows = sec.get("rows") or []
 
         parts: list[str] = ['<section class="sec">']
+        interactive = not standalone_download
         if heading:
             parts.append(f"<h2>{html.escape(heading)}</h2>")
         if kpis:
@@ -199,33 +226,142 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
                     bullets.append(re.sub(r"^[-*•]\s+", "", t))
                 else:
                     if bullets:
-                        paras.append("<ul>" + "".join(f"<li>{_inline_html(b)}</li>" for b in bullets) + "</ul>")
+                        paras.append(
+                            "<ul>"
+                            + "".join(f"<li>{_inline_html(b, farm_id=farm_id, interactive=interactive)}</li>" for b in bullets)
+                            + "</ul>"
+                        )
                         bullets = []
-                    paras.append(f"<p>{_inline_html(t)}</p>")
+                    paras.append(f"<p>{_inline_html(t, farm_id=farm_id, interactive=interactive)}</p>")
             if bullets:
-                paras.append("<ul>" + "".join(f"<li>{_inline_html(b)}</li>" for b in bullets) + "</ul>")
+                paras.append(
+                    "<ul>"
+                    + "".join(f"<li>{_inline_html(b, farm_id=farm_id, interactive=interactive)}</li>" for b in bullets)
+                    + "</ul>"
+                )
             parts.append("".join(paras))
         if headers or rows:
+            cow_cols = {
+                idx
+                for idx, h in enumerate(headers)
+                if any(tok in str(h) for tok in ("אוזן", "פרה", "זיהוי בן בקר"))
+            }
             parts.append('<div class="tbl-wrap"><table><thead><tr>')
             for h in headers:
-                parts.append(f"<th>{_inline_html(h)}</th>")
+                parts.append(f"<th>{_inline_html(h, farm_id=farm_id, interactive=False)}</th>")
             parts.append("</tr></thead><tbody>")
             for row in rows:
-                parts.append("<tr>" + "".join(f"<td>{_inline_html(c)}</td>" for c in row) + "</tr>")
+                cells = []
+                for idx, c in enumerate(row):
+                    cells.append(
+                        f"<td>{_inline_html(c, farm_id=farm_id, interactive=interactive, is_cow_col=(idx in cow_cols))}</td>"
+                    )
+                parts.append("<tr>" + "".join(cells) + "</tr>")
             parts.append("</tbody></table></div>")
         parts.append("</section>")
         sec_html.append("".join(parts))
 
     toolbar = ""
+    cow_drawer_html = ""
     if not standalone_download:
         base_dl = f"/api/farms/{html.escape(farm_id)}/reports/{html.escape(report_id)}/download"
         toolbar = f"""
         <div class="toolbar no-print">
+          <a class="btn" href="/?farm={html.escape(farm_id)}">🏠 חזרה למסך הראשי</a>
           <button class="btn primary" onclick="window.print()">🖨️ הדפס / שמור כ-PDF</button>
           <a class="btn" href="{base_dl}?format=docx">📄 הורד Word (.docx)</a>
           <a class="btn" href="{base_dl}?format=html">🌐 הורד HTML</a>
           <a class="btn" href="{base_dl}?format=csv">📊 הורד Excel (CSV)</a>
         </div>
+        """
+        cow_drawer_html = f"""
+        <div class="rep-backdrop no-print" id="repBackdrop" onclick="closeReportCowCard()"></div>
+        <aside class="rep-drawer no-print" id="repCowDrawer" aria-hidden="true">
+          <div class="rep-drawer-hdr">
+            <h2 id="repCowTitle" style="margin:0; font-size:18px; color:#004d40;">כרטיס פרה</h2>
+            <button class="btn" style="padding:5px 10px;" onclick="closeReportCowCard()">סגור ✕</button>
+          </div>
+          <div class="rep-drawer-body" id="repCowBody">
+            <div style="color:#3c4f49;">בחר מספר פרה מהדוח.</div>
+          </div>
+        </aside>
+        <script>
+        const REPORT_FARM_ID = {json.dumps(farm_id)};
+        function escHtml(v) {{
+          return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        }}
+        function fmtN(v, d = 1) {{
+          if (v === null || v === undefined || v === '') return '—';
+          const n = Number(v);
+          return Number.isNaN(n) ? escHtml(v) : n.toLocaleString('he-IL', {{ maximumFractionDigits: d, minimumFractionDigits: d }});
+        }}
+        function closeReportCowCard() {{
+          document.getElementById('repBackdrop')?.classList.remove('open');
+          document.getElementById('repCowDrawer')?.classList.remove('open');
+        }}
+        async function openReportCowCard(evt, farmTag) {{
+          if (evt && (evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.button === 1)) return true;
+          if (evt) evt.preventDefault();
+          document.getElementById('repBackdrop').classList.add('open');
+          document.getElementById('repCowDrawer').classList.add('open');
+          document.getElementById('repCowTitle').textContent = 'כרטיס פרה #' + farmTag;
+          const body = document.getElementById('repCowBody');
+          body.innerHTML = '<div style="padding:16px; color:#3c4f49;">טוען נתוני פרה...</div>';
+          try {{
+            const resp = await fetch(`/api/farms/${{encodeURIComponent(REPORT_FARM_ID)}}/animals/${{encodeURIComponent(farmTag)}}`, {{ credentials: 'same-origin' }});
+            if (!resp.ok) throw new Error('שגיאה ' + resp.status);
+            const data = await resp.json();
+            const c = data.cow || {{}};
+            const s = c.snapshot || {{}};
+            const lac = data.lactation_milk_summary || [];
+            const evs = data.recent_events || [];
+            const milk = data.noa_milk_history || [];
+            const comp = milk.find(m => m.fat_pct !== null || m.protein_pct !== null) || null;
+            const dashUrl = `/?farm=${{encodeURIComponent(REPORT_FARM_ID)}}&cow=${{encodeURIComponent(farmTag)}}`;
+            const drillUrl = `/api/farms/${{encodeURIComponent(REPORT_FARM_ID)}}/reports/drilldown?metric=animal_milk&farm_tag=${{encodeURIComponent(farmTag)}}`;
+            body.innerHTML = `
+              <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+                <a class="btn primary" href="${{dashUrl}}">📈 פתח כרטיס מלא (גרף + זום)</a>
+                <a class="btn" href="${{drillUrl}}" target="_blank" rel="noopener">📊 דוח תנובה מפורט</a>
+              </div>
+              <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                <span class="tag-pill">${{escHtml(c.current_group || 'ללא קבוצה')}}</span>
+                ${{c.marked_for_exit ? '<span class="tag-pill" style="background:#fdf3e3;color:#8a5c11;border-color:#e6c687;">מסומנת ליציאה</span>' : ''}}
+                ${{c.needs_review ? `<span class="tag-pill" style="background:#fce8e6;color:#b3261e;border-color:#f3b7b2;">${{escHtml(c.review_reason || 'דורש בדיקה')}}</span>` : ''}}
+              </div>
+              <div class="rep-grid">
+                <div class="rep-tile"><div>מספר ממשלתי</div><strong>${{escHtml(c.gov_id || '—')}}</strong></div>
+                <div class="rep-tile"><div>תחלובה / ימי חליבה</div><strong>${{escHtml(s.lactation ?? '—')}} / ${{escHtml(s.days_in_milk ?? '—')}}</strong></div>
+                <div class="rep-tile"><div>חמ"מ שבוע אחרון</div><strong style="color:#8b4513;">${{c.weekly_ecm !== null && c.weekly_ecm !== undefined ? fmtN(c.weekly_ecm, 1) + ' ק"ג' : '—'}}</strong></div>
+                <div class="rep-tile"><div>חלב יום אחרון / רת"ס</div><strong style="color:#1d4ed8;">${{c.last_daily_yield !== null && c.last_daily_yield !== undefined ? fmtN(c.last_daily_yield, 1) + ' ק"ג' : '—'}} / ${{s.last_scc ?? '—'}}</strong></div>
+                <div class="rep-tile"><div>שומן% / חלבון%</div><strong>${{comp && comp.fat_pct !== null ? fmtN(comp.fat_pct, 2) + '%' : '—'}} / ${{comp && comp.protein_pct !== null ? fmtN(comp.protein_pct, 2) + '%' : '—'}}</strong></div>
+                <div class="rep-tile"><div>ימי הריון / הזרעה</div><strong>${{escHtml(s.days_pregnant ?? '—')}} / #${{escHtml(s.last_insemination_no ?? '—')}}</strong></div>
+              </div>
+              ${{lac.length ? `
+                <div>
+                  <h3 style="margin:6px 0; font-size:14px; color:#004d40;">סיכום תחלובות (חלב וחמ"מ)</h3>
+                  <div class="tbl-wrap"><table style="font-size:12px;">
+                    <thead><tr><th>תח׳</th><th>ימים</th><th style="color:#1d4ed8">ממוצע חלב</th><th style="color:#8b4513">ממוצע חמ"מ</th><th>שומן%</th><th>חלבון%</th></tr></thead>
+                    <tbody>${{lac.map(l => `<tr><td><b>${{escHtml(l.lactation)}}</b></td><td>${{escHtml(l.days_recorded)}}</td><td style="color:#1d4ed8">${{fmtN(l.avg_milk, 1)}}</td><td style="color:#8b4513">${{l.avg_ecm !== null ? fmtN(l.avg_ecm, 1) : '—'}}</td><td>${{l.avg_fat_pct !== null ? fmtN(l.avg_fat_pct, 2) + '%' : '—'}}</td><td>${{l.avg_protein_pct !== null ? fmtN(l.avg_protein_pct, 2) + '%' : '—'}}</td></tr>`).join('')}}</tbody>
+                  </table></div>
+                </div>` : ''}}
+              <div>
+                <h3 style="margin:6px 0; font-size:14px; color:#004d40;">אירועים אחרונים (${{evs.length}})</h3>
+                <div style="display:flex; flex-direction:column; gap:6px;">
+                  ${{evs.slice(0, 12).map(ev => {{
+                    const f = (ev.payload && ev.payload.fields) || ev.payload || {{}};
+                    const det = [f['אבחנה'], f['טיפול'], f['תרופה'], f['תאור הארוע']].filter(Boolean).join(' · ') || ev.event_category;
+                    return `<div style="border:1px solid #dfe6e3; border-radius:8px; padding:7px 10px; background:#fbfdfc; font-size:12px;"><div><b>${{escHtml(ev.date)}}</b> · ${{escHtml(ev.event_category)}}</div><div style="color:#3c4f49;">${{escHtml(det)}}</div></div>`;
+                  }}).join('') || '<div style="color:#3c4f49;">אין אירועים אחרונים.</div>'}}
+                </div>
+              </div>
+            `;
+          }} catch (err) {{
+            body.innerHTML = '<div style="padding:16px; color:#b3261e;">שגיאה בטעינת כרטיס פרה: ' + escHtml(err.message) + '</div>';
+          }}
+          return false;
+        }}
+        </script>
         """
 
     return f"""<!DOCTYPE html>
@@ -337,7 +473,17 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
   th, td {{ border: 1px solid #dfe6e3; padding: 8px 10px; }}
   th {{ background: #eef4f1; color: #004d40; font-weight: 700; }}
   tbody tr:nth-child(even) {{ background: #fbfdfc; }}
-  .tag-pill {{ background: #eef4f1; color: #0b7a63; border: 1px solid #b9cfc7; border-radius: 999px; padding: 1px 7px; font-weight: 700; }}
+  .tag-pill {{ display: inline-block; background: #eef4f1; color: #0b7a63; border: 1px solid #b9cfc7; border-radius: 999px; padding: 1px 8px; font-weight: 700; text-decoration: none; cursor: pointer; }}
+  a.tag-pill:hover {{ background: #d5e5de; color: #004d40; border-color: #004d40; }}
+  .rep-backdrop {{ position: fixed; inset: 0; background: rgba(15, 27, 24, 0.35); z-index: 60; display: none; }}
+  .rep-backdrop.open {{ display: block; }}
+  .rep-drawer {{ position: fixed; top: 0; left: 0; bottom: 0; width: min(560px, 100vw); background: #ffffff; border-right: 1px solid #dfe6e3; box-shadow: 8px 0 32px rgba(15, 27, 24, 0.16); z-index: 70; display: flex; flex-direction: column; transform: translateX(-100%); transition: transform 0.18s ease-out; }}
+  .rep-drawer.open {{ transform: translateX(0); }}
+  .rep-drawer-hdr {{ padding: 14px 18px; background: linear-gradient(135deg, #eef4f1 0%, #e3efe9 100%); border-bottom: 1px solid #dfe6e3; display: flex; align-items: center; justify-content: space-between; gap: 10px; }}
+  .rep-drawer-body {{ flex: 1; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }}
+  .rep-grid {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }}
+  .rep-tile {{ background: #fbfdfc; border: 1px solid #dfe6e3; border-radius: 10px; padding: 8px 10px; font-size: 12px; color: #3c4f49; }}
+  .rep-tile strong {{ display: block; font-size: 15px; color: #0f1b18; margin-top: 2px; }}
   @media print {{
     body {{ background: #ffffff; padding: 0; }}
     .page {{ box-shadow: none; border: none; padding: 0; max-width: 100%; }}
@@ -362,9 +508,10 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
         <div>הופק: {html.escape(created)}</div>
       </div>
     </header>
-    {f'<div class="summary">{_inline_html(summary)}</div>' if summary else ''}
+    {f'<div class="summary">{_inline_html(summary, farm_id=farm_id, interactive=(not standalone_download))}</div>' if summary else ''}
     {''.join(sec_html)}
   </article>
+  {cow_drawer_html}
 </body>
 </html>"""
 

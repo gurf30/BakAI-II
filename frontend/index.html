@@ -1146,7 +1146,7 @@ async function submitLogin() {
     hideLoginOverlay();
     applyAuthUi(data);
     await loadDashboard();
-    if (window.location.hash === '#chat') openAiDrawer();
+    openDeepLinkedView();
   } catch (err) {
     showLoginOverlay(err.message);
   } finally {
@@ -2337,15 +2337,34 @@ async function sendAiQuestion() {
   }
 }
 
+function openDeepLinkedView() {
+  const qs = new URLSearchParams(window.location.search);
+  const qFarm = qs.get('farm');
+  if (qFarm && qFarm !== FARM_ID && (authState.farms || []).some(f => f.farm_id === qFarm)) {
+    FARM_ID = qFarm;
+    localStorage.setItem('bakai_active_farm', FARM_ID);
+    const sw = document.getElementById('farmSwitcher');
+    if (sw) sw.value = FARM_ID;
+    updateFarmTitle();
+    loadDashboard();
+  }
+  const qCow = qs.get('cow');
+  if (qCow && qCow.trim()) {
+    openCowCard(qCow.trim());
+    return;
+  }
+  if (window.location.hash === '#chat') {
+    openAiDrawer();
+  }
+}
+
 async function initApp() {
   try {
     const me = await fetchJson('/api/auth/me');
     hideLoginOverlay();
     applyAuthUi(me);
     await loadDashboard();
-    if (window.location.hash === '#chat') {
-      openAiDrawer();
-    }
+    openDeepLinkedView();
   } catch (_) {
     showLoginOverlay();
   }
