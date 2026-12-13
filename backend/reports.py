@@ -369,7 +369,9 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#004d40">
+<meta name="theme-color" content="#004D40">
+<link rel="icon" type="image/png" href="/logo-512.png">
+<link rel="apple-touch-icon" href="/logo-512.png">
 <title>{html.escape(title)} | {html.escape(farm_name)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -409,19 +411,19 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
     padding: 9px 15px;
     border-radius: 12px;
     border: 1px solid #dfe6e3;
-    background: #ffffff;
-    color: #0f1b18;
+    background: #ECEFF1;
+    color: #004D40;
     font-family: inherit;
     font-size: 14px;
     font-weight: 600;
     text-decoration: none;
     cursor: pointer;
   }}
-  .btn:hover {{ background: #eef4f1; border-color: #b9cfc7; }}
-  .btn.primary {{ background: #004d40; color: #ffffff; border-color: #004d40; }}
-  .btn.primary:hover {{ background: #0b7a63; border-color: #0b7a63; }}
+  .btn:hover {{ background: #E0F2F1; border-color: #80cbc4; }}
+  .btn.primary {{ background: #004D40; color: #ffffff; border-color: #004D40; }}
+  .btn.primary:hover {{ background: #00695c; border-color: #00695c; }}
   .hdr {{
-    border-bottom: 2px solid #004d40;
+    border-bottom: 2px solid #004D40;
     padding-bottom: 14px;
     margin-bottom: 18px;
     display: flex;
@@ -438,12 +440,11 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
   .bakai-logo {{
     width: 48px;
     height: 48px;
-    border-radius: 13px;
+    border-radius: 50%;
     background: #ffffff;
-    border: 1.5px solid #004d40;
-    padding: 3px;
+    border: 1px solid #E0F2F1;
     overflow: hidden;
-    color: #004d40;
+    color: #004D40;
     display: grid;
     place-items: center;
     font-weight: 800;
@@ -451,7 +452,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
     flex: 0 0 auto;
   }}
   .bakai-logo img {{ width: 100%; height: 100%; object-fit: contain; display: block; }}
-  .hdr h1 {{ margin: 0; font-size: 22px; font-weight: 800; color: #0f1b18; }}
+  .hdr h1 {{ margin: 0; font-size: 22px; font-weight: 800; color: #004D40; }}
   .hdr .sub {{ color: #3c4f49; font-size: 14px; margin-top: 4px; }}
   .hdr .meta {{ color: #3c4f49; font-size: 12px; text-align: left; font-variant-numeric: tabular-nums; }}
   .summary {{
@@ -476,8 +477,8 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
   th, td {{ border: 1px solid #dfe6e3; padding: 8px 10px; }}
   th {{ background: #eef4f1; color: #004d40; font-weight: 700; }}
   tbody tr:nth-child(even) {{ background: #fbfdfc; }}
-  .tag-pill {{ display: inline-block; background: #eef4f1; color: #0b7a63; border: 1px solid #b9cfc7; border-radius: 999px; padding: 1px 8px; font-weight: 700; text-decoration: none; cursor: pointer; }}
-  a.tag-pill:hover {{ background: #d5e5de; color: #004d40; border-color: #004d40; }}
+  .tag-pill {{ display: inline-block; background: #E0F2F1; color: #004D40; border: 1px solid #80cbc4; border-radius: 999px; padding: 1px 8px; font-weight: 700; text-decoration: none; cursor: pointer; }}
+  a.tag-pill:hover {{ background: #b2dfdb; color: #004D40; border-color: #004D40; }}
   .rep-backdrop {{ position: fixed; inset: 0; background: rgba(15, 27, 24, 0.35); z-index: 60; display: none; }}
   .rep-backdrop.open {{ display: block; }}
   .rep-drawer {{ position: fixed; top: 0; left: 0; bottom: 0; width: min(560px, 100vw); background: #ffffff; border-right: 1px solid #dfe6e3; box-shadow: 8px 0 32px rgba(15, 27, 24, 0.16); z-index: 70; display: flex; flex-direction: column; transform: translateX(-100%); transition: transform 0.18s ease-out; }}

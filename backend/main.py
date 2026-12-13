@@ -115,9 +115,13 @@ def pwa_manifest():
         "start_url": "/",
         "display": "standalone",
         "background_color": "#f4f7f5",
-        "theme_color": "#004d40",
+        "theme_color": "#004D40",
         "dir": "rtl",
         "lang": "he",
+        "icons": [
+            {"src": "/logo-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "/logo-512.png", "sizes": "512x512", "type": "image/png"},
+        ],
     })
 
 
@@ -1491,7 +1495,32 @@ def serve_chat_ui():
 
 @app.get("/logo.png")
 def serve_logo():
-    return FileResponse("frontend/bakai_logo.png", media_type="image/png")
+    p = Path("frontend/brand/logos/bakai_logo_official.png")
+    return FileResponse(p if p.exists() else Path("frontend/bakai_logo.png"), media_type="image/png")
+
+
+@app.get("/logo-512.png")
+def serve_logo_512():
+    return FileResponse("frontend/brand/logos/bakai_logo_512.png", media_type="image/png")
+
+
+@app.get("/logo-192.png")
+def serve_logo_192():
+    return FileResponse("frontend/brand/logos/bakai_logo_192.png", media_type="image/png")
+
+
+@app.get("/logo-en.png")
+def serve_logo_en():
+    return FileResponse("frontend/brand/logos/bakai_logo_en.png", media_type="image/png")
+
+
+@app.get("/brand/app-icons/{icon_name}")
+def serve_brand_app_icon(icon_name: str):
+    safe_name = Path(icon_name).name
+    target = Path("frontend/brand/app-icons") / safe_name
+    if safe_name != icon_name or not target.exists() or target.suffix.lower() != ".png":
+        raise HTTPException(status_code=404, detail="Brand icon not found")
+    return FileResponse(target, media_type="image/png")
 
 
 INBOX_DIR = Path("backend/received_files")

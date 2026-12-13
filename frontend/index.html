@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>BakAI-II | לוח בקרה לעדר — רפת גורפינקל (0320013)</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="icon" type="image/png" href="/logo.png">
-<link rel="apple-touch-icon" href="/logo.png">
-<meta name="theme-color" content="#004d40">
+<link rel="icon" type="image/png" href="/logo-512.png">
+<link rel="apple-touch-icon" href="/logo-512.png">
+<meta name="theme-color" content="#004D40">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="BakAI-II">
@@ -18,20 +18,22 @@
   :root {
     --bg: #f4f7f5;
     --surface: #ffffff;
-    --surface-soft: #eef4f1;
+    --surface-soft: #E0F2F1;
+    --selector-bg: #ECEFF1;
     --border: #dfe6e3;
     --text: #0f1b18;
     --muted: #3c4f49;
-    --brand: #004d40;
-    --brand-2: #0b7a63;
+    --brand: #004D40;
+    --brand-2: #00695c;
+    --active: #10B981;
     --gold: #b9822b;
-    --accent-bg: #eef4f1;
-    --accent-border: #b9cfc7;
-    --accent-text: #004d40;
-    --mint-bg: #e3efe9;
-    --mint-soft: #f4f9f6;
-    --mint-border: #b9cfc7;
-    --mint-text: #0b7a63;
+    --accent-bg: #E0F2F1;
+    --accent-border: #80cbc4;
+    --accent-text: #004D40;
+    --mint-bg: #E0F2F1;
+    --mint-soft: #f2faf9;
+    --mint-border: #80cbc4;
+    --mint-text: #004D40;
     --warn-bg: #fdf3e3;
     --warn-border: #e6c687;
     --warn-text: #8a5c11;
@@ -53,51 +55,118 @@
     min-height: 100vh;
   }
   .bakai-logo {
-    width: 50px;
-    height: 50px;
-    border-radius: 14px;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
     background: #ffffff;
-    border: 1.5px solid var(--brand);
-    padding: 3px;
+    border: 1px solid var(--mint-bg);
     overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: center;
     flex: 0 0 auto;
-    box-shadow: 0 4px 12px rgba(0, 77, 64, 0.14);
   }
   .bakai-logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .topbar {
-    background: rgba(255, 255, 255, 0.9);
-    backdrop-filter: blur(8px);
+    min-height: 56px;
+    background: #ffffff;
     border-bottom: 1px solid var(--border);
-    padding: 14px 24px;
+    padding: 8px 20px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
   }
   .brand {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
   }
   .brand-text {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
   }
   .brand h1 {
     margin: 0;
-    font-size: 19px;
+    font-size: 18px;
     font-weight: 800;
     letter-spacing: -0.2px;
-    color: var(--text);
+    color: var(--brand);
   }
   .brand .sub {
-    font-size: 13px;
+    font-size: 12px;
     color: var(--muted);
+  }
+  .lang-switcher {
+    display: inline-flex;
+    align-items: center;
+    background: var(--selector-bg);
+    border-radius: 999px;
+    padding: 3px;
+    gap: 2px;
+    direction: ltr;
+  }
+  .lang-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .lang-btn.active {
+    background: #ffffff;
+    color: var(--brand);
+    box-shadow: 0 1px 4px rgba(0, 77, 64, 0.14);
+  }
+  .app-tabs-bar {
+    height: 44px;
+    background: #ffffff;
+    border-bottom: 1px solid var(--border);
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+  }
+  .app-tab {
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 11px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: var(--selector-bg);
+    color: var(--brand);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    flex: 0 0 auto;
+    text-decoration: none;
+    transition: background 0.14s, border-color 0.14s;
+  }
+  .app-tab:hover { background: var(--mint-bg); }
+  .app-tab.active {
+    background: var(--mint-bg);
+    border-color: var(--active);
+    color: var(--brand);
+  }
+  .app-tab img {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    object-fit: contain;
+    display: block;
+    flex: 0 0 auto;
   }
   .topbar-actions {
     display: flex;
@@ -635,7 +704,7 @@
     gap: 14px;
     text-align: center;
   }
-  .login-card .bakai-logo { margin: 0 auto 2px; width: 76px; height: 76px; border-radius: 18px; padding: 4px; }
+  .login-card .bakai-logo { margin: 0 auto 2px; width: 96px; height: 96px; border-radius: 50%; border: 1.5px solid var(--mint-bg); }
   .login-card h2 { margin: 0; font-size: 19px; font-weight: 800; color: var(--text); }
   .login-card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
   .login-card input {
@@ -666,8 +735,8 @@
     padding: 7px 10px;
     border: 1px solid var(--accent-border);
     border-radius: 8px;
-    background: var(--surface);
-    color: var(--text);
+    background: var(--selector-bg);
+    color: var(--brand);
     font-size: 13px;
     font-weight: 600;
     direction: rtl;
@@ -733,13 +802,19 @@
     <div class="bakai-logo"><img src="/logo.png" alt="בקאי"></div>
     <div class="brand-text">
       <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-        <h1 id="topbarTitle">בקאי — ניהול עדר חכם | רפת גורפינקל (0320013)</h1>
-        <span class="badge badge-mint" title="תקן בקאי אחיד">תקן בקאי · v2.4</span>
+        <h1 id="topbarTitle">בקאי — פורטל המשק | רפת גורפינקל (0320013)</h1>
+        <span class="badge badge-mint" style="border-color:var(--active);" title="תקן בקאי סעיפים 0, 2, 2א">פעיל · תקן בקאי</span>
       </div>
       <div class="sub" id="dataFreshnessLine">טוען נתונים מ-Neon DB...</div>
     </div>
   </div>
   <div class="topbar-actions">
+    <div class="lang-switcher" role="group" aria-label="בורר שפה">
+      <button class="lang-btn active" data-lang="he" onclick="setUiLang('he')">עב</button>
+      <button class="lang-btn" data-lang="en" onclick="setUiLang('en')">EN</button>
+      <button class="lang-btn" data-lang="th" onclick="setUiLang('th')">ไทย</button>
+      <button class="lang-btn" data-lang="ml" onclick="setUiLang('ml')">മല</button>
+    </div>
     <select id="farmSwitcher" class="farm-select" style="display:none;" onchange="switchFarm(this.value)"></select>
     <span class="badge badge-neutral" id="roleBadge" style="display:none;"></span>
     <button class="btn" id="adminBtn" style="display:none;" onclick="openAdminDrawer()">ניהול קודים ורפתות</button>
@@ -748,6 +823,37 @@
     <button class="btn" id="logoutBtn" style="display:none;" onclick="logoutUser()">התנתק</button>
   </div>
 </header>
+
+<nav class="app-tabs-bar" aria-label="מודולי בקאי">
+  <button class="app-tab active" data-app="portal" onclick="selectAppTab('portal')">
+    <img src="/brand/app-icons/final_portal_v6_1024.png" alt="פורטל המשק">
+    <span data-i18n="tab_portal">פורטל המשק</span>
+  </button>
+  <button class="app-tab" data-app="milk" onclick="selectAppTab('milk')">
+    <img src="/brand/app-icons/final_milk_v2_1024.png" alt="בדיקות חלב">
+    <span data-i18n="tab_milk">תנובה ובדיקות חלב</span>
+  </button>
+  <button class="app-tab" data-app="vet" onclick="selectAppTab('vet')">
+    <img src="/brand/app-icons/final_vet_v4_1024.png" alt="ביקור וטרינר">
+    <span data-i18n="tab_vet">ביקור וטרינר</span>
+  </button>
+  <button class="app-tab" data-app="injections" onclick="selectAppTab('injections')">
+    <img src="/brand/app-icons/final_injections_v5_1024.png" alt="הזרקות יומית">
+    <span data-i18n="tab_injections">הזרקות וטיפולים</span>
+  </button>
+  <button class="app-tab" data-app="hoof" onclick="selectAppTab('hoof')">
+    <img src="/brand/app-icons/final_hoof_v3_1024.png" alt="טילוף ומעקב">
+    <span data-i18n="tab_hoof">טילוף ומעקב</span>
+  </button>
+  <button class="app-tab" data-app="mating" onclick="selectAppTab('mating')">
+    <img src="/brand/app-icons/final_mating_v5_1024.png" alt="שידוכים והזרעות">
+    <span data-i18n="tab_mating">שידוכים והזרעות</span>
+  </button>
+  <button class="app-tab" data-app="cowcard" onclick="selectAppTab('cowcard')">
+    <img src="/brand/app-icons/final_cowcard_v4_1024.png" alt="כרטיס פרה">
+    <span data-i18n="tab_cowcard">כרטיס פרה</span>
+  </button>
+</nav>
 
 <main class="container">
   <!-- 1. Top KPI Cards -->
@@ -2361,14 +2467,62 @@ function openDeepLinkedView() {
   }
 }
 
+const UI_I18N = {
+  he: { tab_portal: 'פורטל המשק', tab_milk: 'תנובה ובדיקות חלב', tab_vet: 'ביקור וטרינר', tab_injections: 'הזרקות וטיפולים', tab_hoof: 'טילוף ומעקב', tab_mating: 'שידוכים והזרעות', tab_cowcard: 'כרטיס פרה' },
+  en: { tab_portal: 'Farm Portal', tab_milk: 'Milk & Tests', tab_vet: 'Vet Visit', tab_injections: 'Daily Treatments', tab_hoof: 'Hoof Care', tab_mating: 'Mating & Insem', tab_cowcard: 'Cow Card' },
+  th: { tab_portal: 'พอร์ทัลฟาร์ม', tab_milk: 'น้ำนมและตรวจนม', tab_vet: 'ตรวจสัตวแพทย์', tab_injections: 'ฉีดยาและรักษา', tab_hoof: 'ดูแลกีบ', tab_mating: 'ผสมเทียม', tab_cowcard: 'การ์ดโค' },
+  ml: { tab_portal: 'ഫാം പോർട്ടൽ', tab_milk: 'പാൽ പരിശോധന', tab_vet: 'വെറ്റ് സന്ദർശനം', tab_injections: 'ചികിത്സകൾ', tab_hoof: 'കുളമ്പ് പരിചരണം', tab_mating: 'ബീജസങ്കലനം', tab_cowcard: 'പശു കാർഡ്' },
+};
+
+function setUiLang(lang) {
+  localStorage.setItem('bakai_ui_lang', lang);
+  document.querySelectorAll('.lang-btn[data-lang]').forEach(b => b.classList.toggle('active', b.dataset.lang === lang));
+  const dict = UI_I18N[lang] || UI_I18N.he;
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if (dict[key]) el.textContent = dict[key];
+  });
+}
+
+function selectAppTab(tab) {
+  document.querySelectorAll('.app-tab[data-app]').forEach(b => b.classList.toggle('active', b.dataset.app === tab));
+  if (tab === 'portal') {
+    clearGroupFilter();
+    setQuickFilter('all');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } else if (tab === 'milk') {
+    setQuickFilter('milking');
+    document.getElementById('animalsSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } else if (tab === 'vet') {
+    window.open(drillUrl('vet_visits'), '_blank', 'noopener');
+  } else if (tab === 'injections') {
+    setQuickFilter('treated');
+    document.getElementById('animalsSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } else if (tab === 'hoof') {
+    openAiDrawer();
+    askStarter('אילו פרות טופלו או דווחו בצליעה וטילוף בתקופה האחרונה?');
+  } else if (tab === 'mating') {
+    openAiDrawer();
+    askStarter('הצג סיכום הזרעות, שידוכים ומועמדות להזרעה בעדר');
+  } else if (tab === 'cowcard') {
+    const inp = document.getElementById('animalSearch');
+    if (inp) {
+      inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      inp.focus();
+    }
+  }
+}
+
 async function initApp() {
   try {
+    setUiLang(localStorage.getItem('bakai_ui_lang') || 'he');
     const me = await fetchJson('/api/auth/me');
     hideLoginOverlay();
     applyAuthUi(me);
     await loadDashboard();
     openDeepLinkedView();
   } catch (_) {
+    setUiLang(localStorage.getItem('bakai_ui_lang') || 'he');
     showLoginOverlay();
   }
 }
