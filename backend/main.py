@@ -749,9 +749,27 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
             FROM noa_daily_milk
             WHERE animal_uuid = %s::uuid
             ORDER BY milk_date DESC
-            LIMIT 30
+            LIMIT 365
         """, (cow_dict["animal_uuid"],))
         noa_milk_history = [dict(r) for r in cur.fetchall()]
+
+        cur.execute("""
+            SELECT
+                lactation,
+                COUNT(*) AS days_recorded,
+                MIN(milk_date) AS from_date,
+                MAX(milk_date) AS to_date,
+                MAX(days_in_milk) AS max_dim,
+                ROUND(AVG(milk_kg) FILTER (WHERE milk_kg > 0), 1) AS avg_milk,
+                ROUND(MAX(milk_kg), 1) AS peak_milk,
+                ROUND(SUM(milk_kg), 0) AS total_milk
+            FROM noa_daily_milk
+            WHERE animal_uuid = %s::uuid
+            GROUP BY lactation
+            ORDER BY lactation DESC NULLS LAST
+        """, (cow_dict["animal_uuid"],))
+        lactation_milk_summary = [dict(r) for r in cur.fetchall()]
+
         return {
             "farm_id": farm_id,
             "cow": cow_dict,
@@ -759,6 +777,7 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
             "afimilk_metrics": afimilk_metrics,
             "rumination_history": rumination_history,
             "noa_milk_history": noa_milk_history,
+            "lactation_milk_summary": lactation_milk_summary,
         }
     finally:
         conn.close()
@@ -1009,6 +1028,267 @@ def create_report_from_text(farm_id: str, req: ReportFromTextRequest, request: R
         "html_url": f"{base}/download?format=html",
         "csv_url": f"{base}/download?format=csv",
     }
+
+
+@app.get("/api/farms/{farm_id}/reports/drilldown")
+def drilldown_report_view(
+    farm_id: str,
+    request: Request,
+    metric: str = "active_herd",
+    group: str | None = None,
+    farm_tag: str | None = None,
+    search: str | None = None,
+    herd_status: str = "ACTIVE",
+    days: int = 7,
+):
+    """Generate and render a full-page detailed breakdown for any opening-screen metric or cow milk history."""
+    require_farm_access(request, farm_id, allow_viewer=True)
+    m = metric.strip().lower()
+    conn = get_db_conn(farm_id)
+    title = "פירוט נתונים"
+    subtitle = ""
+    summary = ""
+    sections: list[dict] = []
+
+    try:
+        cur = conn.cursor()
+        if m in ("active_herd", "milking", "exited", "milk_ranking", "marked_for_exit", "needs_review", "group_animals", "filtered_animals"):
+            where = []
+            params: list = []
+            if m == "exited" or (herd_status and herd_status.upper() == "EXITED"):
+                where.append("cms.herd_status = 'EXITED'")
+            elif herd_status and herd_status.upper() != "ALL":
+                where.append("cms.herd_status = 'ACTIVE'")
+
+            if m in ("milking", "milk_ranking"):
+                where.append("(cms.last_daily_yield > 0 OR cms.weekly_ecm > 0 OR cms.current_group LIKE 'חולבות%%')")
+            if m == "marked_for_exit":
+                where.append("cms.marked_for_exit = TRUE")
+            if m == "needs_review":
+                where.append("cms.needs_review = TRUE")
+            if group:
+                where.append("cms.current_group = %s")
+                params.append(group)
+            if search and search.strip():
+                term = f"%{search.strip()}%"
+                where.append("(a.farm_tag ILIKE %s OR COALESCE(a.gov_id, '') ILIKE %s)")
+                params.extend([term, term])
+
+            where_sql = ("WHERE " + " AND ".join(where)) if where else ""
+            order_sql = (
+                "COALESCE(cms.weekly_ecm, cms.last_daily_yield, -1) DESC, a.farm_tag ASC"
+                if m in ("milk_ranking", "milking")
+                else "cms.marked_for_exit DESC, COALESCE(cms.weekly_ecm, -1) DESC, a.farm_tag ASC"
+            )
+            cur.execute(f"""
+                WITH latest_snap AS (
+                    SELECT DISTINCT ON (animal_uuid)
+                        animal_uuid,
+                        NULLIF(payload->>'lactation', '')::int AS lactation,
+                        NULLIF(payload->>'days_in_milk', '')::int AS days_in_milk,
+                        NULLIF(payload->>'days_pregnant', '')::int AS days_pregnant
+                    FROM events_ledger
+                    WHERE event_category = 'HERD_SNAPSHOT'
+                    ORDER BY animal_uuid, event_date DESC
+                )
+                SELECT
+                    a.farm_tag,
+                    COALESCE(a.gov_id, '—') AS gov_id,
+                    cms.herd_status,
+                    COALESCE(cms.current_group, '—') AS current_group,
+                    COALESCE(ls.lactation::text, '—') AS lactation,
+                    COALESCE(ls.days_in_milk::text, '—') AS days_in_milk,
+                    COALESCE(ls.days_pregnant::text, '—') AS days_pregnant,
+                    ROUND(cms.weekly_ecm, 1) AS weekly_ecm,
+                    ROUND(cms.last_daily_yield, 1) AS last_daily_yield,
+                    cms.last_milk_date,
+                    cms.marked_for_exit,
+                    cms.needs_review,
+                    COALESCE(cms.review_reason, '') AS review_reason
+                FROM animals a
+                JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
+                LEFT JOIN latest_snap ls ON ls.animal_uuid = a.animal_uuid
+                {where_sql}
+                ORDER BY {order_sql}
+            """, params)
+            rows = cur.fetchall()
+
+            titles_map = {
+                "active_herd": "פירוט סך מצבה חיה בעדר",
+                "milking": "פירוט פרות חולבות ותנובה",
+                "exited": "ארכיון פרות שעזבו / יצאו מהעדר",
+                "milk_ranking": "דירוג תנובת חלב וחמ\"מ שבועי",
+                "marked_for_exit": "רשימת פרות מועמדות ליציאה",
+                "needs_review": "פרות המסומנות לדורש בדיקה (חריגות נתונים)",
+                "group_animals": f"פירוט פרות בקבוצה: {group or ''}",
+                "filtered_animals": "רשימת פרות מסוננת",
+            }
+            title = titles_map.get(m, "פירוט פרות")
+            if group and m != "group_animals":
+                subtitle = f"סינון קבוצה: {group}"
+            summary = f"סה\"כ {len(rows)} בעלי חיים ברשימה המפורטת."
+            avg_ecm_vals = [float(r["weekly_ecm"]) for r in rows if r["weekly_ecm"] is not None and float(r["weekly_ecm"]) > 0]
+            avg_ecm = round(sum(avg_ecm_vals) / len(avg_ecm_vals), 1) if avg_ecm_vals else None
+            tot_ecm = round(sum(avg_ecm_vals), 1) if avg_ecm_vals else 0
+
+            kpis = [{"label": "מספר ראשים", "value": str(len(rows))}]
+            if avg_ecm is not None:
+                kpis.append({"label": "ממוצע חמ\"מ שבועי", "value": f"{avg_ecm} ק\"ג"})
+                kpis.append({"label": "סה\"כ חמ\"מ שבועי", "value": f"{tot_ecm} ק\"ג"})
+            sections.append({
+                "heading": "טבלת פירוט מלאה",
+                "kpis": kpis,
+                "headers": ["מס' אוזן", "ממשלתי", "קבוצה", "תחלובה", "ימי חליבה", "חמ\"מ שבוע אחרון", "חלב יום אחרון", "סטטוס"],
+                "rows": [
+                    [
+                        f"#{r['farm_tag']}",
+                        r["gov_id"],
+                        r["current_group"],
+                        r["lactation"],
+                        r["days_in_milk"],
+                        str(r["weekly_ecm"]) if r["weekly_ecm"] is not None else "—",
+                        str(r["last_daily_yield"]) if r["last_daily_yield"] is not None else "—",
+                        "מסומנת ליציאה" if r["marked_for_exit"] else (r["review_reason"] if r["needs_review"] else ("יצאה" if r["herd_status"] == "EXITED" else "פעילה")),
+                    ]
+                    for r in rows
+                ],
+            })
+
+        elif m == "groups_summary":
+            data = get_herd_group_summary(farm_id, request)
+            groups = data["groups"]
+            k = data["kpis"]
+            title = "דוח פירוט קבוצות נעה ותנובה"
+            summary = f"מצבת עדר פעילה: {k.get('active_cows', 0)} ראשים | ממוצע חמ\"מ שבועי לחולבת: {k.get('avg_weekly_ecm', 0)} ק\"ג."
+            if group:
+                groups = [g for g in groups if g["group_name"] == group]
+                subtitle = f"מיקוד בקבוצה: {group}"
+            sections.append({
+                "heading": "חלוקה לפי קבוצות",
+                "headers": ["קבוצה", "ראשים", "תח' 0 (עגלות)", "תח' 1 (מבכירות)", "תח' 2+", "ממוצע חמ\"מ", "סה\"כ חמ\"מ", "סה\"כ חלב אחרון", "מועמדות ליציאה"],
+                "rows": [
+                    [
+                        g["group_name"],
+                        str(g["head_count"]),
+                        str(g["lactation_0"]),
+                        str(g["lactation_1"]),
+                        str(g["lactation_2_plus"]),
+                        str(g["avg_weekly_ecm"]) if g["avg_weekly_ecm"] is not None else "—",
+                        str(g["total_weekly_ecm"]),
+                        str(g["total_milk"]),
+                        str(g["marked_for_exit_count"]),
+                    ]
+                    for g in groups
+                ],
+            })
+
+        elif m == "vet_visits":
+            tasks = get_daily_tasks(farm_id, request, days=days)
+            visits = tasks["vet_visits"]
+            details = tasks["vet_visit_details"]
+            title = "דוח זימוני רופא ופירוט ביקור אחרון"
+            summary = f"פתוחים {len(visits)} זימונים פעילים ו-{len(details)} פרות בביקור המתועד האחרון."
+            sections.append({
+                "heading": "זימוני רופא פתוחים / קרובים (VetVisits)",
+                "headers": ["מס' אוזן", "קבוצה", "תאריך זימון", "סוג זימון", "סיבה", "תאריך אבחנה"],
+                "rows": [
+                    [f"#{v['farm_tag']}", v["current_group"] or "—", str(v["visit_date"] or "—"), v["visit_type"] or "—", v["reason"] or "—", v["diagnosis_date"] or "פתוח"]
+                    for v in visits
+                ],
+            })
+            if details:
+                sections.append({
+                    "heading": "רשימת פרות בביקור רופא אחרון (VetVisitDetail)",
+                    "headers": ["מס' אוזן", "קבוצה", "תאריך ביקור", "סוג זימון", "סיבת זימון", "בוצע ביקור"],
+                    "rows": [
+                        [f"#{d['farm_tag']}", d["current_group"] or "—", str(d["visit_date"] or "—"), d.get("visit_type") or "—", d["reason"] or "—", d.get("completed") or "—"]
+                        for d in details
+                    ],
+                })
+
+        elif m == "recent_treatments":
+            tasks = get_daily_tasks(farm_id, request, days=days)
+            txs = tasks["recent_treatments"]
+            title = f"דוח פרות שטופלו ב-{days} הימים האחרונים"
+            summary = f"נמצאו {len(txs)} אירועי אבחנה וטיפול עד תאריך {tasks.get('as_of_date') or '—'}."
+            sections.append({
+                "heading": "רשימת טיפולים ותרופות (DiagTreat)",
+                "headers": ["מס' אוזן", "קבוצה", "תאריך", "אבחנה / סיבה", "טיפול", "תרופה", "רופא"],
+                "rows": [
+                    [f"#{t['farm_tag']}", t["current_group"] or "—", str(t["event_date"] or "—"), t["diagnosis"] or t["reason"] or "—", t["treatment"] or "—", t["medication"] or "—", t["vet_name"] or "—"]
+                    for t in txs
+                ],
+            })
+
+        elif m == "history_coverage":
+            cov = get_history_coverage(farm_id, request)
+            title = "דוח כיסוי נתונים והיסטוריה במסד (Neon)"
+            an = cov["animals"]
+            ev = cov["events"]
+            ndm = cov["noa_daily_milk"]
+            afi = cov["afimilk"]
+            rum = cov["afimilk_rumination_history"]
+            summary = f"מצבה כוללת: {an['total_animals']} ראשים ({an['active_animals']} פעילות, {an['exited_animals']} יצאו). סה\"כ {ev['total_events']} אירועים ({ev['earliest_event_date']} עד {ev['latest_event_date']})."
+            sections.append({
+                "heading": "כיסוי מקורות הנתונים",
+                "headers": ["מקור / טבלה", "שורות / אירועים", "תאריך התחלה", "תאריך עדכון אחרון", "הערות"],
+                "rows": [
+                    ["אירועי נעה (events_ledger)", str(ev["total_events"]), str(ev["earliest_event_date"]), str(ev["latest_event_date"]), f"{ev['distinct_animals_with_events']} פרות"],
+                    ["חלב יומי מנעה (noa_daily_milk)", str(ndm["rows"]), str(ndm["min_date"]), str(ndm["max_date"]), f"{ndm['distinct_animals']} פרות"],
+                    ["יעילות הזנה אפימילק", str(afi["rows"]), str(afi["min_date"]), str(afi["max_date"]), "מ-AFIShare"],
+                    ["רומינציה ואכילה (SAVEFILE)", str(rum["rows"]), str(rum["min_date"]), str(rum["max_date"]), f"{rum['distinct_animals']} פרות"],
+                ],
+            })
+            sections.append({
+                "heading": "פילוח אירועים לפי שנה",
+                "headers": ["שנה", "מספר אירועים", "בעלי חיים מובחנים"],
+                "rows": [[str(y["year"]), str(y["event_count"]), str(y["distinct_animals"])] for y in cov["events_by_year"]],
+            })
+
+        elif m == "animal_milk":
+            if not farm_tag:
+                raise HTTPException(status_code=400, detail="farm_tag is required for animal_milk")
+            card = get_animal_card(farm_id, farm_tag, request)
+            cow = card["cow"]
+            lac_sum = card.get("lactation_milk_summary") or []
+            cur.execute("""
+                SELECT milk_date, lactation, days_in_milk, group_name, milk_kg, milkings_count
+                FROM noa_daily_milk
+                WHERE animal_uuid = %s::uuid
+                ORDER BY milk_date DESC
+                LIMIT 1000
+            """, (cow["animal_uuid"],))
+            milk_rows = cur.fetchall()
+            title = f"פירוט תנובת חלב — פרה #{cow['farm_tag']}"
+            subtitle = f"קבוצה: {cow.get('current_group') or '—'} | חמ\"מ שבועי: {cow.get('weekly_ecm') or '—'} ק\"ג"
+            summary = f"היסטוריית חלב מלאה מנעה ({len(milk_rows)} ימי חליבה מתועדים על פני {len(lac_sum)} תחלובות)."
+            if lac_sum:
+                sections.append({
+                    "heading": "סיכום לפי תחלובה",
+                    "headers": ["תחלובה", "ימים מתועדים", "מתאריך", "עד תאריך", "ימי חליבה מקס׳", "ממוצע יומי (ק\"ג)", "שיא (ק\"ג)", "סה\"כ מתועד (ק\"ג)"],
+                    "rows": [
+                        [str(l["lactation"]), str(l["days_recorded"]), str(l["from_date"]), str(l["to_date"]), str(l["max_dim"] or "—"), str(l["avg_milk"] or "—"), str(l["peak_milk"] or "—"), str(l["total_milk"] or "—")]
+                        for l in lac_sum
+                    ],
+                })
+            sections.append({
+                "heading": "טבלת חליבות יומיות (נעה W257)",
+                "headers": ["תאריך", "תחלובה", "ימים מהמלטה", "קבוצה", "חלב (ק\"ג)", "מס׳ חליבות"],
+                "rows": [
+                    [str(r["milk_date"]), str(r["lactation"] or "—"), str(r["days_in_milk"] or "—"), r["group_name"] or "—", str(r["milk_kg"] or "—"), str(r["milkings_count"] or "—")]
+                    for r in milk_rows
+                ],
+            })
+        else:
+            raise HTTPException(status_code=400, detail=f"Unknown drilldown metric: {metric}")
+    finally:
+        conn.close()
+
+    report = save_report(farm_id=farm_id, title=title, subtitle=subtitle, summary=summary, sections=sections)
+    # Attach farm_name for render_report_html
+    report["farm_name"] = title
+    loaded = get_report(farm_id, report["report_id"]) or report
+    return HTMLResponse(content=render_report_html(loaded, standalone_download=False))
 
 
 @app.get("/api/farms/{farm_id}/reports/{report_id}/view")

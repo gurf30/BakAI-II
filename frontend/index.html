@@ -214,6 +214,59 @@
     text-decoration: none;
   }
   .tag-link:hover { background: #bae6fd; }
+  .metric-link {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .metric-link:hover { color: var(--accent-text); text-decoration-style: solid; }
+  .panel-detail-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--accent-text);
+    background: var(--accent-bg);
+    border: 1px solid var(--accent-border);
+    border-radius: 999px;
+    padding: 3px 10px;
+    text-decoration: none;
+  }
+  .panel-detail-link:hover { background: #bae6fd; }
+  .milk-chart-card {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    background: #fcfdff;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .milk-chart-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .milk-tab-btn {
+    background: var(--surface);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .milk-tab-btn.active {
+    background: var(--accent-bg);
+    color: var(--accent-text);
+    border-color: var(--accent-border);
+  }
 
   .badge {
     display: inline-block;
@@ -444,6 +497,18 @@
   .msg.bot th { background: #dcfce7; color: #14532d; }
   .msg.bot p { margin: 4px 0; }
   .msg.bot ul { margin: 4px 0; padding-right: 18px; }
+  .msg-num-badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--muted);
+    background: rgba(255,255,255,0.85);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 1px 7px;
+    margin-bottom: 5px;
+    direction: ltr;
+  }
   .chat-report-link {
     display: inline-flex;
     align-items: center;
@@ -664,7 +729,10 @@
     <div class="panel">
       <div class="panel-header">
         <h2 class="panel-title">זימוני רופא פתוחים / קרובים (VetVisits)</h2>
-        <span class="panel-meta" id="vetVisitsCount">0 זימונים</span>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="panel-meta" id="vetVisitsCount">0 זימונים</span>
+          <a class="panel-detail-link" id="vetVisitsDetailLink" href="#" target="_blank" rel="noopener">🔗 פתח כדף מפורט</a>
+        </div>
       </div>
       <div class="panel-body scroll-box">
         <table>
@@ -688,7 +756,10 @@
     <div class="panel">
       <div class="panel-header">
         <h2 class="panel-title">פרות שטופלו ב-7 הימים האחרונים (DiagTreat)</h2>
-        <span class="panel-meta" id="recentTreatmentsCount">0 טיפולים</span>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="panel-meta" id="recentTreatmentsCount">0 טיפולים</span>
+          <a class="panel-detail-link" id="treatmentsDetailLink" href="#" target="_blank" rel="noopener">🔗 פתח כדף מפורט</a>
+        </div>
       </div>
       <div class="panel-body scroll-box">
         <table>
@@ -712,8 +783,11 @@
   <!-- 3. Interactive Groups Table -->
   <section class="panel">
     <div class="panel-header">
-      <h2 class="panel-title">סיכום לפי קבוצות נעה (לחץ על קבוצה לסינון הפרות)</h2>
-      <span class="panel-meta" id="groupsMeta">—</span>
+      <h2 class="panel-title">סיכום לפי קבוצות נעה (כל נתון לחיץ לפירוט מלא)</h2>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span class="panel-meta" id="groupsMeta">—</span>
+        <a class="panel-detail-link" id="groupsDetailLink" href="#" target="_blank" rel="noopener">🔗 פתח דף קבוצות</a>
+      </div>
     </div>
     <div class="panel-body">
       <table>
@@ -739,7 +813,10 @@
   <section class="panel" id="animalsSection">
     <div class="panel-header">
       <h2 class="panel-title">רשימת פרות בעדר</h2>
-      <span class="panel-meta" id="animalsCountMeta">טוען...</span>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span class="panel-meta" id="animalsCountMeta">טוען...</span>
+        <a class="panel-detail-link" id="animalsDetailLink" href="#" target="_blank" rel="noopener">🔗 פתח רשימה כדף / PDF / Word</a>
+      </div>
     </div>
     <div class="filters-bar">
       <div class="filter-pills">
@@ -1067,18 +1144,34 @@ async function loadDashboard() {
   }
 }
 
+function drillUrl(metric, extra = {}) {
+  const p = new URLSearchParams({ metric });
+  for (const [k, v] of Object.entries(extra)) {
+    if (v !== null && v !== undefined && v !== '') p.set(k, v);
+  }
+  return `/api/farms/${FARM_ID}/reports/drilldown?${p.toString()}`;
+}
+
 function renderSummary(data) {
   const k = data.kpis || {};
-  document.getElementById('kpiActiveCows').textContent = fmtNum(k.active_cows, 0);
-  document.getElementById('kpiActiveSub').textContent =
-    `מתוכן ${fmtNum(k.milking_cows, 0)} חולבות | עזבו: ${fmtNum(k.exited_cows, 0)}`;
-  document.getElementById('kpiTotalMilk').textContent = `${fmtNum(k.total_weekly_ecm, 1)} ק"ג חמ"מ`;
-  document.getElementById('kpiAvgMilk').textContent =
-    `ממוצע חמ"מ שבועי: ${fmtNum(k.avg_weekly_ecm, 1)} | חלב יום אחרון: ${fmtNum(k.total_daily_milk, 1)} ל' (ממוצע ${fmtNum(k.avg_daily_yield, 1)})`;
-  document.getElementById('kpiMarkedExit').textContent = fmtNum(k.marked_for_exit_count, 0);
-  document.getElementById('kpiNeedsReview').textContent = fmtNum(k.needs_review_count, 0);
-  document.getElementById('dataFreshnessLine').textContent =
-    `תאריך מצבת נעה: ${k.latest_snapshot_date || '—'} | חליבה אחרונה: ${k.latest_milk_date || '—'}`;
+  document.getElementById('kpiActiveCows').innerHTML =
+    `<a class="metric-link" href="${drillUrl('active_herd')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${fmtNum(k.active_cows, 0)}</a>`;
+  document.getElementById('kpiActiveSub').innerHTML =
+    `<a class="metric-link" href="${drillUrl('milking')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">מתוכן ${fmtNum(k.milking_cows, 0)} חולבות</a> | <a class="metric-link" href="${drillUrl('exited')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">עזבו: ${fmtNum(k.exited_cows, 0)}</a>`;
+  document.getElementById('kpiTotalMilk').innerHTML =
+    `<a class="metric-link" href="${drillUrl('milk_ranking')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${fmtNum(k.total_weekly_ecm, 1)} ק"ג חמ"מ</a>`;
+  document.getElementById('kpiAvgMilk').innerHTML =
+    `<a class="metric-link" href="${drillUrl('groups_summary')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">ממוצע חמ"מ שבועי: ${fmtNum(k.avg_weekly_ecm, 1)}</a> | <a class="metric-link" href="${drillUrl('milk_ranking')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">חלב יום אחרון: ${fmtNum(k.total_daily_milk, 1)} ל' (ממוצע ${fmtNum(k.avg_daily_yield, 1)})</a>`;
+  document.getElementById('kpiMarkedExit').innerHTML =
+    `<a class="metric-link" href="${drillUrl('marked_for_exit')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${fmtNum(k.marked_for_exit_count, 0)}</a>`;
+  document.getElementById('kpiNeedsReview').innerHTML =
+    `<a class="metric-link" href="${drillUrl('needs_review')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${fmtNum(k.needs_review_count, 0)}</a>`;
+  document.getElementById('dataFreshnessLine').innerHTML =
+    `<a class="metric-link" href="${drillUrl('history_coverage')}" target="_blank" rel="noopener">תאריך מצבת נעה: ${esc(k.latest_snapshot_date || '—')} | חליבה אחרונה: ${esc(k.latest_milk_date || '—')} (לחץ לכיסוי נתונים)</a>`;
+
+  document.getElementById('vetVisitsDetailLink').href = drillUrl('vet_visits', { days: 7 });
+  document.getElementById('treatmentsDetailLink').href = drillUrl('recent_treatments', { days: 7 });
+  document.getElementById('groupsDetailLink').href = drillUrl('groups_summary');
 
   const groups = data.groups || [];
   document.getElementById('groupsMeta').textContent = `${groups.length} קבוצות פעילות`;
@@ -1093,15 +1186,18 @@ function renderSummary(data) {
     const lastDayText = (g.avg_milk !== null && Number(g.total_milk) > 0)
       ? `${fmtNum(g.avg_milk, 1)} / ${fmtNum(g.total_milk, 1)} ל'`
       : '—';
+    const uGrp = drillUrl('group_animals', { group: g.group_name });
+    const uMilk = drillUrl('milk_ranking', { group: g.group_name });
+    const uExit = drillUrl('marked_for_exit', { group: g.group_name });
     return `
       <tr class="clickable-row ${isSelected ? 'selected-row' : ''}" onclick="toggleGroupFilter('${esc(g.group_name)}')">
-        <td><strong>${esc(g.group_name)}</strong></td>
-        <td><span class="badge badge-blue">${fmtNum(g.head_count, 0)}</span></td>
-        <td><span class="badge badge-neutral">${esc(lacText)}</span></td>
-        <td>${g.avg_weekly_ecm !== null ? `<strong>${fmtNum(g.avg_weekly_ecm, 1)}</strong>` : '—'}</td>
-        <td>${Number(g.total_weekly_ecm) > 0 ? fmtNum(g.total_weekly_ecm, 1) : '—'}</td>
-        <td>${lastDayText}</td>
-        <td>${g.marked_for_exit_count > 0 ? `<span class="badge badge-warn">${g.marked_for_exit_count}</span>` : '0'}</td>
+        <td><a class="metric-link" href="${uGrp}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(g.group_name)}</a></td>
+        <td><a class="badge badge-blue metric-link" style="text-decoration:none;" href="${uGrp}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${fmtNum(g.head_count, 0)}</a></td>
+        <td><a class="badge badge-neutral metric-link" style="text-decoration:none;" href="${uGrp}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(lacText)}</a></td>
+        <td>${g.avg_weekly_ecm !== null ? `<a class="metric-link" href="${uMilk}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${fmtNum(g.avg_weekly_ecm, 1)}</a>` : '—'}</td>
+        <td>${Number(g.total_weekly_ecm) > 0 ? `<a class="metric-link" href="${uMilk}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${fmtNum(g.total_weekly_ecm, 1)}</a>` : '—'}</td>
+        <td>${lastDayText !== '—' ? `<a class="metric-link" href="${uMilk}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${lastDayText}</a>` : '—'}</td>
+        <td>${g.marked_for_exit_count > 0 ? `<a class="badge badge-warn" style="text-decoration:none;" href="${uExit}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${g.marked_for_exit_count}</a>` : '0'}</td>
       </tr>
     `;
   }).join('');
@@ -1109,7 +1205,8 @@ function renderSummary(data) {
 
 function renderDailyTasks(data) {
   const visits = data.vet_visits || [];
-  document.getElementById('vetVisitsCount').textContent = `${visits.length} זימונים`;
+  document.getElementById('vetVisitsCount').innerHTML =
+    `<a class="metric-link" href="${drillUrl('vet_visits', { days: 7 })}" target="_blank" rel="noopener">${visits.length} זימונים</a>`;
   const vBody = document.getElementById('vetVisitsBody');
   if (!visits.length) {
     vBody.innerHTML = '<tr><td colspan="6" class="empty-state">אין זימוני רופא פתוחים.</td></tr>';
@@ -1117,18 +1214,18 @@ function renderDailyTasks(data) {
     vBody.innerHTML = visits.map(v => `
       <tr>
         <td><button class="tag-link" onclick="openCowCard('${esc(v.farm_tag)}')">${esc(v.farm_tag)}</button></td>
-        <td>${esc(v.current_group || '—')}</td>
+        <td>${v.current_group ? `<a class="metric-link" href="${drillUrl('group_animals', { group: v.current_group })}" target="_blank" rel="noopener">${esc(v.current_group)}</a>` : '—'}</td>
         <td>${esc(v.visit_date || '—')}</td>
         <td><span class="badge badge-blue">${esc(v.visit_type || '—')}</span></td>
-        <td class="wrap">${esc(v.reason || '—')}</td>
+        <td class="wrap"><a class="metric-link" href="${drillUrl('vet_visits', { days: 7 })}" target="_blank" rel="noopener">${esc(v.reason || '—')}</a></td>
         <td>${esc(v.diagnosis_date || 'פתוח')}</td>
       </tr>
     `).join('');
   }
 
   const treatments = data.recent_treatments || [];
-  document.getElementById('recentTreatmentsCount').textContent =
-    `${treatments.length} טיפולים (עד ${data.as_of_date || '—'})`;
+  document.getElementById('recentTreatmentsCount').innerHTML =
+    `<a class="metric-link" href="${drillUrl('recent_treatments', { days: 7 })}" target="_blank" rel="noopener">${treatments.length} טיפולים (עד ${esc(data.as_of_date || '—')})</a>`;
   const tBody = document.getElementById('recentTreatmentsBody');
   if (!treatments.length) {
     tBody.innerHTML = '<tr><td colspan="5" class="empty-state">אין טיפולים ב-7 הימים האחרונים.</td></tr>';
@@ -1139,10 +1236,10 @@ function renderDailyTasks(data) {
       return `
         <tr>
           <td><button class="tag-link" onclick="openCowCard('${esc(t.farm_tag)}')">${esc(t.farm_tag)}</button></td>
-          <td>${esc(t.current_group || '—')}</td>
+          <td>${t.current_group ? `<a class="metric-link" href="${drillUrl('group_animals', { group: t.current_group })}" target="_blank" rel="noopener">${esc(t.current_group)}</a>` : '—'}</td>
           <td>${esc(t.event_date || '—')}</td>
           <td class="wrap">${esc(t.diagnosis || t.reason || '—')}</td>
-          <td class="wrap">${esc(txText)}</td>
+          <td class="wrap"><a class="metric-link" href="${drillUrl('recent_treatments', { days: 7 })}" target="_blank" rel="noopener">${esc(txText)}</a></td>
         </tr>
       `;
     }).join('');
@@ -1206,28 +1303,43 @@ async function loadAnimals() {
   if (state.filter === 'exited') params.set('herd_status', 'EXITED');
   if (state.filter === 'all_history') params.set('herd_status', 'ALL');
 
+  const animalsDrillParams = {
+    herd_status: state.filter === 'exited' ? 'EXITED' : (state.filter === 'all_history' ? 'ALL' : 'ACTIVE'),
+    group: state.group || '',
+    search: state.search || '',
+  };
+  let animalsDrillMetric = 'filtered_animals';
+  if (state.filter === 'milking') animalsDrillMetric = 'milking';
+  else if (state.filter === 'exit') animalsDrillMetric = 'marked_for_exit';
+  else if (state.filter === 'review') animalsDrillMetric = 'needs_review';
+  else if (state.filter === 'treated') animalsDrillMetric = 'recent_treatments';
+  document.getElementById('animalsDetailLink').href = drillUrl(animalsDrillMetric, animalsDrillParams);
+
   const tbody = document.getElementById('animalsBody');
   try {
     const data = await fetchJson(`/api/farms/${FARM_ID}/animals?${params.toString()}`);
     const list = data.animals || [];
-    document.getElementById('animalsCountMeta').textContent = `מציג ${list.length} פרות`;
+    document.getElementById('animalsCountMeta').innerHTML =
+      `<a class="metric-link" href="${drillUrl(animalsDrillMetric, animalsDrillParams)}" target="_blank" rel="noopener">מציג ${list.length} פרות</a>`;
     if (!list.length) {
       tbody.innerHTML = '<tr><td colspan="9" class="empty-state">לא נמצאו פרות התואמות לסינון הנוכחי.</td></tr>';
       return;
     }
-    tbody.innerHTML = list.map(a => `
+    tbody.innerHTML = list.map(a => {
+      const uMilk = drillUrl('animal_milk', { farm_tag: a.farm_tag });
+      return `
       <tr class="clickable-row" onclick="openCowCard('${esc(a.farm_tag)}')">
         <td><span class="tag-link">${esc(a.farm_tag)}</span></td>
-        <td>${esc(a.current_group || '—')}</td>
+        <td>${a.current_group ? `<a class="metric-link" href="${drillUrl('group_animals', { group: a.current_group })}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(a.current_group)}</a>` : '—'}</td>
         <td>${a.lactation !== null && a.lactation !== undefined ? esc(a.lactation) : '—'}</td>
         <td>${a.days_in_milk !== null && a.days_in_milk !== undefined ? esc(a.days_in_milk) : '—'}</td>
-        <td>${a.weekly_ecm !== null && a.weekly_ecm !== undefined ? `<strong>${fmtNum(a.weekly_ecm, 1)}</strong>` : '—'}</td>
-        <td>${a.last_daily_yield !== null && a.last_daily_yield !== undefined ? fmtNum(a.last_daily_yield, 1) : '—'}</td>
-        <td>${a.treatment_count_7d > 0 ? `<span class="badge badge-blue">${a.treatment_count_7d}</span>` : '0'}</td>
-        <td>${a.marked_for_exit ? '<span class="badge badge-warn">מסומנת ליציאה</span>' : '—'}</td>
-        <td>${a.needs_review ? `<span class="badge badge-danger">${esc(a.review_reason || 'דורש בדיקה')}</span>` : '<span class="badge badge-mint">תקין</span>'}</td>
+        <td>${a.weekly_ecm !== null && a.weekly_ecm !== undefined ? `<a class="metric-link" href="${uMilk}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${fmtNum(a.weekly_ecm, 1)}</a>` : '—'}</td>
+        <td>${a.last_daily_yield !== null && a.last_daily_yield !== undefined ? `<a class="metric-link" href="${uMilk}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${fmtNum(a.last_daily_yield, 1)}</a>` : '—'}</td>
+        <td>${a.treatment_count_7d > 0 ? `<a class="badge badge-blue" style="text-decoration:none;" href="${drillUrl('recent_treatments', { days: 7 })}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${a.treatment_count_7d}</a>` : '0'}</td>
+        <td>${a.marked_for_exit ? `<a class="badge badge-warn" style="text-decoration:none;" href="${drillUrl('marked_for_exit')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">מסומנת ליציאה</a>` : '—'}</td>
+        <td>${a.needs_review ? `<a class="badge badge-danger" style="text-decoration:none;" href="${drillUrl('needs_review')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(a.review_reason || 'דורש בדיקה')}</a>` : '<span class="badge badge-mint">תקין</span>'}</td>
       </tr>
-    `).join('');
+    `; }).join('');
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="9" class="empty-state">שגיאה בטעינת רשימת פרות: ${esc(err.message)}</td></tr>`;
   }
@@ -1288,6 +1400,125 @@ const CATEGORY_LABELS = {
   NOA_EVENT: 'אירוע נעה',
 };
 
+let currentCowMilkState = { farmTag: '', rows: [], lacSummary: [], mode: 'chart', selectedLac: 'ALL' };
+
+function renderCowMilkSection() {
+  const host = document.getElementById('cowMilkChartBox');
+  if (!host) return;
+  const { farmTag, rows, lacSummary, mode, selectedLac } = currentCowMilkState;
+  const filtered = selectedLac === 'ALL'
+    ? rows
+    : rows.filter(r => String(r.lactation ?? '') === String(selectedLac));
+
+  const chartArea = document.getElementById('cowMilkVisualArea');
+  if (!filtered.length) {
+    chartArea.innerHTML = '<div class="empty-state" style="padding:12px;">אין נתוני חליבה מתועדים לתחלובה זו.</div>';
+    return;
+  }
+
+  if (mode === 'table') {
+    const sumHtml = lacSummary.length ? `
+      <div style="overflow-x:auto; margin-bottom:10px;">
+        <table style="font-size:12px;">
+          <thead><tr><th>תחלובה</th><th>ימים</th><th>מתאריך</th><th>עד תאריך</th><th>ממוצע (ק"ג)</th><th>שיא (ק"ג)</th><th>סה"כ</th></tr></thead>
+          <tbody>
+            ${lacSummary.map(l => `<tr>
+              <td><strong>${esc(l.lactation)}</strong></td>
+              <td>${esc(l.days_recorded)}</td>
+              <td>${esc(l.from_date)}</td>
+              <td>${esc(l.to_date)}</td>
+              <td><strong>${fmtNum(l.avg_milk, 1)}</strong></td>
+              <td>${fmtNum(l.peak_milk, 1)}</td>
+              <td>${fmtNum(l.total_milk, 0)}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>` : '';
+    const tblHtml = `
+      <div style="max-height:260px; overflow:auto;">
+        <table style="font-size:12px;">
+          <thead><tr><th>תאריך</th><th>תח׳</th><th>ימי חל׳</th><th>קבוצה</th><th>חלב (ק"ג)</th><th>חליבות</th></tr></thead>
+          <tbody>
+            ${filtered.slice(0, 120).map(r => `<tr>
+              <td>${esc(r.milk_date)}</td>
+              <td>${esc(r.lactation ?? '—')}</td>
+              <td>${esc(r.days_in_milk ?? '—')}</td>
+              <td>${esc(r.group_name || '—')}</td>
+              <td><strong>${fmtNum(r.milk_kg, 1)}</strong></td>
+              <td>${esc(r.milkings_count ?? '—')}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`;
+    chartArea.innerHTML = sumHtml + tblHtml;
+    return;
+  }
+
+  // Chronological order for chart (oldest -> newest)
+  const pts = [...filtered].reverse().filter(r => r.milk_kg !== null && r.milk_kg !== undefined);
+  if (!pts.length) {
+    chartArea.innerHTML = '<div class="empty-state" style="padding:12px;">אין מדידות חלב מספריות להצגה בגרף.</div>';
+    return;
+  }
+  const vals = pts.map(p => Number(p.milk_kg));
+  const maxVal = Math.max(...vals, 10);
+  const avgVal = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const W = 560, H = 175, padL = 36, padR = 14, padT = 14, padB = 26;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const xAt = (i) => pts.length === 1 ? padL + plotW / 2 : padL + (i / (pts.length - 1)) * plotW;
+  const yAt = (v) => padT + plotH - (v / maxVal) * plotH;
+  const polyPts = pts.map((p, i) => `${xAt(i).toFixed(1)},${yAt(Number(p.milk_kg)).toFixed(1)}`).join(' ');
+  const areaPts = `${xAt(0).toFixed(1)},${(padT + plotH).toFixed(1)} ${polyPts} ${xAt(pts.length - 1).toFixed(1)},${(padT + plotH).toFixed(1)}`;
+  const avgY = yAt(avgVal).toFixed(1);
+  const circles = pts.map((p, i) => {
+    const cx = xAt(i).toFixed(1), cy = yAt(Number(p.milk_kg)).toFixed(1);
+    const step = pts.length > 60 ? 3 : 1;
+    const r = (i === pts.length - 1 || i % step === 0) ? 2.6 : 1.5;
+    return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#0369a1" style="cursor:pointer"
+      onmouseover="showCowMilkPoint(${i})" onclick="showCowMilkPoint(${i})"></circle>`;
+  }).join('');
+  window.__cowMilkChartPts = pts;
+
+  chartArea.innerHTML = `
+    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; font-size:12px; color:var(--muted); margin-bottom:4px;">
+      <span>ממוצע לתקופה: <strong style="color:var(--text)">${fmtNum(avgVal, 1)} ק"ג</strong> · שיא: <strong style="color:var(--text)">${fmtNum(maxVal, 1)} ק"ג</strong> (${pts.length} ימים)</span>
+      <span id="cowMilkPointInfo">העבר עכבר / לחץ על נקודה בגרף</span>
+    </div>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block; background:#ffffff; border:1px solid var(--border); border-radius:8px;">
+      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#cbd5e1" stroke-width="1"/>
+      <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#cbd5e1" stroke-width="1"/>
+      <line x1="${padL}" y1="${avgY}" x2="${W - padR}" y2="${avgY}" stroke="#16a34a" stroke-width="1" stroke-dasharray="4 3"/>
+      <text x="${padL - 4}" y="${padT + 6}" text-anchor="end" font-size="10" fill="#64748b">${Math.round(maxVal)}</text>
+      <text x="${padL - 4}" y="${avgY}" text-anchor="end" font-size="10" fill="#16a34a">${avgVal.toFixed(0)}</text>
+      <text x="${padL - 4}" y="${padT + plotH}" text-anchor="end" font-size="10" fill="#64748b">0</text>
+      <polygon points="${areaPts}" fill="rgba(3, 105, 161, 0.12)"/>
+      <polyline points="${polyPts}" fill="none" stroke="#0369a1" stroke-width="2" stroke-linejoin="round"/>
+      ${circles}
+      <text x="${padL}" y="${H - 6}" text-anchor="start" font-size="10" fill="#64748b">${esc(pts[0].milk_date)}</text>
+      <text x="${W - padR}" y="${H - 6}" text-anchor="end" font-size="10" fill="#64748b">${esc(pts[pts.length - 1].milk_date)}</text>
+    </svg>
+  `;
+}
+
+function showCowMilkPoint(idx) {
+  const p = (window.__cowMilkChartPts || [])[idx];
+  const el = document.getElementById('cowMilkPointInfo');
+  if (!p || !el) return;
+  el.innerHTML = `<strong>${esc(p.milk_date)}</strong> · תח׳ ${esc(p.lactation ?? '—')} · יום ${esc(p.days_in_milk ?? '—')} · <strong style="color:#0369a1">${fmtNum(p.milk_kg, 1)} ק"ג</strong>`;
+}
+
+function switchCowMilkMode(mode) {
+  currentCowMilkState.mode = mode;
+  document.getElementById('cowMilkTabChart')?.classList.toggle('active', mode === 'chart');
+  document.getElementById('cowMilkTabTable')?.classList.toggle('active', mode === 'table');
+  renderCowMilkSection();
+}
+
+function filterCowMilkLac(lacVal) {
+  currentCowMilkState.selectedLac = lacVal;
+  renderCowMilkSection();
+}
+
 async function openCowCard(farmTag) {
   closeDrawers();
   document.getElementById('drawerBackdrop').classList.add('open');
@@ -1304,16 +1535,30 @@ async function openCowCard(farmTag) {
     const events = data.recent_events || [];
     const afi = (data.afimilk_metrics && data.afimilk_metrics[0]) || null;
     const rumHist = data.rumination_history || [];
+    const noaMilk = data.noa_milk_history || [];
+    const lacSummary = data.lactation_milk_summary || [];
     const rumDays = rumHist.filter(r => r.daily_rumination_min !== null);
     const rumAvg = rumDays.length ? Math.round(rumDays.reduce((a, b) => a + b.daily_rumination_min, 0) / rumDays.length) : null;
     const latestDev = rumHist.find(r => r.rumin_deviation_pct !== null);
+    const milkDrill = drillUrl('animal_milk', { farm_tag: farmTag });
+
+    currentCowMilkState = {
+      farmTag,
+      rows: noaMilk,
+      lacSummary,
+      mode: 'chart',
+      selectedLac: lacSummary.length ? String(lacSummary[0].lactation) : 'ALL',
+    };
 
     const badges = [
-      `<span class="badge badge-blue">${esc(c.current_group || 'ללא קבוצה')}</span>`,
-      c.marked_for_exit ? '<span class="badge badge-warn">מסומנת ליציאה</span>' : '',
-      c.needs_review ? `<span class="badge badge-danger">${esc(c.review_reason || 'דורש בדיקה')}</span>` : '',
+      c.current_group ? `<a class="badge badge-blue" style="text-decoration:none;" href="${drillUrl('group_animals', { group: c.current_group })}" target="_blank" rel="noopener">${esc(c.current_group)}</a>` : '<span class="badge badge-blue">ללא קבוצה</span>',
+      c.marked_for_exit ? `<a class="badge badge-warn" style="text-decoration:none;" href="${drillUrl('marked_for_exit')}" target="_blank" rel="noopener">מסומנת ליציאה</a>` : '',
+      c.needs_review ? `<a class="badge badge-danger" style="text-decoration:none;" href="${drillUrl('needs_review')}" target="_blank" rel="noopener">${esc(c.review_reason || 'דורש בדיקה')}</a>` : '',
       s.infectious_diseases ? `<span class="badge badge-danger">${esc(s.infectious_diseases)}</span>` : '',
     ].filter(Boolean).join(' ');
+
+    const lacOptions = `<option value="ALL">כל התחלובות (${noaMilk.length} ימים)</option>` +
+      lacSummary.map(l => `<option value="${esc(l.lactation)}" ${String(l.lactation) === currentCowMilkState.selectedLac ? 'selected' : ''}>תחלובה ${esc(l.lactation)} (${l.days_recorded} ימים · ממוצע ${fmtNum(l.avg_milk, 1)})</option>`).join('');
 
     body.innerHTML = `
       <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">${badges}</div>
@@ -1321,8 +1566,8 @@ async function openCowCard(farmTag) {
         <div class="stat-tile"><div class="lbl">מספר ממשלתי</div><div class="val">${esc(c.gov_id || '—')}</div></div>
         <div class="stat-tile"><div class="lbl">תאריך לידה</div><div class="val">${esc(c.birth_date || '—')}</div></div>
         <div class="stat-tile"><div class="lbl">תחלובה / ימי חליבה</div><div class="val">${esc(s.lactation ?? '—')} / ${esc(s.days_in_milk ?? '—')}</div></div>
-        <div class="stat-tile"><div class="lbl">חמ"מ שבוע אחרון</div><div class="val">${c.weekly_ecm !== null && c.weekly_ecm !== undefined ? fmtNum(c.weekly_ecm, 1) + " ק\"ג" : '—'}</div></div>
-        <div class="stat-tile"><div class="lbl">חלב יום אחרון / רת"ס</div><div class="val">${c.last_daily_yield !== null ? fmtNum(c.last_daily_yield, 1) + " ל'" : '—'} / ${s.last_scc ?? '—'}</div></div>
+        <div class="stat-tile"><div class="lbl">חמ"מ שבוע אחרון</div><div class="val"><a class="metric-link" href="${milkDrill}" target="_blank" rel="noopener">${c.weekly_ecm !== null && c.weekly_ecm !== undefined ? fmtNum(c.weekly_ecm, 1) + " ק\"ג" : '—'}</a></div></div>
+        <div class="stat-tile"><div class="lbl">חלב יום אחרון / רת"ס</div><div class="val"><a class="metric-link" href="${milkDrill}" target="_blank" rel="noopener">${c.last_daily_yield !== null ? fmtNum(c.last_daily_yield, 1) + " ל'" : '—'}</a> / ${s.last_scc ?? '—'}</div></div>
         <div class="stat-tile"><div class="lbl">ימי הריון / הזרעה</div><div class="val">${esc(s.days_pregnant ?? '—')} / #${esc(s.last_insemination_no ?? '—')}</div></div>
         ${afi ? `
           <div class="stat-tile"><div class="lbl">העלאת גרה / אכילה (דק')</div><div class="val">${esc(afi.rumination_minutes ?? '—')} / ${esc(afi.eating_minutes ?? '—')}</div></div>
@@ -1332,6 +1577,18 @@ async function openCowCard(farmTag) {
         ${rumAvg !== null ? `
           <div class="stat-tile"><div class="lbl">ממוצע גרה 30 יום / חריגה</div><div class="val">${rumAvg} דק'${latestDev ? ` (${latestDev.rumin_deviation_pct > 0 ? '+' : ''}${fmtNum(latestDev.rumin_deviation_pct, 0)}%)` : ''}</div></div>
         ` : ''}
+      </div>
+      <div class="milk-chart-card" id="cowMilkChartBox">
+        <div class="milk-chart-toolbar">
+          <div style="font-weight:700; font-size:14px;">📈 תנובת חלב ותחלובות</div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+            <select class="admin-select" style="width:auto; padding:4px 8px; font-size:12px;" onchange="filterCowMilkLac(this.value)">${lacOptions}</select>
+            <button class="milk-tab-btn active" id="cowMilkTabChart" onclick="switchCowMilkMode('chart')">גרף</button>
+            <button class="milk-tab-btn" id="cowMilkTabTable" onclick="switchCowMilkMode('table')">טבלה</button>
+            <a class="panel-detail-link" href="${milkDrill}" target="_blank" rel="noopener">🔗 דף מלא</a>
+          </div>
+        </div>
+        <div id="cowMilkVisualArea"></div>
       </div>
       <div>
         <h3 style="margin:6px 0 10px; font-size:15px;">היסטוריית אירועים וטיפולים (${events.length})</h3>
@@ -1348,12 +1605,14 @@ async function openCowCard(farmTag) {
         </div>
       </div>
     `;
+    renderCowMilkSection();
   } catch (err) {
     body.innerHTML = `<div class="empty-state">שגיאה בטעינת כרטיס פרה: ${esc(err.message)}</div>`;
   }
 }
 
 const botMessagesCache = [];
+let chatMsgCounter = 0;
 
 function formatInlineMarkdown(text) {
   let s = esc(text);
@@ -1406,10 +1665,11 @@ function renderChatMarkdown(text) {
   return html || `<p>${formatInlineMarkdown(text)}</p>`;
 }
 
-function setBotMessageContent(div, content) {
+function setBotMessageContent(div, content, msgNum = null) {
   const raw = String(content || '');
   const idx = botMessagesCache.push(raw) - 1;
-  div.innerHTML = renderChatMarkdown(raw) + `
+  const numBadge = msgNum ? `<div class="msg-num-badge">#${msgNum}</div>` : '';
+  div.innerHTML = numBadge + renderChatMarkdown(raw) + `
     <div class="msg-actions">
       <button class="msg-action-btn" onclick="exportBotMessage(${idx}, 'view')">🔗 פתח בחלון נפרד / PDF</button>
       <button class="msg-action-btn" onclick="exportBotMessage(${idx}, 'docx')">📄 Word</button>
@@ -1452,10 +1712,11 @@ function appendChatMessage(role, content) {
   const box = document.getElementById('chatMessages');
   const div = document.createElement('div');
   div.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
+  const num = ++chatMsgCounter;
   if (role === 'user') {
-    div.textContent = content;
+    div.innerHTML = `<div class="msg-num-badge">#${num}</div><div>${esc(content)}</div>`;
   } else {
-    setBotMessageContent(div, content);
+    setBotMessageContent(div, content, num);
   }
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
@@ -1485,6 +1746,7 @@ async function refreshChatSessions(selectLatest = false) {
 
 async function loadChatSession(sessionId) {
   const box = document.getElementById('chatMessages');
+  chatMsgCounter = 0;
   if (!sessionId) {
     box.innerHTML = '<div class="msg bot">שלום! אני בקאי. אפשר לשאול אותי כל שאלה על מצב העדר, קבוצות, חמ"מ, טיפולים או נתונים מ-2021 — ואני זוכר את השיחות שלך ל-180 יום בין מחשבים וטלפון.</div>';
     return;
@@ -1674,9 +1936,10 @@ async function sendAiQuestion() {
   input.value = '';
   btn.disabled = true;
 
+  const botNum = ++chatMsgCounter;
   const bDiv = document.createElement('div');
   bDiv.className = 'msg bot';
-  bDiv.textContent = 'בודק נתונים ברפת...';
+  bDiv.innerHTML = `<div class="msg-num-badge">#${botNum}</div><div>בודק נתונים ברפת...</div>`;
   box.appendChild(bDiv);
   box.scrollTop = box.scrollHeight;
 
@@ -1696,14 +1959,14 @@ async function sendAiQuestion() {
       currentChatSessionId = data.session_id;
       localStorage.setItem(getChatStorageKey(), currentChatSessionId);
     }
-    setBotMessageContent(bDiv, data.answer || 'לא התקבלה תשובה.');
+    setBotMessageContent(bDiv, data.answer || 'לא התקבלה תשובה.', botNum);
     if (data.message_count) {
       document.getElementById('chatMemoryInfo').textContent =
         `זיכרון שיחה פעיל (180 ימים · ${data.message_count} הודעות בשיחה זו)`;
     }
     refreshChatSessions(false);
   } catch (err) {
-    bDiv.textContent = 'שגיאה בתקשורת: ' + err.message;
+    bDiv.innerHTML = `<div class="msg-num-badge">#${botNum}</div><div>שגיאה בתקשורת: ${esc(err.message)}</div>`;
   } finally {
     btn.disabled = false;
     box.scrollTop = box.scrollHeight;
