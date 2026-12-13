@@ -75,6 +75,10 @@ def report_type_for(folder_rtype: str, filename: str) -> str:
         return "noa_ref"
     if lower.endswith(".csv") and ("יעילות הזנה" in filename or folder_rtype == "AFIMILK_EXPORT"):
         return "afimilk_feed_efficiency"
+    if lower.endswith(".csv") and "מוכנות להזרעה" in filename:
+        return "afimilk_ready_insem"
+    if lower.endswith(".csv") and "בריאות-שתי חריגות" in filename:
+        return "afimilk_health_anomalies"
     if lower.endswith(".csv") and "אכילה ורומינציה" in filename:
         return "afimilk_eat_rumin"
     if lower.endswith(".csv") and "במצוקה" in filename:
@@ -162,8 +166,16 @@ def stage_exports(cfg: dict, state: dict):
                 if st.st_mtime > max_seen_ts:
                     max_seen_ts = st.st_mtime
                 if digest in state["sent_hashes"]:
+                    if rtype_pre := report_type_for("AFIMILK_SAVEFILE", item.name):
+                        if rtype_pre == "afimilk_distress":
+                            state["pending_distress_heartbeat"] = {
+                                "file_name": item.name,
+                                "mtime": st.st_mtime,
+                            }
                     continue
                 rtype = report_type_for("AFIMILK_SAVEFILE", item.name)
+                if rtype == "afimilk_distress":
+                    state.pop("pending_distress_heartbeat", None)
                 ts = datetime.now().strftime("%Y%m%d_%H%M%S")
                 staged_name = f"{rtype}__{ts}__{item.name}"
                 shutil.copy2(item, PENDING_DIR / staged_name)
@@ -171,9 +183,66 @@ def stage_exports(cfg: dict, state: dict):
         state["savefile_watermark_ts"] = max_seen_ts
         save_state(state)
 
+    # 4. Stage ONLY newly created Ready-for-Insem & Health-Anomalies CSVs from OneDrive AFIShare (read-only copy)
+    od_default = Path.home() / "OneDrive" / "AIShare" / "AFIShare"
+    od_dir = Path(cfg.get("afimilk_onedrive_afishare_dir", str(od_default)))
+    if od_dir.exists():
+        import time as _time
+        od_wm = float(state.get("onedrive_afishare_watermark_ts") or _time.time())
+        od_max_ts = od_wm
+        for entry in os.scandir(od_dir):
+            if not entry.is_file() or not entry.name.lower().endswith(".csv"):
+                continue
+            if not ("מוכנות להזרעה" in entry.name or "בריאות-שתי חריגות" in entry.name):
+                continue
+            st = entry.stat()
+            if st.st_size == 0 or st.st_mtime <= od_wm:
+                continue
+            item = Path(entry.path)
+            try:
+                digest = sha256_file(item)
+            except PermissionError:
+                continue
+            if st.st_mtime > od_max_ts:
+                od_max_ts = st.st_mtime
+            if digest in state["sent_hashes"]:
+                if "מוכנות להזרעה" in item.name:
+                    state["pending_ready_heartbeat"] = {"file_name": item.name, "mtime": st.st_mtime}
+                continue
+            rtype = report_type_for("AFIMILK_ONEDRIVE", item.name)
+            if rtype == "afimilk_ready_insem":
+                state.pop("pending_ready_heartbeat", None)
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            staged_name = f"{rtype}__{ts}__{item.name}"
+            shutil.copy2(item, PENDING_DIR / staged_name)
+            print(f"[STAGED AFISHARE] Copied new AfiFarm alert CSV -> {staged_name}")
+        state["onedrive_afishare_watermark_ts"] = od_max_ts
+        save_state(state)
+
 def flush_pending_queue(cfg: dict, state: dict):
     farm_id = cfg["farm_id"]
     url = f"{cfg['backend_url'].rstrip('/')}/api/farms/{farm_id}/ingest"
+    for hb_key, feed_key in (("pending_distress_heartbeat", "DISTRESS"), ("pending_ready_heartbeat", "READY_INSEM")):
+        hb = state.get(hb_key)
+        if hb:
+            hb_url = f"{cfg['backend_url'].rstrip('/')}/api/farms/{farm_id}/afimilk-live-heartbeat"
+            hb_headers = {}
+            api_key = str(cfg.get("agent_api_key") or os.getenv("BAKAI_AGENT_API_KEY") or "").strip()
+            if api_key:
+                hb_headers["X-API-Key"] = api_key
+            try:
+                r_hb = httpx.post(
+                    hb_url,
+                    headers=hb_headers,
+                    json={"feed_key": feed_key, "file_name": hb["file_name"]},
+                    timeout=10.0,
+                )
+                if r_hb.status_code == 200:
+                    state.pop(hb_key, None)
+                    save_state(state)
+            except Exception:
+                pass
+
     pending_files = sorted(PENDING_DIR.iterdir())
     if not pending_files:
         print("[QUEUE] No pending files to upload.")

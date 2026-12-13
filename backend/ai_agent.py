@@ -894,6 +894,32 @@ def get_cattleeye_lameness_and_bcs(
         conn.close()
 
 
+def get_afimilk_live_alerts(farm_tag: str | None = None, farm_id: str = "0320013") -> dict:
+    """Query live & recent AfiFarm Ready-for-Insem (דורשות), Health Anomalies (שתי חריגות), and Distress (במצוקה)."""
+    conn = _get_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        if farm_tag and farm_tag.strip():
+            tag = farm_tag.strip().lstrip("#")
+            cur.execute("""
+                SELECT report_date, gynecological_status, insem_window, conception_chance, activity_dev_1, activity_dev_2, last_seen_at
+                FROM afimilk_ready_for_insem WHERE farm_tag = %s ORDER BY report_date DESC LIMIT 10
+            """, (tag,))
+            r_hist = [dict(r) for r in cur.fetchall()]
+            cur.execute("""
+                SELECT report_date, avg_daily_milk, daily_yield, daily_yield_dev_pct, yield_rate_dev_1, cond_dev_1, cond_dev_2
+                FROM afimilk_health_anomalies WHERE farm_tag = %s ORDER BY report_date DESC LIMIT 10
+            """, (tag,))
+            a_hist = [dict(r) for r in cur.fetchall()]
+            return {"farm_id": farm_id, "farm_tag": tag, "ready_insem_history": r_hist, "health_anomalies_history": a_hist}
+
+        cur.execute("SELECT feed_key, last_report_at, last_file_name, active_count, active_cows FROM afimilk_live_feed_status")
+        feeds = {r["feed_key"]: dict(r) for r in cur.fetchall()}
+        return {"farm_id": farm_id, "feeds": feeds}
+    finally:
+        conn.close()
+
+
 def create_report_document(
     title: str,
     sections: list[dict],
@@ -935,6 +961,7 @@ TOOLS_MAP = {
     "get_noa_milk_history": get_noa_milk_history,
     "get_annual_herd_statistics": get_annual_herd_statistics,
     "get_cattleeye_lameness_and_bcs": get_cattleeye_lameness_and_bcs,
+    "get_afimilk_live_alerts": get_afimilk_live_alerts,
     "create_report_document": create_report_document,
 }
 
@@ -1070,6 +1097,17 @@ TOOL_DECLARATIONS = [{
         {
             "name": "get_cattleeye_lameness_and_bcs",
             "description": "Queries CattleEye Mobility/Lameness scores (0-100, higher=worse) and BCS measurements plus recent NOA hoof-trim cross-checks. Pass farm_tag for a specific cow's history or omit for the herd trimming priority list.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "farm_tag": {"type": "STRING"},
+                    "farm_id": {"type": "STRING"},
+                },
+            },
+        },
+        {
+            "name": "get_afimilk_live_alerts",
+            "description": "Returns live and recent AfiFarm alert feeds: READY_INSEM (פרות דורשות / מוכנות להזרעה with exact insemination time windows & conception chance), HEALTH_ANOMALIES (בריאות-שתי חריגות), and DISTRESS (בעלי חיים במצוקה every 10 minutes).",
             "parameters": {
                 "type": "OBJECT",
                 "properties": {

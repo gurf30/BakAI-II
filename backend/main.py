@@ -45,6 +45,10 @@ from backend.auth import (
     verify_plain_code,
 )
 from ingestion.ingest_afimilk import ingest_afimilk_csv
+from ingestion.ingest_afimilk_alerts import (
+    ingest_single_alert_file as ingest_afimilk_alert_csv,
+    parse_report_dt_from_name as parse_afi_alert_dt,
+)
 from ingestion.ingest_afimilk_savefile import ingest_single_savefile as ingest_afimilk_savefile_csv
 from ingestion.ingest_cattleeye import ingest_csv as ingest_cattleeye_csv
 from ingestion.ingest_icba import ingest_icba_file
@@ -1378,6 +1382,20 @@ def get_history_coverage(farm_id: str, request: Request):
         """)
         cattleeye_stats = dict(cur.fetchone())
 
+        cur.execute("""
+            SELECT COUNT(*) AS rows, MIN(report_date) AS min_date, MAX(report_date) AS max_date,
+                   COUNT(DISTINCT farm_tag) AS distinct_cows
+            FROM afimilk_ready_for_insem
+        """)
+        ready_stats = dict(cur.fetchone())
+
+        cur.execute("""
+            SELECT COUNT(*) AS rows, MIN(report_date) AS min_date, MAX(report_date) AS max_date,
+                   COUNT(DISTINCT farm_tag) AS distinct_cows
+            FROM afimilk_health_anomalies
+        """)
+        anom_stats = dict(cur.fetchone())
+
         return {
             "farm_id": farm_id,
             "retention_policy": "PERMANENT_APPEND_ONLY_MIN_5_YEARS",
@@ -1390,6 +1408,8 @@ def get_history_coverage(farm_id: str, request: Request):
             "noa_daily_milk": milkdaily_stats,
             "noa_milk_reviews": milk_reviews_stats,
             "cattleeye": cattleeye_stats,
+            "afimilk_ready_insem": ready_stats,
+            "afimilk_health_anomalies": anom_stats,
         }
     finally:
         conn.close()
@@ -1677,6 +1697,136 @@ def get_cattleeye_cow_video(farm_id: str, farm_tag: str, request: Request):
         return {"farm_id": farm_id, **data}
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"CattleEye video unavailable: {exc}")
+
+
+class AfimilkHeartbeatRequest(BaseModel):
+    feed_key: str
+    file_name: str
+
+
+@app.post("/api/farms/{farm_id}/afimilk-live-heartbeat")
+def afimilk_live_heartbeat(
+    farm_id: str,
+    req: AfimilkHeartbeatRequest,
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+):
+    if not is_trusted_local_or_agent_request(request, x_api_key, farm_id):
+        raise HTTPException(status_code=403, detail="Trusted agent/local call required")
+    fk = req.feed_key.strip().upper()
+    if fk not in ("DISTRESS", "READY_INSEM", "HEALTH_ANOMALIES"):
+        raise HTTPException(status_code=400, detail="Unsupported feed_key")
+    from datetime import datetime, timezone
+    rep_dt = parse_afi_alert_dt(req.file_name) or datetime.now(timezone.utc)
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        if fk == "DISTRESS":
+            cur.execute(
+                """
+                INSERT INTO afimilk_live_feed_status (feed_key, last_report_at, last_file_name, active_count, active_cows, updated_at)
+                VALUES ('DISTRESS', %s, %s, 0, '[]'::jsonb, NOW())
+                ON CONFLICT (feed_key) DO UPDATE SET
+                    last_report_at = EXCLUDED.last_report_at,
+                    last_file_name = EXCLUDED.last_file_name,
+                    active_count = 0,
+                    active_cows = '[]'::jsonb,
+                    updated_at = NOW()
+                WHERE afimilk_live_feed_status.last_report_at <= EXCLUDED.last_report_at
+                """,
+                (rep_dt, req.file_name),
+            )
+        else:
+            cur.execute(
+                """
+                UPDATE afimilk_live_feed_status
+                SET last_report_at = %s, last_file_name = %s, updated_at = NOW()
+                WHERE feed_key = %s AND last_report_at <= %s
+                """,
+                (rep_dt, req.file_name, fk, rep_dt),
+            )
+        conn.commit()
+        return {"status": "ok", "feed_key": fk, "report_at": rep_dt.isoformat()}
+    finally:
+        conn.close()
+
+
+@app.get("/api/farms/{farm_id}/afimilk-alerts")
+def get_afimilk_live_alerts(farm_id: str, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=True)
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT feed_key, last_report_at, last_file_name, active_count, active_cows, updated_at
+            FROM afimilk_live_feed_status
+        """)
+        feeds: dict[str, dict] = {}
+        all_tags: set[str] = set()
+        for r in cur.fetchall():
+            d = dict(r)
+            cows_list = d.get("active_cows") or []
+            for item in cows_list:
+                if item.get("farm_tag"):
+                    all_tags.add(str(item["farm_tag"]))
+            feeds[d["feed_key"]] = d
+
+        group_map: dict[str, str] = {}
+        if all_tags:
+            cur.execute(
+                """
+                SELECT a.farm_tag, cms.current_group
+                FROM animals a
+                JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
+                WHERE a.farm_tag = ANY(%s)
+                ORDER BY a.farm_tag, (cms.herd_status = 'ACTIVE') DESC
+                """,
+                (sorted(all_tags),),
+            )
+            for row in cur.fetchall():
+                if row["current_group"]:
+                    group_map.setdefault(row["farm_tag"], row["current_group"])
+
+        for fd in feeds.values():
+            for item in fd.get("active_cows") or []:
+                ft = str(item.get("farm_tag") or "")
+                item["current_group"] = group_map.get(ft) or item.get("group_no") or "—"
+
+        cur.execute("""
+            SELECT
+                a.farm_tag,
+                cms.current_group,
+                e.event_date AS started_at,
+                e.numeric_value AS duration_hours,
+                e.payload->'fields' AS fields
+            FROM events_ledger e
+            JOIN animals a ON a.animal_uuid = e.animal_uuid
+            LEFT JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
+            WHERE e.event_category = 'AFIMILK_DISTRESS'
+            ORDER BY e.event_date DESC
+            LIMIT 12
+        """)
+        recent_distress = [dict(r) for r in cur.fetchall()]
+
+        cur.execute("SELECT COUNT(*) AS cnt, MIN(report_date) AS min_dt, MAX(report_date) AS max_dt FROM afimilk_ready_for_insem")
+        ready_cov = dict(cur.fetchone())
+        cur.execute("SELECT COUNT(*) AS cnt, MIN(report_date) AS min_dt, MAX(report_date) AS max_dt FROM afimilk_health_anomalies")
+        anom_cov = dict(cur.fetchone())
+        cur.execute("SELECT COUNT(*) AS cnt, MIN(event_date::date) AS min_dt, MAX(event_date::date) AS max_dt FROM events_ledger WHERE event_category = 'AFIMILK_DISTRESS'")
+        dist_cov = dict(cur.fetchone())
+
+        return {
+            "farm_id": farm_id,
+            "feeds": feeds,
+            "recent_distress_events": recent_distress,
+            "coverage": {
+                "ready_insem": ready_cov,
+                "health_anomalies": anom_cov,
+                "distress": dist_cov,
+            },
+        }
+    finally:
+        conn.close()
 
 
 @app.get("/api/farms/{farm_id}/onboarding-status")
@@ -1984,6 +2134,8 @@ def drilldown_report_view(
             afi = cov["afimilk"]
             rum = cov["afimilk_rumination_history"]
             ce = cov.get("cattleeye") or {}
+            ri = cov.get("afimilk_ready_insem") or {}
+            ha = cov.get("afimilk_health_anomalies") or {}
             summary = f"מצבה כוללת: {an['total_animals']} ראשים ({an['active_animals']} פעילות, {an['exited_animals']} יצאו). סה\"כ {ev['total_events']} אירועים ({ev['earliest_event_date']} עד {ev['latest_event_date']})."
             sections.append({
                 "heading": "כיסוי מקורות הנתונים",
@@ -1993,6 +2145,8 @@ def drilldown_report_view(
                     ["חלב יומי מנעה (noa_daily_milk)", str(ndm["rows"]), str(ndm["min_date"]), str(ndm["max_date"]), f"{ndm['distinct_animals']} פרות"],
                     ["ביקורות חלב W234 (noa_milk_reviews)", str(nmr.get("rows", 0)), str(nmr.get("min_date", "—")), str(nmr.get("max_date", "—")), f"{nmr.get('distinct_reviews', 0)} ביקורות · {nmr.get('distinct_animals', 0)} פרות"],
                     ["יעילות הזנה אפימילק", str(afi["rows"]), str(afi["min_date"]), str(afi["max_date"]), "מ-AFIShare"],
+                    ["מוכנות להזרעה / דורשות (אפיפארם)", str(ri.get("rows", 0)), str(ri.get("min_date") or "—"), str(ri.get("max_date") or "—"), f"{ri.get('distinct_cows', 0)} פרות"],
+                    ["בריאות - שתי חריגות (אפיפארם)", str(ha.get("rows", 0)), str(ha.get("min_date") or "—"), str(ha.get("max_date") or "—"), f"{ha.get('distinct_cows', 0)} פרות"],
                     ["רומינציה ואכילה (SAVEFILE)", str(rum["rows"]), str(rum["min_date"]), str(rum["max_date"]), f"{rum['distinct_animals']} פרות"],
                     ["CattleEye צליעה ו-BCS", str(ce.get("rows", 0)), str(ce.get("min_date") or "—"), str(ce.get("max_date") or "—"), f"{ce.get('distinct_cows', 0)} פרות"],
                 ],
@@ -2136,6 +2290,87 @@ def drilldown_report_view(
                         for idx, x in enumerate(ce["excluded_recent_trims"], start=1)
                     ],
                 })
+        elif m in ("afimilk_ready_insem", "afimilk_health_anomalies", "afimilk_distress"):
+            alerts_data = get_afimilk_live_alerts(farm_id, request)
+            feeds = alerts_data["feeds"]
+            if m == "afimilk_ready_insem":
+                fd = feeds.get("READY_INSEM") or {}
+                cows = fd.get("active_cows") or []
+                title = "דוח אפיפארם חי — פרות דורשות / מוכנות להזרעה"
+                subtitle = f"קובץ אחרון: {fd.get('last_file_name') or '—'}"
+                summary = f"מוצגות {len(cows)} פרות בחלון הזרעה עדכני מתאריך {fd.get('last_report_at') or '—'}."
+                sections.append({
+                    "heading": f"פרות דורשות כעת ({len(cows)})",
+                    "headers": ["#", "פרה", "קב.", "מצב גינקולוגי", "תח.", "הז.", "ימי חל׳", "חלון הזרעה", "סיכוי התעברות", "התחלת ייחום", "חריגה פ.ז.1/2"],
+                    "rows": [
+                        [
+                            str(idx), f"#{c.get('farm_tag')}", c.get("current_group") or "—", c.get("gynecological_status") or "—",
+                            str(c.get("lactation") or "—"), str(c.get("insem_count") or "—"), str(c.get("days_in_milk") or "—"),
+                            c.get("insem_window") or "—", c.get("conception_chance") or "—", c.get("heat_onset") or "—",
+                            f"{c.get('activity_dev_1') or '—'} / {c.get('activity_dev_2') or '—'}",
+                        ]
+                        for idx, c in enumerate(cows, start=1)
+                    ],
+                })
+                cur.execute("""
+                    SELECT farm_tag, report_date, gynecological_status, insem_window, conception_chance, activity_dev_1, activity_dev_2
+                    FROM afimilk_ready_for_insem
+                    ORDER BY report_date DESC, last_seen_at DESC
+                    LIMIT 60
+                """)
+                hist = cur.fetchall()
+                sections.append({
+                    "heading": "היסטוריית פרות דורשות (60 אחרונות)",
+                    "headers": ["#", "תאריך", "פרה", "מצב", "חלון הזרעה", "סיכוי", "חריגת פ.ז. 1/2"],
+                    "rows": [
+                        [str(idx), str(h["report_date"]), f"#{h['farm_tag']}", h["gynecological_status"] or "—", h["insem_window"] or "—", h["conception_chance"] or "—", f"{h['activity_dev_1'] or '—'} / {h['activity_dev_2'] or '—'}"]
+                        for idx, h in enumerate(hist, start=1)
+                    ],
+                })
+            elif m == "afimilk_health_anomalies":
+                fd = feeds.get("HEALTH_ANOMALIES") or {}
+                cows = fd.get("active_cows") or []
+                title = "דוח אפיפארם חי — בריאות: שתי חריגות"
+                subtitle = f"קובץ אחרון: {fd.get('last_file_name') or '—'}"
+                summary = f"נמצאו {len(cows)} פרות עם שתי חריגות אפיפארם בעדכון האחרון ({fd.get('last_report_at') or '—'})."
+                sections.append({
+                    "heading": f"פרות בחריגת בריאות כעת ({len(cows)})",
+                    "headers": ["#", "פרה", "קב.", "ימי חל׳", "ממוצע תנובה", "תנובה יומית", "% חריגה יומית", "קצב יצור 1/2", "מוליכות 1/2", "פעילות % 1/2"],
+                    "rows": [
+                        [
+                            str(idx), f"#{c.get('farm_tag')}", c.get("current_group") or "—", str(c.get("days_in_milk") or "—"),
+                            str(c.get("avg_daily_milk") or "—"), str(c.get("daily_yield") or "—"), str(c.get("daily_yield_dev_pct") or "—"),
+                            f"{c.get('yield_rate_dev_1') or '—'} / {c.get('yield_rate_dev_2') or '—'}",
+                            f"{c.get('cond_dev_1') or '—'} / {c.get('cond_dev_2') or '—'}",
+                            f"{c.get('pct_dev_1') or '—'} / {c.get('pct_dev_2') or '—'}",
+                        ]
+                        for idx, c in enumerate(cows, start=1)
+                    ],
+                })
+            else:
+                fd = feeds.get("DISTRESS") or {}
+                cows = fd.get("active_cows") or []
+                rec = alerts_data.get("recent_distress_events") or []
+                title = "דוח אפיפארם חי — פרות במצוקה"
+                subtitle = f"בדיקה אחרונה: {fd.get('last_report_at') or '—'} ({fd.get('last_file_name') or '—'})"
+                summary = f"כעת במצוקה: {len(cows)} פרות. מוצגות גם {len(rec)} התראות מצוקה אחרונות מהעבר."
+                if cows:
+                    sections.append({
+                        "heading": f"פרות במצוקה כרגע ({len(cows)})",
+                        "headers": ["#", "פרה", "קב.", "מצב גניקולוגי", "משך", "זמן התחלה", "בריאות אחרונה"],
+                        "rows": [
+                            [str(idx), f"#{c.get('farm_tag')}", c.get("current_group") or "—", c.get("gynecological_status") or "—", c.get("duration_text") or "—", str(c.get("start_at") or "—")[:16], c.get("recent_health_events") or "—"]
+                            for idx, c in enumerate(cows, start=1)
+                        ],
+                    })
+                sections.append({
+                    "heading": f"התראות מצוקה היסטוריות אחרונות ({len(rec)})",
+                    "headers": ["#", "תאריך ושעה", "פרה", "קב.", "משך (ש׳)", "מצב גניקולוגי", "בריאות אחרונה"],
+                    "rows": [
+                        [str(idx), str(r["started_at"])[:16].replace("T", " "), f"#{r['farm_tag']}", r.get("current_group") or "—", str(r.get("duration_hours") or "—"), (r.get("fields") or {}).get("מצב גניקולוגי") or "—", (r.get("fields") or {}).get("אירועי בריאות אחרונים") or "—"]
+                        for idx, r in enumerate(rec, start=1)
+                    ],
+                })
         else:
             raise HTTPException(status_code=400, detail=f"Unknown drilldown metric: {metric}")
     finally:
@@ -2258,11 +2493,21 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
             ):
                 result = ingest_afimilk_csv(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_afimilk file=%s result=%s", saved_path.name, result)
-            elif rtype in ("afimilk_eat_rumin", "afimilk_distress", "afimilk_ingestion_data") or (
+            elif rtype in ("afimilk_ready_insem", "afimilk_health_anomalies") or (
+                saved_path.suffix.lower() == ".csv"
+                and ("מוכנות להזרעה" in saved_path.name or "בריאות-שתי חריגות" in saved_path.name)
+            ):
+                result = ingest_afimilk_alert_csv(saved_path)
+                logger.info("[INGEST_BG] Completed ingest_afimilk_alerts file=%s result=%s", saved_path.name, result)
+            elif rtype == "afimilk_distress" or (
+                saved_path.suffix.lower() == ".csv" and "במצוקה" in saved_path.name
+            ):
+                result = ingest_afimilk_alert_csv(saved_path)
+                logger.info("[INGEST_BG] Completed ingest_afimilk_distress file=%s result=%s", saved_path.name, result)
+            elif rtype in ("afimilk_eat_rumin", "afimilk_ingestion_data") or (
                 saved_path.suffix.lower() == ".csv"
                 and (
                     "אכילה ורומינציה" in saved_path.name
-                    or "במצוקה" in saved_path.name
                     or saved_path.name.lower().startswith("ingestion_data")
                 )
             ):

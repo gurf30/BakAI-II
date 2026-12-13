@@ -275,6 +275,57 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
   }
+  /* Three-column Live AfiFarm Alerts */
+  .alerts-3grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .alert-feed-card .panel-body {
+    max-height: 310px;
+    overflow-y: auto;
+  }
+  .alert-status-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    font-weight: 700;
+    margin-bottom: 10px;
+  }
+  .alert-status-ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+  .alert-status-warn { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+  .alert-status-danger { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+  .alert-cow-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .alert-cow-item {
+    border: 1px solid var(--border);
+    background: var(--surface-soft);
+    border-radius: 10px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12.5px;
+  }
+  .alert-cow-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .alert-cow-sub {
+    color: var(--muted);
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
   .scroll-box {
     max-height: 320px;
     overflow-y: auto;
@@ -677,6 +728,7 @@
   @media (max-width: 1024px) {
     .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .tasks-grid { grid-template-columns: 1fr; }
+    .alerts-3grid { grid-template-columns: 1fr; }
   }
   @media (max-width: 600px) {
     .kpi-grid { grid-template-columns: 1fr; }
@@ -888,6 +940,48 @@
       <div class="kpi-label">דורש בדיקה</div>
       <div class="kpi-value" id="kpiNeedsReview">—</div>
       <div class="kpi-sub">חריגות איכות נתונים בלבד</div>
+    </div>
+  </section>
+
+  <!-- 1b. Live AfiFarm Alerts (10m Distress / 20m Ready-Insem / 1h Health Anomalies) -->
+  <section class="alerts-3grid" id="afimilkAlertsSection">
+    <div class="panel alert-feed-card" id="afiReadyCard">
+      <div class="panel-header">
+        <h2 class="panel-title">🔥 פרות דורשות (אפיפארם · כל 20 דק׳)</h2>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="panel-meta" id="afiReadyMeta">—</span>
+          <a class="panel-detail-link" id="afiReadyDetailLink" href="#" target="_blank" rel="noopener">🔗 דוח מלא</a>
+        </div>
+      </div>
+      <div class="panel-body" id="afiReadyBody">
+        <div class="empty-state">טוען פרות מוכנות להזרעה...</div>
+      </div>
+    </div>
+
+    <div class="panel alert-feed-card" id="afiAnomCard">
+      <div class="panel-header">
+        <h2 class="panel-title">🩺 בריאות — שתי חריגות (אפיפארם)</h2>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="panel-meta" id="afiAnomMeta">—</span>
+          <a class="panel-detail-link" id="afiAnomDetailLink" href="#" target="_blank" rel="noopener">🔗 דוח מלא</a>
+        </div>
+      </div>
+      <div class="panel-body" id="afiAnomBody">
+        <div class="empty-state">טוען התראות בריאות...</div>
+      </div>
+    </div>
+
+    <div class="panel alert-feed-card" id="afiDistressCard">
+      <div class="panel-header">
+        <h2 class="panel-title">🚨 פרות במצוקה (אפיפארם · כל 10 דק׳)</h2>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="panel-meta" id="afiDistressMeta">—</span>
+          <a class="panel-detail-link" id="afiDistressDetailLink" href="#" target="_blank" rel="noopener">🔗 דוח מלא</a>
+        </div>
+      </div>
+      <div class="panel-body" id="afiDistressBody">
+        <div class="empty-state">טוען נתוני מצוקה בזמן אמת...</div>
+      </div>
     </div>
   </section>
 
@@ -1367,12 +1461,14 @@ async function switchFarm(newFarmId) {
 
 async function loadDashboard() {
   try {
-    const [summaryData, tasksData] = await Promise.all([
+    const [summaryData, tasksData, alertsData] = await Promise.all([
       fetchJson(`/api/farms/${FARM_ID}/herd/summary`),
       fetchJson(`/api/farms/${FARM_ID}/daily-tasks?days=7`),
+      fetchJson(`/api/farms/${FARM_ID}/afimilk-alerts`).catch(() => null),
     ]);
     renderSummary(summaryData);
     renderDailyTasks(tasksData);
+    if (alertsData) renderAfimilkAlerts(alertsData);
     await loadAnimals();
   } catch (err) {
     document.getElementById('dataFreshnessLine').textContent = 'שגיאה בטעינת נתונים: ' + err.message;
@@ -1436,6 +1532,137 @@ function renderSummary(data) {
       </tr>
     `;
   }).join('');
+}
+
+function _fmtAlertTime(iso) {
+  if (!iso) return 'לא נקלט עדיין';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso).slice(0, 16).replace('T', ' ');
+  return d.toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+function renderAfimilkAlerts(data) {
+  const feeds = (data && data.feeds) || {};
+  const ready = feeds.READY_INSEM || {};
+  const anom = feeds.HEALTH_ANOMALIES || {};
+  const distress = feeds.DISTRESS || {};
+
+  document.getElementById('afiReadyDetailLink').href = drillUrl('afimilk_ready_insem');
+  document.getElementById('afiAnomDetailLink').href = drillUrl('afimilk_health_anomalies');
+  document.getElementById('afiDistressDetailLink').href = drillUrl('afimilk_distress');
+
+  // 1. Ready for Insemination
+  const readyCows = ready.active_cows || [];
+  const readyCnt = Number(ready.active_count || readyCows.length || 0);
+  document.getElementById('afiReadyMeta').innerHTML =
+    `<a class="metric-link" href="${drillUrl('afimilk_ready_insem')}" target="_blank" rel="noopener">${readyCnt} דורשות</a> · ${_fmtAlertTime(ready.last_report_at)}`;
+  const readyBody = document.getElementById('afiReadyBody');
+  if (!readyCows.length) {
+    readyBody.innerHTML = `<div class="alert-status-banner alert-status-ok"><span>✓ 0 פרות דורשות כעת</span><span>נבדק: ${esc(_fmtAlertTime(ready.last_report_at))}</span></div>`;
+  } else {
+    readyBody.innerHTML = `
+      <div class="alert-status-banner alert-status-warn">
+        <span>🔥 ${readyCnt} פרות בחלון הזרעה</span>
+        <span>עודכן: ${esc(_fmtAlertTime(ready.last_report_at))}</span>
+      </div>
+      <div class="alert-cow-list">
+        ${readyCows.map(c => `
+          <div class="alert-cow-item">
+            <div class="alert-cow-top">
+              <div>
+                <button class="tag-link" onclick="openCowCard('${esc(c.farm_tag)}')">${esc(c.farm_tag)}${c.cow_flags ? ' ' + esc(c.cow_flags) : ''}</button>
+                <span class="badge badge-neutral">${esc(c.current_group || '—')}</span>
+              </div>
+              <span class="badge badge-blue">חלון: ${esc(c.insem_window || '—')}</span>
+            </div>
+            <div class="alert-cow-sub">
+              מצב: ${esc(c.gynecological_status || '—')} · סיכוי: <b>${esc(c.conception_chance || '—')}</b> · ייחום: ${esc(c.heat_onset || '—')}<br>
+              סטיית פעילות: ${c.activity_dev_1 != null ? fmtNum(c.activity_dev_1, 0) : '—'}% / ${c.activity_dev_2 != null ? fmtNum(c.activity_dev_2, 0) : '—'}%${c.rec_bull_1_name ? ` · פר מומלץ: <b>${esc(c.rec_bull_1_name)}</b>` : ''}
+            </div>
+          </div>
+        `).join('')}
+      </div>`;
+  }
+
+  // 2. Health - Two Anomalies
+  const anomCows = anom.active_cows || [];
+  const anomCnt = Number(anom.active_count || anomCows.length || 0);
+  document.getElementById('afiAnomMeta').innerHTML =
+    `<a class="metric-link" href="${drillUrl('afimilk_health_anomalies')}" target="_blank" rel="noopener">${anomCnt} חריגות</a> · ${_fmtAlertTime(anom.last_report_at)}`;
+  const anomBody = document.getElementById('afiAnomBody');
+  if (!anomCows.length) {
+    anomBody.innerHTML = `<div class="alert-status-banner alert-status-ok"><span>✓ 0 פרות עם שתי חריגות</span><span>נבדק: ${esc(_fmtAlertTime(anom.last_report_at))}</span></div>`;
+  } else {
+    anomBody.innerHTML = `
+      <div class="alert-status-banner alert-status-warn">
+        <span>🩺 ${anomCnt} פרות עם שתי חריגות</span>
+        <span>עודכן: ${esc(_fmtAlertTime(anom.last_report_at))}</span>
+      </div>
+      <div class="alert-cow-list">
+        ${anomCows.map(c => `
+          <div class="alert-cow-item">
+            <div class="alert-cow-top">
+              <div>
+                <button class="tag-link" onclick="openCowCard('${esc(c.farm_tag)}')">${esc(c.farm_tag)}${c.cow_flags ? ' ' + esc(c.cow_flags) : ''}</button>
+                <span class="badge badge-neutral">${esc(c.current_group || '—')}</span>
+              </div>
+              <span class="badge badge-warn">תנובה ${c.daily_yield_dev_pct != null ? fmtNum(c.daily_yield_dev_pct, 0) + '%' : '—'}${c.eats_flag ? ' · אכילה: ' + esc(c.eats_flag) : ''}</span>
+            </div>
+            <div class="alert-cow-sub">
+              חלב יומי: ${c.daily_yield != null ? fmtNum(c.daily_yield, 1) : '—'} (ממוצע ${c.avg_daily_milk != null ? fmtNum(c.avg_daily_milk, 1) : '—'}) · ימי תח.: ${c.days_in_milk != null ? c.days_in_milk : '—'}<br>
+              קצב חלב: ${c.yield_rate_dev_1 != null ? c.yield_rate_dev_1 + '%' : '—'} / ${c.yield_rate_dev_2 != null ? c.yield_rate_dev_2 + '%' : '—'} · מוליכות: ${c.cond_dev_1 != null ? c.cond_dev_1 + '%' : '—'} / ${c.cond_dev_2 != null ? c.cond_dev_2 + '%' : '—'}
+            </div>
+          </div>
+        `).join('')}
+      </div>`;
+  }
+
+  // 3. Distress (10m)
+  const distCows = distress.active_cows || [];
+  const distCnt = Number(distress.active_count || distCows.length || 0);
+  const recentHist = data.recent_distress_events || [];
+  document.getElementById('afiDistressMeta').innerHTML =
+    `<a class="metric-link" href="${drillUrl('afimilk_distress')}" target="_blank" rel="noopener">${distCnt} במצוקה כעת</a> · ${_fmtAlertTime(distress.last_report_at)}`;
+  const distBody = document.getElementById('afiDistressBody');
+  const histHtml = recentHist.length ? `
+    <div style="margin-top:8px; font-size:11.5px; color:var(--muted); font-weight:700;">אירועי מצוקה אחרונים בהיסטוריה:</div>
+    <div class="alert-cow-list" style="margin-top:4px;">
+      ${recentHist.slice(0, 6).map(e => `
+        <div class="alert-cow-item">
+          <div class="alert-cow-top">
+            <div>
+              <button class="tag-link" onclick="openCowCard('${esc(e.farm_tag)}')">${esc(e.farm_tag)}</button>
+              <span class="badge badge-neutral">${esc(e.current_group || '—')}</span>
+            </div>
+            <span class="badge badge-neutral">${esc(_fmtAlertTime(e.started_at))}</span>
+          </div>
+          <div class="alert-cow-sub">
+            משך: ${e.duration_hours != null ? fmtNum(e.duration_hours, 1) + ' שע׳' : '—'}${e.fields && e.fields.activity_dev ? ' · פעילות: ' + esc(String(e.fields.activity_dev)) : ''}${e.fields && e.fields.rumination ? ' · העלאת גרה: ' + esc(String(e.fields.rumination)) : ''}
+          </div>
+        </div>
+      `).join('')}
+    </div>` : '';
+
+  if (!distCows.length) {
+    distBody.innerHTML = `<div class="alert-status-banner alert-status-ok"><span>✓ 0 פרות במצוקה כעת</span><span>נבדק: ${esc(_fmtAlertTime(distress.last_report_at))}</span></div>${histHtml}`;
+  } else {
+    distBody.innerHTML = `
+      <div class="alert-status-banner alert-status-danger">
+        <span>🚨 ${distCnt} פרות במצוקה פעילה</span>
+        <span>עודכן: ${esc(_fmtAlertTime(distress.last_report_at))}</span>
+      </div>
+      <div class="alert-cow-list">
+        ${distCows.map(c => `
+          <div class="alert-cow-item">
+            <div class="alert-cow-top">
+              <button class="tag-link" onclick="openCowCard('${esc(c.farm_tag)}')">${esc(c.farm_tag)}</button>
+              <span class="badge badge-danger">${esc(c.current_group || 'מצוקה')}</span>
+            </div>
+            <div class="alert-cow-sub">${esc(JSON.stringify(c))}</div>
+          </div>
+        `).join('')}
+      </div>${histHtml}`;
+  }
 }
 
 function renderDailyTasks(data) {

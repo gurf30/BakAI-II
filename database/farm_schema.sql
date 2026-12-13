@@ -242,6 +242,83 @@ CREATE TABLE IF NOT EXISTS cattleeye_tags (
     synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS afimilk_live_feed_status (
+    feed_key VARCHAR(40) PRIMARY KEY,
+    last_report_at TIMESTAMPTZ NOT NULL,
+    last_file_name TEXT NOT NULL,
+    active_count INT NOT NULL DEFAULT 0,
+    active_cows JSONB NOT NULL DEFAULT '[]'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS afimilk_ready_for_insem (
+    ready_id BIGSERIAL PRIMARY KEY,
+    animal_uuid UUID REFERENCES animals(animal_uuid),
+    farm_tag VARCHAR(20) NOT NULL,
+    cow_flags VARCHAR(16) NOT NULL DEFAULT '',
+    report_date DATE NOT NULL,
+    first_seen_at TIMESTAMPTZ NOT NULL,
+    last_seen_at TIMESTAMPTZ NOT NULL,
+    branch TEXT,
+    group_no VARCHAR(20),
+    gynecological_status TEXT,
+    lactation INT,
+    insem_count INT,
+    age_months NUMERIC(6,2),
+    days_in_milk INT,
+    avg_daily_milk NUMERIC(6,2),
+    days_after_heat INT,
+    days_after_insem INT,
+    heat_onset TEXT,
+    heat_end TEXT,
+    insem_window TEXT,
+    conception_chance TEXT,
+    activity_dev_1 INT,
+    activity_dev_2 INT,
+    days_since_group_change INT,
+    days_since_trim INT,
+    days_after_preg_check INT,
+    rec_bull_1_id TEXT,
+    rec_bull_1_name TEXT,
+    rec_bull_2_id TEXT,
+    rec_bull_2_name TEXT,
+    alert_code TEXT,
+    source_file TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (farm_tag, report_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_afi_ready_date
+    ON afimilk_ready_for_insem (report_date DESC, last_seen_at DESC);
+
+CREATE TABLE IF NOT EXISTS afimilk_health_anomalies (
+    anom_id BIGSERIAL PRIMARY KEY,
+    animal_uuid UUID REFERENCES animals(animal_uuid),
+    farm_tag VARCHAR(20) NOT NULL,
+    cow_flags VARCHAR(16) NOT NULL DEFAULT '',
+    report_date DATE NOT NULL,
+    report_at TIMESTAMPTZ NOT NULL,
+    group_no VARCHAR(20),
+    days_in_milk INT,
+    eats_flag VARCHAR(16),
+    avg_daily_milk NUMERIC(6,2),
+    yield_rate_dev_1 INT,
+    yield_rate_dev_2 INT,
+    cond_dev_1 INT,
+    cond_dev_2 INT,
+    pct_dev_1 INT,
+    pct_dev_2 INT,
+    daily_yield_dev_pct INT,
+    daily_yield NUMERIC(6,2),
+    alert_code TEXT,
+    source_file TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (farm_tag, report_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_afi_health_anom_date
+    ON afimilk_health_anomalies (report_date DESC, report_at DESC);
+
 -- ---------------------------------------------------------------------------
 -- Canonical Event View: deduplicates cross-source overlap while preserving raw ledger
 -- Priority 1: Dedicated NOA reports (DIAG_TREAT, INSEM, CALVING, ABORTION, DRY_OFF, EXIT, VET_VISIT*)
