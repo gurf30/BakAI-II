@@ -132,7 +132,7 @@ def create_access_code_record(
         raise HTTPException(status_code=400, detail="Access code must be at least 6 characters")
 
     digest = hash_code(code_val)
-    hint = f"{code_val[:4]}...{code_val[-3:]}"
+    hint = f"{code_val[:2]}••••{code_val[-1:]}" if len(code_val) <= 8 else f"{code_val[:4]}...{code_val[-3:]}"
 
     conn = get_core_conn()
     try:
