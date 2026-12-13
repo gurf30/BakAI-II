@@ -2434,18 +2434,20 @@ def serve_chat_ui():
 
 @app.get("/logo.png")
 def serve_logo():
-    p = Path("frontend/brand/logos/bakai_logo_official.png")
-    return FileResponse(p if p.exists() else Path("frontend/bakai_logo.png"), media_type="image/png")
+    p = Path("frontend/brand/logos/bakai2_logo_official.png")
+    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_official.png"), media_type="image/png")
 
 
 @app.get("/logo-512.png")
 def serve_logo_512():
-    return FileResponse("frontend/brand/logos/bakai_logo_512.png", media_type="image/png")
+    p = Path("frontend/brand/logos/bakai2_logo_512.png")
+    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_512.png"), media_type="image/png")
 
 
 @app.get("/logo-192.png")
 def serve_logo_192():
-    return FileResponse("frontend/brand/logos/bakai_logo_192.png", media_type="image/png")
+    p = Path("frontend/brand/logos/bakai2_logo_192.png")
+    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_192.png"), media_type="image/png")
 
 
 @app.get("/logo-en.png")
