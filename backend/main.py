@@ -53,6 +53,9 @@ from ingestion.ingest_noa_events import (
 from ingestion.ingest_noa_export import ingest_file as ingest_noa_export_file
 from ingestion.ingest_noa_herd import ingest_workbook as ingest_noa_herd_workbook
 from ingestion.ingest_noa_milkdaily import ingest_workbook as ingest_noa_milkdaily_workbook
+from ingestion.ingest_noa_milkreview_detail import (
+    ingest_workbook as ingest_noa_milkreview_detail_workbook,
+)
 from ingestion.ingest_noa_ref import (
     ingest_workbook as ingest_noa_ref_workbook,
     load_catalog as load_ref_catalog,
@@ -651,6 +654,137 @@ def list_farm_animals(
         conn.close()
 
 
+def _estimate_fat_prot_for_day(
+    milk_dt,
+    lac: int | None,
+    reviews_asc: list[dict],
+    reviews_by_lac: dict[int | None, list[dict]],
+) -> tuple[float | None, float | None, str | None]:
+    """Interpolate/extrapolate Fat% and Protein% for a NOA-only day from the cow's DHI milk reviews."""
+    pool = [r for r in reviews_by_lac.get(lac, []) if r.get("fat_pct") is not None and r.get("protein_pct") is not None]
+    same_lac = bool(pool)
+    if not pool:
+        pool = [r for r in reviews_asc if r.get("fat_pct") is not None and r.get("protein_pct") is not None]
+    if not pool:
+        return None, None, None
+
+    prev_r = None
+    next_r = None
+    for r in pool:
+        rd = r["review_date"]
+        if rd == milk_dt:
+            return float(r["fat_pct"]), float(r["protein_pct"]), "ביקורת חלב"
+        if rd < milk_dt:
+            prev_r = r
+        elif next_r is None and rd > milk_dt:
+            next_r = r
+            break
+
+    suffix = "" if same_lac else " (מתחלובה סמוכה)"
+    if prev_r is not None and next_r is not None:
+        span = (next_r["review_date"] - prev_r["review_date"]).days
+        frac = ((milk_dt - prev_r["review_date"]).days / span) if span > 0 else 0.0
+        fat = float(prev_r["fat_pct"]) + frac * (float(next_r["fat_pct"]) - float(prev_r["fat_pct"]))
+        prot = float(prev_r["protein_pct"]) + frac * (float(next_r["protein_pct"]) - float(prev_r["protein_pct"]))
+        return fat, prot, f"אינטרפולציה מביקורות חלב{suffix}"
+    anchor = prev_r if prev_r is not None else next_r
+    direction = "מביקורת קודמת" if prev_r is not None else "מביקורת עוקבת"
+    return float(anchor["fat_pct"]), float(anchor["protein_pct"]), f"אקסטרפולציה {direction}{suffix}"
+
+
+def _enrich_milk_history_and_lactations(
+    milk_rows: list[dict],
+    reviews: list[dict],
+) -> list[dict]:
+    """Fill missing daily ECM via DHI extrapolation and compute per-lactation Milk+ECM+Fat+Protein summary."""
+    rev_by_date = {r["review_date"]: r for r in reviews if r.get("review_date") is not None}
+    rev_asc = sorted(
+        [r for r in reviews if r.get("review_date") is not None],
+        key=lambda x: x["review_date"],
+    )
+    rev_by_lac: dict[int | None, list[dict]] = {}
+    for r in rev_asc:
+        rev_by_lac.setdefault(r.get("lactation"), []).append(r)
+
+    for row in milk_rows:
+        dt = row.get("milk_date")
+        rev = rev_by_date.get(dt)
+        if rev:
+            if row.get("scc") is None and rev.get("scc") is not None:
+                row["scc"] = rev["scc"]
+            if row.get("lactose_pct") is None and rev.get("lactose_pct") is not None:
+                row["lactose_pct"] = float(rev["lactose_pct"])
+            if row.get("fat_pct") is None and rev.get("fat_pct") is not None:
+                row["fat_pct"] = float(rev["fat_pct"])
+            if row.get("protein_pct") is None and rev.get("protein_pct") is not None:
+                row["protein_pct"] = float(rev["protein_pct"])
+
+        if row.get("ecm_kg") is not None:
+            row["ecm_is_extrapolated"] = False
+            row["ecm_source"] = "ICBA/AfiFarm"
+            continue
+
+        if rev and rev.get("ecm_kg") is not None:
+            row["ecm_kg"] = round(float(rev["ecm_kg"]), 2)
+            row["ecm_is_extrapolated"] = False
+            row["ecm_source"] = "ביקורת חלב"
+            continue
+
+        mkg = float(row["milk_kg"]) if row.get("milk_kg") is not None else 0.0
+        if mkg > 0 and dt is not None and rev_asc:
+            fat_est, prot_est, src = _estimate_fat_prot_for_day(dt, row.get("lactation"), rev_asc, rev_by_lac)
+            if fat_est is not None and prot_est is not None:
+                row["ecm_kg"] = round(mkg * (0.327 + 0.1295 * fat_est + 0.0765 * prot_est), 2)
+                row["ecm_is_extrapolated"] = True
+                row["ecm_source"] = f"{src} ({fat_est:.2f}% / {prot_est:.2f}%)"
+                continue
+
+        row["ecm_is_extrapolated"] = False
+        row["ecm_source"] = None
+
+    by_lac_rows: dict[int | None, list[dict]] = {}
+    for row in milk_rows:
+        by_lac_rows.setdefault(row.get("lactation"), []).append(row)
+
+    summary: list[dict] = []
+    for lac in sorted(by_lac_rows.keys(), key=lambda x: (x is not None, x or -1), reverse=True):
+        grp = by_lac_rows[lac]
+        dates = [r["milk_date"] for r in grp if r.get("milk_date") is not None]
+        dims = [int(r["days_in_milk"]) for r in grp if r.get("days_in_milk") is not None]
+        milks = [float(r["milk_kg"]) for r in grp if r.get("milk_kg") is not None and float(r["milk_kg"]) > 0]
+        ecms = [float(r["ecm_kg"]) for r in grp if r.get("ecm_kg") is not None and float(r["ecm_kg"]) > 0]
+        extrap_cnt = sum(1 for r in grp if r.get("ecm_is_extrapolated"))
+        fats = [float(r["fat_pct"]) for r in grp if r.get("fat_pct") is not None and float(r["fat_pct"]) > 0]
+        prots = [float(r["protein_pct"]) for r in grp if r.get("protein_pct") is not None and float(r["protein_pct"]) > 0]
+        lac_revs = rev_by_lac.get(lac, [])
+        if not fats:
+            fats = [float(r["fat_pct"]) for r in lac_revs if r.get("fat_pct") is not None]
+        if not prots:
+            prots = [float(r["protein_pct"]) for r in lac_revs if r.get("protein_pct") is not None]
+        sccs = [int(r["scc"]) for r in lac_revs if r.get("scc") is not None]
+
+        summary.append({
+            "lactation": lac,
+            "days_recorded": len(grp),
+            "from_date": min(dates) if dates else None,
+            "to_date": max(dates) if dates else None,
+            "max_dim": max(dims) if dims else None,
+            "avg_milk": round(sum(milks) / len(milks), 1) if milks else None,
+            "peak_milk": round(max(milks), 1) if milks else None,
+            "total_milk": round(sum(milks), 0) if milks else 0,
+            "ecm_days_recorded": len(ecms),
+            "ecm_extrapolated_days": extrap_cnt,
+            "avg_ecm": round(sum(ecms) / len(ecms), 1) if ecms else None,
+            "peak_ecm": round(max(ecms), 1) if ecms else None,
+            "total_ecm": round(sum(ecms), 0) if ecms else None,
+            "avg_fat_pct": round(sum(fats) / len(fats), 2) if fats else None,
+            "avg_protein_pct": round(sum(prots) / len(prots), 2) if prots else None,
+            "avg_scc": round(sum(sccs) / len(sccs)) if sccs else None,
+            "milk_reviews_count": len(lac_revs),
+        })
+    return summary
+
+
 @app.get("/api/farms/{farm_id}/animals/{farm_tag}")
 def get_animal_card(farm_id: str, farm_tag: str, request: Request):
     require_farm_access(request, farm_id, allow_viewer=True)
@@ -773,7 +907,7 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
                 FROM noa_daily_milk
                 WHERE animal_uuid = %s::uuid
                 ORDER BY milk_date DESC
-                LIMIT 730
+                LIMIT 2000
             ),
             latest_lac AS (
                 SELECT lactation, group_name
@@ -797,52 +931,21 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
             LEFT JOIN afi_daily af ON af.report_date = COALESCE(ndm.milk_date, ic.event_day)
             LEFT JOIN latest_lac ll ON TRUE
             ORDER BY 1 DESC
-            LIMIT 730
+            LIMIT 2000
         """, (cow_dict["animal_uuid"], cow_dict["animal_uuid"], cow_dict["animal_uuid"], cow_dict["animal_uuid"]))
         noa_milk_history = [dict(r) for r in cur.fetchall()]
 
         cur.execute("""
-            WITH icba_daily AS (
-                SELECT
-                    event_day,
-                    MAX(NULLIF(payload->>'daily_ecm', '')::numeric) AS icba_ecm,
-                    MAX(NULLIF(payload->>'fat_pct', '')::numeric) AS fat_pct,
-                    MAX(NULLIF(payload->>'protein_pct', '')::numeric) AS protein_pct
-                FROM v_canonical_events
-                WHERE animal_uuid = %s::uuid AND event_category = 'MILKING'
-                GROUP BY event_day
-            ),
-            afi_daily AS (
-                SELECT
-                    report_date,
-                    MAX(ecm_today) FILTER (WHERE ecm_today IS NOT NULL AND ecm_today > 0) AS afi_ecm
-                FROM afimilk_daily_metrics
-                WHERE animal_uuid = %s::uuid
-                GROUP BY report_date
-            )
-            SELECT
-                ndm.lactation,
-                COUNT(*) AS days_recorded,
-                MIN(ndm.milk_date) AS from_date,
-                MAX(ndm.milk_date) AS to_date,
-                MAX(ndm.days_in_milk) AS max_dim,
-                ROUND(AVG(ndm.milk_kg) FILTER (WHERE ndm.milk_kg > 0), 1) AS avg_milk,
-                ROUND(MAX(ndm.milk_kg), 1) AS peak_milk,
-                ROUND(SUM(ndm.milk_kg), 0) AS total_milk,
-                COUNT(COALESCE(ic.icba_ecm, af.afi_ecm)) FILTER (WHERE COALESCE(ic.icba_ecm, af.afi_ecm) > 0) AS ecm_days_recorded,
-                ROUND(AVG(COALESCE(ic.icba_ecm, af.afi_ecm)) FILTER (WHERE COALESCE(ic.icba_ecm, af.afi_ecm) > 0), 1) AS avg_ecm,
-                ROUND(MAX(COALESCE(ic.icba_ecm, af.afi_ecm)), 1) AS peak_ecm,
-                ROUND(SUM(COALESCE(ic.icba_ecm, af.afi_ecm)), 0) AS total_ecm,
-                ROUND(AVG(ic.fat_pct) FILTER (WHERE ic.fat_pct > 0), 2) AS avg_fat_pct,
-                ROUND(AVG(ic.protein_pct) FILTER (WHERE ic.protein_pct > 0), 2) AS avg_protein_pct
-            FROM noa_daily_milk ndm
-            LEFT JOIN icba_daily ic ON ic.event_day = ndm.milk_date
-            LEFT JOIN afi_daily af ON af.report_date = ndm.milk_date
-            WHERE ndm.animal_uuid = %s::uuid
-            GROUP BY ndm.lactation
-            ORDER BY ndm.lactation DESC NULLS LAST
-        """, (cow_dict["animal_uuid"], cow_dict["animal_uuid"], cow_dict["animal_uuid"]))
-        lactation_milk_summary = [dict(r) for r in cur.fetchall()]
+            SELECT review_date, lactation, days_in_milk, group_name,
+                   milk_kg, fat_pct, protein_pct, lactose_pct, scc,
+                   ecm_kg, ecm_change_pct, gyn_status
+            FROM noa_milk_reviews
+            WHERE animal_uuid = %s::uuid
+            ORDER BY review_date DESC
+        """, (cow_dict["animal_uuid"],))
+        milk_reviews = [dict(r) for r in cur.fetchall()]
+
+        lactation_milk_summary = _enrich_milk_history_and_lactations(noa_milk_history, milk_reviews)
 
         cur.execute("""
             SELECT
@@ -913,6 +1016,7 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
             "rumination_history": rumination_history,
             "noa_milk_history": noa_milk_history,
             "lactation_milk_summary": lactation_milk_summary,
+            "milk_reviews": milk_reviews,
             "chart_events": chart_events,
         }
     finally:
@@ -1047,6 +1151,14 @@ def get_history_coverage(farm_id: str, request: Request):
         """)
         milkdaily_stats = dict(cur.fetchone())
 
+        cur.execute("""
+            SELECT COUNT(*) AS rows, COUNT(DISTINCT review_date) AS distinct_reviews,
+                   MIN(review_date) AS min_date, MAX(review_date) AS max_date,
+                   COUNT(DISTINCT animal_uuid) AS distinct_animals
+            FROM noa_milk_reviews
+        """)
+        milk_reviews_stats = dict(cur.fetchone())
+
         return {
             "farm_id": farm_id,
             "retention_policy": "PERMANENT_APPEND_ONLY_MIN_5_YEARS",
@@ -1057,6 +1169,7 @@ def get_history_coverage(farm_id: str, request: Request):
             "afimilk": afi_stats,
             "afimilk_rumination_history": rum_stats,
             "noa_daily_milk": milkdaily_stats,
+            "noa_milk_reviews": milk_reviews_stats,
         }
     finally:
         conn.close()
@@ -1362,6 +1475,7 @@ def drilldown_report_view(
             an = cov["animals"]
             ev = cov["events"]
             ndm = cov["noa_daily_milk"]
+            nmr = cov.get("noa_milk_reviews") or {}
             afi = cov["afimilk"]
             rum = cov["afimilk_rumination_history"]
             summary = f"מצבה כוללת: {an['total_animals']} ראשים ({an['active_animals']} פעילות, {an['exited_animals']} יצאו). סה\"כ {ev['total_events']} אירועים ({ev['earliest_event_date']} עד {ev['latest_event_date']})."
@@ -1371,6 +1485,7 @@ def drilldown_report_view(
                 "rows": [
                     ["אירועי נעה (events_ledger)", str(ev["total_events"]), str(ev["earliest_event_date"]), str(ev["latest_event_date"]), f"{ev['distinct_animals_with_events']} פרות"],
                     ["חלב יומי מנעה (noa_daily_milk)", str(ndm["rows"]), str(ndm["min_date"]), str(ndm["max_date"]), f"{ndm['distinct_animals']} פרות"],
+                    ["ביקורות חלב W234 (noa_milk_reviews)", str(nmr.get("rows", 0)), str(nmr.get("min_date", "—")), str(nmr.get("max_date", "—")), f"{nmr.get('distinct_reviews', 0)} ביקורות · {nmr.get('distinct_animals', 0)} פרות"],
                     ["יעילות הזנה אפימילק", str(afi["rows"]), str(afi["min_date"]), str(afi["max_date"]), "מ-AFIShare"],
                     ["רומינציה ואכילה (SAVEFILE)", str(rum["rows"]), str(rum["min_date"]), str(rum["max_date"]), f"{rum['distinct_animals']} פרות"],
                 ],
@@ -1388,9 +1503,10 @@ def drilldown_report_view(
             cow = card["cow"]
             lac_sum = card.get("lactation_milk_summary") or []
             milk_rows = card.get("noa_milk_history") or []
-            title = f"פירוט תנובת חלב וחמ\"מ — פרה #{cow['farm_tag']}"
+            reviews = card.get("milk_reviews") or []
+            title = f"פירוט תנובת חלב, חמ\"מ וביקורות חלב — פרה #{cow['farm_tag']}"
             subtitle = f"קבוצה: {cow.get('current_group') or '—'} | חמ\"מ שבועי: {cow.get('weekly_ecm') or '—'} ק\"ג | חלב אחרון: {cow.get('last_daily_yield') or '—'} ק\"ג"
-            summary = f"היסטוריית חלב וחמ\"מ מאוחדת ({len(milk_rows)} ימי חליבה על פני {len(lac_sum)} תחלובות)."
+            summary = f"היסטוריית חלב וחמ\"מ מאוחדת ({len(milk_rows)} ימי חליבה, {len(reviews)} ביקורות חלב מתועדות על פני {len(lac_sum)} תחלובות; בימים ללא מדידת אפימילק/ICBA חמ\"מ חושב באקסטרפולציה מביקורות החלב)."
             if lac_sum:
                 sections.append({
                     "heading": "סיכום תחלובות (חלב + חמ\"מ + רכיבים)",
@@ -1414,9 +1530,28 @@ def drilldown_report_view(
                         for l in lac_sum
                     ],
                 })
+            if reviews:
+                sections.append({
+                    "heading": "תוצאות ביקורות חלב היסטוריות (נעה W234)",
+                    "headers": ["תאריך ביקורת", "תחלובה", "ימי חל׳", "חלב (ק\"ג)", "חמ\"מ", "שומן %", "חלבון %", "לקטוז %", "תאים סומטיים"],
+                    "rows": [
+                        [
+                            str(rv["review_date"]),
+                            str(rv["lactation"] if rv["lactation"] is not None else "—"),
+                            str(rv["days_in_milk"] if rv["days_in_milk"] is not None else "—"),
+                            str(rv["milk_kg"] if rv["milk_kg"] is not None else "—"),
+                            str(rv["ecm_kg"] if rv["ecm_kg"] is not None else "—"),
+                            str(rv["fat_pct"] if rv["fat_pct"] is not None else "—"),
+                            str(rv["protein_pct"] if rv["protein_pct"] is not None else "—"),
+                            str(rv["lactose_pct"] if rv["lactose_pct"] is not None else "—"),
+                            str(rv["scc"] if rv["scc"] is not None else "—"),
+                        ]
+                        for rv in reviews
+                    ],
+                })
             sections.append({
-                "heading": "טבלת חליבות ורכיבים יומיות (נעה + ICBA + אפימילק)",
-                "headers": ["תאריך", "תחלובה", "ימי חל׳", "קבוצה", "חלב (ק\"ג)", "חמ\"מ (ק\"ג)", "שומן %", "חלבון %", "חליבות"],
+                "heading": "טבלת חליבות ורכיבים יומיות (נעה + ICBA + אפימילק + אקסטרפולציית חמ\"מ)",
+                "headers": ["תאריך", "תחלובה", "ימי חל׳", "קבוצה", "חלב (ק\"ג)", "חמ\"מ (ק\"ג)", "שומן %", "חלבון %", "מקור חמ\"מ", "חליבות"],
                 "rows": [
                     [
                         str(r["milk_date"]),
@@ -1424,9 +1559,10 @@ def drilldown_report_view(
                         str(r["days_in_milk"] if r["days_in_milk"] is not None else "—"),
                         r["group_name"] or "—",
                         str(r["milk_kg"] if r["milk_kg"] is not None else "—"),
-                        str(r["ecm_kg"] if r["ecm_kg"] is not None else "—"),
+                        (f"{r['ecm_kg']}*" if r.get("ecm_is_extrapolated") and r.get("ecm_kg") is not None else str(r["ecm_kg"] if r["ecm_kg"] is not None else "—")),
                         str(r["fat_pct"] if r["fat_pct"] is not None else "—"),
                         str(r["protein_pct"] if r["protein_pct"] is not None else "—"),
+                        r.get("ecm_source") or "—",
                         str(r["milkings_count"] if r["milkings_count"] is not None else "—"),
                     ]
                     for r in milk_rows
@@ -1567,6 +1703,12 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
             elif rtype == "noa_milkdaily":
                 result = ingest_noa_milkdaily_workbook(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_noa_milkdaily file=%s result=%s", saved_path.name, result)
+            elif rtype == "noa_milkreview_detail":
+                try:
+                    result = ingest_noa_milkreview_detail_workbook(saved_path)
+                    logger.info("[INGEST_BG] Completed ingest_noa_milkreview_detail file=%s result=%s", saved_path.name, result)
+                except ValueError as ve:
+                    logger.warning("[INGEST_BG] Skipping non-W234 milkreview_detail file=%s: %s", saved_path.name, ve)
             elif rtype == "noa_ref" or (saved_path.suffix.lower() == ".xlsx" and saved_path.name.lower().startswith("noa_ref_")):
                 result = ingest_noa_ref_workbook(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_noa_ref file=%s result=%s", saved_path.name, result)
@@ -1593,6 +1735,16 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                         saved_path.name,
                         result,
                     )
+                elif lower_name.startswith("noa_milkreview_detail_"):
+                    try:
+                        result = ingest_noa_milkreview_detail_workbook(saved_path)
+                        logger.info(
+                            "[INGEST_BG] Completed ingest_noa_milkreview_detail (filename match) file=%s result=%s",
+                            saved_path.name,
+                            result,
+                        )
+                    except ValueError as ve:
+                        logger.warning("[INGEST_BG] Skipping non-W234 file=%s: %s", saved_path.name, ve)
                 elif any(lower_name.startswith(layout.prefix) for layout in NOA_EVENT_LAYOUTS):
                     result = ingest_noa_events_workbook(saved_path)
                     logger.info(

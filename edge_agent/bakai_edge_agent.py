@@ -61,6 +61,7 @@ def report_type_for(folder_rtype: str, filename: str) -> str:
         ("noa_abortions_", "noa_abortions"),
         ("noa_dryoff_", "noa_dryoff"),
         ("noa_exits_", "noa_exits"),
+        ("noa_milkreview_detail_", "noa_milkreview_detail"),
         ("noa_milkreviews_", "noa_milkreviews"),
         ("noa_milkdaily_", "noa_milkdaily"),
         ("noa_vetvisit_detail_", "noa_vetvisit_detail"),

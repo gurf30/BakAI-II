@@ -16,9 +16,10 @@ $HerdAllTaskName = "BakAI2-HerdAllWeekly"
 $EdgeTaskName = "BakAI2-EdgeAgent"
 $BackendTaskName = "BakAI2-Backend"
 $VetWatchTaskName = "BakAI2-VetVisitWatch"
+$MilkReviewTaskName = "BakAI2-MilkReviewSync"
 
 if ($Unregister) {
-    foreach ($name in @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName)) {
+    foreach ($name in @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName)) {
         $existing = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
         if ($existing) {
             Unregister-ScheduledTask -TaskName $name -Confirm:$false
@@ -38,6 +39,7 @@ $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 $DailyScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-DailyExports.ps1"
 $HerdAllScript = Join-Path $RepoRoot "edge_agent\robot_runner\Bakai2_HerdDataAll.ps1"
 $VetSyncScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-VetVisitSync.ps1"
+$MilkReviewSyncScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-MilkReviewSync.ps1"
 $EdgeScript = Join-Path $RepoRoot "edge_agent\bakai_edge_agent.py"
 $BackendScript = Join-Path $RepoRoot "backend\run_backend_silent.py"
 
@@ -49,6 +51,9 @@ if (-not (Test-Path -LiteralPath $HerdAllScript)) {
 }
 if (-not (Test-Path -LiteralPath $VetSyncScript)) {
     throw "Missing vet visit sync script: $VetSyncScript"
+}
+if (-not (Test-Path -LiteralPath $MilkReviewSyncScript)) {
+    throw "Missing milk review sync script: $MilkReviewSyncScript"
 }
 if (-not (Test-Path -LiteralPath $EdgeScript)) {
     throw "Missing edge agent script: $EdgeScript"
@@ -223,11 +228,35 @@ Register-ScheduledTask `
     -Description "BakAI-II weekly full NOA herd export (active + exited + pension)" `
     -Force | Out-Null
 
+# 6. Rolling W234 Milk Review Detail Sync at 07:10 (outside 05:50-06:20 and :25-:35)
+$MilkReviewCmd = "& { & '$MilkReviewSyncScript' -ConfigPath '$ConfigPath'; exit `$LASTEXITCODE }"
+$MilkReviewAction = New-ScheduledTaskAction `
+    -Execute "powershell.exe" `
+    -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"$MilkReviewCmd`"" `
+    -WorkingDirectory (Split-Path -Parent $MilkReviewSyncScript)
+
+$MilkReviewTrigger = New-ScheduledTaskTrigger -Daily -At "07:10"
+$MilkReviewSettings = New-ScheduledTaskSettingsSet `
+    -AllowStartIfOnBatteries `
+    -DontStopIfGoingOnBatteries `
+    -StartWhenAvailable `
+    -ExecutionTimeLimit (New-TimeSpan -Minutes 45) `
+    -MultipleInstances IgnoreNew
+
+Register-ScheduledTask `
+    -TaskName $MilkReviewTaskName `
+    -Action $MilkReviewAction `
+    -Trigger $MilkReviewTrigger `
+    -Principal $Principal `
+    -Settings $MilkReviewSettings `
+    -Description "BakAI-II daily rolling check & export for new W234 milk reviews (outside 06:00 and :25-:35)" `
+    -Force | Out-Null
+
 # Ensure persistent backend task is running right after registration
 Start-ScheduledTask -TaskName $BackendTaskName -ErrorAction SilentlyContinue
 
 Write-Host "=== BakAI-II Scheduled Tasks Configured ==="
-Get-ScheduledTask -TaskName $DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName | ForEach-Object {
+Get-ScheduledTask -TaskName $DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName | ForEach-Object {
     $info = Get-ScheduledTaskInfo -TaskName $_.TaskName
     Write-Host ("Task: {0} | State: {1} | NextRunTime: {2}" -f $_.TaskName, $_.State, $info.NextRunTime)
 }
