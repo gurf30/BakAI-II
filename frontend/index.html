@@ -2237,7 +2237,8 @@ async function openCowCard(farmTag) {
     const data = await fetchJson(`/api/farms/${FARM_ID}/animals/${encodeURIComponent(farmTag)}`);
     const c = data.cow || {};
     const s = c.snapshot || {};
-    const events = (data.recent_events || []).filter(ev => ev.event_category !== 'MILKING');
+    const events = (data.recent_events || []).filter(ev => !['MILKING', 'HERD_SNAPSHOT', 'HERD_ALL_SNAPSHOT'].includes(ev.event_category));
+    const freshness = data.freshness || {};
     const afi = (data.afimilk_metrics && data.afimilk_metrics[0]) || null;
     const rumHist = data.rumination_history || [];
     const noaMilk = data.noa_milk_history || [];
@@ -2284,6 +2285,11 @@ async function openCowCard(farmTag) {
 
     body.innerHTML = `
       <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">${badges}</div>
+      ${freshness.is_stale && freshness.warning ? `
+        <div style="background:var(--danger-bg); border:1px solid var(--danger-border); color:var(--danger-text); border-radius:10px; padding:9px 12px; font-size:13px; font-weight:700;">
+          ⚠️ ${esc(freshness.warning)}
+        </div>
+      ` : ''}
       <div class="cow-stats-grid">
         <div class="stat-tile"><div class="lbl">מספר ממשלתי</div><div class="val">${esc(c.gov_id || '—')}</div></div>
         <div class="stat-tile"><div class="lbl">תאריך לידה</div><div class="val">${esc(c.birth_date || '—')}</div></div>

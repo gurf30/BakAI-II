@@ -324,7 +324,8 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
             const c = data.cow || {{}};
             const s = c.snapshot || {{}};
             const lac = data.lactation_milk_summary || [];
-            const evs = (data.recent_events || []).filter(ev => ev.event_category !== 'MILKING');
+            const evs = (data.recent_events || []).filter(ev => !['MILKING', 'HERD_SNAPSHOT', 'HERD_ALL_SNAPSHOT'].includes(ev.event_category));
+            const fr = data.freshness || {{}};
             const milk = data.noa_milk_history || [];
             const comp = milk.find(m => m.fat_pct !== null || m.protein_pct !== null) || null;
             const dashUrl = `/?farm=${{encodeURIComponent(REPORT_FARM_ID)}}&cow=${{encodeURIComponent(farmTag)}}`;
@@ -340,6 +341,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
                 ${{c.marked_for_exit ? '<span class="tag-pill" style="background:#fdf3e3;color:#8a5c11;border-color:#e6c687;">מסומנת ליציאה</span>' : ''}}
                 ${{c.needs_review ? `<span class="tag-pill" style="background:#fce8e6;color:#b3261e;border-color:#f3b7b2;">${{escHtml(c.review_reason || 'דורש בדיקה')}}</span>` : ''}}
               </div>
+              ${{fr.is_stale && fr.warning ? `<div style="background:#fce8e6; border:1px solid #f3b7b2; color:#b3261e; border-radius:10px; padding:8px 12px; font-size:12.5px; font-weight:700;">⚠️ ${{escHtml(fr.warning)}}</div>` : ''}}
               <div class="rep-grid">
                 <div class="rep-tile"><div>מספר ממשלתי</div><strong>${{escHtml(c.gov_id || '—')}}</strong></div>
                 <div class="rep-tile"><div>תחלובה / ימי חליבה</div><strong>${{escHtml(s.lactation ?? '—')}} / ${{escHtml(s.days_in_milk ?? '—')}}</strong></div>

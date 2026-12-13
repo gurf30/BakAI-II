@@ -2,7 +2,7 @@ import hashlib
 import logging
 import os
 import threading
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
@@ -383,7 +383,7 @@ def get_cow_card(farm_id: str, farm_tag: str, request: Request):
         SELECT event_category, event_date::date AS date, source_system, numeric_value, payload
         FROM events_ledger
         WHERE animal_uuid = %s
-          AND event_category != 'MILKING'
+          AND event_category NOT IN ('MILKING', 'HERD_SNAPSHOT', 'HERD_ALL_SNAPSHOT')
         ORDER BY event_date DESC
         LIMIT 14
     """, (cow["animal_uuid"],))
@@ -881,7 +881,7 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
 
         cow_dict = dict(cow)
         cur.execute("""
-            SELECT payload
+            SELECT payload, event_date::date AS snap_date
             FROM events_ledger
             WHERE animal_uuid = %s::uuid AND event_category = 'HERD_SNAPSHOT'
             ORDER BY event_date DESC
@@ -889,6 +889,7 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
         """, (cow_dict["animal_uuid"],))
         snap = cur.fetchone()
         cow_dict["snapshot"] = snap["payload"] if snap else {}
+        last_snap_date = snap["snap_date"] if snap else None
 
         cur.execute("""
             SELECT
@@ -900,9 +901,9 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
                 payload
             FROM v_canonical_events
             WHERE animal_uuid = %s::uuid
-              AND event_category != 'MILKING'
+              AND event_category NOT IN ('MILKING', 'HERD_SNAPSHOT', 'HERD_ALL_SNAPSHOT')
             ORDER BY event_date DESC
-            LIMIT 40
+            LIMIT 60
         """, (cow_dict["animal_uuid"],))
         history = [dict(r) for r in cur.fetchall()]
 
@@ -1115,6 +1116,40 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
                 "days_recorded": len(cattleeye_history),
             }
 
+        cur.execute("""
+            SELECT
+                MAX(last_dt) AS last_verified_date
+            FROM (
+                SELECT MAX(event_date::date) AS last_dt FROM events_ledger WHERE animal_uuid = %s::uuid
+                UNION ALL
+                SELECT MAX(milk_date) FROM noa_daily_milk WHERE animal_uuid = %s::uuid
+                UNION ALL
+                SELECT MAX(report_date) FROM afimilk_daily_metrics WHERE animal_uuid = %s::uuid
+                UNION ALL
+                SELECT MAX(observed_date_il) FROM cattleeye_observations WHERE animal_uuid = %s::uuid
+                UNION ALL
+                SELECT %s::date
+            ) dates
+            WHERE last_dt IS NOT NULL AND last_dt <= CURRENT_DATE + INTERVAL '1 day'
+        """, (
+            cow_dict["animal_uuid"],
+            cow_dict["animal_uuid"],
+            cow_dict["animal_uuid"],
+            cow_dict["animal_uuid"],
+            cow_dict.get("last_milk_date"),
+        ))
+        last_verified_row = cur.fetchone()
+        last_verified_date = last_verified_row["last_verified_date"] if last_verified_row else None
+        days_since_update = (date.today() - last_verified_date).days if last_verified_date else None
+        is_active = str(cow_dict.get("herd_status") or "").upper() == "ACTIVE"
+        is_stale = bool(is_active and (last_verified_date is None or (days_since_update is not None and days_since_update >= 3)))
+        stale_warning = None
+        if is_stale:
+            if days_since_update is not None:
+                stale_warning = f"אזהרה: מידע הפרה לא עודכן ולא אומת {days_since_update} ימים (עדכון אחרון: {last_verified_date})"
+            else:
+                stale_warning = "אזהרה: לא נמצא תאריך עדכון או אימות לפרה זו במערכת"
+
         return {
             "farm_id": farm_id,
             "cow": cow_dict,
@@ -1127,6 +1162,13 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
             "chart_events": chart_events,
             "cattleeye_history": cattleeye_history,
             "cattleeye_summary": cattleeye_summary,
+            "freshness": {
+                "last_verified_date": str(last_verified_date) if last_verified_date else None,
+                "last_herd_snapshot_date": str(last_snap_date) if last_snap_date else None,
+                "days_since_update": days_since_update,
+                "is_stale": is_stale,
+                "warning": stale_warning,
+            },
         }
     finally:
         conn.close()
