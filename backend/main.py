@@ -114,8 +114,8 @@ def pwa_manifest():
         "short_name": "BakAI-II",
         "start_url": "/",
         "display": "standalone",
-        "background_color": "#f8fafc",
-        "theme_color": "#0369a1",
+        "background_color": "#f4f7f5",
+        "theme_color": "#004d40",
         "dir": "rtl",
         "lang": "he",
     })

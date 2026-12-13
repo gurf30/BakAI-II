@@ -5,45 +5,69 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>BakAI-II | לוח בקרה לעדר — רפת גורפינקל (0320013)</title>
 <link rel="manifest" href="/manifest.json">
-<meta name="theme-color" content="#0369a1">
+<meta name="theme-color" content="#004d40">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="BakAI-II">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;600;800&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #f8fafc;
+    --bg: #f4f7f5;
     --surface: #ffffff;
-    --surface-soft: #f1f5f9;
-    --border: #e2e8f0;
-    --text: #0f172a;
-    --muted: #475569;
-    --accent-bg: #e0f2fe;
-    --accent-border: #7dd3fc;
-    --accent-text: #0369a1;
-    --mint-bg: #dcfce7;
-    --mint-soft: #f0fdf4;
-    --mint-border: #86efac;
-    --mint-text: #166534;
-    --warn-bg: #fef3c7;
-    --warn-border: #fcd34d;
-    --warn-text: #92400e;
-    --danger-bg: #fee2e2;
-    --danger-border: #fca5a5;
-    --danger-text: #991b1b;
-    --shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+    --surface-soft: #eef4f1;
+    --border: #dfe6e3;
+    --text: #0f1b18;
+    --muted: #3c4f49;
+    --brand: #004d40;
+    --brand-2: #0b7a63;
+    --gold: #b9822b;
+    --accent-bg: #eef4f1;
+    --accent-border: #b9cfc7;
+    --accent-text: #004d40;
+    --mint-bg: #e3efe9;
+    --mint-soft: #f4f9f6;
+    --mint-border: #b9cfc7;
+    --mint-text: #0b7a63;
+    --warn-bg: #fdf3e3;
+    --warn-border: #e6c687;
+    --warn-text: #8a5c11;
+    --danger-bg: #fce8e6;
+    --danger-border: #f3b7b2;
+    --danger-text: #b3261e;
+    --radius: 18px;
+    --shadow: 0 8px 26px rgba(15, 27, 24, 0.05);
   }
   * { box-sizing: border-box; }
   body {
-    font-family: "Segoe UI", Arial, sans-serif;
-    background: var(--bg);
+    font-family: "Heebo", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+    background: radial-gradient(1200px 600px at 100% -10%, #e3efe9 0%, transparent 60%), var(--bg);
     color: var(--text);
+    -webkit-font-smoothing: antialiased;
     margin: 0;
     padding: 0;
     direction: rtl;
+    min-height: 100vh;
+  }
+  .bakai-logo {
+    width: 46px;
+    height: 46px;
+    border-radius: 14px;
+    background: var(--brand);
+    color: #ffffff;
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 20px;
+    letter-spacing: -0.5px;
+    flex: 0 0 auto;
+    box-shadow: 0 4px 12px rgba(0, 77, 64, 0.18);
   }
   .topbar {
-    background: linear-gradient(135deg, #e0f2fe 0%, #dcfce7 100%);
-    border-bottom: 1px solid #bae6fd;
+    background: rgba(255, 255, 255, 0.9);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
     padding: 14px 24px;
     display: flex;
     flex-wrap: wrap;
@@ -53,12 +77,19 @@
   }
   .brand {
     display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-text {
+    display: flex;
     flex-direction: column;
     gap: 2px;
   }
   .brand h1 {
     margin: 0;
-    font-size: 20px;
+    font-size: 19px;
+    font-weight: 800;
+    letter-spacing: -0.2px;
     color: var(--text);
   }
   .brand .sub {
@@ -75,26 +106,27 @@
     background: var(--surface);
     color: var(--text);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 12px;
     padding: 8px 14px;
+    font-family: inherit;
     font-size: 14px;
     font-weight: 600;
     cursor: pointer;
-    transition: background 0.15s, border-color 0.15s;
+    transition: background 0.15s, border-color 0.15s, transform 0.12s;
   }
-  .btn:hover { background: var(--surface-soft); }
+  .btn:hover { background: var(--surface-soft); border-color: var(--accent-border); }
   .btn-primary {
-    background: var(--accent-bg);
-    color: var(--accent-text);
-    border-color: var(--accent-border);
+    background: var(--brand);
+    color: #ffffff;
+    border-color: var(--brand);
   }
-  .btn-primary:hover { background: #bae6fd; }
+  .btn-primary:hover { background: var(--brand-2); border-color: var(--brand-2); }
   .btn-mint {
     background: var(--mint-bg);
-    color: var(--mint-text);
+    color: var(--brand);
     border-color: var(--mint-border);
   }
-  .btn-mint:hover { background: #bbf7d0; }
+  .btn-mint:hover { background: #d5e5de; }
 
   .container {
     max-width: 1400px;
@@ -114,35 +146,35 @@
   .kpi-card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius);
     padding: 16px 18px;
     box-shadow: var(--shadow);
     display: flex;
     flex-direction: column;
     gap: 6px;
-    transition: transform 0.12s, border-color 0.12s;
+    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
   }
   .kpi-card.clickable { cursor: pointer; }
-  .kpi-card.clickable:hover { transform: translateY(-2px); border-color: var(--accent-border); }
+  .kpi-card.clickable:hover { transform: translateY(-2px); border-color: var(--brand); box-shadow: 0 8px 22px rgba(0, 77, 64, 0.09); }
   .kpi-label { font-size: 13px; color: var(--muted); font-weight: 600; }
-  .kpi-value { font-size: 28px; font-weight: 700; color: var(--text); }
+  .kpi-value { font-size: 28px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
   .kpi-sub { font-size: 13px; color: var(--muted); }
-  .kpi-mint { border-top: 4px solid #4ade80; }
-  .kpi-blue { border-top: 4px solid #38bdf8; }
-  .kpi-warn { border-top: 4px solid #fbbf24; }
-  .kpi-alert { border-top: 4px solid #f87171; }
+  .kpi-mint { border-top: 4px solid var(--brand); }
+  .kpi-blue { border-top: 4px solid var(--brand-2); }
+  .kpi-warn { border-top: 4px solid var(--gold); }
+  .kpi-alert { border-top: 4px solid var(--danger-text); }
 
   /* Panels */
   .panel {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius);
     box-shadow: var(--shadow);
     overflow: hidden;
   }
   .panel-header {
     padding: 14px 18px;
-    background: var(--surface-soft);
+    background: #fbfdfc;
     border-bottom: 1px solid var(--border);
     display: flex;
     align-items: center;
@@ -190,30 +222,31 @@
   }
   td.wrap { white-space: normal; }
   th {
-    background: #f8fafc;
-    color: var(--muted);
+    background: var(--surface-soft);
+    color: var(--brand);
     font-weight: 700;
     font-size: 12px;
     position: sticky;
     top: 0;
     z-index: 1;
   }
-  tbody tr:hover { background: #f8fafc; }
+  td { font-variant-numeric: tabular-nums; }
+  tbody tr:hover { background: #fbfdfc; }
   tbody tr.selected-row { background: var(--accent-bg); }
   tbody tr.clickable-row { cursor: pointer; }
 
   .tag-link {
     display: inline-block;
     background: var(--accent-bg);
-    color: var(--accent-text);
+    color: var(--brand);
     border: 1px solid var(--accent-border);
-    border-radius: 6px;
+    border-radius: 8px;
     padding: 2px 9px;
     font-weight: 700;
     cursor: pointer;
     text-decoration: none;
   }
-  .tag-link:hover { background: #bae6fd; }
+  .tag-link:hover { background: #d5e5de; }
   .metric-link {
     color: inherit;
     text-decoration: underline;
@@ -221,26 +254,26 @@
     text-underline-offset: 3px;
     cursor: pointer;
   }
-  .metric-link:hover { color: var(--accent-text); text-decoration-style: solid; }
+  .metric-link:hover { color: var(--brand-2); text-decoration-style: solid; }
   .panel-detail-link {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     font-size: 12px;
     font-weight: 700;
-    color: var(--accent-text);
+    color: var(--brand);
     background: var(--accent-bg);
     border: 1px solid var(--accent-border);
     border-radius: 999px;
     padding: 3px 10px;
     text-decoration: none;
   }
-  .panel-detail-link:hover { background: #bae6fd; }
+  .panel-detail-link:hover { background: #d5e5de; }
   .milk-chart-card {
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 14px;
     padding: 12px 14px;
-    background: #fcfdff;
+    background: #fbfdfc;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -386,7 +419,7 @@
   .drawer.open { transform: translateX(0); }
   .drawer-header {
     padding: 16px 20px;
-    background: linear-gradient(135deg, #e0f2fe 0%, #f0fdf4 100%);
+    background: linear-gradient(135deg, #eef4f1 0%, #e3efe9 100%);
     border-bottom: 1px solid var(--border);
     display: flex;
     align-items: center;
@@ -490,11 +523,11 @@
     line-height: 1.6;
     font-size: 14px;
   }
-  .msg.user { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; align-self: flex-start; font-weight: 600; }
-  .msg.bot { background: var(--mint-soft); color: var(--text); border: 1px solid var(--mint-border); align-self: flex-end; }
+  .msg.user { background: #eef4f1; color: #004d40; border: 1px solid var(--accent-border); align-self: flex-start; font-weight: 600; }
+  .msg.bot { background: #ffffff; color: var(--text); border: 1px solid var(--border); align-self: flex-end; box-shadow: 0 2px 8px rgba(15, 27, 24, 0.04); }
   .msg.bot table { width: 100%; border-collapse: collapse; margin: 8px 0; background: #ffffff; font-size: 13px; }
-  .msg.bot th, .msg.bot td { border: 1px solid #bbf7d0; padding: 6px 8px; text-align: right; white-space: normal; }
-  .msg.bot th { background: #dcfce7; color: #14532d; }
+  .msg.bot th, .msg.bot td { border: 1px solid var(--border); padding: 6px 8px; text-align: right; white-space: normal; }
+  .msg.bot th { background: var(--surface-soft); color: var(--brand); }
   .msg.bot p { margin: 4px 0; }
   .msg.bot ul { margin: 4px 0; padding-right: 18px; }
   .msg-num-badge {
@@ -514,7 +547,7 @@
     align-items: center;
     gap: 5px;
     background: var(--accent-bg);
-    color: var(--accent-text);
+    color: var(--brand);
     border: 1px solid var(--accent-border);
     border-radius: 8px;
     padding: 4px 10px;
@@ -523,7 +556,7 @@
     font-weight: 700;
     text-decoration: none;
   }
-  .chat-report-link:hover { background: #bae6fd; }
+  .chat-report-link:hover { background: #d5e5de; }
   .msg-actions {
     display: flex;
     flex-wrap: wrap;
@@ -580,7 +613,7 @@
     position: fixed;
     inset: 0;
     z-index: 100;
-    background: linear-gradient(135deg, #f0f9ff 0%, #f0fdf4 100%);
+    background: radial-gradient(1200px 600px at 100% -10%, #e3efe9 0%, transparent 60%), var(--bg);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -588,28 +621,35 @@
   }
   .login-overlay.hidden { display: none; }
   .login-card {
-    width: min(420px, 100%);
+    width: min(380px, 100%);
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 16px;
-    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.12);
-    padding: 28px 24px;
+    border-radius: 22px;
+    box-shadow: 0 12px 40px rgba(15, 27, 24, 0.08);
+    padding: 28px 22px;
     display: flex;
     flex-direction: column;
     gap: 14px;
+    text-align: center;
   }
-  .login-card h2 { margin: 0; font-size: 20px; color: var(--text); }
+  .login-card .bakai-logo { margin: 0 auto 2px; width: 54px; height: 54px; border-radius: 16px; font-size: 22px; }
+  .login-card h2 { margin: 0; font-size: 19px; font-weight: 800; color: var(--text); }
   .login-card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
   .login-card input {
     width: 100%;
-    padding: 12px 14px;
-    border: 1px solid #cbd5e1;
-    border-radius: 10px;
-    font-size: 16px;
+    padding: 13px 10px;
+    border: 1.5px solid var(--border);
+    border-radius: 14px;
+    background: #fbfdfc;
+    font-family: inherit;
+    font-size: 20px;
+    font-variant-numeric: tabular-nums;
     direction: ltr;
     text-align: center;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.28em;
+    outline: none;
   }
+  .login-card input:focus { border-color: var(--brand); background: #ffffff; }
   .login-error {
     color: var(--danger-text);
     background: var(--danger-bg);
@@ -672,12 +712,13 @@
 
 <div class="login-overlay" id="loginOverlay">
   <div class="login-card">
-    <h2>BakAI-II — כניסה למערכת</h2>
+    <div class="bakai-logo">בק</div>
+    <h2>בקאי — כניסה למערכת</h2>
     <p>הזן קוד גישה אישי (מנהל-על, מנהל רפת או קוד צפייה וצ׳אט לרפת מסוימת) כדי להתחבר מכל מחשב או טלפון.</p>
-    <input type="password" id="accessCodeInput" placeholder="הזן קוד גישה..." autocomplete="current-password"
+    <input type="password" id="accessCodeInput" placeholder="••••••" autocomplete="current-password"
       onkeypress="if(event.key==='Enter') submitLogin()">
     <div class="login-error" id="loginError"></div>
-    <button class="btn btn-primary" id="loginBtn" onclick="submitLogin()">התחבר</button>
+    <button class="btn btn-primary" style="width:100%; padding:13px; border-radius:14px;" id="loginBtn" onclick="submitLogin()">כניסה</button>
     <div style="font-size:12px; color:var(--muted); text-align:center;">
       הסשן נשמר ל-30 ימים · היסטוריית שיחה ב-180 ימים האחרונים
     </div>
@@ -686,8 +727,14 @@
 
 <header class="topbar">
   <div class="brand">
-    <h1 id="topbarTitle">BakAI-II — מערכת ניהול עדר חכמה | רפת גורפינקל (0320013)</h1>
-    <div class="sub" id="dataFreshnessLine">טוען נתונים מ-Neon DB...</div>
+    <div class="bakai-logo">בק</div>
+    <div class="brand-text">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <h1 id="topbarTitle">בקאי — ניהול עדר חכם | רפת גורפינקל (0320013)</h1>
+        <span class="badge badge-mint" title="תקן בקאי אחיד">תקן בקאי · v2.4</span>
+      </div>
+      <div class="sub" id="dataFreshnessLine">טוען נתונים מ-Neon DB...</div>
+    </div>
   </div>
   <div class="topbar-actions">
     <select id="farmSwitcher" class="farm-select" style="display:none;" onchange="switchFarm(this.value)"></select>
@@ -1072,7 +1119,7 @@ function applyAuthUi(data) {
 function updateFarmTitle() {
   const f = (authState.farms || []).find(x => x.farm_id === FARM_ID);
   const name = f ? f.farm_name : `משק ${FARM_ID}`;
-  document.getElementById('topbarTitle').textContent = `BakAI-II — מערכת ניהול עדר חכמה | ${name} (${FARM_ID})`;
+  document.getElementById('topbarTitle').textContent = `בקאי — ניהול עדר חכם | ${name} (${FARM_ID})`;
   document.title = `BakAI-II | ${name} (${FARM_ID})`;
 }
 
@@ -1474,7 +1521,7 @@ function renderCowMilkSection() {
     const cx = xAt(i).toFixed(1), cy = yAt(Number(p.milk_kg)).toFixed(1);
     const step = pts.length > 60 ? 3 : 1;
     const r = (i === pts.length - 1 || i % step === 0) ? 2.6 : 1.5;
-    return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#0369a1" style="cursor:pointer"
+    return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#004d40" style="cursor:pointer"
       onmouseover="showCowMilkPoint(${i})" onclick="showCowMilkPoint(${i})"></circle>`;
   }).join('');
   window.__cowMilkChartPts = pts;
@@ -1484,15 +1531,15 @@ function renderCowMilkSection() {
       <span>ממוצע לתקופה: <strong style="color:var(--text)">${fmtNum(avgVal, 1)} ק"ג</strong> · שיא: <strong style="color:var(--text)">${fmtNum(maxVal, 1)} ק"ג</strong> (${pts.length} ימים)</span>
       <span id="cowMilkPointInfo">העבר עכבר / לחץ על נקודה בגרף</span>
     </div>
-    <svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block; background:#ffffff; border:1px solid var(--border); border-radius:8px;">
-      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#cbd5e1" stroke-width="1"/>
-      <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#cbd5e1" stroke-width="1"/>
-      <line x1="${padL}" y1="${avgY}" x2="${W - padR}" y2="${avgY}" stroke="#16a34a" stroke-width="1" stroke-dasharray="4 3"/>
-      <text x="${padL - 4}" y="${padT + 6}" text-anchor="end" font-size="10" fill="#64748b">${Math.round(maxVal)}</text>
-      <text x="${padL - 4}" y="${avgY}" text-anchor="end" font-size="10" fill="#16a34a">${avgVal.toFixed(0)}</text>
-      <text x="${padL - 4}" y="${padT + plotH}" text-anchor="end" font-size="10" fill="#64748b">0</text>
-      <polygon points="${areaPts}" fill="rgba(3, 105, 161, 0.12)"/>
-      <polyline points="${polyPts}" fill="none" stroke="#0369a1" stroke-width="2" stroke-linejoin="round"/>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block; background:#ffffff; border:1px solid var(--border); border-radius:10px;">
+      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#dfe6e3" stroke-width="1"/>
+      <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#dfe6e3" stroke-width="1"/>
+      <line x1="${padL}" y1="${avgY}" x2="${W - padR}" y2="${avgY}" stroke="#b9822b" stroke-width="1.2" stroke-dasharray="4 3"/>
+      <text x="${padL - 4}" y="${padT + 6}" text-anchor="end" font-size="10" fill="#3c4f49">${Math.round(maxVal)}</text>
+      <text x="${padL - 4}" y="${avgY}" text-anchor="end" font-size="10" fill="#8a5c11">${avgVal.toFixed(0)}</text>
+      <text x="${padL - 4}" y="${padT + plotH}" text-anchor="end" font-size="10" fill="#3c4f49">0</text>
+      <polygon points="${areaPts}" fill="rgba(0, 77, 64, 0.10)"/>
+      <polyline points="${polyPts}" fill="none" stroke="#004d40" stroke-width="2" stroke-linejoin="round"/>
       ${circles}
       <text x="${padL}" y="${H - 6}" text-anchor="start" font-size="10" fill="#64748b">${esc(pts[0].milk_date)}</text>
       <text x="${W - padR}" y="${H - 6}" text-anchor="end" font-size="10" fill="#64748b">${esc(pts[pts.length - 1].milk_date)}</text>
@@ -1504,7 +1551,7 @@ function showCowMilkPoint(idx) {
   const p = (window.__cowMilkChartPts || [])[idx];
   const el = document.getElementById('cowMilkPointInfo');
   if (!p || !el) return;
-  el.innerHTML = `<strong>${esc(p.milk_date)}</strong> · תח׳ ${esc(p.lactation ?? '—')} · יום ${esc(p.days_in_milk ?? '—')} · <strong style="color:#0369a1">${fmtNum(p.milk_kg, 1)} ק"ג</strong>`;
+  el.innerHTML = `<strong>${esc(p.milk_date)}</strong> · תח׳ ${esc(p.lactation ?? '—')} · יום ${esc(p.days_in_milk ?? '—')} · <strong style="color:#004d40">${fmtNum(p.milk_kg, 1)} ק"ג</strong>`;
 }
 
 function switchCowMilkMode(mode) {

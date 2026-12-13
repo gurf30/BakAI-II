@@ -233,14 +233,18 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#004d40">
 <title>{html.escape(title)} | {html.escape(farm_name)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;600;800&display=swap" rel="stylesheet">
 <style>
   @page {{ size: A4; margin: 14mm; }}
   * {{ box-sizing: border-box; }}
   body {{
-    font-family: "Segoe UI", Arial, sans-serif;
-    background: #f8fafc;
-    color: #0f172a;
+    font-family: "Heebo", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+    background: radial-gradient(1200px 600px at 100% -10%, #e3efe9 0%, transparent 60%), #f4f7f5;
+    color: #0f1b18;
     margin: 0;
     padding: 24px 16px;
     direction: rtl;
@@ -249,10 +253,10 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
     max-width: 960px;
     margin: 0 auto;
     background: #ffffff;
-    border: 1px solid #e2e8f0;
-    border-radius: 14px;
+    border: 1px solid #dfe6e3;
+    border-radius: 18px;
     padding: 28px 32px;
-    box-shadow: 0 8px 30px rgba(15, 23, 42, 0.06);
+    box-shadow: 0 12px 36px rgba(15, 27, 24, 0.06);
   }}
   .toolbar {{
     max-width: 960px;
@@ -267,53 +271,73 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
     align-items: center;
     gap: 6px;
     padding: 9px 15px;
-    border-radius: 9px;
-    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    border: 1px solid #dfe6e3;
     background: #ffffff;
-    color: #0f172a;
+    color: #0f1b18;
+    font-family: inherit;
     font-size: 14px;
     font-weight: 600;
     text-decoration: none;
     cursor: pointer;
   }}
-  .btn:hover {{ background: #f1f5f9; }}
-  .btn.primary {{ background: #0369a1; color: #ffffff; border-color: #0369a1; }}
-  .btn.primary:hover {{ background: #0284c7; }}
+  .btn:hover {{ background: #eef4f1; border-color: #b9cfc7; }}
+  .btn.primary {{ background: #004d40; color: #ffffff; border-color: #004d40; }}
+  .btn.primary:hover {{ background: #0b7a63; border-color: #0b7a63; }}
   .hdr {{
-    border-bottom: 2px solid #0369a1;
+    border-bottom: 2px solid #004d40;
     padding-bottom: 14px;
     margin-bottom: 18px;
     display: flex;
     justify-content: space-between;
+    align-items: center;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: 12px;
   }}
-  .hdr h1 {{ margin: 0; font-size: 22px; color: #0f172a; }}
-  .hdr .sub {{ color: #475569; font-size: 14px; margin-top: 4px; }}
-  .hdr .meta {{ color: #64748b; font-size: 12px; text-align: left; }}
+  .hdr-brand {{
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }}
+  .bakai-logo {{
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+    background: #004d40;
+    color: #ffffff;
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 18px;
+    letter-spacing: -0.5px;
+    flex: 0 0 auto;
+  }}
+  .hdr h1 {{ margin: 0; font-size: 22px; font-weight: 800; color: #0f1b18; }}
+  .hdr .sub {{ color: #3c4f49; font-size: 14px; margin-top: 4px; }}
+  .hdr .meta {{ color: #3c4f49; font-size: 12px; text-align: left; font-variant-numeric: tabular-nums; }}
   .summary {{
-    background: #f0f9ff;
-    border: 1px solid #bae6fd;
-    border-radius: 10px;
+    background: #eef4f1;
+    border: 1px solid #b9cfc7;
+    border-radius: 14px;
     padding: 12px 16px;
     margin-bottom: 20px;
     font-size: 14px;
     line-height: 1.6;
   }}
   .sec {{ margin-bottom: 22px; }}
-  .sec h2 {{ font-size: 16px; margin: 0 0 10px 0; color: #0369a1; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }}
+  .sec h2 {{ font-size: 16px; font-weight: 800; margin: 0 0 10px 0; color: #004d40; border-bottom: 1px solid #dfe6e3; padding-bottom: 6px; }}
   .kpi-row {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }}
-  .kpi-box {{ background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; }}
-  .kpi-lbl {{ font-size: 12px; color: #475569; }}
-  .kpi-val {{ font-size: 18px; font-weight: 700; margin-top: 3px; }}
+  .kpi-box {{ background: #fbfdfc; border: 1px solid #dfe6e3; border-radius: 12px; padding: 10px 12px; }}
+  .kpi-lbl {{ font-size: 12px; color: #3c4f49; }}
+  .kpi-val {{ font-size: 18px; font-weight: 800; margin-top: 3px; font-variant-numeric: tabular-nums; color: #004d40; }}
   p {{ margin: 6px 0; line-height: 1.65; font-size: 14px; }}
   ul {{ margin: 6px 0; padding-right: 20px; line-height: 1.65; font-size: 14px; }}
   .tbl-wrap {{ overflow-x: auto; margin-top: 8px; }}
-  table {{ width: 100%; border-collapse: collapse; font-size: 13px; text-align: right; }}
-  th, td {{ border: 1px solid #cbd5e1; padding: 8px 10px; }}
-  th {{ background: #e0f2fe; color: #0c4a6e; font-weight: 700; }}
-  tbody tr:nth-child(even) {{ background: #f8fafc; }}
-  .tag-pill {{ background: #e0f2fe; color: #0369a1; border-radius: 5px; padding: 1px 6px; font-weight: 700; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }}
+  th, td {{ border: 1px solid #dfe6e3; padding: 8px 10px; }}
+  th {{ background: #eef4f1; color: #004d40; font-weight: 700; }}
+  tbody tr:nth-child(even) {{ background: #fbfdfc; }}
+  .tag-pill {{ background: #eef4f1; color: #0b7a63; border: 1px solid #b9cfc7; border-radius: 999px; padding: 1px 7px; font-weight: 700; }}
   @media print {{
     body {{ background: #ffffff; padding: 0; }}
     .page {{ box-shadow: none; border: none; padding: 0; max-width: 100%; }}
@@ -326,9 +350,12 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
   {toolbar}
   <article class="page">
     <header class="hdr">
-      <div>
-        <h1>{html.escape(title)}</h1>
-        {f'<div class="sub">{html.escape(subtitle)}</div>' if subtitle else ''}
+      <div class="hdr-brand">
+        <div class="bakai-logo">בק</div>
+        <div>
+          <h1>{html.escape(title)}</h1>
+          {f'<div class="sub">{html.escape(subtitle)}</div>' if subtitle else ''}
+        </div>
       </div>
       <div class="meta">
         <div><strong>{html.escape(farm_name)}</strong> ({html.escape(farm_id)})</div>
