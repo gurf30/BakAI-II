@@ -211,6 +211,37 @@ CREATE INDEX IF NOT EXISTS idx_noa_daily_milk_tag_date
 CREATE INDEX IF NOT EXISTS idx_noa_daily_milk_uuid_date
     ON noa_daily_milk (animal_uuid, milk_date DESC);
 
+CREATE TABLE IF NOT EXISTS cattleeye_observations (
+    obs_id BIGSERIAL PRIMARY KEY,
+    animal_uuid UUID REFERENCES animals(animal_uuid),
+    raw_cow_id TEXT NOT NULL,
+    farm_tag TEXT,
+    observed_at_utc TIMESTAMPTZ NOT NULL,
+    observed_date_il DATE NOT NULL,
+    mobility_score NUMERIC(6,2),
+    bcs NUMERIC(5,2),
+    source_file TEXT,
+    ingestion_id UUID REFERENCES ingestions_log(ingestion_id),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (raw_cow_id, observed_at_utc)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cattleeye_obs_uuid_date
+    ON cattleeye_observations (animal_uuid, observed_date_il DESC, observed_at_utc DESC);
+
+CREATE INDEX IF NOT EXISTS idx_cattleeye_obs_date
+    ON cattleeye_observations (observed_date_il DESC);
+
+CREATE TABLE IF NOT EXISTS cattleeye_tags (
+    tag_id BIGSERIAL PRIMARY KEY,
+    animal_uuid UUID REFERENCES animals(animal_uuid),
+    raw_cow_id TEXT NOT NULL UNIQUE,
+    farm_tag TEXT,
+    mobility_score NUMERIC(6,2),
+    tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+    synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- ---------------------------------------------------------------------------
 -- Canonical Event View: deduplicates cross-source overlap while preserving raw ledger
 -- Priority 1: Dedicated NOA reports (DIAG_TREAT, INSEM, CALVING, ABORTION, DRY_OFF, EXIT, VET_VISIT*)

@@ -2,6 +2,7 @@ import hashlib
 import logging
 import os
 import threading
+from datetime import timedelta
 from pathlib import Path
 from urllib.parse import quote
 
@@ -45,6 +46,7 @@ from backend.auth import (
 )
 from ingestion.ingest_afimilk import ingest_afimilk_csv
 from ingestion.ingest_afimilk_savefile import ingest_single_savefile as ingest_afimilk_savefile_csv
+from ingestion.ingest_cattleeye import ingest_csv as ingest_cattleeye_csv
 from ingestion.ingest_icba import ingest_icba_file
 from ingestion.ingest_noa_events import (
     LAYOUTS as NOA_EVENT_LAYOUTS,
@@ -1065,6 +1067,54 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
             for v in sorted(ev_by_date.values(), key=lambda x: x["date"])
         ]
 
+        cur.execute("""
+            WITH daily AS (
+                SELECT
+                    observed_date_il,
+                    (ARRAY_AGG(mobility_score ORDER BY observed_at_utc DESC) FILTER (WHERE mobility_score IS NOT NULL))[1] AS mobility_score,
+                    (ARRAY_AGG(bcs ORDER BY observed_at_utc DESC) FILTER (WHERE bcs IS NOT NULL))[1] AS bcs,
+                    MAX(observed_at_utc) AS observed_at_utc,
+                    COUNT(*) AS obs_count
+                FROM cattleeye_observations
+                WHERE animal_uuid = %s::uuid
+                GROUP BY observed_date_il
+                ORDER BY observed_date_il DESC
+                LIMIT 90
+            )
+            SELECT
+                observed_date_il,
+                ROUND(mobility_score, 1) AS mobility_score,
+                ROUND(bcs, 2) AS bcs,
+                observed_at_utc,
+                obs_count
+            FROM daily
+            ORDER BY observed_date_il DESC
+        """, (cow_dict["animal_uuid"],))
+        cattleeye_history = [dict(r) for r in cur.fetchall()]
+        cattleeye_summary = None
+        if cattleeye_history:
+            latest_ce = cattleeye_history[0]
+            ref_dt = latest_ce["observed_date_il"]
+            mob_pts = [(r["observed_date_il"], float(r["mobility_score"])) for r in cattleeye_history if r["mobility_score"] is not None]
+            bcs_pts = [(r["observed_date_il"], float(r["bcs"])) for r in cattleeye_history if r["bcs"] is not None]
+            cur_3d = [v for dt, v in mob_pts if (ref_dt - timedelta(days=2)) <= dt <= ref_dt]
+            prev_3d = [v for dt, v in mob_pts if (ref_dt - timedelta(days=5)) <= dt <= (ref_dt - timedelta(days=3))]
+            trend_3d = round((sum(cur_3d) / len(cur_3d)) - (sum(prev_3d) / len(prev_3d)), 1) if len(cur_3d) >= 2 and len(prev_3d) >= 2 else None
+            rise_win = [v for dt, v in sorted(mob_pts) if (ref_dt - timedelta(days=4)) <= dt < ref_dt]
+            rise_4d = round(float(latest_ce["mobility_score"]) - rise_win[0], 1) if (latest_ce["mobility_score"] is not None and rise_win) else None
+            bcur_3d = [v for dt, v in bcs_pts if (ref_dt - timedelta(days=2)) <= dt <= ref_dt]
+            bprev_3d = [v for dt, v in bcs_pts if (ref_dt - timedelta(days=5)) <= dt <= (ref_dt - timedelta(days=3))]
+            bcs_delta_3d = round((sum(bcur_3d) / len(bcur_3d)) - (sum(bprev_3d) / len(bprev_3d)), 2) if len(bcur_3d) >= 2 and len(bprev_3d) >= 2 else None
+            cattleeye_summary = {
+                "latest_date": str(ref_dt),
+                "latest_mobility": float(latest_ce["mobility_score"]) if latest_ce["mobility_score"] is not None else None,
+                "latest_bcs": float(latest_ce["bcs"]) if latest_ce["bcs"] is not None else None,
+                "trend_3d": trend_3d,
+                "rise_4d": rise_4d,
+                "bcs_delta_3d": bcs_delta_3d,
+                "days_recorded": len(cattleeye_history),
+            }
+
         return {
             "farm_id": farm_id,
             "cow": cow_dict,
@@ -1075,6 +1125,8 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
             "lactation_milk_summary": lactation_milk_summary,
             "milk_reviews": milk_reviews,
             "chart_events": chart_events,
+            "cattleeye_history": cattleeye_history,
+            "cattleeye_summary": cattleeye_summary,
         }
     finally:
         conn.close()
@@ -1216,6 +1268,13 @@ def get_history_coverage(farm_id: str, request: Request):
         """)
         milk_reviews_stats = dict(cur.fetchone())
 
+        cur.execute("""
+            SELECT COUNT(*) AS rows, MIN(observed_date_il) AS min_date, MAX(observed_date_il) AS max_date,
+                   COUNT(DISTINCT COALESCE(animal_uuid::text, raw_cow_id)) AS distinct_cows
+            FROM cattleeye_observations
+        """)
+        cattleeye_stats = dict(cur.fetchone())
+
         return {
             "farm_id": farm_id,
             "retention_policy": "PERMANENT_APPEND_ONLY_MIN_5_YEARS",
@@ -1227,9 +1286,294 @@ def get_history_coverage(farm_id: str, request: Request):
             "afimilk_rumination_history": rum_stats,
             "noa_daily_milk": milkdaily_stats,
             "noa_milk_reviews": milk_reviews_stats,
+            "cattleeye": cattleeye_stats,
         }
     finally:
         conn.close()
+
+
+def _compute_cattleeye_analytics(
+    cur,
+    recent_trim_days: int = 10,
+    rise_days: int = 4,
+    urgent_score: float = 70.0,
+    medium_min_score: float = 60.0,
+    urgent_top_severe: int = 10,
+    urgent_top_trend: int = 5,
+    trend_min_rise: float = 10.0,
+    medium_min_rise: float = 5.0,
+    queue_min: int = 10,
+) -> dict:
+    """Compute CattleEye Mobility/BCS priorities and NOA hoof-trim cross-checks."""
+    cur.execute("""
+        SELECT
+            MAX(observed_date_il) AS max_dt,
+            COUNT(*) AS total_obs
+        FROM cattleeye_observations
+    """)
+    meta = cur.fetchone()
+    as_of = meta["max_dt"]
+    total_obs = int(meta["total_obs"] or 0)
+    if not as_of:
+        return {
+            "as_of_date": None,
+            "total_observations": 0,
+            "distinct_cows": 0,
+            "stats": {"pct_ge_75": 0, "pct_bcs_lt_2": 0, "urgent_count": 0, "medium_count": 0, "vet_watch_count": 0},
+            "urgent_queue": [],
+            "medium_queue": [],
+            "vet_watch": [],
+            "excluded_recent_trims": [],
+            "all_latest": [],
+        }
+
+    # Fetch daily aggregated measurements per cow within last 60 days of as_of
+    cur.execute("""
+        WITH daily AS (
+            SELECT
+                COALESCE(c.animal_uuid::text, c.raw_cow_id) AS cow_key,
+                COALESCE(a.farm_tag, c.farm_tag, c.raw_cow_id) AS farm_tag,
+                c.animal_uuid::text AS animal_uuid,
+                cms.current_group,
+                cms.herd_status,
+                c.observed_date_il,
+                (ARRAY_AGG(c.mobility_score ORDER BY c.observed_at_utc DESC) FILTER (WHERE c.mobility_score IS NOT NULL))[1] AS mobility_score,
+                (ARRAY_AGG(c.bcs ORDER BY c.observed_at_utc DESC) FILTER (WHERE c.bcs IS NOT NULL))[1] AS bcs
+            FROM cattleeye_observations c
+            LEFT JOIN animals a ON a.animal_uuid = c.animal_uuid
+            LEFT JOIN cattle_master_state cms ON cms.animal_uuid = c.animal_uuid
+            WHERE c.observed_date_il >= (%s::date - INTERVAL '60 days')
+              AND (cms.herd_status IS NULL OR cms.herd_status = 'ACTIVE')
+            GROUP BY 1, 2, 3, 4, 5, 6
+        )
+        SELECT * FROM daily ORDER BY cow_key, observed_date_il ASC
+    """, (as_of,))
+
+    by_cow: dict[str, dict] = {}
+    for row in cur.fetchall():
+        key = row["cow_key"]
+        entry = by_cow.setdefault(key, {
+            "animal_uuid": row["animal_uuid"],
+            "farm_tag": row["farm_tag"],
+            "current_group": row["current_group"] or "—",
+            "days": [],
+        })
+        entry["days"].append({
+            "date": row["observed_date_il"],
+            "mobility": float(row["mobility_score"]) if row["mobility_score"] is not None else None,
+            "bcs": float(row["bcs"]) if row["bcs"] is not None else None,
+        })
+
+    # Recent NOA lameness / hoof trim treatments
+    cur.execute("""
+        SELECT DISTINCT ON (e.animal_uuid)
+            e.animal_uuid::text AS animal_uuid,
+            e.event_date::date AS trim_date,
+            COALESCE(e.payload->'fields'->>'אבחנה', e.payload->'fields'->>'סיבת זימון', '') AS diagnosis,
+            COALESCE(e.payload->'fields'->>'טיפול', '') AS treatment
+        FROM v_canonical_events e
+        WHERE e.event_category IN ('DIAG_TREAT', 'VET_VISIT_DETAIL', 'NOA_EVENT')
+          AND e.payload::text ~ '(טילוף|טלוף|טלף|צליעה|כיב|דרמט|למניט)'
+          AND e.event_date::date >= (%s::date - INTERVAL '45 days')
+        ORDER BY e.animal_uuid, e.event_date DESC
+    """, (as_of,))
+    recent_trims: dict[str, dict] = {}
+    for tr in cur.fetchall():
+        if tr["animal_uuid"]:
+            recent_trims[tr["animal_uuid"]] = {
+                "trim_date": tr["trim_date"],
+                "diagnosis": tr["diagnosis"],
+                "treatment": tr["treatment"],
+            }
+
+    all_latest: list[dict] = []
+    candidates: list[dict] = []
+    excluded_recent: list[dict] = []
+    vet_watch: list[dict] = []
+
+    for entry in by_cow.values():
+        days = entry["days"]
+        mob_pts = [(d["date"], d["mobility"]) for d in days if d["mobility"] is not None]
+        bcs_pts = [(d["date"], d["bcs"]) for d in days if d["bcs"] is not None]
+        if not mob_pts and not bcs_pts:
+            continue
+
+        latest_mob_dt, latest_mob = mob_pts[-1] if mob_pts else (None, None)
+        latest_bcs_dt, latest_bcs = bcs_pts[-1] if bcs_pts else (None, None)
+        ref_dt = latest_mob_dt or latest_bcs_dt
+
+        # 3-day vs prev 3-day trend (anchored on ref_dt)
+        cur3 = [v for dt, v in mob_pts if (as_of - timedelta(days=2)) <= dt <= as_of]
+        prev3 = [v for dt, v in mob_pts if (as_of - timedelta(days=5)) <= dt <= (as_of - timedelta(days=3))]
+        trend_3d = round((sum(cur3) / len(cur3)) - (sum(prev3) / len(prev3)), 1) if len(cur3) >= 2 and len(prev3) >= 2 else None
+        avg_3d = round(sum(cur3) / len(cur3), 1) if cur3 else None
+
+        # 4-day rise from earliest measurement within rise_days window relative to file max date
+        rise_win = [v for dt, v in mob_pts if (as_of - timedelta(days=rise_days)) <= dt < (latest_mob_dt or as_of)]
+        rise_4d = round(latest_mob - rise_win[0], 1) if (latest_mob is not None and rise_win) else None
+
+        bcur3 = [v for dt, v in bcs_pts if (as_of - timedelta(days=2)) <= dt <= as_of]
+        bprev3 = [v for dt, v in bcs_pts if (as_of - timedelta(days=5)) <= dt <= (as_of - timedelta(days=3))]
+        bcs_delta_3d = round((sum(bcur3) / len(bcur3)) - (sum(bprev3) / len(bprev3)), 2) if len(bcur3) >= 2 and len(bprev3) >= 2 else None
+
+        uid = entry["animal_uuid"]
+        trim_info = recent_trims.get(uid) if uid else None
+        days_since_trim = (as_of - trim_info["trim_date"]).days if trim_info else None
+        recently_trimmed = days_since_trim is not None and 0 <= days_since_trim <= recent_trim_days
+
+        report_urgent = bool(
+            (latest_mob is not None and latest_mob >= 75)
+            or (avg_3d is not None and avg_3d >= 75)
+            or (trend_3d is not None and trend_3d >= 5)
+        )
+        bcs_low = latest_bcs is not None and latest_bcs < 2.0
+
+        rec = {
+            "farm_tag": entry["farm_tag"],
+            "current_group": entry["current_group"],
+            "observed_date": str(ref_dt),
+            "mobility_score": latest_mob,
+            "avg_3d": avg_3d,
+            "trend_3d": trend_3d,
+            "rise_4d": rise_4d,
+            "bcs": latest_bcs,
+            "bcs_delta_3d": bcs_delta_3d,
+            "bcs_low": bcs_low,
+            "report_urgent": report_urgent,
+            "last_trim_date": str(trim_info["trim_date"]) if trim_info else None,
+            "days_since_trim": days_since_trim,
+            "recently_trimmed": recently_trimmed,
+        }
+        all_latest.append(rec)
+
+        # Vet chronic watch rule: >=40 at >=30d ago & majority >=40 in last 30d, trimmed >=14d ago, worsened >=5 since trim
+        if uid and trim_info and days_since_trim is not None and days_since_trim >= 14 and latest_mob is not None:
+            old_pts = [v for dt, v in mob_pts if dt <= (as_of - timedelta(days=30))]
+            rec30 = [v for dt, v in mob_pts if dt >= (as_of - timedelta(days=30))]
+            at_trim = [v for dt, v in mob_pts if dt <= trim_info["trim_date"]]
+            chronic_old = any(v >= 40 for v in old_pts)
+            chronic_maj = bool(rec30) and (sum(1 for v in rec30 if v >= 40) > len(rec30) / 2.0)
+            baseline_trim = at_trim[-1] if at_trim else None
+            if chronic_old and chronic_maj and baseline_trim is not None and (latest_mob - baseline_trim) >= 5:
+                vet_watch.append({
+                    **rec,
+                    "trim_baseline_score": baseline_trim,
+                    "worsened_since_trim": round(latest_mob - baseline_trim, 1),
+                    "reason": f"צליעה כרונית (מעל 40 ב-30 ימים) והחמרה ב-{round(latest_mob - baseline_trim, 1)} נק' מאז טילוף {trim_info['trim_date']}",
+                })
+
+        if latest_mob is None:
+            continue
+        if recently_trimmed:
+            if latest_mob >= medium_min_score:
+                excluded_recent.append({**rec, "reason": f"טופלה/טולפה ב-{trim_info['trim_date']} (לפני {days_since_trim} ימים)"})
+            continue
+        candidates.append(rec)
+
+    # Queue prioritization (BakAI-1 owner rule):
+    # 1) Top 10 severe (>= urgent_score), 2) Top 5 steepest 4d trend (>= trend_min_rise),
+    # 3) Medium: score >= medium_min_score or rise_4d >= medium_min_rise, topping up up to queue_min.
+    severe_pool = sorted(
+        [c for c in candidates if (c["mobility_score"] or 0) >= urgent_score],
+        key=lambda x: (x["mobility_score"] or 0, x["rise_4d"] or -999),
+        reverse=True,
+    )
+    urgent_severe = severe_pool[:urgent_top_severe]
+    urgent_tags = {c["farm_tag"] for c in urgent_severe}
+    for c in urgent_severe:
+        c["priority"] = "דחוף"
+        c["priority_reason"] = f"ציון גבוה ({c['mobility_score']})"
+
+    trend_pool = sorted(
+        [c for c in candidates if c["farm_tag"] not in urgent_tags and (c["rise_4d"] or 0) >= trend_min_rise],
+        key=lambda x: (x["rise_4d"] or 0, x["mobility_score"] or 0),
+        reverse=True,
+    )
+    urgent_trend = trend_pool[:urgent_top_trend]
+    for c in urgent_trend:
+        c["priority"] = "דחוף"
+        c["priority_reason"] = f"עלייה חדה של +{c['rise_4d']} נק' ב-{rise_days} ימים"
+        urgent_tags.add(c["farm_tag"])
+
+    urgent_queue = urgent_severe + urgent_trend
+    medium_pool = sorted(
+        [
+            c for c in candidates
+            if c["farm_tag"] not in urgent_tags
+            and ((c["mobility_score"] or 0) >= medium_min_score or (c["rise_4d"] or 0) >= medium_min_rise)
+        ],
+        key=lambda x: (x["mobility_score"] or 0, x["rise_4d"] or -999),
+        reverse=True,
+    )
+    for c in medium_pool:
+        reasons = []
+        if (c["mobility_score"] or 0) >= medium_min_score:
+            reasons.append(f"ציון {c['mobility_score']}")
+        if (c["rise_4d"] or 0) >= medium_min_rise:
+            reasons.append(f"+{c['rise_4d']} ב-{rise_days}י׳")
+        c["priority"] = "בינונית"
+        c["priority_reason"] = " · ".join(reasons)
+
+    # Top up to queue_min if fewer total
+    medium_queue = medium_pool
+    if len(urgent_queue) + len(medium_queue) < queue_min:
+        used_tags = urgent_tags | {c["farm_tag"] for c in medium_queue}
+        extras = sorted(
+            [c for c in candidates if c["farm_tag"] not in used_tags and (c["mobility_score"] or 0) >= 40],
+            key=lambda x: x["mobility_score"] or 0,
+            reverse=True,
+        )[: max(0, queue_min - len(urgent_queue) - len(medium_queue))]
+        for c in extras:
+            c["priority"] = "בינונית"
+            c["priority_reason"] = f"השלמה לתור ({c['mobility_score']})"
+        medium_queue.extend(extras)
+
+    mob_rows = [r for r in all_latest if r["mobility_score"] is not None]
+    bcs_rows = [r for r in all_latest if r["bcs"] is not None]
+    pct_ge_75 = round(100.0 * sum(1 for r in mob_rows if r["mobility_score"] >= 75) / len(mob_rows), 1) if mob_rows else 0.0
+    pct_bcs_lt_2 = round(100.0 * sum(1 for r in bcs_rows if r["bcs_low"]) / len(bcs_rows), 1) if bcs_rows else 0.0
+
+    all_latest_sorted = sorted(all_latest, key=lambda x: (x["mobility_score"] or -1, x["rise_4d"] or -999), reverse=True)
+    return {
+        "as_of_date": str(as_of),
+        "total_observations": total_obs,
+        "distinct_cows": len(all_latest),
+        "stats": {
+            "pct_ge_75": pct_ge_75,
+            "pct_bcs_lt_2": pct_bcs_lt_2,
+            "urgent_count": len(urgent_queue),
+            "medium_count": len(medium_queue),
+            "vet_watch_count": len(vet_watch),
+            "report_urgent_count": sum(1 for r in all_latest if r["report_urgent"]),
+        },
+        "urgent_queue": urgent_queue,
+        "medium_queue": medium_queue,
+        "vet_watch": sorted(vet_watch, key=lambda x: x["worsened_since_trim"], reverse=True),
+        "excluded_recent_trims": sorted(excluded_recent, key=lambda x: x["mobility_score"] or 0, reverse=True),
+        "all_latest": all_latest_sorted,
+    }
+
+
+@app.get("/api/farms/{farm_id}/cattleeye/lameness-queue")
+def get_cattleeye_lameness_queue(farm_id: str, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=True)
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        return {"farm_id": farm_id, **_compute_cattleeye_analytics(cur)}
+    finally:
+        conn.close()
+
+
+@app.get("/api/farms/{farm_id}/animals/{farm_tag}/cattleeye-video")
+def get_cattleeye_cow_video(farm_id: str, farm_tag: str, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=True)
+    try:
+        from edge_agent.cattleeye_fetcher import get_cow_video_url
+        data = get_cow_video_url(farm_tag.strip())
+        return {"farm_id": farm_id, **data}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"CattleEye video unavailable: {exc}")
 
 
 @app.get("/api/farms/{farm_id}/onboarding-status")
@@ -1536,6 +1880,7 @@ def drilldown_report_view(
             nmr = cov.get("noa_milk_reviews") or {}
             afi = cov["afimilk"]
             rum = cov["afimilk_rumination_history"]
+            ce = cov.get("cattleeye") or {}
             summary = f"מצבה כוללת: {an['total_animals']} ראשים ({an['active_animals']} פעילות, {an['exited_animals']} יצאו). סה\"כ {ev['total_events']} אירועים ({ev['earliest_event_date']} עד {ev['latest_event_date']})."
             sections.append({
                 "heading": "כיסוי מקורות הנתונים",
@@ -1546,6 +1891,7 @@ def drilldown_report_view(
                     ["ביקורות חלב W234 (noa_milk_reviews)", str(nmr.get("rows", 0)), str(nmr.get("min_date", "—")), str(nmr.get("max_date", "—")), f"{nmr.get('distinct_reviews', 0)} ביקורות · {nmr.get('distinct_animals', 0)} פרות"],
                     ["יעילות הזנה אפימילק", str(afi["rows"]), str(afi["min_date"]), str(afi["max_date"]), "מ-AFIShare"],
                     ["רומינציה ואכילה (SAVEFILE)", str(rum["rows"]), str(rum["min_date"]), str(rum["max_date"]), f"{rum['distinct_animals']} פרות"],
+                    ["CattleEye צליעה ו-BCS", str(ce.get("rows", 0)), str(ce.get("min_date") or "—"), str(ce.get("max_date") or "—"), f"{ce.get('distinct_cows', 0)} פרות"],
                 ],
             })
             sections.append({
@@ -1626,6 +1972,67 @@ def drilldown_report_view(
                     for r in milk_rows
                 ],
             })
+        elif m == "cattleeye_lameness":
+            ce = _compute_cattleeye_analytics(cur)
+            st = ce["stats"]
+            title = "דוח CattleEye — צליעות, טילוף ומצב גופני (BCS)"
+            subtitle = f"תאריך מדידה אחרון: {ce.get('as_of_date') or '—'} | {ce['distinct_cows']} פרות נמדדו ({ce['total_observations']} תצפיות)"
+            summary = "ספי התור: עד 10 חמורות (≥70) + עד 5 עלייה חדה (4 ימים), סינון פרות שטופלו/טולפו ב-10 הימים האחרונים בנעה, וניטור כרוני לרופא."
+            kpis = [
+                {"label": "תור דחוף", "value": str(st["urgent_count"])},
+                {"label": "תור בינוני", "value": str(st["medium_count"])},
+                {"label": "מעקב וטרינר", "value": str(st["vet_watch_count"])},
+                {"label": "ציון ≥75 (%)", "value": f"{st['pct_ge_75']}%"},
+                {"label": "BCS < 2.0 (%)", "value": f"{st['pct_bcs_lt_2']}%"},
+            ]
+            combined_q = ce["urgent_queue"] + ce["medium_queue"]
+            sections.append({
+                "heading": f"תור טילוף מומלץ ({len(combined_q)} פרות)",
+                "kpis": kpis,
+                "headers": ["#", "פרה", "קב.", "עדיפות", "ניידות", "עלייה 4י׳", "מגמה 3י׳", "BCS", "תאריך מדידה", "סיבה"],
+                "rows": [
+                    [
+                        str(idx),
+                        f"#{r['farm_tag']}",
+                        r["current_group"],
+                        r.get("priority", "—"),
+                        str(r["mobility_score"]) if r["mobility_score"] is not None else "—",
+                        (f"+{r['rise_4d']}" if (r.get("rise_4d") or 0) > 0 else str(r["rise_4d"])) if r.get("rise_4d") is not None else "—",
+                        str(r["trend_3d"]) if r.get("trend_3d") is not None else "—",
+                        str(r["bcs"]) if r.get("bcs") is not None else "—",
+                        r["observed_date"],
+                        r.get("priority_reason", "—"),
+                    ]
+                    for idx, r in enumerate(combined_q, start=1)
+                ],
+            })
+            if ce["vet_watch"]:
+                sections.append({
+                    "heading": f"המלצות לבדיקת וטרינר — צליעה כרונית לאחר טילוף ({len(ce['vet_watch'])})",
+                    "headers": ["#", "פרה", "קב.", "ניידות", "ציון בטילוף", "החמרה", "תאריך טילוף", "פירוט"],
+                    "rows": [
+                        [
+                            str(idx),
+                            f"#{v['farm_tag']}",
+                            v["current_group"],
+                            str(v["mobility_score"]),
+                            str(v["trim_baseline_score"]),
+                            f"+{v['worsened_since_trim']}",
+                            v["last_trim_date"] or "—",
+                            v["reason"],
+                        ]
+                        for idx, v in enumerate(ce["vet_watch"], start=1)
+                    ],
+                })
+            if ce["excluded_recent_trims"]:
+                sections.append({
+                    "heading": f"פרות שסוננו מתור הטילוף (טופלו ב-10 הימים האחרונים בנעה: {len(ce['excluded_recent_trims'])})",
+                    "headers": ["#", "פרה", "קב.", "ניידות", "תאריך טיפול", "סיבת סינון"],
+                    "rows": [
+                        [str(idx), f"#{x['farm_tag']}", x["current_group"], str(x["mobility_score"]), x["last_trim_date"] or "—", x["reason"]]
+                        for idx, x in enumerate(ce["excluded_recent_trims"], start=1)
+                    ],
+                })
         else:
             raise HTTPException(status_code=400, detail=f"Unknown drilldown metric: {metric}")
     finally:
@@ -1767,6 +2174,12 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                     logger.info("[INGEST_BG] Completed ingest_noa_milkreview_detail file=%s result=%s", saved_path.name, result)
                 except ValueError as ve:
                     logger.warning("[INGEST_BG] Skipping non-W234 milkreview_detail file=%s: %s", saved_path.name, ve)
+            elif rtype == "cattleeye" or (
+                saved_path.suffix.lower() == ".csv"
+                and (saved_path.name.lower().startswith("cattleeye_") or saved_path.name.lower().startswith("score-history"))
+            ):
+                result = ingest_cattleeye_csv(saved_path)
+                logger.info("[INGEST_BG] Completed ingest_cattleeye file=%s result=%s", saved_path.name, result)
             elif rtype == "noa_ref" or (saved_path.suffix.lower() == ".xlsx" and saved_path.name.lower().startswith("noa_ref_")):
                 result = ingest_noa_ref_workbook(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_noa_ref file=%s result=%s", saved_path.name, result)

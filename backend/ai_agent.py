@@ -811,6 +811,89 @@ def get_annual_herd_statistics(
         conn.close()
 
 
+def get_cattleeye_lameness_and_bcs(
+    farm_tag: str | None = None,
+    farm_id: str = "0320013",
+) -> dict:
+    """Query CattleEye mobility (lameness) and BCS data with NOA 10-day trim exclusion."""
+    conn = _get_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        if farm_tag and farm_tag.strip():
+            tag = farm_tag.strip().lstrip("#")
+            cur.execute("""
+                SELECT observed_date_il, ROUND(mobility_score, 1) AS mobility_score,
+                       ROUND(bcs, 2) AS bcs
+                FROM cattleeye_observations
+                WHERE farm_tag = %s OR raw_cow_id = %s
+                ORDER BY observed_date_il DESC, observed_at_utc DESC
+                LIMIT 60
+            """, (tag, tag))
+            obs = [dict(r) for r in cur.fetchall()]
+            return {
+                "farm_id": farm_id,
+                "farm_tag": tag,
+                "source": "CattleEye (0-100 Mobility, higher=worse; BCS)",
+                "observations_count": len(obs),
+                "observations": obs[:30],
+            }
+
+        cur.execute("""
+            SELECT MAX(observed_date_il) AS as_of,
+                   COUNT(*) AS total_rows,
+                   COUNT(DISTINCT COALESCE(animal_uuid::text, raw_cow_id)) AS cows
+            FROM cattleeye_observations
+        """)
+        meta = dict(cur.fetchone())
+        as_of = meta["as_of"]
+        if not as_of:
+            return {"farm_id": farm_id, "as_of_date": None, "total_rows": 0}
+
+        cur.execute("""
+            WITH latest AS (
+                SELECT DISTINCT ON (COALESCE(c.animal_uuid::text, c.raw_cow_id))
+                    COALESCE(a.farm_tag, c.farm_tag, c.raw_cow_id) AS farm_tag,
+                    c.animal_uuid,
+                    cms.current_group,
+                    c.observed_date_il,
+                    ROUND(c.mobility_score, 1) AS mobility_score,
+                    ROUND(c.bcs, 2) AS bcs
+                FROM cattleeye_observations c
+                LEFT JOIN animals a ON a.animal_uuid = c.animal_uuid
+                LEFT JOIN cattle_master_state cms ON cms.animal_uuid = c.animal_uuid
+                WHERE c.mobility_score IS NOT NULL
+                  AND (cms.herd_status IS NULL OR cms.herd_status = 'ACTIVE')
+                ORDER BY COALESCE(c.animal_uuid::text, c.raw_cow_id), c.observed_date_il DESC, c.observed_at_utc DESC
+            ),
+            trims AS (
+                SELECT DISTINCT ON (animal_uuid)
+                    animal_uuid, event_date::date AS trim_date
+                FROM v_canonical_events
+                WHERE event_category IN ('DIAG_TREAT', 'VET_VISIT_DETAIL', 'NOA_EVENT')
+                  AND payload::text ~ '(טילוף|טלוף|טלף|צליעה)'
+                  AND event_date::date >= (%s::date - INTERVAL '14 days')
+                ORDER BY animal_uuid, event_date DESC
+            )
+            SELECT l.farm_tag, l.current_group, l.observed_date_il, l.mobility_score, l.bcs,
+                   t.trim_date
+            FROM latest l
+            LEFT JOIN trims t ON t.animal_uuid = l.animal_uuid
+            ORDER BY l.mobility_score DESC NULLS LAST
+            LIMIT 25
+        """, (as_of,))
+        top_rows = [dict(r) for r in cur.fetchall()]
+        return {
+            "farm_id": farm_id,
+            "as_of_date": str(as_of),
+            "total_observations": meta["total_rows"],
+            "distinct_cows": meta["cows"],
+            "note": "Scores: Mobility 0-100 (higher=worse; >=70 urgent, >=60 watch; exclude trims within 10d of NOA event). Missing BCS is null, never 0.",
+            "top_lameness_cows": top_rows,
+        }
+    finally:
+        conn.close()
+
+
 def create_report_document(
     title: str,
     sections: list[dict],
@@ -851,6 +934,7 @@ TOOLS_MAP = {
     "get_afimilk_metrics": get_afimilk_metrics,
     "get_noa_milk_history": get_noa_milk_history,
     "get_annual_herd_statistics": get_annual_herd_statistics,
+    "get_cattleeye_lameness_and_bcs": get_cattleeye_lameness_and_bcs,
     "create_report_document": create_report_document,
 }
 
@@ -979,6 +1063,17 @@ TOOL_DECLARATIONS = [{
                 "properties": {
                     "from_year": {"type": "INTEGER", "description": "First year to include (default 2021)"},
                     "to_year": {"type": "INTEGER", "description": "Last year to include (default current year)"},
+                    "farm_id": {"type": "STRING"},
+                },
+            },
+        },
+        {
+            "name": "get_cattleeye_lameness_and_bcs",
+            "description": "Queries CattleEye Mobility/Lameness scores (0-100, higher=worse) and BCS measurements plus recent NOA hoof-trim cross-checks. Pass farm_tag for a specific cow's history or omit for the herd trimming priority list.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "farm_tag": {"type": "STRING"},
                     "farm_id": {"type": "STRING"},
                 },
             },

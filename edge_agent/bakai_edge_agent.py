@@ -81,6 +81,12 @@ def report_type_for(folder_rtype: str, filename: str) -> str:
         return "afimilk_distress"
     if lower.endswith(".csv") and lower.startswith("ingestion_data"):
         return "afimilk_ingestion_data"
+    if lower.endswith(".csv") and (
+        lower.startswith("cattleeye_")
+        or lower.startswith("score-history")
+        or folder_rtype == "CATTLEEYE"
+    ):
+        return "cattleeye"
     if (lower.startswith("icba") and lower.endswith(".dat")) or folder_rtype == "ICBA_MILK":
         return "ICBA_MILK"
     return folder_rtype
@@ -101,6 +107,7 @@ def stage_exports(cfg: dict, state: dict):
         (Path(cfg["noa_export_dir"]), "NOA_EXPORT"),
         (Path(cfg["afimilk_export_dir"]), "AFIMILK_EXPORT"),
         (Path(cfg.get("icba_export_dir", str(ROOT_DIR / "exports" / "icba"))), "ICBA_MILK"),
+        (Path(cfg.get("cattleeye_export_dir", str(ROOT_DIR / "exports" / "cattleeye"))), "CATTLEEYE"),
     ]
     for folder, folder_rtype in sources:
         if not folder.exists():

@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""CattleEye API fetcher for BakAI-II (Auth0 PKCE + GraphQL export & media URL).
+
+Reads CATTLEEYE_USER, CATTLEEYE_PASSWORD, optional CATTLEEYE_REFRESH_TOKEN, and
+optional CATTLEEYE_FARM (default: 'galonfarm') from BakAI-II .env.local or environment.
+Saves exported score-history CSVs into C:\\BakAI2_Data\\exports\\cattleeye\\ for
+bakai_edge_agent.py to stage, verify, and upload to BakAI-II.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import time
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import httpx
+from dotenv import load_dotenv
+
+AUTH_BASE = "https://auth.cattleeye.com"
+DEFAULT_CLIENT_ID = "Psj02OFwjDDBo6lxJuV5GOjXAl2Ahb6e"
+APP_REDIRECT = "https://insights.cattleeye.app"
+AUDIENCE = "https://api.cattleeye.com"
+GQL_FARMS = "https://api.cattleeye.app/farms/graphql"
+GQL_INSIGHTS = "https://api.cattleeye.app/insights/graphql"
+VIDEO_ENDPOINT = "https://api.cattleeye.app/media/video"
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+ENV_LOCAL = REPO_ROOT / ".env.local"
+DEFAULT_EXPORT_DIR = Path(r"C:\BakAI2_Data\exports\cattleeye")
+
+
+def _load_env() -> None:
+    if ENV_LOCAL.exists():
+        load_dotenv(ENV_LOCAL, override=False)
+    load_dotenv(override=False)
+
+
+def _persist_refresh_token(new_token: str | None) -> None:
+    if not new_token or not ENV_LOCAL.exists():
+        return
+    txt = ENV_LOCAL.read_text(encoding="utf-8")
+    line = f"CATTLEEYE_REFRESH_TOKEN={new_token}"
+    if re.search(r"^CATTLEEYE_REFRESH_TOKEN=.*$", txt, flags=re.MULTILINE):
+        txt = re.sub(r"^CATTLEEYE_REFRESH_TOKEN=.*$", line, txt, flags=re.MULTILINE)
+    else:
+        txt = txt.rstrip("\r\n") + "\n" + line + "\n"
+    ENV_LOCAL.write_text(txt, encoding="utf-8")
+    os.environ["CATTLEEYE_REFRESH_TOKEN"] = new_token
+
+
+def get_access_token() -> str:
+    """Authenticate to CattleEye Auth0 using refresh token or PKCE login."""
+    _load_env()
+    client_id = os.getenv("CATTLEEYE_CLIENT_ID", DEFAULT_CLIENT_ID).strip() or DEFAULT_CLIENT_ID
+    rt = os.getenv("CATTLEEYE_REFRESH_TOKEN", "").strip()
+    if rt:
+        with httpx.Client(timeout=30.0) as client:
+            r = client.post(
+                f"{AUTH_BASE}/oauth/token",
+                json={"grant_type": "refresh_token", "client_id": client_id, "refresh_token": rt},
+            )
+            if r.is_success:
+                tk = r.json()
+                if "access_token" in tk:
+                    _persist_refresh_token(tk.get("refresh_token") or rt)
+                    return tk["access_token"]
+
+    user = os.getenv("CATTLEEYE_USER", "").strip()
+    pw = os.getenv("CATTLEEYE_PASSWORD", "").strip()
+    if not user or not pw:
+        raise RuntimeError("Missing CATTLEEYE_USER / CATTLEEYE_PASSWORD (or valid CATTLEEYE_REFRESH_TOKEN) in .env.local")
+
+    verifier = base64.urlsafe_b64encode(os.urandom(40)).decode().rstrip("=")
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+
+    with httpx.Client(timeout=30.0, headers={"User-Agent": "Mozilla/5.0"}, follow_redirects=False) as s:
+        r = s.get(
+            f"{AUTH_BASE}/authorize",
+            params={
+                "client_id": client_id,
+                "response_type": "code",
+                "redirect_uri": APP_REDIRECT,
+                "scope": "openid profile email offline_access",
+                "audience": AUDIENCE,
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "state": "bakai2",
+            },
+        )
+        loc = r.headers.get("location", "")
+        if not loc:
+            raise RuntimeError("Auth0 /authorize did not return redirect Location")
+        login_url = loc if loc.startswith("http") else AUTH_BASE + loc
+        r2 = s.get(login_url)
+        m = re.search(r'name="state" value="([^"]*)"', r2.text)
+        if not m:
+            raise RuntimeError("Auth0 login page missing state field")
+        r3 = s.post(login_url, data={"state": m.group(1), "username": user, "password": pw})
+        url = r3.headers.get("location", "")
+        code = None
+        for _ in range(8):
+            if not url:
+                break
+            if url.startswith(APP_REDIRECT):
+                q = re.search(r"[?&]code=([^&]+)", url)
+                if q:
+                    code = q.group(1)
+                break
+            rr = s.get(url if url.startswith("http") else AUTH_BASE + url)
+            url = rr.headers.get("location", "")
+        if not code:
+            raise RuntimeError("CattleEye PKCE login failed: no authorization code returned")
+
+        tk_resp = httpx.post(
+            f"{AUTH_BASE}/oauth/token",
+            json={
+                "grant_type": "authorization_code",
+                "client_id": client_id,
+                "code": code,
+                "redirect_uri": APP_REDIRECT,
+                "code_verifier": verifier,
+            },
+            timeout=30.0,
+        )
+        tk = tk_resp.json()
+        if "access_token" not in tk:
+            raise RuntimeError(f"Token exchange failed: {tk}")
+        _persist_refresh_token(tk.get("refresh_token"))
+        return tk["access_token"]
+
+
+def _gql(token: str, query: str, variables: dict | None = None, *, insights: bool = False) -> dict:
+    r = httpx.post(
+        GQL_INSIGHTS if insights else GQL_FARMS,
+        json={"query": query, "variables": variables or {}},
+        headers={"authorization": f"Bearer {token}", "content-type": "application/json"},
+        timeout=30.0,
+    )
+    r.raise_for_status()
+    data = r.json()
+    if data.get("errors"):
+        raise RuntimeError("GraphQL error: " + json.dumps(data["errors"], ensure_ascii=False)[:500])
+    return data["data"]
+
+
+def resolve_farm(token: str, desired_farm_id: str | None = None) -> dict:
+    desired = (desired_farm_id or os.getenv("CATTLEEYE_FARM", "galonfarm")).strip()
+    nodes = _gql(
+        token,
+        """query DefaultFarm { farms(first: 20) { nodes { id orgId name edge timezone decommissioned } } }""",
+    )["farms"]["nodes"]
+    active = [n for n in nodes if not n.get("decommissioned")]
+    for n in active:
+        if desired and str(n.get("id", "")).lower() == desired.lower():
+            return n
+    if desired:
+        raise RuntimeError(f"Active CattleEye farm '{desired}' not found in {[n.get('id') for n in nodes]}")
+    if not active:
+        raise RuntimeError("No active CattleEye farms found")
+    return active[0]
+
+
+def export_score_history_csv(
+    from_date: date,
+    to_date: date,
+    out_dir: Path = DEFAULT_EXPORT_DIR,
+    farm_id: str | None = None,
+) -> Path:
+    token = get_access_token()
+    farm = resolve_farm(token, farm_id)
+    frm = from_date.isoformat()
+    to = to_date.isoformat()
+    res = _gql(
+        token,
+        """mutation Request($input: RequestScoreHistoryExportInput!) {
+            requestScoreHistoryExport(input: $input) { requestId }
+        }""",
+        {
+            "input": {
+                "farm": farm["id"],
+                "org": farm["orgId"],
+                "from": frm,
+                "to": to,
+                "language": "en-GB",
+                "useHighPrecisionBCS": True,
+            }
+        },
+        insights=True,
+    )
+    req_id = res["requestScoreHistoryExport"]["requestId"]
+    signed_url = None
+    last_status = None
+    for _ in range(60):
+        time.sleep(5)
+        node = _gql(
+            token,
+            """query Export($id: String!) {
+                scoreHistoryExport(id: $id) { id status signedURL fromDate toDate }
+            }""",
+            {"id": req_id},
+            insights=True,
+        )["scoreHistoryExport"]
+        last_status = node.get("status")
+        if node.get("signedURL"):
+            signed_url = node["signedURL"]
+            break
+        if str(last_status or "").upper() in ("FAILED", "ERROR", "CANCELLED"):
+            raise RuntimeError(f"CattleEye export failed with status={last_status}")
+    if not signed_url:
+        raise RuntimeError(f"CattleEye export timed out (last status={last_status})")
+
+    csv_bytes = httpx.get(signed_url, timeout=60.0).content
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    out_path = out_dir / f"cattleeye_score_history_{frm}_{to}_{ts}.csv"
+    out_path.write_bytes(csv_bytes)
+    return out_path
+
+
+def get_cow_video_url(cow_id: str, farm_id: str | None = None) -> dict:
+    token = get_access_token()
+    farm = resolve_farm(token, farm_id)
+    resp = httpx.post(
+        VIDEO_ENDPOINT,
+        json={"farm": farm["id"], "cowId": str(cow_id).strip()},
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        timeout=60.0,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    if not data.get("videoUrl"):
+        raise RuntimeError(f"No videoUrl returned for cow {cow_id}")
+    return {"farm": farm["id"], "cow_id": str(cow_id).strip(), "video_url": data["videoUrl"]}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Fetch CattleEye score-history CSV via GraphQL.")
+    parser.add_argument("--days", type=int, default=30, help="Trailing days when --from/--to omitted")
+    parser.add_argument("--from-date", dest="from_date", help="YYYY-MM-DD")
+    parser.add_argument("--to-date", dest="to_date", help="YYYY-MM-DD")
+    parser.add_argument("--farm", default=None, help="Explicit CattleEye farm id (default: galonfarm)")
+    parser.add_argument("--out-dir", type=Path, default=DEFAULT_EXPORT_DIR)
+    args = parser.parse_args()
+
+    to_dt = date.fromisoformat(args.to_date) if args.to_date else date.today()
+    from_dt = date.fromisoformat(args.from_date) if args.from_date else (to_dt - timedelta(days=args.days))
+    path = export_score_history_csv(from_dt, to_dt, out_dir=args.out_dir, farm_id=args.farm)
+    print(f"Downloaded CattleEye CSV -> {path}")
+
+
+if __name__ == "__main__":
+    main()
