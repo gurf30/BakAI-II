@@ -200,8 +200,22 @@ def _as_date(value) -> date | None:
     raise ValueError(f"Unsupported date format: {raw!r}")
 
 
-def event_stamp(row: NoaEventRow) -> datetime:
-    identity = "|".join((row.event_date.isoformat(), row.farm_tag, row.category, row.event_type, str(sorted(row.fields.items()))))
+VOLATILE_ROW_KEYS = {"#", "סמן"}
+
+
+def _stable_fields(fields: dict[str, str]) -> list[tuple[str, str]]:
+    return sorted((k, v) for k, v in fields.items() if k not in VOLATILE_ROW_KEYS)
+
+
+def event_stamp(row: NoaEventRow, occurrence: int = 0) -> datetime:
+    identity = "|".join((
+        row.event_date.isoformat(),
+        row.farm_tag,
+        row.category,
+        row.event_type,
+        str(_stable_fields(row.fields)),
+        str(occurrence),
+    ))
     micros = int(hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12], 16) % 86_399_000_000
     return datetime.combine(row.event_date, datetime.min.time(), timezone.utc) + timedelta(microseconds=micros)
 
@@ -258,7 +272,7 @@ def parse_workbook(path: Path) -> tuple[Layout, str, list[NoaEventRow], list[dic
         except Exception as exc:
             rejected.append({"excel_row": index + 1, "error": str(exc)})
             continue
-        key = (row.event_date.isoformat(), row.farm_tag, row.category, str(sorted(row.fields.items())))
+        key = (row.event_date.isoformat(), row.farm_tag, row.category, str(_stable_fields(row.fields)))
         if key in seen:
             continue
         seen.add(key)
@@ -398,17 +412,20 @@ def ingest_workbook(path: Path) -> dict:
                         st = "EXITED" if is_historical_exit else "ACTIVE"
                         uuids_by_key[k] = created_map[(row.farm_tag, st)]
 
-            event_rows = [
-                (
+            occ_counts: dict[tuple, int] = {}
+            event_rows = []
+            for row in rows:
+                sig = (row.event_date.isoformat(), row.farm_tag, row.category, str(_stable_fields(row.fields)))
+                occ = occ_counts.get(sig, 0)
+                occ_counts[sig] = occ + 1
+                event_rows.append((
                     uuids_by_key[(row.farm_tag, row.event_date, row.category)],
                     row.category,
-                    event_stamp(row),
+                    event_stamp(row, occurrence=occ),
                     SOURCE_SYSTEM,
                     ingestion_id,
                     Json({"event_type": row.event_type, "fields": row.fields}),
-                )
-                for row in rows
-            ]
+                ))
             execute_values(
                 cur,
                 """

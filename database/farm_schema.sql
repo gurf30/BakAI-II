@@ -283,22 +283,37 @@ best_tier AS (
         MIN(source_priority) AS min_priority
     FROM normalized
     GROUP BY animal_uuid, canonical_category, event_day
+),
+deduped AS (
+    SELECT
+        n.*,
+        ROW_NUMBER() OVER (
+            PARTITION BY
+                n.animal_uuid,
+                n.canonical_category,
+                n.event_day,
+                COALESCE(n.payload->>'event_type', ''),
+                COALESCE((n.payload->'fields')::jsonb - '#' - 'סמן', n.payload::jsonb - '#' - 'סמן')
+            ORDER BY n.event_date DESC, n.event_id DESC
+        ) AS dup_rn
+    FROM normalized n
+    JOIN best_tier b
+      ON n.animal_uuid = b.animal_uuid
+     AND n.canonical_category = b.canonical_category
+     AND n.event_day = b.event_day
+     AND n.source_priority = b.min_priority
 )
 SELECT
-    n.event_id,
-    n.animal_uuid,
-    n.canonical_category AS event_category,
-    n.raw_category,
-    n.event_date,
-    n.event_day,
-    n.source_system,
-    n.ingestion_id,
-    n.numeric_value,
-    n.payload,
-    n.source_priority
-FROM normalized n
-JOIN best_tier b
-  ON n.animal_uuid = b.animal_uuid
- AND n.canonical_category = b.canonical_category
- AND n.event_day = b.event_day
- AND n.source_priority = b.min_priority;
+    d.event_id,
+    d.animal_uuid,
+    d.canonical_category AS event_category,
+    d.raw_category,
+    d.event_date,
+    d.event_day,
+    d.source_system,
+    d.ingestion_id,
+    d.numeric_value,
+    d.payload,
+    d.source_priority
+FROM deduped d
+WHERE d.dup_rn = 1;

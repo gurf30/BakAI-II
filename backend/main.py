@@ -874,13 +874,13 @@ def _classify_cow_event_groups(category: str | None, payload: dict | None) -> li
     ) or any(tok in blob for tok in gyno_tokens)
 
     has_drug_or_tx = isinstance(f, dict) and bool(
-        (str(f.get("תרופה") or "").strip())
-        or (str(f.get("טיפול") or "").strip() and str(f.get("טיפול") or "").strip() not in ("בדיקת הריון", "כללי", "ללא"))
+        (str(f.get("תרופה") or "").strip() not in ("", "כללי", "ללא"))
+        or (str(f.get("טיפול") or "").strip() not in ("", "בדיקת הריון", "כללי", "ללא"))
     )
     health_tokens = (
         "עטין", "ד.עטין", "צליעה", "טילוף", "טלוף", "טלף", "קטוזיס", "עיכול",
-        "חיסון", "קדחת", "נשימה", "פציעה", "בריאות", "תרופה", "שחין", "טמפרטורה",
-        "אבחנות וטיפולים", "יבוש", "מצב גופני", "מדידות", "מעבר קבוצות", "מצוקה",
+        "חיסון", "קדחת", "נשימה", "פציעה", "בריאות", "תרופה:", "שחין", "טמפרטורה",
+        "יבוש", "מצב גופני", "מדידות", "מעבר קבוצות", "מצוקה", "דרמט", "כיב", "למניט",
     )
     is_health = cat in ("AFIMILK_DISTRESS", "DRY_OFF", "EXIT") or has_drug_or_tx or any(tok in blob for tok in health_tokens)
 
@@ -955,9 +955,17 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
             LIMIT 120
         """, (cow_dict["animal_uuid"],))
         history = []
+        seen_ev_sigs: set[tuple] = set()
         for r in cur.fetchall():
             d = dict(r)
-            d["event_groups"] = _classify_cow_event_groups(d.get("event_category"), d.get("payload"))
+            p = d.get("payload") or {}
+            f = p.get("fields") if isinstance(p.get("fields"), dict) else p
+            clean_f = tuple(sorted((str(k), str(v)) for k, v in (f or {}).items() if k not in ("#", "סמן")))
+            sig = (str(d.get("date")), d.get("event_category"), str(p.get("event_type") or ""), clean_f)
+            if sig in seen_ev_sigs:
+                continue
+            seen_ev_sigs.add(sig)
+            d["event_groups"] = _classify_cow_event_groups(d.get("event_category"), p)
             history.append(d)
 
         cur.execute("""
