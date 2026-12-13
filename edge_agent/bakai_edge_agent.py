@@ -177,10 +177,16 @@ def flush_pending_queue(cfg: dict, state: dict):
         orig_name = parts[2] if len(parts) == 3 else pfile.name
         digest = sha256_file(pfile)
 
+        headers = {}
+        api_key = str(cfg.get("agent_api_key") or os.getenv("BAKAI_AGENT_API_KEY") or "").strip()
+        if api_key:
+            headers["X-API-Key"] = api_key
+
         try:
             with open(pfile, "rb") as f:
                 resp = httpx.post(
                     url,
+                    headers=headers,
                     data={"report_type": report_type, "expected_sha256": digest},
                     files={"file": (orig_name, f, "application/octet-stream")},
                     timeout=30.0,

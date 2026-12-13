@@ -6,16 +6,33 @@ from pathlib import Path
 
 import psycopg2
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, FastAPI, File, Form, Header, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import BackgroundTasks, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel
 
 from backend.ai_agent import (
+    MEMORY_DAYS,
     ask_bakai_chat,
     create_chat_session,
     get_chat_session_messages,
     list_chat_sessions,
+)
+from backend.auth import (
+    COOKIE_NAME,
+    SESSION_TTL_SECONDS,
+    create_access_code_record,
+    ensure_auth_schema,
+    generate_access_code,
+    get_accessible_farms,
+    get_core_conn,
+    get_current_user,
+    hash_code,
+    is_trusted_local_or_agent_request,
+    require_farm_access,
+    resolve_farm_db_conn,
+    sign_session_token,
+    verify_plain_code,
 )
 from ingestion.ingest_afimilk import ingest_afimilk_csv
 from ingestion.ingest_afimilk_savefile import ingest_single_savefile as ingest_afimilk_savefile_csv
@@ -48,14 +65,255 @@ app = FastAPI(title="BakAI 2 Core API", version="0.1.0")
 
 
 def get_db_conn(farm_id: str):
-    # ???? 1 ???? ???? ??????? ?? ????; ????? ???? ?????? ??? ???? bakai_central
-    if farm_id != "0320013":
-        raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
-    return psycopg2.connect(DB_URL, cursor_factory=RealDictCursor)
+    return resolve_farm_db_conn(farm_id)
+
+
+def _is_https_request(request: Request) -> bool:
+    proto = request.headers.get("x-forwarded-proto", "").lower()
+    return proto == "https" or request.url.scheme == "https"
+
+
+class LoginRequest(BaseModel):
+    code: str
+
+
+class CreateFarmRequest(BaseModel):
+    farm_id: str
+    farm_name: str
+    db_env_var: str | None = None
+    create_viewer_code: bool = True
+    create_agent_key: bool = True
+
+
+class CreateAccessCodeRequest(BaseModel):
+    label: str
+    role: str = "farm_viewer_ai"
+    farm_id: str | None = None
+    plain_code: str | None = None
+    expires_days: int | None = None
+
+
+@app.get("/health")
+def healthcheck():
+    return {"status": "ok"}
+
+
+@app.get("/manifest.json")
+def pwa_manifest():
+    return JSONResponse({
+        "name": "BakAI-II | ניהול עדר חכם",
+        "short_name": "BakAI-II",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#f8fafc",
+        "theme_color": "#0369a1",
+        "dir": "rtl",
+        "lang": "he",
+    })
+
+
+@app.post("/api/auth/login")
+def auth_login(req: LoginRequest, request: Request, response: Response):
+    info = verify_plain_code(req.code)
+    if not info:
+        raise HTTPException(status_code=401, detail="קוד גישה שגוי או לא פעיל")
+    token = sign_session_token(info)
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=token,
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
+    farms = get_accessible_farms(info)
+    default_farm_id = info.get("farm_id") or (farms[0]["farm_id"] if farms else "0320013")
+    return {
+        "user": {
+            "code_id": info["code_id"],
+            "label": info["label"],
+            "role": info["role"],
+            "farm_id": info.get("farm_id"),
+        },
+        "farms": farms,
+        "default_farm_id": default_farm_id,
+    }
+
+
+@app.post("/api/auth/logout")
+def auth_logout(response: Response):
+    response.delete_cookie(COOKIE_NAME, path="/")
+    return {"status": "logged_out"}
+
+
+@app.get("/api/auth/me")
+def auth_me(request: Request):
+    user = get_current_user(request)
+    farms = get_accessible_farms(user)
+    default_farm_id = user.get("farm_id") or (farms[0]["farm_id"] if farms else "0320013")
+    return {
+        "user": {
+            "code_id": user["code_id"],
+            "label": user["label"],
+            "role": user["role"],
+            "farm_id": user.get("farm_id"),
+        },
+        "farms": farms,
+        "default_farm_id": default_farm_id,
+    }
+
+
+@app.get("/api/admin/farms")
+def admin_list_farms(request: Request):
+    user = get_current_user(request)
+    if user["role"] == "farm_viewer_ai":
+        raise HTTPException(status_code=403, detail="Viewer access code cannot manage farms")
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            if user["role"] == "super_admin":
+                cur.execute("SELECT farm_id, farm_name, db_env_var, is_active, created_at FROM farms ORDER BY farm_id")
+            else:
+                cur.execute(
+                    "SELECT farm_id, farm_name, db_env_var, is_active, created_at FROM farms WHERE farm_id = %s",
+                    (user["farm_id"],),
+                )
+            return {"farms": [dict(r) for r in cur.fetchall()]}
+    finally:
+        conn.close()
+
+
+@app.post("/api/admin/farms")
+def admin_create_farm(req: CreateFarmRequest, request: Request):
+    user = get_current_user(request)
+    if user["role"] != "super_admin":
+        raise HTTPException(status_code=403, detail="Only super_admin can register new farms")
+    fid = req.farm_id.strip()
+    fname = req.farm_name.strip()
+    if not fid or not fname:
+        raise HTTPException(status_code=400, detail="farm_id and farm_name are required")
+
+    agent_key = generate_access_code(prefix=f"AG{fid}") if req.create_agent_key else None
+    agent_hash = hash_code(agent_key) if agent_key else None
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO farms (farm_id, farm_name, db_env_var, agent_api_key_hash, is_active)
+                VALUES (%s, %s, %s, %s, TRUE)
+                ON CONFLICT (farm_id) DO UPDATE SET
+                    farm_name = EXCLUDED.farm_name,
+                    db_env_var = COALESCE(EXCLUDED.db_env_var, farms.db_env_var),
+                    agent_api_key_hash = COALESCE(EXCLUDED.agent_api_key_hash, farms.agent_api_key_hash),
+                    is_active = TRUE
+                RETURNING farm_id, farm_name, db_env_var, is_active, created_at
+                """,
+                (fid, fname, (req.db_env_var or "").strip() or None, agent_hash),
+            )
+            farm = dict(cur.fetchone())
+        conn.commit()
+    finally:
+        conn.close()
+
+    viewer_code = None
+    if req.create_viewer_code:
+        viewer_code = create_access_code_record(label=f"צפייה וצ'אט - {fname}", role="farm_viewer_ai", farm_id=fid)
+
+    return {"farm": farm, "agent_api_key": agent_key, "viewer_code": viewer_code}
+
+
+@app.get("/api/admin/access-codes")
+def admin_list_access_codes(request: Request, farm_id: str | None = None):
+    user = get_current_user(request)
+    if user["role"] == "farm_viewer_ai":
+        raise HTTPException(status_code=403, detail="Viewer access code cannot list codes")
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            if user["role"] == "super_admin":
+                if farm_id:
+                    cur.execute(
+                        """
+                        SELECT code_id::text AS code_id, label, role, farm_id, code_hint, is_active, created_at, last_used_at, expires_at
+                        FROM access_codes WHERE farm_id = %s ORDER BY created_at DESC
+                        """,
+                        (farm_id,),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT code_id::text AS code_id, label, role, farm_id, code_hint, is_active, created_at, last_used_at, expires_at
+                        FROM access_codes ORDER BY created_at DESC
+                        """
+                    )
+            else:
+                cur.execute(
+                    """
+                    SELECT code_id::text AS code_id, label, role, farm_id, code_hint, is_active, created_at, last_used_at, expires_at
+                    FROM access_codes WHERE farm_id = %s ORDER BY created_at DESC
+                    """,
+                    (user["farm_id"],),
+                )
+            return {"codes": [dict(r) for r in cur.fetchall()]}
+    finally:
+        conn.close()
+
+
+@app.post("/api/admin/access-codes")
+def admin_create_access_code(req: CreateAccessCodeRequest, request: Request):
+    user = get_current_user(request)
+    if user["role"] == "farm_viewer_ai":
+        raise HTTPException(status_code=403, detail="Viewer access code cannot create codes")
+    target_farm = req.farm_id
+    if user["role"] == "farm_admin":
+        if req.role != "farm_viewer_ai":
+            raise HTTPException(status_code=403, detail="farm_admin can only create farm_viewer_ai codes")
+        target_farm = user["farm_id"]
+    rec = create_access_code_record(
+        label=req.label,
+        role=req.role,
+        farm_id=target_farm,
+        plain_code=req.plain_code,
+        expires_days=req.expires_days,
+    )
+    return {"code": rec}
+
+
+@app.delete("/api/admin/access-codes/{code_id}")
+def admin_revoke_access_code(code_id: str, request: Request):
+    user = get_current_user(request)
+    if user["role"] == "farm_viewer_ai":
+        raise HTTPException(status_code=403, detail="Viewer access code cannot revoke codes")
+    if code_id == user["code_id"]:
+        raise HTTPException(status_code=400, detail="Cannot revoke your own active code")
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            if user["role"] == "super_admin":
+                cur.execute("UPDATE access_codes SET is_active = FALSE WHERE code_id = %s::uuid RETURNING code_id::text", (code_id,))
+            else:
+                cur.execute(
+                    "UPDATE access_codes SET is_active = FALSE WHERE code_id = %s::uuid AND farm_id = %s AND role = 'farm_viewer_ai' RETURNING code_id::text",
+                    (code_id, user["farm_id"]),
+                )
+            row = cur.fetchone()
+        conn.commit()
+        if not row:
+            raise HTTPException(status_code=404, detail="Access code not found or permission denied")
+        return {"status": "revoked", "code_id": code_id}
+    finally:
+        conn.close()
 
 
 @app.get("/api/farms/{farm_id}/summary")
-def get_herd_summary(farm_id: str):
+def get_herd_summary(farm_id: str, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=True)
     conn = get_db_conn(farm_id)
     cur = conn.cursor()
     cur.execute("""
@@ -74,7 +332,8 @@ def get_herd_summary(farm_id: str):
 
 
 @app.get("/api/farms/{farm_id}/cows/{farm_tag}")
-def get_cow_card(farm_id: str, farm_tag: str):
+def get_cow_card(farm_id: str, farm_tag: str, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=True)
     conn = get_db_conn(farm_id)
     cur = conn.cursor()
     cur.execute("""
@@ -103,7 +362,8 @@ def get_cow_card(farm_id: str, farm_tag: str):
 
 
 @app.get("/api/farms/{farm_id}/herd/summary")
-def get_herd_group_summary(farm_id: str):
+def get_herd_group_summary(farm_id: str, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=True)
     conn = get_db_conn(farm_id)
     try:
         cur = conn.cursor()
@@ -163,7 +423,8 @@ def get_herd_group_summary(farm_id: str):
 
 
 @app.get("/api/farms/{farm_id}/daily-tasks")
-def get_daily_tasks(farm_id: str, days: int = 7):
+def get_daily_tasks(farm_id: str, request: Request, days: int = 7):
+    require_farm_access(request, farm_id, allow_viewer=True)
     conn = get_db_conn(farm_id)
     try:
         cur = conn.cursor()
@@ -254,6 +515,7 @@ def get_daily_tasks(farm_id: str, days: int = 7):
 @app.get("/api/farms/{farm_id}/animals")
 def list_farm_animals(
     farm_id: str,
+    request: Request,
     group: str | None = None,
     marked_for_exit: bool | None = None,
     needs_review: bool | None = None,
@@ -262,6 +524,7 @@ def list_farm_animals(
     search: str | None = None,
     herd_status: str = "ACTIVE",
 ):
+    require_farm_access(request, farm_id, allow_viewer=True)
     conn = get_db_conn(farm_id)
     try:
         cur = conn.cursor()
@@ -376,7 +639,8 @@ def list_farm_animals(
 
 
 @app.get("/api/farms/{farm_id}/animals/{farm_tag}")
-def get_animal_card(farm_id: str, farm_tag: str):
+def get_animal_card(farm_id: str, farm_tag: str, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=True)
     conn = get_db_conn(farm_id)
     try:
         cur = conn.cursor()
@@ -492,7 +756,8 @@ def get_animal_card(farm_id: str, farm_tag: str):
 
 
 @app.get("/api/farms/{farm_id}/reference-tables")
-def get_reference_tables(farm_id: str):
+def get_reference_tables(farm_id: str, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=True)
     conn = get_db_conn(farm_id)
     try:
         cur = conn.cursor()
@@ -524,7 +789,8 @@ def get_reference_tables(farm_id: str):
 
 
 @app.get("/api/farms/{farm_id}/reference-tables/{table_key}")
-def get_reference_table_rows(farm_id: str, table_key: str, search: str | None = None):
+def get_reference_table_rows(farm_id: str, table_key: str, request: Request, search: str | None = None):
+    require_farm_access(request, farm_id, allow_viewer=True)
     conn = get_db_conn(farm_id)
     try:
         cur = conn.cursor()
@@ -561,7 +827,8 @@ def get_reference_table_rows(farm_id: str, table_key: str, search: str | None = 
 
 
 @app.get("/api/farms/{farm_id}/history-coverage")
-def get_history_coverage(farm_id: str):
+def get_history_coverage(farm_id: str, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=True)
     conn = get_db_conn(farm_id)
     try:
         cur = conn.cursor()
@@ -632,7 +899,9 @@ def get_history_coverage(farm_id: str):
 
 
 @app.get("/api/farms/{farm_id}/onboarding-status")
-def get_onboarding_status(farm_id: str):
+def get_onboarding_status(farm_id: str, request: Request, x_api_key: str | None = Header(default=None)):
+    if not is_trusted_local_or_agent_request(request, x_api_key, farm_id):
+        require_farm_access(request, farm_id, allow_viewer=False)
     conn = get_db_conn(farm_id)
     try:
         cur = conn.cursor()
@@ -672,25 +941,22 @@ class CreateSessionRequest(BaseModel):
 
 
 @app.get("/api/farms/{farm_id}/chat/sessions")
-def get_farm_chat_sessions(farm_id: str, days: int = 14):
-    if farm_id != "0320013":
-        raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
+def get_farm_chat_sessions(farm_id: str, request: Request, days: int = MEMORY_DAYS):
+    require_farm_access(request, farm_id, allow_viewer=True)
     sessions = list_chat_sessions(farm_id=farm_id, days=days)
     return {"farm_id": farm_id, "days": days, "sessions": sessions}
 
 
 @app.post("/api/farms/{farm_id}/chat/sessions")
-def create_farm_chat_session(farm_id: str, req: CreateSessionRequest | None = None):
-    if farm_id != "0320013":
-        raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
+def create_farm_chat_session(farm_id: str, request: Request, req: CreateSessionRequest | None = None):
+    require_farm_access(request, farm_id, allow_viewer=True)
     sess = create_chat_session(farm_id=farm_id, title=(req.title if req else None))
     return {"farm_id": farm_id, "session": sess}
 
 
 @app.get("/api/farms/{farm_id}/chat/sessions/{session_id}")
-def get_farm_chat_session_detail(farm_id: str, session_id: str, days: int = 14):
-    if farm_id != "0320013":
-        raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
+def get_farm_chat_session_detail(farm_id: str, session_id: str, request: Request, days: int = MEMORY_DAYS):
+    require_farm_access(request, farm_id, allow_viewer=True)
     detail = get_chat_session_messages(farm_id=farm_id, session_id=session_id, days=days)
     if not detail:
         raise HTTPException(status_code=404, detail="Chat session not found")
@@ -698,9 +964,8 @@ def get_farm_chat_session_detail(farm_id: str, session_id: str, days: int = 14):
 
 
 @app.post("/api/farms/{farm_id}/ask")
-def ask_farm_agent(farm_id: str, req: AskRequest):
-    if farm_id != "0320013":
-        raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
+def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=True)
     result = ask_bakai_chat(question=req.question, farm_id=farm_id, session_id=req.session_id)
     return {"farm_id": farm_id, "question": req.question, **result}
 
@@ -813,13 +1078,17 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
 @app.post("/api/farms/{farm_id}/ingest")
 async def ingest_farm_file(
     farm_id: str,
+    request: Request,
     background_tasks: BackgroundTasks,
     report_type: str = Form(...),
     expected_sha256: str = Form(...),
     file: UploadFile = File(...),
+    x_api_key: str | None = Header(default=None),
 ):
-    if farm_id != "0320013":
-        raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
+    if not is_trusted_local_or_agent_request(request, x_api_key, farm_id):
+        require_farm_access(request, farm_id, allow_viewer=False)
+    conn = get_db_conn(farm_id)
+    conn.close()
 
     content = await file.read()
     if not content:
@@ -877,10 +1146,15 @@ def _get_robot_db():
     return conn
 
 
-def _verify_robot_token(x_api_key: str = Header(default=None)):
-    expected = os.getenv("API_KEY") or os.getenv("AGENT_API_KEY") or os.getenv("BAKAI_API_KEY")
-    if expected and x_api_key != expected:
-        raise HTTPException(status_code=401, detail="Invalid API Key")
+def _verify_robot_or_admin(request: Request, farm_id: str | None = None, x_api_key: str | None = None):
+    if is_trusted_local_or_agent_request(request, x_api_key, farm_id):
+        return
+    if farm_id:
+        require_farm_access(request, farm_id, allow_viewer=False)
+        return
+    user = get_current_user(request)
+    if user["role"] == "farm_viewer_ai":
+        raise HTTPException(status_code=403, detail="Viewer access code cannot access robot jobs")
 
 
 class RobotJobCreate(BaseModel):
@@ -895,8 +1169,8 @@ class RobotJobResult(BaseModel):
 
 
 @app.post("/api/robot/jobs")
-def create_robot_job(job: RobotJobCreate, x_api_key: str = Header(default=None)):
-    _verify_robot_token(x_api_key)
+def create_robot_job(job: RobotJobCreate, request: Request, x_api_key: str = Header(default=None)):
+    _verify_robot_or_admin(request, job.farm_id, x_api_key)
     conn = _get_robot_db()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -912,8 +1186,8 @@ def create_robot_job(job: RobotJobCreate, x_api_key: str = Header(default=None))
 
 
 @app.get("/api/robot/jobs/next")
-def get_next_robot_job(farm_id: str = "0320013", x_api_key: str = Header(default=None)):
-    _verify_robot_token(x_api_key)
+def get_next_robot_job(request: Request, farm_id: str = "0320013", x_api_key: str = Header(default=None)):
+    _verify_robot_or_admin(request, farm_id, x_api_key)
     conn = _get_robot_db()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -932,8 +1206,8 @@ def get_next_robot_job(farm_id: str = "0320013", x_api_key: str = Header(default
 
 
 @app.post("/api/robot/jobs/{job_id}/result")
-def submit_robot_job_result(job_id: int, res: RobotJobResult, x_api_key: str = Header(default=None)):
-    _verify_robot_token(x_api_key)
+def submit_robot_job_result(job_id: int, res: RobotJobResult, request: Request, x_api_key: str = Header(default=None)):
+    _verify_robot_or_admin(request, None, x_api_key)
     conn = _get_robot_db()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -951,7 +1225,8 @@ def submit_robot_job_result(job_id: int, res: RobotJobResult, x_api_key: str = H
 
 
 @app.get("/api/robot/jobs/latest-log")
-def get_latest_robot_log(farm_id: str = "0320013"):
+def get_latest_robot_log(request: Request, farm_id: str = "0320013", x_api_key: str = Header(default=None)):
+    _verify_robot_or_admin(request, farm_id, x_api_key)
     conn = _get_robot_db()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:

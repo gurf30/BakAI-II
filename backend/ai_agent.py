@@ -3,7 +3,7 @@
 import json
 import os
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from urllib.parse import urlunparse
 
 import httpx
@@ -11,17 +11,21 @@ import psycopg2
 from dotenv import load_dotenv
 from psycopg2.extras import Json, RealDictCursor
 
+from backend.auth import resolve_farm_db_conn
+
 load_dotenv(".env.local")
 load_dotenv()
 
-MEMORY_DAYS = 14
+MEMORY_DAYS = 180
 MAX_HISTORY_MESSAGES = 60
 SUMMARIZE_THRESHOLD = 48
 
 _SCHEMA_READY = False
 
 
-def _get_conn():
+def _get_conn(farm_id: str | None = None):
+    if farm_id:
+        return resolve_farm_db_conn(farm_id)
     db_url = os.getenv("DATABASE_URL") or os.getenv("NEON_DATABASE_URL")
     if not db_url:
         raise RuntimeError("DATABASE_URL is not configured")
@@ -72,7 +76,7 @@ def ensure_chat_schema(conn=None) -> None:
 # === Domain Tools (Neon DB) ===
 
 def get_herd_summary(farm_id: str = "0320013") -> dict:
-    conn = _get_conn()
+    conn = _get_conn(farm_id)
     try:
         with conn.cursor() as cur:
             cur.execute("""
@@ -100,7 +104,7 @@ def get_herd_summary(farm_id: str = "0320013") -> dict:
 
 
 def get_group_breakdown(farm_id: str = "0320013") -> list:
-    conn = _get_conn()
+    conn = _get_conn(farm_id)
     try:
         with conn.cursor() as cur:
             cur.execute("""
@@ -136,7 +140,7 @@ def get_group_breakdown(farm_id: str = "0320013") -> list:
 
 
 def get_daily_tasks(days: int = 7, farm_id: str = "0320013") -> dict:
-    conn = _get_conn()
+    conn = _get_conn(farm_id)
     try:
         with conn.cursor() as cur:
             cur.execute("""
@@ -205,7 +209,7 @@ def search_animals(
     limit: int = 30,
     farm_id: str = "0320013",
 ) -> dict:
-    conn = _get_conn()
+    conn = _get_conn(farm_id)
     try:
         with conn.cursor() as cur:
             where = []
@@ -296,7 +300,7 @@ def search_animals(
 
 
 def get_cow_details(farm_tag: str, farm_id: str = "0320013") -> dict:
-    conn = _get_conn()
+    conn = _get_conn(farm_id)
     try:
         with conn.cursor() as cur:
             cur.execute("""
@@ -350,7 +354,7 @@ def get_cow_details(farm_tag: str, farm_id: str = "0320013") -> dict:
 
 
 def get_milk_drop_alerts(drop_percent: float = 20.0, farm_id: str = "0320013") -> list:
-    conn = _get_conn()
+    conn = _get_conn(farm_id)
     try:
         with conn.cursor() as cur:
             cur.execute("""
@@ -387,7 +391,7 @@ def get_reproduction_events(
     farm_id: str = "0320013",
 ) -> list:
     """Fetch recent calving, insemination, abortion, dry-off, or exit events from events_ledger."""
-    conn = _get_conn()
+    conn = _get_conn(farm_id)
     try:
         with conn.cursor() as cur:
             allowed = ("INSEM", "INSEMINATION", "CALVING", "ABORTION", "DRY_OFF", "EXIT", "VET_VISIT_DETAIL")
@@ -419,7 +423,7 @@ def get_afimilk_metrics(
     farm_id: str = "0320013",
 ) -> list:
     """Query latest AfiFarm efficiency, rumination, eating time, components, and IOF telemetry."""
-    conn = _get_conn()
+    conn = _get_conn(farm_id)
     try:
         with conn.cursor() as cur:
             if farm_tag and str(farm_tag).strip():
@@ -475,7 +479,7 @@ def get_afimilk_metrics(
 
 def list_reference_tables(farm_id: str = "0320013") -> list:
     """List loaded NOA system/reference tables (groups, medicines, vets, diagnoses, etc.)."""
-    conn = _get_conn()
+    conn = _get_conn(farm_id)
     try:
         with conn.cursor() as cur:
             cur.execute("""
@@ -497,7 +501,7 @@ def lookup_reference_table(
     farm_id: str = "0320013",
 ) -> dict:
     """Search rows in a loaded NOA system/reference table (e.g., medicines, groups, diagnoses, vets)."""
-    conn = _get_conn()
+    conn = _get_conn(farm_id)
     try:
         with conn.cursor() as cur:
             key = table_key.strip().lower()
@@ -541,7 +545,7 @@ def get_noa_milk_history(
     farm_id: str = "0320013",
 ) -> dict:
     """Query daily individual cow milk yields from NOA W257 (noa_daily_milk)."""
-    conn = _get_conn()
+    conn = _get_conn(farm_id)
     try:
         with conn.cursor() as cur:
             where = ["1=1"]
@@ -588,6 +592,224 @@ def get_noa_milk_history(
         conn.close()
 
 
+def get_annual_herd_statistics(
+    from_year: int = 2021,
+    to_year: int | None = None,
+    farm_id: str = "0320013",
+) -> dict:
+    """Return deduplicated annual herd dynamics: start/end cow counts, calvings, exits by sex/age/method, and mortalities."""
+    min_yr = max(2015, int(from_year or 2021))
+    max_yr = int(to_year) if to_year else date.today().year
+    conn = _get_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            # 1. Deduplicated authoritative calvings from noa_calvings
+            cur.execute("""
+                WITH dedup AS (
+                    SELECT DISTINCT ON (animal_uuid, event_date::date)
+                        animal_uuid, event_date::date AS dt
+                    FROM events_ledger
+                    WHERE event_category = 'CALVING'
+                      AND payload->>'event_type' = 'CALVING'
+                      AND EXTRACT(YEAR FROM event_date)::int BETWEEN %s AND %s
+                    ORDER BY animal_uuid, event_date::date
+                )
+                SELECT EXTRACT(YEAR FROM dt)::int AS yr, COUNT(*) AS cnt
+                FROM dedup
+                GROUP BY 1
+            """, (min_yr, max_yr))
+            calvings_by_year = {r["yr"]: int(r["cnt"]) for r in cur.fetchall()}
+
+            # 2. Deduplicated authoritative exits from noa_exits
+            cur.execute("""
+                WITH dedup AS (
+                    SELECT DISTINCT ON (e.animal_uuid, e.event_date::date)
+                        e.animal_uuid,
+                        e.event_date::date AS exit_dt,
+                        e.payload->'fields'->>'מין' AS sex,
+                        e.payload->'fields'->>'אופן יציאה' AS method,
+                        COALESCE(
+                            NULLIF(e.payload->'fields'->>'גיל יציאה בימים', '')::int,
+                            (e.event_date::date - a.birth_date)
+                        ) AS age_days,
+                        COALESCE(NULLIF(e.payload->'fields'->>'תח', '')::int, 0) AS lac
+                    FROM events_ledger e
+                    JOIN animals a ON a.animal_uuid = e.animal_uuid
+                    WHERE e.event_category = 'EXIT'
+                      AND e.payload->>'event_type' = 'EXIT'
+                      AND EXTRACT(YEAR FROM e.event_date)::int BETWEEN %s AND %s
+                    ORDER BY e.animal_uuid, e.event_date::date, (e.payload->'fields'->>'#') DESC
+                )
+                SELECT EXTRACT(YEAR FROM exit_dt)::int AS yr, sex, method, age_days, lac
+                FROM dedup
+            """, (min_yr, max_yr))
+            exit_rows = cur.fetchall()
+
+            # 3. Reconstruct start-of-year and end-of-year cow headcounts (females with calving/lactation >= 1)
+            cur.execute("""
+                WITH calvs AS (
+                    SELECT e.animal_uuid,
+                           MIN(e.event_date::date) AS first_rec_calv,
+                           (ARRAY_AGG((e.payload->'fields'->>'מס המל.')::int ORDER BY e.event_date::date))[1] AS first_rec_num
+                    FROM events_ledger e
+                    JOIN animals a ON a.animal_uuid = e.animal_uuid
+                    WHERE e.event_category = 'CALVING'
+                      AND e.payload->>'event_type' = 'CALVING'
+                      AND (a.birth_date IS NULL OR e.event_date::date >= a.birth_date + 500)
+                    GROUP BY 1
+                ),
+                milks AS (
+                    SELECT m.animal_uuid,
+                           MAX(m.milk_date) AS max_milk,
+                           (ARRAY_AGG(m.lactation ORDER BY m.milk_date))[1] AS min_lac,
+                           (ARRAY_AGG(m.milk_date - COALESCE(m.days_in_milk, 0) ORDER BY m.milk_date))[1] AS est_calv
+                    FROM noa_daily_milk m
+                    JOIN animals a ON a.animal_uuid = m.animal_uuid
+                    WHERE a.birth_date IS NULL OR m.milk_date >= a.birth_date + 500
+                    GROUP BY 1
+                ),
+                exits AS (
+                    SELECT DISTINCT ON (e.animal_uuid)
+                        e.animal_uuid,
+                        e.event_date::date AS exit_dt,
+                        COALESCE(NULLIF(e.payload->'fields'->>'תח', '')::int, 0) AS exit_lac,
+                        NULLIF(e.payload->'fields'->>'גיל יציאה בימים', '')::int AS exit_age
+                    FROM events_ledger e
+                    WHERE e.event_category = 'EXIT'
+                      AND e.payload->>'event_type' = 'EXIT'
+                      AND e.payload->'fields'->>'מין' = 'נ'
+                      AND e.payload->'fields'->>'אופן יציאה' != 'לפנסיון'
+                    ORDER BY e.animal_uuid, e.event_date::date DESC
+                ),
+                aborts AS (
+                    SELECT e.animal_uuid, MIN(e.event_date::date) AS first_ab
+                    FROM events_ledger e
+                    JOIN animals a ON a.animal_uuid = e.animal_uuid
+                    WHERE e.event_category = 'ABORTION'
+                      AND e.payload->'fields'->>'נפתחה תחלובה' = 'כן'
+                      AND (a.birth_date IS NULL OR e.event_date::date >= a.birth_date + 500)
+                    GROUP BY 1
+                )
+                SELECT a.birth_date, s.herd_status,
+                       c.first_rec_calv, c.first_rec_num,
+                       mk.max_milk, mk.min_lac, mk.est_calv,
+                       ex.exit_dt, ex.exit_lac, ex.exit_age,
+                       ab.first_ab
+                FROM animals a
+                JOIN cattle_master_state s ON s.animal_uuid = a.animal_uuid
+                LEFT JOIN calvs c ON c.animal_uuid = a.animal_uuid
+                LEFT JOIN milks mk ON mk.animal_uuid = a.animal_uuid
+                LEFT JOIN exits ex ON ex.animal_uuid = a.animal_uuid
+                LEFT JOIN aborts ab ON ab.animal_uuid = a.animal_uuid
+            """)
+            cow_intervals: list[tuple[date, date | None, str]] = []
+            for r in cur.fetchall():
+                bdate = r["birth_date"]
+                hstatus = r["herd_status"]
+                fc = r["first_rec_calv"]
+                fc_num = r["first_rec_num"]
+                max_m = r["max_milk"]
+                min_lac = r["min_lac"]
+                est_c = r["est_calv"]
+                ex_dt = r["exit_dt"]
+                ex_lac = r["exit_lac"] or 0
+                ex_age = r["exit_age"]
+                ab_dt = r["first_ab"]
+
+                is_cow_ex = ex_lac >= 1 and (ex_age is None or ex_age >= 550)
+                if not (fc or est_c or ab_dt or is_cow_ex):
+                    continue
+
+                if fc is not None:
+                    became_cow = fc if (fc_num or 1) == 1 else (fc - timedelta(days=390 * (fc_num - 1)))
+                elif ab_dt is not None:
+                    became_cow = ab_dt
+                elif est_c is not None:
+                    became_cow = est_c if (min_lac or 1) == 1 else (est_c - timedelta(days=390 * ((min_lac or 1) - 1)))
+                else:
+                    if ex_lac >= 2:
+                        became_cow = ex_dt - timedelta(days=390 * ex_lac)
+                    elif bdate:
+                        became_cow = bdate + timedelta(days=730)
+                    elif ex_age:
+                        became_cow = ex_dt - timedelta(days=ex_age) + timedelta(days=730)
+                    else:
+                        became_cow = date(2020, 1, 1)
+
+                if ab_dt is not None and ab_dt < became_cow:
+                    became_cow = ab_dt
+
+                if hstatus == "ACTIVE":
+                    end_dt = None
+                elif ex_dt is not None:
+                    end_dt = ex_dt
+                elif max_m is not None:
+                    end_dt = max_m
+                else:
+                    end_dt = None
+
+                cow_intervals.append((became_cow, end_dt, hstatus))
+
+        today = date.today()
+        years_out = []
+        for yr in range(min_yr, max_yr + 1):
+            yr_ex = [x for x in exit_rows if x["yr"] == yr]
+            cows_ex = [x for x in yr_ex if x["sex"] == "נ" and x["lac"] >= 1 and (x["age_days"] is None or x["age_days"] >= 550)]
+            cows_death = sum(1 for x in cows_ex if x["method"] == "מוות")
+            cows_slaughter = sum(1 for x in cows_ex if x["method"] == "שחיטה")
+
+            heif_all = [x for x in yr_ex if x["sex"] == "נ" and not (x["lac"] >= 1 and (x["age_days"] is None or x["age_days"] >= 550))]
+            heif_sold = sum(1 for x in heif_all if x["method"] == "מכירה למשק")
+            heif_slaughter = sum(1 for x in heif_all if x["method"] == "שחיטה")
+            heif_pension = sum(1 for x in heif_all if x["method"] == "לפנסיון")
+            heif_death = sum(1 for x in heif_all if x["method"] == "מוות")
+
+            males_all = [x for x in yr_ex if x["sex"] == "ז"]
+            males_sold = sum(1 for x in males_all if x["method"] in ("מכירה למשק", "שחיטה"))
+            males_death = sum(1 for x in males_all if x["method"] == "מוות")
+
+            d0 = date(yr, 1, 1)
+            d1 = date(yr, 12, 31) if yr < today.year else today
+            start_cows = sum(1 for bc, ed, _ in cow_intervals if bc <= d0 and (ed is None or ed > d0))
+            if yr == today.year:
+                end_cows = sum(1 for _, _, hs in cow_intervals if hs == "ACTIVE")
+            else:
+                end_cows = sum(1 for bc, ed, _ in cow_intervals if bc <= d1 and (ed is None or ed > d1))
+
+            years_out.append({
+                "year": yr,
+                "start_cows": start_cows,
+                "calvings": calvings_by_year.get(yr, 0),
+                "end_cows": end_cows,
+                "cows_exited_total": len(cows_ex),
+                "cows_slaughtered": cows_slaughter,
+                "cow_deaths": cows_death,
+                "heifers_and_female_calves_permanent_exits": heif_sold + heif_slaughter + heif_death,
+                "heifers_and_female_calves_sold": heif_sold,
+                "heifers_slaughtered": heif_slaughter,
+                "heifers_to_pension": heif_pension,
+                "male_calves_sold": males_sold,
+                "suckler_deaths_total": heif_death + males_death,
+                "suckler_deaths_male": males_death,
+                "suckler_deaths_female": heif_death,
+                "total_exits": len(yr_ex),
+            })
+
+        return {
+            "farm_id": farm_id,
+            "from_year": min_yr,
+            "to_year": max_yr,
+            "notes": [
+                "Exits and calvings are deduplicated per animal and date from authoritative NOA reports.",
+                "Heifers sent to pension (לפנסיון) are separated from permanent exits because many return to calve.",
+                "In 2021, NOA exit tracking begins on 2021-11-02 so start_cows is a documented lower bound.",
+            ],
+            "years": years_out,
+        }
+    finally:
+        conn.close()
+
+
 TOOLS_MAP = {
     "get_herd_summary": get_herd_summary,
     "get_group_breakdown": get_group_breakdown,
@@ -600,6 +822,7 @@ TOOLS_MAP = {
     "lookup_reference_table": lookup_reference_table,
     "get_afimilk_metrics": get_afimilk_metrics,
     "get_noa_milk_history": get_noa_milk_history,
+    "get_annual_herd_statistics": get_annual_herd_statistics,
 }
 
 TOOL_DECLARATIONS = [{
@@ -719,10 +942,22 @@ TOOL_DECLARATIONS = [{
                 },
             },
         },
+        {
+            "name": "get_annual_herd_statistics",
+            "description": "Returns multi-year annual herd counts from 2021 onward: start_cows, calvings, end_cows, cows exited, heifers/female calves permanent exits vs pension (לפנסיון), male calves sold, cow deaths, and suckler deaths.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "from_year": {"type": "INTEGER", "description": "First year to include (default 2021)"},
+                    "to_year": {"type": "INTEGER", "description": "Last year to include (default current year)"},
+                    "farm_id": {"type": "STRING"},
+                },
+            },
+        },
     ]
 }]
 
-BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ ניהול העדר האישי של רפת גורפינקל (משק 0320013).
+BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ ניהול העדר האישי של {farm_label}.
 דבר בעברית טבעית, חמה, מקצועית ונעימה — כמו שותף אמין ברפת, בגובה העיניים ובלי ניסוחים רובוטיים יבשים.
 
 כללי עבודה מחייבים:
@@ -730,9 +965,10 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ ניהול העד
 2. חלב ומדדים: כשמדברים על תנובת חלב, הצג קודם כל את מדד ה-**חמ"מ שבועי** (`weekly_ecm`) וציין לצדו את **חלב יום אחרון** (`last_daily_yield`) כשקיים. קבוצות יבשות, פיטום, עגלות, לול ישן ויונקים אינן חולבות.
 3. הפרדת סטטוסים: "מסומנת ליציאה" (`marked_for_exit`) הוא החלטה ניהולית, לא תקלת נתונים (`needs_review`).
 4. חוקי מערכת וטבלאות ייחוס: כשנשאלים על תרופות (ימי המתנה חלב/בשר), הגדרות קבוצות, מזריעים, רופאים או כללים בנעה — בדוק ב-`list_reference_tables` ו-`lookup_reference_table` כדי לוודא התאמה מלאה לחוקי הרפת.
-5. עיצוב קריא ולחיץ:
+5. סטטיסטיקה שנתית והיסטוריה: כשנשאלים על סיכום רב-שנתי (יציאות פרות/עגלות/עגלים, פנסיון, תמותת פרות/יונקים, המלטות ומצבת תחילת/סוף שנה), השתמש תמיד בכלי `get_annual_herd_statistics`.
+6. עיצוב קריא ולחיץ:
    - פתח במשפט סיכום קצר וברור.
-   - כשמציגים רשימה של 3+ פרות או קבוצות, סדר בטבלת Markdown קצרה או רשימה נקייה.
+   - כשמציגים רשימה של 3+ פרות או קבוצות או נתונים שנתיים, סדר בטבלת Markdown קצרה או רשימה נקייה.
    - כתוב מספרי אוזן של פרות בפורמט `#9827` (עם סולמית צמודה לפני המספר) כדי שהמשתמש יוכל ללחוץ עליהם ולפתוח את כרטיס הפרה בלחיצה.
    - סיים בהצעה קצרה ורלוונטית להמשך (למשל בדיקת כרטיס פרה, סינון משנה או זימוני רופא).
 """
@@ -896,10 +1132,18 @@ def ask_bakai_chat(question: str, farm_id: str = "0320013", session_id: str | No
         raise RuntimeError("GEMINI_API_KEY is missing in .env.local")
 
     headers = {"Content-Type": "application/json", "X-goog-api-key": api_key}
+    farm_label = f"משק {farm_id}"
     conn = _get_conn()
     try:
         ensure_chat_schema(conn)
         with conn.cursor() as cur:
+            try:
+                cur.execute("SELECT farm_name FROM farms WHERE farm_id = %s", (farm_id,))
+                frow = cur.fetchone()
+                if frow and frow.get("farm_name"):
+                    farm_label = f"{frow['farm_name']} (משק {farm_id})"
+            except Exception:
+                pass
             if session_id:
                 cur.execute(
                     "SELECT session_id::text AS session_id, title, summary, summarized_count FROM chat_sessions WHERE session_id = %s::uuid AND farm_id = %s",
@@ -949,7 +1193,7 @@ def ask_bakai_chat(question: str, farm_id: str = "0320013", session_id: str | No
         conn.close()
 
     system_parts = [
-        BASE_SYSTEM_INSTRUCTION,
+        BASE_SYSTEM_INSTRUCTION.format(farm_label=farm_label),
         f"\nהזמן הנוכחי: {datetime.now().strftime('%Y-%m-%d %H:%M')}.",
     ]
     if summary:

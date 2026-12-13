@@ -2,8 +2,13 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>BakAI-II | לוח בקרה לעדר — רפת גורפינקל (0320013)</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0369a1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="BakAI-II">
 <style>
   :root {
     --bg: #f8fafc;
@@ -462,19 +467,136 @@
   @media (max-width: 600px) {
     .kpi-grid { grid-template-columns: 1fr; }
     .cow-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .topbar { padding: 12px 14px; }
+    .container { padding: 12px; gap: 14px; }
+    .drawer { width: 100vw; height: 100dvh; max-height: 100dvh; border-right: none; }
+    .drawer-header { padding: 12px 14px; }
+    .drawer-body { padding: 12px 14px; }
+    .chat-input-bar { padding: 10px 12px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+    .btn { min-height: 40px; }
+  }
+
+  /* Auth Overlay & Multi-farm Controls */
+  .login-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background: linear-gradient(135deg, #f0f9ff 0%, #f0fdf4 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .login-overlay.hidden { display: none; }
+  .login-card {
+    width: min(420px, 100%);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.12);
+    padding: 28px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .login-card h2 { margin: 0; font-size: 20px; color: var(--text); }
+  .login-card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .login-card input {
+    width: 100%;
+    padding: 12px 14px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    font-size: 16px;
+    direction: ltr;
+    text-align: center;
+    letter-spacing: 0.08em;
+  }
+  .login-error {
+    color: var(--danger-text);
+    background: var(--danger-bg);
+    border: 1px solid var(--danger-border);
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 13px;
+    display: none;
+  }
+  .farm-select {
+    padding: 7px 10px;
+    border: 1px solid var(--accent-border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    direction: rtl;
+  }
+  .admin-form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  @media (max-width: 600px) {
+    .admin-form-grid { grid-template-columns: 1fr; }
+  }
+  .admin-input, .admin-select {
+    width: 100%;
+    padding: 9px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-size: 13px;
+    background: var(--surface);
+    color: var(--text);
+  }
+  .code-reveal-box {
+    background: var(--mint-soft);
+    border: 1px solid var(--mint-border);
+    border-radius: 10px;
+    padding: 12px;
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .code-reveal-box code {
+    font-size: 15px;
+    font-weight: 700;
+    background: #fff;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--mint-border);
+    direction: ltr;
+    text-align: center;
+    user-select: all;
   }
 </style>
 </head>
 <body>
 
+<div class="login-overlay" id="loginOverlay">
+  <div class="login-card">
+    <h2>BakAI-II — כניסה למערכת</h2>
+    <p>הזן קוד גישה אישי (מנהל-על, מנהל רפת או קוד צפייה וצ׳אט לרפת מסוימת) כדי להתחבר מכל מחשב או טלפון.</p>
+    <input type="password" id="accessCodeInput" placeholder="הזן קוד גישה..." autocomplete="current-password"
+      onkeypress="if(event.key==='Enter') submitLogin()">
+    <div class="login-error" id="loginError"></div>
+    <button class="btn btn-primary" id="loginBtn" onclick="submitLogin()">התחבר</button>
+    <div style="font-size:12px; color:var(--muted); text-align:center;">
+      הסשן נשמר ל-30 ימים · היסטוריית שיחה ב-180 ימים האחרונים
+    </div>
+  </div>
+</div>
+
 <header class="topbar">
   <div class="brand">
-    <h1>BakAI-II — מערכת ניהול עדר חכמה | רפת גורפינקל (0320013)</h1>
+    <h1 id="topbarTitle">BakAI-II — מערכת ניהול עדר חכמה | רפת גורפינקל (0320013)</h1>
     <div class="sub" id="dataFreshnessLine">טוען נתונים מ-Neon DB...</div>
   </div>
   <div class="topbar-actions">
+    <select id="farmSwitcher" class="farm-select" style="display:none;" onchange="switchFarm(this.value)"></select>
+    <span class="badge badge-neutral" id="roleBadge" style="display:none;"></span>
+    <button class="btn" id="adminBtn" style="display:none;" onclick="openAdminDrawer()">ניהול קודים ורפתות</button>
     <button class="btn" onclick="loadDashboard()">רענן נתונים</button>
     <button class="btn btn-primary" onclick="openAiDrawer()">שאל את BakAI (AI)</button>
+    <button class="btn" id="logoutBtn" style="display:none;" onclick="logoutUser()">התנתק</button>
   </div>
 </header>
 
@@ -642,7 +764,7 @@
   <div class="drawer-header">
     <div>
       <h2 style="margin:0;">BakAI — יועץ העדר האישי</h2>
-      <div style="font-size:12px; color:var(--muted);" id="chatMemoryInfo">זיכרון שיחה פעיל (14 ימים · עד 60 הודעות רצופות + סיכום)</div>
+      <div style="font-size:12px; color:var(--muted);" id="chatMemoryInfo">זיכרון שיחה פעיל (180 ימים · עד 60 הודעות רצופות + סיכום)</div>
     </div>
     <button class="btn" onclick="closeDrawers()">סגור ✕</button>
   </div>
@@ -655,12 +777,13 @@
   <div class="starter-chips">
     <button class="starter-chip" onclick="askStarter('בוקר טוב, מה המצב בעדר היום ומה דורש תשומת לב?')">מה דורש תשומת לב היום?</button>
     <button class="starter-chip" onclick="askStarter('תן לי סיכום קבוצות עם חמ&quot;מ שבועי')">סיכום קבוצות וחמ"מ</button>
+    <button class="starter-chip" onclick="askStarter('תן לי נתוני יציאות, תמותה והמלטות שנתיים החל מ-2021')">יציאות והמלטות מ-2021</button>
     <button class="starter-chip" onclick="askStarter('אילו פרות טופלו השבוע או ממתינות לרופא?')">טיפולים וזימוני רופא</button>
     <button class="starter-chip" onclick="askStarter('מי הפרות המועמדות ליציאה בולטות?')">מועמדות ליציאה</button>
   </div>
   <div class="drawer-body">
     <div class="chat-messages" id="chatMessages">
-      <div class="msg bot">שלום! אני בקאי. אפשר לשאול אותי כל שאלה על מצב העדר, קבוצות, חמ"מ, טיפולים או פרה מסוימת — ואני זוכר את השיחה שלנו לאורך זמן.</div>
+      <div class="msg bot">שלום! אני בקאי. אפשר לשאול אותי כל שאלה על מצב העדר, קבוצות, חמ"מ, טיפולים או נתונים מ-2021 — ואני זוכר את השיחות שלך ל-180 יום בין מחשבים וטלפון.</div>
     </div>
   </div>
   <div class="chat-input-bar">
@@ -669,8 +792,79 @@
   </div>
 </aside>
 
+<!-- Multi-Farm & Access Codes Admin Drawer -->
+<aside class="drawer" id="adminDrawer" aria-hidden="true">
+  <div class="drawer-header">
+    <div>
+      <h2 style="margin:0;">ניהול גישה, קודים ורפתות</h2>
+      <div style="font-size:12px; color:var(--muted);">הרשאות צפייה וצ׳אט בלבד לרפת, או מנהל-על לכל הרפתות</div>
+    </div>
+    <button class="btn" onclick="closeDrawers()">סגור ✕</button>
+  </div>
+  <div class="drawer-body" id="adminDrawerBody">
+    <div class="stat-tile">
+      <div style="font-weight:700; margin-bottom:8px;">יצירת קוד גישה חדש</div>
+      <div class="admin-form-grid">
+        <input class="admin-input" id="newCodeLabel" placeholder="תיאור (למשל: רפתן א׳ / טלפון סגי)">
+        <select class="admin-select" id="newCodeRole" onchange="toggleNewCodeFarmSelect()">
+          <option value="farm_viewer_ai">צפייה ושאלות בלבד (לרפת)</option>
+          <option value="farm_admin">מנהל רפת (לרפת מסוימת)</option>
+          <option value="super_admin">מנהל-על (מעבר בין כל הרפתות)</option>
+        </select>
+        <select class="admin-select" id="newCodeFarm"></select>
+        <input class="admin-input" id="newCodeExpiresDays" type="number" min="1" placeholder="תוקף בימים (אופציונלי)">
+      </div>
+      <div style="margin-top:10px; display:flex; gap:8px;">
+        <button class="btn btn-primary" onclick="createAccessCode()">צור קוד גישה</button>
+      </div>
+      <div class="code-reveal-box" id="codeRevealBox" style="margin-top:10px;">
+        <div style="font-size:12px; color:var(--mint-text); font-weight:700;">הקוד החדש נוצר (שמור אותו — הוא מוצג כאן פעם אחת בלבד):</div>
+        <code id="codeRevealValue"></code>
+      </div>
+    </div>
+
+    <div class="stat-tile" id="newFarmSection" style="display:none;">
+      <div style="font-weight:700; margin-bottom:8px;">רישום רפת חדשה (מנהל-על)</div>
+      <div class="admin-form-grid">
+        <input class="admin-input" id="newFarmId" placeholder="מזהה משק (למשל 0450012)">
+        <input class="admin-input" id="newFarmName" placeholder="שם הרפת">
+        <input class="admin-input" id="newFarmDbEnv" placeholder="שם משתנה DB בענן (אופציונלי)">
+        <button class="btn btn-mint" onclick="createNewFarm()">הוסף רפת + הפק קודים</button>
+      </div>
+      <div class="code-reveal-box" id="farmRevealBox" style="margin-top:10px;">
+        <div style="font-size:12px; color:var(--mint-text); font-weight:700;" id="farmRevealTitle">פרטי גישה לרפת החדשה:</div>
+        <code id="farmRevealValue"></code>
+      </div>
+    </div>
+
+    <div>
+      <div style="font-weight:700; margin-bottom:8px;">קודי גישה פעילים ומבוטלים</div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>תיאור</th>
+              <th>הרשאה</th>
+              <th>רפת</th>
+              <th>רמז</th>
+              <th>שימוש אחרון</th>
+              <th>סטטוס / פעולה</th>
+            </tr>
+          </thead>
+          <tbody id="accessCodesBody">
+            <tr><td colspan="6" class="empty-state">טוען קודים...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</aside>
+
 <script>
-const FARM_ID = '0320013';
+let FARM_ID = localStorage.getItem('bakai_active_farm') || '0320013';
+let authState = { user: null, farms: [] };
+function getChatStorageKey() { return `bakai_chat_session_${FARM_ID}`; }
+let currentChatSessionId = localStorage.getItem(getChatStorageKey()) || '';
 let state = {
   filter: 'all',
   group: null,
@@ -695,10 +889,134 @@ function fmtNum(val, decimals = 1) {
   return n.toLocaleString('he-IL', { maximumFractionDigits: decimals, minimumFractionDigits: decimals === 0 ? 0 : 0 });
 }
 
-async function fetchJson(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+async function fetchJson(url, options = {}) {
+  const res = await fetch(url, { credentials: 'same-origin', ...options });
+  if (res.status === 401) {
+    showLoginOverlay();
+    throw new Error('נדרשת התחברות');
+  }
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const errBody = await res.json();
+      if (errBody && errBody.detail) detail = errBody.detail;
+    } catch (_) {}
+    throw new Error(detail);
+  }
   return res.json();
+}
+
+function showLoginOverlay(msg = '') {
+  const overlay = document.getElementById('loginOverlay');
+  overlay.classList.remove('hidden');
+  const errEl = document.getElementById('loginError');
+  if (msg) {
+    errEl.textContent = msg;
+    errEl.style.display = 'block';
+  } else {
+    errEl.style.display = 'none';
+  }
+  setTimeout(() => document.getElementById('accessCodeInput').focus(), 50);
+}
+
+function hideLoginOverlay() {
+  document.getElementById('loginOverlay').classList.add('hidden');
+}
+
+function roleLabel(role) {
+  if (role === 'super_admin') return 'מנהל-על';
+  if (role === 'farm_admin') return 'מנהל רפת';
+  return 'צפייה ושאלות בלבד';
+}
+
+function applyAuthUi(data) {
+  authState = { user: data.user, farms: data.farms || [] };
+  const role = data.user.role;
+  const badge = document.getElementById('roleBadge');
+  badge.textContent = `${roleLabel(role)} · ${data.user.label || ''}`;
+  badge.style.display = 'inline-block';
+  document.getElementById('logoutBtn').style.display = 'inline-block';
+  document.getElementById('adminBtn').style.display = (role === 'farm_viewer_ai') ? 'none' : 'inline-block';
+
+  const validFarmIds = authState.farms.map(f => f.farm_id);
+  if (!validFarmIds.includes(FARM_ID)) {
+    FARM_ID = data.default_farm_id || validFarmIds[0] || '0320013';
+  }
+  localStorage.setItem('bakai_active_farm', FARM_ID);
+  currentChatSessionId = localStorage.getItem(getChatStorageKey()) || '';
+
+  const switcher = document.getElementById('farmSwitcher');
+  if (role === 'super_admin' && authState.farms.length >= 1) {
+    switcher.innerHTML = authState.farms.map(f =>
+      `<option value="${esc(f.farm_id)}">${esc(f.farm_name)} (${esc(f.farm_id)})</option>`
+    ).join('');
+    switcher.value = FARM_ID;
+    switcher.style.display = 'inline-block';
+  } else {
+    switcher.style.display = 'none';
+  }
+  updateFarmTitle();
+}
+
+function updateFarmTitle() {
+  const f = (authState.farms || []).find(x => x.farm_id === FARM_ID);
+  const name = f ? f.farm_name : `משק ${FARM_ID}`;
+  document.getElementById('topbarTitle').textContent = `BakAI-II — מערכת ניהול עדר חכמה | ${name} (${FARM_ID})`;
+  document.title = `BakAI-II | ${name} (${FARM_ID})`;
+}
+
+async function submitLogin() {
+  const inp = document.getElementById('accessCodeInput');
+  const btn = document.getElementById('loginBtn');
+  const code = inp.value.trim();
+  if (!code) return showLoginOverlay('יש להזין קוד גישה.');
+  btn.disabled = true;
+  try {
+    const data = await fetch('/api/auth/login', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    }).then(async r => {
+      if (!r.ok) {
+        const b = await r.json().catch(() => ({}));
+        throw new Error(b.detail || 'קוד שגוי');
+      }
+      return r.json();
+    });
+    inp.value = '';
+    hideLoginOverlay();
+    applyAuthUi(data);
+    await loadDashboard();
+    if (window.location.hash === '#chat') openAiDrawer();
+  } catch (err) {
+    showLoginOverlay(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function logoutUser() {
+  await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+  closeDrawers();
+  showLoginOverlay();
+}
+
+async function switchFarm(newFarmId) {
+  if (!newFarmId || newFarmId === FARM_ID) return;
+  FARM_ID = newFarmId;
+  localStorage.setItem('bakai_active_farm', FARM_ID);
+  currentChatSessionId = localStorage.getItem(getChatStorageKey()) || '';
+  state.group = null;
+  state.filter = 'all';
+  state.search = '';
+  document.getElementById('animalSearch').value = '';
+  updateFarmTitle();
+  await loadDashboard();
+  if (document.getElementById('aiDrawer').classList.contains('open')) {
+    await refreshChatSessions(true);
+    await loadChatSession(currentChatSessionId);
+  }
 }
 
 async function loadDashboard() {
@@ -1001,8 +1319,7 @@ async function openCowCard(farmTag) {
   }
 }
 
-const CHAT_STORAGE_KEY = `bakai_chat_session_${FARM_ID}`;
-let currentChatSessionId = localStorage.getItem(CHAT_STORAGE_KEY) || '';
+let currentChatSessionId_unused = '';
 
 function formatInlineMarkdown(text) {
   let s = esc(text);
@@ -1067,16 +1384,20 @@ function appendChatMessage(role, content) {
 
 async function refreshChatSessions(selectLatest = false) {
   try {
-    const data = await fetchJson(`/api/farms/${FARM_ID}/chat/sessions?days=14`);
+    const data = await fetchJson(`/api/farms/${FARM_ID}/chat/sessions?days=180`);
     const sessions = data.sessions || [];
     const sel = document.getElementById('chatSessionSelect');
     sel.innerHTML = '<option value="">+ שיחה חדשה</option>' + sessions.map(s => {
       const dt = (s.updated_at || '').slice(0, 16).replace('T', ' ');
       return `<option value="${esc(s.session_id)}">${esc(s.title)} (${s.message_count} הודעות · ${esc(dt)})</option>`;
     }).join('');
-    if (selectLatest && !currentChatSessionId && sessions.length) {
+    const existsOnServer = currentChatSessionId && sessions.some(s => s.session_id === currentChatSessionId);
+    if (selectLatest && (!currentChatSessionId || !existsOnServer) && sessions.length) {
       currentChatSessionId = sessions[0].session_id;
-      localStorage.setItem(CHAT_STORAGE_KEY, currentChatSessionId);
+      localStorage.setItem(getChatStorageKey(), currentChatSessionId);
+    } else if (!existsOnServer && currentChatSessionId && sessions.length === 0) {
+      currentChatSessionId = '';
+      localStorage.removeItem(getChatStorageKey());
     }
     sel.value = currentChatSessionId || '';
   } catch (_) {}
@@ -1085,11 +1406,11 @@ async function refreshChatSessions(selectLatest = false) {
 async function loadChatSession(sessionId) {
   const box = document.getElementById('chatMessages');
   if (!sessionId) {
-    box.innerHTML = '<div class="msg bot">שלום! אני בקאי. אפשר לשאול אותי כל שאלה על מצב העדר, קבוצות, חמ"מ, טיפולים או פרה מסוימת — ואני זוכר את השיחה שלנו לאורך זמן.</div>';
+    box.innerHTML = '<div class="msg bot">שלום! אני בקאי. אפשר לשאול אותי כל שאלה על מצב העדר, קבוצות, חמ"מ, טיפולים או נתונים מ-2021 — ואני זוכר את השיחות שלך ל-180 יום בין מחשבים וטלפון.</div>';
     return;
   }
   try {
-    const data = await fetchJson(`/api/farms/${FARM_ID}/chat/sessions/${encodeURIComponent(sessionId)}?days=14`);
+    const data = await fetchJson(`/api/farms/${FARM_ID}/chat/sessions/${encodeURIComponent(sessionId)}?days=180`);
     const msgs = data.messages || [];
     box.innerHTML = '';
     if (!msgs.length) {
@@ -1099,23 +1420,25 @@ async function loadChatSession(sessionId) {
     for (const m of msgs) {
       appendChatMessage(m.role, m.content);
     }
+    document.getElementById('chatMemoryInfo').textContent =
+      `זיכרון שיחה פעיל (180 ימים · ${msgs.length} הודעות בשיחה זו)`;
   } catch (err) {
     currentChatSessionId = '';
-    localStorage.removeItem(CHAT_STORAGE_KEY);
+    localStorage.removeItem(getChatStorageKey());
     box.innerHTML = '<div class="msg bot">מתחיל שיחה חדשה. במה אוכל לעזור?</div>';
   }
 }
 
 async function switchChatSession(sessionId) {
   currentChatSessionId = sessionId || '';
-  if (currentChatSessionId) localStorage.setItem(CHAT_STORAGE_KEY, currentChatSessionId);
-  else localStorage.removeItem(CHAT_STORAGE_KEY);
+  if (currentChatSessionId) localStorage.setItem(getChatStorageKey(), currentChatSessionId);
+  else localStorage.removeItem(getChatStorageKey());
   await loadChatSession(currentChatSessionId);
 }
 
 async function startNewChatSession() {
   currentChatSessionId = '';
-  localStorage.removeItem(CHAT_STORAGE_KEY);
+  localStorage.removeItem(getChatStorageKey());
   document.getElementById('chatSessionSelect').value = '';
   await loadChatSession('');
   document.getElementById('aiQuestion').focus();
@@ -1139,6 +1462,125 @@ function closeDrawers() {
   document.getElementById('drawerBackdrop').classList.remove('open');
   document.getElementById('cowDrawer').classList.remove('open');
   document.getElementById('aiDrawer').classList.remove('open');
+  document.getElementById('adminDrawer').classList.remove('open');
+}
+
+function toggleNewCodeFarmSelect() {
+  const role = document.getElementById('newCodeRole').value;
+  document.getElementById('newCodeFarm').style.display = (role === 'super_admin') ? 'none' : 'block';
+}
+
+async function openAdminDrawer() {
+  closeDrawers();
+  document.getElementById('drawerBackdrop').classList.add('open');
+  document.getElementById('adminDrawer').classList.add('open');
+  document.getElementById('codeRevealBox').style.display = 'none';
+  document.getElementById('farmRevealBox').style.display = 'none';
+
+  const role = authState.user ? authState.user.role : 'farm_viewer_ai';
+  const isSuper = role === 'super_admin';
+  document.getElementById('newFarmSection').style.display = isSuper ? 'block' : 'none';
+
+  const roleSel = document.getElementById('newCodeRole');
+  roleSel.querySelector('option[value="super_admin"]').disabled = !isSuper;
+  roleSel.querySelector('option[value="farm_admin"]').disabled = !isSuper;
+  if (!isSuper) roleSel.value = 'farm_viewer_ai';
+
+  const farmSel = document.getElementById('newCodeFarm');
+  farmSel.innerHTML = (authState.farms || []).map(f =>
+    `<option value="${esc(f.farm_id)}">${esc(f.farm_name)} (${esc(f.farm_id)})</option>`
+  ).join('');
+  farmSel.value = FARM_ID;
+  toggleNewCodeFarmSelect();
+
+  await loadAccessCodes();
+}
+
+async function loadAccessCodes() {
+  const tbody = document.getElementById('accessCodesBody');
+  try {
+    const data = await fetchJson('/api/admin/access-codes');
+    const codes = data.codes || [];
+    if (!codes.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty-state">אין קודים.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = codes.map(c => `
+      <tr>
+        <td>${esc(c.label)}</td>
+        <td><span class="badge ${c.role==='super_admin' ? 'badge-blue' : c.role==='farm_admin' ? 'badge-mint' : 'badge-neutral'}">${esc(roleLabel(c.role))}</span></td>
+        <td>${esc(c.farm_id || 'כל הרפתות')}</td>
+        <td style="direction:ltr; font-family:monospace;">${esc(c.code_hint || '—')}</td>
+        <td>${c.last_used_at ? esc(String(c.last_used_at).slice(0, 16).replace('T', ' ')) : 'טרם שומש'}</td>
+        <td>${c.is_active
+          ? `<button class="btn" style="padding:4px 10px; font-size:12px; color:var(--danger-text);" onclick="revokeAccessCode('${esc(c.code_id)}')">בטל קוד</button>`
+          : '<span class="badge badge-neutral">מבוטל</span>'}</td>
+      </tr>
+    `).join('');
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(err.message)}</td></tr>`;
+  }
+}
+
+async function createAccessCode() {
+  const label = document.getElementById('newCodeLabel').value.trim();
+  const role = document.getElementById('newCodeRole').value;
+  const farmId = role === 'super_admin' ? null : document.getElementById('newCodeFarm').value;
+  const expRaw = document.getElementById('newCodeExpiresDays').value.trim();
+  if (!label) { alert('יש להזין תיאור לקוד'); return; }
+  try {
+    const data = await fetchJson('/api/admin/access-codes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        label,
+        role,
+        farm_id: farmId,
+        expires_days: expRaw ? Number(expRaw) : null,
+      }),
+    });
+    document.getElementById('newCodeLabel').value = '';
+    document.getElementById('codeRevealValue').textContent = data.code.plain_code;
+    document.getElementById('codeRevealBox').style.display = 'flex';
+    await loadAccessCodes();
+  } catch (err) {
+    alert('שגיאה: ' + err.message);
+  }
+}
+
+async function revokeAccessCode(codeId) {
+  try {
+    await fetchJson(`/api/admin/access-codes/${encodeURIComponent(codeId)}`, { method: 'DELETE' });
+    await loadAccessCodes();
+  } catch (err) {
+    alert('שגיאה: ' + err.message);
+  }
+}
+
+async function createNewFarm() {
+  const farmId = document.getElementById('newFarmId').value.trim();
+  const farmName = document.getElementById('newFarmName').value.trim();
+  const dbEnv = document.getElementById('newFarmDbEnv').value.trim();
+  if (!farmId || !farmName) { alert('יש להזין מזהה משק ושם רפת'); return; }
+  try {
+    const data = await fetchJson('/api/admin/farms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ farm_id: farmId, farm_name: farmName, db_env_var: dbEnv || null }),
+    });
+    document.getElementById('newFarmId').value = '';
+    document.getElementById('newFarmName').value = '';
+    document.getElementById('newFarmDbEnv').value = '';
+    const vCode = data.viewer_code ? data.viewer_code.plain_code : '—';
+    const aKey = data.agent_api_key || '—';
+    document.getElementById('farmRevealValue').textContent = `Viewer Code: ${vCode}  |  Agent Key: ${aKey}`;
+    document.getElementById('farmRevealBox').style.display = 'flex';
+    const me = await fetchJson('/api/auth/me');
+    applyAuthUi(me);
+    await loadAccessCodes();
+  } catch (err) {
+    alert('שגיאה: ' + err.message);
+  }
 }
 
 async function sendAiQuestion() {
@@ -1161,18 +1603,23 @@ async function sendAiQuestion() {
   try {
     const res = await fetch(`/api/farms/${FARM_ID}/ask`, {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question: q, session_id: currentChatSessionId || null }),
     });
+    if (res.status === 401) {
+      showLoginOverlay('הסשן פג תוקף, נא להתחבר מחדש.');
+      return;
+    }
     const data = await res.json();
     if (data.session_id) {
       currentChatSessionId = data.session_id;
-      localStorage.setItem(CHAT_STORAGE_KEY, currentChatSessionId);
+      localStorage.setItem(getChatStorageKey(), currentChatSessionId);
     }
     bDiv.innerHTML = renderChatMarkdown(data.answer || 'לא התקבלה תשובה.');
     if (data.message_count) {
       document.getElementById('chatMemoryInfo').textContent =
-        `זיכרון שיחה פעיל (14 ימים · ${data.message_count} הודעות בשיחה זו)`;
+        `זיכרון שיחה פעיל (180 ימים · ${data.message_count} הודעות בשיחה זו)`;
     }
     refreshChatSessions(false);
   } catch (err) {
@@ -1183,7 +1630,21 @@ async function sendAiQuestion() {
   }
 }
 
-loadDashboard();
+async function initApp() {
+  try {
+    const me = await fetchJson('/api/auth/me');
+    hideLoginOverlay();
+    applyAuthUi(me);
+    await loadDashboard();
+    if (window.location.hash === '#chat') {
+      openAiDrawer();
+    }
+  } catch (_) {
+    showLoginOverlay();
+  }
+}
+
+initApp();
 </script>
 </body>
 </html>

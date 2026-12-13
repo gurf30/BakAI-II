@@ -1,0 +1,368 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import time
+from typing import Any
+
+import psycopg2
+from dotenv import load_dotenv
+from fastapi import HTTPException, Request
+from psycopg2.extras import RealDictCursor
+
+load_dotenv(".env.local")
+load_dotenv()
+
+COOKIE_NAME = "bakai_session"
+SESSION_TTL_SECONDS = 30 * 24 * 3600  # 30 days
+ALLOWED_ROLES = ("super_admin", "farm_admin", "farm_viewer_ai")
+SAFE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+_AUTH_SCHEMA_READY = False
+
+
+def _default_db_url() -> str:
+    url = os.getenv("DATABASE_URL") or os.getenv("NEON_DATABASE_URL")
+    if not url:
+        raise HTTPException(status_code=500, detail="DATABASE_URL is not configured")
+    return url
+
+
+def get_auth_secret() -> bytes:
+    """Return signing key for session cookies from BAKAI_AUTH_SECRET or stable fallback."""
+    raw = os.getenv("BAKAI_AUTH_SECRET", "").strip()
+    if raw:
+        return raw.encode("utf-8")
+    # Deterministic fallback across restarts when BAKAI_AUTH_SECRET is not explicitly set
+    seed = os.getenv("DATABASE_URL") or "bakai-local-dev-secret"
+    return hashlib.sha256(f"bakai-auth::{seed}".encode("utf-8")).digest()
+
+
+def get_core_conn():
+    return psycopg2.connect(_default_db_url(), cursor_factory=RealDictCursor)
+
+
+def ensure_auth_schema(conn=None) -> None:
+    """Idempotently create farms and access_codes tables and seed Farm 0320013."""
+    global _AUTH_SCHEMA_READY
+    if _AUTH_SCHEMA_READY:
+        return
+    own = conn is None
+    if own:
+        conn = get_core_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS farms (
+                    farm_id VARCHAR(20) PRIMARY KEY,
+                    farm_name TEXT NOT NULL,
+                    db_env_var VARCHAR(64),
+                    agent_api_key_hash CHAR(64),
+                    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+                );
+
+                INSERT INTO farms (farm_id, farm_name, is_active)
+                VALUES ('0320013', 'רפת גורפינקל', TRUE)
+                ON CONFLICT (farm_id) DO NOTHING;
+
+                CREATE TABLE IF NOT EXISTS access_codes (
+                    code_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    label TEXT NOT NULL,
+                    role VARCHAR(32) NOT NULL CHECK (role IN ('super_admin', 'farm_admin', 'farm_viewer_ai')),
+                    farm_id VARCHAR(20) REFERENCES farms(farm_id) ON DELETE CASCADE,
+                    code_hash CHAR(64) NOT NULL UNIQUE,
+                    code_hint VARCHAR(16),
+                    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+                    last_used_at TIMESTAMP WITH TIME ZONE,
+                    expires_at TIMESTAMP WITH TIME ZONE
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_access_codes_farm_role
+                    ON access_codes (farm_id, role, is_active);
+            """)
+        conn.commit()
+        _AUTH_SCHEMA_READY = True
+    finally:
+        if own:
+            conn.close()
+
+
+def normalize_code(code: str) -> str:
+    return (code or "").strip()
+
+
+def hash_code(code: str) -> str:
+    return hashlib.sha256(normalize_code(code).encode("utf-8")).hexdigest()
+
+
+def generate_access_code(prefix: str = "BAK") -> str:
+    """Generate an easy-to-type code without ambiguous characters (0/O/1/I)."""
+    part1 = "".join(secrets.choice(SAFE_ALPHABET) for _ in range(4))
+    part2 = "".join(secrets.choice(SAFE_ALPHABET) for _ in range(4))
+    part3 = "".join(secrets.choice(SAFE_ALPHABET) for _ in range(4))
+    clean_prefix = "".join(ch for ch in prefix.upper() if ch.isalnum())[:8] or "BAK"
+    return f"{clean_prefix}-{part1}-{part2}-{part3}"
+
+
+def create_access_code_record(
+    label: str,
+    role: str,
+    farm_id: str | None = None,
+    plain_code: str | None = None,
+    expires_days: int | None = None,
+) -> dict[str, Any]:
+    if role not in ALLOWED_ROLES:
+        raise HTTPException(status_code=400, detail=f"Invalid role: {role}")
+    if role == "super_admin":
+        farm_id = None
+    elif not farm_id:
+        raise HTTPException(status_code=400, detail="farm_id is required for farm_admin and farm_viewer_ai")
+
+    code_val = normalize_code(plain_code or "")
+    if not code_val:
+        prefix = "SUP" if role == "super_admin" else (farm_id or "BAK")
+        code_val = generate_access_code(prefix=prefix)
+    if len(code_val) < 6:
+        raise HTTPException(status_code=400, detail="Access code must be at least 6 characters")
+
+    digest = hash_code(code_val)
+    hint = f"{code_val[:4]}...{code_val[-3:]}"
+
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            if farm_id:
+                cur.execute("SELECT farm_id FROM farms WHERE farm_id = %s AND is_active = TRUE", (farm_id,))
+                if not cur.fetchone():
+                    raise HTTPException(status_code=404, detail=f"Active farm '{farm_id}' not found")
+            cur.execute(
+                """
+                INSERT INTO access_codes (label, role, farm_id, code_hash, code_hint, expires_at)
+                VALUES (
+                    %s, %s, %s, %s, %s,
+                    CASE WHEN %s::int IS NOT NULL THEN NOW() + (%s || ' days')::interval ELSE NULL END
+                )
+                RETURNING code_id::text AS code_id, label, role, farm_id, code_hint, is_active, created_at, expires_at
+                """,
+                (label.strip(), role, farm_id, digest, hint, expires_days, expires_days),
+            )
+            row = dict(cur.fetchone())
+        conn.commit()
+        row["plain_code"] = code_val
+        return row
+    finally:
+        conn.close()
+
+
+def verify_plain_code(code: str) -> dict[str, Any] | None:
+    norm = normalize_code(code)
+    if not norm:
+        return None
+    digest = hash_code(norm)
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT ac.code_id::text AS code_id, ac.label, ac.role, ac.farm_id,
+                       f.farm_name, ac.is_active, ac.expires_at
+                FROM access_codes ac
+                LEFT JOIN farms f ON f.farm_id = ac.farm_id
+                WHERE ac.code_hash = %s
+                """,
+                (digest,),
+            )
+            row = cur.fetchone()
+            if not row or not row["is_active"]:
+                return None
+            if row["expires_at"] is not None:
+                cur.execute("SELECT NOW() > %s AS expired", (row["expires_at"],))
+                if cur.fetchone()["expired"]:
+                    return None
+            if row["role"] != "super_admin":
+                cur.execute("SELECT is_active FROM farms WHERE farm_id = %s", (row["farm_id"],))
+                frow = cur.fetchone()
+                if not frow or not frow["is_active"]:
+                    return None
+            cur.execute("UPDATE access_codes SET last_used_at = NOW() WHERE code_id = %s::uuid", (row["code_id"],))
+        conn.commit()
+        return dict(row)
+    finally:
+        conn.close()
+
+
+def sign_session_token(user_info: dict[str, Any], ttl_seconds: int = SESSION_TTL_SECONDS) -> str:
+    payload = {
+        "cid": user_info["code_id"],
+        "role": user_info["role"],
+        "fid": user_info.get("farm_id"),
+        "lbl": user_info.get("label", ""),
+        "exp": int(time.time()) + ttl_seconds,
+    }
+    raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(get_auth_secret(), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}"
+
+
+def decode_session_token(token: str) -> dict[str, Any] | None:
+    if not token or "." not in token:
+        return None
+    b64, sig = token.rsplit(".", 1)
+    expected = hmac.new(get_auth_secret(), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return None
+    pad = "=" * (-len(b64) % 4)
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(b64 + pad).decode("utf-8"))
+    except Exception:
+        return None
+    if int(payload.get("exp", 0)) < int(time.time()):
+        return None
+    return payload
+
+
+def extract_token_from_request(request: Request) -> str | None:
+    auth_hdr = request.headers.get("authorization", "")
+    if auth_hdr.lower().startswith("bearer "):
+        return auth_hdr[7:].strip()
+    return request.cookies.get(COOKIE_NAME)
+
+
+def get_current_user(request: Request) -> dict[str, Any]:
+    """Authenticate cookie/Bearer session and verify code is still active in Neon."""
+    tok = extract_token_from_request(request)
+    payload = decode_session_token(tok or "")
+    if not payload:
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT code_id::text AS code_id, label, role, farm_id, is_active, expires_at
+                FROM access_codes
+                WHERE code_id = %s::uuid
+                """,
+                (payload["cid"],),
+            )
+            row = cur.fetchone()
+            if not row or not row["is_active"]:
+                raise HTTPException(status_code=401, detail="Access code revoked or inactive")
+            if row["expires_at"] is not None:
+                cur.execute("SELECT NOW() > %s AS expired", (row["expires_at"],))
+                if cur.fetchone()["expired"]:
+                    raise HTTPException(status_code=401, detail="Access code expired")
+            return dict(row)
+    finally:
+        conn.close()
+
+
+def get_accessible_farms(user: dict[str, Any]) -> list[dict[str, Any]]:
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            if user["role"] == "super_admin":
+                cur.execute("SELECT farm_id, farm_name FROM farms WHERE is_active = TRUE ORDER BY farm_id")
+            else:
+                cur.execute(
+                    "SELECT farm_id, farm_name FROM farms WHERE farm_id = %s AND is_active = TRUE",
+                    (user["farm_id"],),
+                )
+            return [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def require_farm_access(request: Request, farm_id: str, allow_viewer: bool = True) -> dict[str, Any]:
+    """Ensure current user can access farm_id and meets role requirement."""
+    user = get_current_user(request)
+    if user["role"] == "super_admin":
+        return user
+    if user.get("farm_id") != farm_id:
+        raise HTTPException(status_code=403, detail="Access denied for this farm")
+    if not allow_viewer and user["role"] == "farm_viewer_ai":
+        raise HTTPException(status_code=403, detail="Viewer access code is read & AI-chat only")
+    return user
+
+
+def resolve_farm_db_conn(farm_id: str):
+    """Verify farm exists and return a psycopg2 RealDictCursor connection for that farm."""
+    core = get_core_conn()
+    try:
+        ensure_auth_schema(core)
+        with core.cursor() as cur:
+            cur.execute(
+                "SELECT farm_id, farm_name, db_env_var, is_active FROM farms WHERE farm_id = %s",
+                (farm_id,),
+            )
+            farm = cur.fetchone()
+            if not farm or not farm["is_active"]:
+                raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
+            env_key = (farm.get("db_env_var") or "").strip()
+            target_url = os.getenv(env_key, "").strip() if env_key else _default_db_url()
+            if not target_url:
+                raise HTTPException(status_code=500, detail=f"Database env '{env_key}' is not configured")
+            if target_url == _default_db_url():
+                return core
+            core.close()
+            return psycopg2.connect(target_url, cursor_factory=RealDictCursor)
+    except Exception:
+        try:
+            core.close()
+        except Exception:
+            pass
+        raise
+
+
+def is_trusted_local_or_agent_request(
+    request: Request,
+    x_api_key: str | None = None,
+    farm_id: str | None = None,
+) -> bool:
+    """Allow agent uploads via global/per-farm API key everywhere, or unproxied localhost loopback."""
+    expected = (
+        os.getenv("API_KEY")
+        or os.getenv("AGENT_API_KEY")
+        or os.getenv("BAKAI_API_KEY")
+        or ""
+    ).strip()
+    if expected and x_api_key and hmac.compare_digest(x_api_key.strip(), expected):
+        return True
+
+    if farm_id and x_api_key:
+        key_hash = hash_code(x_api_key)
+        conn = get_core_conn()
+        try:
+            ensure_auth_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT agent_api_key_hash FROM farms WHERE farm_id = %s AND is_active = TRUE",
+                    (farm_id,),
+                )
+                row = cur.fetchone()
+                if row and row["agent_api_key_hash"] and hmac.compare_digest(row["agent_api_key_hash"], key_hash):
+                    return True
+        finally:
+            conn.close()
+
+    # Loopback allowance ONLY when not forwarded by a cloud/tunnel reverse proxy
+    has_proxy_hdr = any(
+        request.headers.get(h)
+        for h in ("x-forwarded-for", "cf-connecting-ip", "forwarded", "x-real-ip")
+    )
+    client_host = request.client.host if request.client else ""
+    if not has_proxy_hdr and client_host in ("127.0.0.1", "::1", "localhost"):
+        return True
+    return False

@@ -1,0 +1,9 @@
+.git
+.env.local
+__pycache__
+*.pyc
+backend/received_files
+edge_agent/robot_runner/*.exe
+logs
+*.zip
+*.pdf
