@@ -843,6 +843,55 @@ def _enrich_milk_history_and_lactations(
     return summary
 
 
+def _classify_cow_event_groups(category: str | None, payload: dict | None) -> list[str]:
+    """Assign an event to one or both clinical/management groups: 'health' and/or 'gynecology'."""
+    cat = (category or "").upper()
+    p = payload or {}
+    f = p.get("fields") if isinstance(p.get("fields"), dict) else p
+    subtype = str(p.get("event_type") or "")
+    parts = [subtype]
+    if isinstance(f, dict):
+        for k in ("אבחנה", "סיבת זימון", "סוג זימון", "טיפול", "תרופה", "תאור הארוע", "סוג ארוע"):
+            v = f.get(k)
+            if v:
+                parts.append(str(v))
+    blob = " ".join(parts)
+
+    both_tokens = (
+        "המלט", "הפל", "וולד", "דלקת רחם", "רחם", "שליה", "שלייה",
+        "צניחת", "מוגלה", "עצירת", "ניתוח קיסרי",
+    )
+    if cat in ("CALVING", "ABORTION") or any(tok in blob for tok in both_tokens):
+        return ["health", "gynecology"]
+
+    gyno_tokens = (
+        "הריון", "הזרע", "דריש", "דורשת", "זקיק", "ג.צ", "גוף צהוב",
+        "שחל", "ציסטה", "ב.א. מין", "ב.ה.", "סנכרון", "פדומטר", "גינקול",
+        "ייחום", "אין פעילות", "לא דורשת", "מין תקינה", "הפסקת הזרעה",
+    )
+    is_gyno = cat in ("INSEM", "INSEMINATION", "PREG_CHECK") or (
+        cat == "NOA_EVENT" and subtype in ("דרישות", "הפסקת הזרעה")
+    ) or any(tok in blob for tok in gyno_tokens)
+
+    has_drug_or_tx = isinstance(f, dict) and bool(
+        (str(f.get("תרופה") or "").strip())
+        or (str(f.get("טיפול") or "").strip() and str(f.get("טיפול") or "").strip() not in ("בדיקת הריון", "כללי", "ללא"))
+    )
+    health_tokens = (
+        "עטין", "ד.עטין", "צליעה", "טילוף", "טלוף", "טלף", "קטוזיס", "עיכול",
+        "חיסון", "קדחת", "נשימה", "פציעה", "בריאות", "תרופה", "שחין", "טמפרטורה",
+        "אבחנות וטיפולים", "יבוש", "מצב גופני", "מדידות", "מעבר קבוצות", "מצוקה",
+    )
+    is_health = cat in ("AFIMILK_DISTRESS", "DRY_OFF", "EXIT") or has_drug_or_tx or any(tok in blob for tok in health_tokens)
+
+    groups: list[str] = []
+    if is_health or (not is_gyno):
+        groups.append("health")
+    if is_gyno:
+        groups.append("gynecology")
+    return groups or ["health"]
+
+
 @app.get("/api/farms/{farm_id}/animals/{farm_tag}")
 def get_animal_card(farm_id: str, farm_tag: str, request: Request):
     require_farm_access(request, farm_id, allow_viewer=True)
@@ -903,9 +952,13 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
             WHERE animal_uuid = %s::uuid
               AND event_category NOT IN ('MILKING', 'HERD_SNAPSHOT', 'HERD_ALL_SNAPSHOT')
             ORDER BY event_date DESC
-            LIMIT 60
+            LIMIT 120
         """, (cow_dict["animal_uuid"],))
-        history = [dict(r) for r in cur.fetchall()]
+        history = []
+        for r in cur.fetchall():
+            d = dict(r)
+            d["event_groups"] = _classify_cow_event_groups(d.get("event_category"), d.get("payload"))
+            history.append(d)
 
         cur.execute("""
             SELECT

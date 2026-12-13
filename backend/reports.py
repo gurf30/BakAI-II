@@ -359,20 +359,38 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
                   </table></div>
                 </div>` : ''}}
               <div>
-                <h3 style="margin:6px 0; font-size:14px; color:#004d40;">אירועים אחרונים (${{evs.length}})</h3>
-                <div style="display:flex; flex-direction:column; gap:6px;">
-                  ${{evs.slice(0, 12).map(ev => {{
-                    const f = (ev.payload && ev.payload.fields) || ev.payload || {{}};
-                    const det = [f['אבחנה'], f['טיפול'], f['תרופה'], f['תאור הארוע']].filter(Boolean).join(' · ') || ev.event_category;
-                    return `<div style="border:1px solid #dfe6e3; border-radius:8px; padding:7px 10px; background:#fbfdfc; font-size:12px;"><div><b>${{escHtml(ev.date)}}</b> · ${{escHtml(ev.event_category)}}</div><div style="color:#3c4f49;">${{escHtml(det)}}</div></div>`;
-                  }}).join('') || '<div style="color:#3c4f49;">אין אירועים אחרונים.</div>'}}
+                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; margin:6px 0;">
+                  <h3 style="margin:0; font-size:14px; color:#004d40;">אירועי ממשק ובריאות (${{evs.length}})</h3>
+                  <div style="display:flex; flex-wrap:wrap; gap:4px;" id="repEvTabs">
+                    <button class="btn primary" style="padding:3px 9px; font-size:11.5px;" data-rep-grp="all" onclick="filterRepCowEvents('all')">הכל (${{evs.length}})</button>
+                    <button class="btn" style="padding:3px 9px; font-size:11.5px;" data-rep-grp="health" onclick="filterRepCowEvents('health')">בריאות/טיפולים (${{evs.filter(e => (e.event_groups || ['health']).includes('health')).length}})</button>
+                    <button class="btn" style="padding:3px 9px; font-size:11.5px;" data-rep-grp="gynecology" onclick="filterRepCowEvents('gynecology')">גניקולוגיים (${{evs.filter(e => (e.event_groups || []).includes('gynecology')).length}})</button>
+                  </div>
                 </div>
+                <div id="repCowEventsList" style="display:flex; flex-direction:column; gap:6px;"></div>
               </div>
             `;
+            window.__repCowEvents = evs;
+            filterRepCowEvents('all');
           }} catch (err) {{
             body.innerHTML = '<div style="padding:16px; color:#b3261e;">שגיאה בטעינת כרטיס פרה: ' + escHtml(err.message) + '</div>';
           }}
           return false;
+        }}
+        function filterRepCowEvents(grp) {{
+          const list = window.__repCowEvents || [];
+          document.querySelectorAll('#repEvTabs button[data-rep-grp]').forEach(b => {{
+            b.classList.toggle('primary', b.dataset.repGrp === grp);
+          }});
+          const filtered = grp === 'all' ? list : list.filter(ev => (ev.event_groups || ['health']).includes(grp));
+          const host = document.getElementById('repCowEventsList');
+          if (!host) return;
+          host.innerHTML = filtered.slice(0, 30).map(ev => {{
+            const f = (ev.payload && ev.payload.fields) || ev.payload || {{}};
+            const det = [f['אבחנה'], f['טיפול'], f['תרופה'], f['תאור הארוע']].filter(Boolean).join(' · ') || ev.event_category;
+            const gtags = (ev.event_groups || ['health']).map(g => g === 'gynecology' ? 'גניקולוגי' : 'בריאות').join(' · ');
+            return `<div style="border:1px solid #dfe6e3; border-radius:8px; padding:7px 10px; background:#fbfdfc; font-size:12px;"><div><b>${{escHtml(ev.date)}}</b> · ${{escHtml(ev.event_category)}} <span style="color:#0b7a63; font-size:11px;">(${{escHtml(gtags)}})</span></div><div style="color:#3c4f49;">${{escHtml(det)}}</div></div>`;
+          }}).join('') || '<div style="color:#3c4f49;">אין אירועים בקטגוריה זו.</div>';
         }}
         function parseRepCellVal(td) {{
           if (!td) return {{ empty: true, num: null, text: '' }};

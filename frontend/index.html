@@ -2360,24 +2360,56 @@ async function openCowCard(farmTag) {
         <div id="cowMilkVisualArea"></div>
       </div>
       <div>
-        <h3 style="margin:6px 0 10px; font-size:15px;">היסטוריית אירועים וטיפולים (${events.length})</h3>
-        <div class="event-list">
-          ${events.length ? events.map(ev => `
-            <div class="event-item">
-              <div class="event-top">
-                <span class="badge badge-neutral">${esc(CATEGORY_LABELS[ev.event_category] || ev.event_category)}</span>
-                <span style="font-size:12px; color:var(--muted);">${esc(ev.date)} · ${esc(ev.source_system)}</span>
-              </div>
-              <div class="event-desc">${formatEventDetails(ev)}</div>
-            </div>
-          `).join('') : '<div class="empty-state">אין היסטוריית אירועים.</div>'}
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin:6px 0 10px;">
+          <h3 style="margin:0; font-size:15px;">היסטוריית אירועים (${events.length})</h3>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;" id="cowEventFilterTabs">
+            <button class="milk-tab-btn active" data-ev-grp="all" onclick="filterCowEvents('all')">הכל (${events.length})</button>
+            <button class="milk-tab-btn" data-ev-grp="health" onclick="filterCowEvents('health')">אבחנות וטיפולים / בריאות (${events.filter(e => (e.event_groups || ['health']).includes('health')).length})</button>
+            <button class="milk-tab-btn" data-ev-grp="gynecology" onclick="filterCowEvents('gynecology')">גניקולוגיים (${events.filter(e => (e.event_groups || []).includes('gynecology')).length})</button>
+          </div>
         </div>
+        <div class="event-list" id="cowEventsListBox"></div>
       </div>
     `;
+    window.__currentCowEvents = events;
+    filterCowEvents('all');
     renderCowMilkSection();
   } catch (err) {
     body.innerHTML = `<div class="empty-state">שגיאה בטעינת כרטיס פרה: ${esc(err.message)}</div>`;
   }
+}
+
+function filterCowEvents(groupKey) {
+  const list = window.__currentCowEvents || [];
+  document.querySelectorAll('#cowEventFilterTabs button[data-ev-grp]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.evGrp === groupKey);
+  });
+  const filtered = groupKey === 'all'
+    ? list
+    : list.filter(ev => (ev.event_groups || ['health']).includes(groupKey));
+  const box = document.getElementById('cowEventsListBox');
+  if (!box) return;
+  if (!filtered.length) {
+    box.innerHTML = '<div class="empty-state">אין אירועים בקטגוריה זו.</div>';
+    return;
+  }
+  const grpBadges = (groups) => (groups || []).map(g =>
+    g === 'gynecology'
+      ? '<span class="badge badge-mint" style="font-size:11px;">גניקולוגי</span>'
+      : '<span class="badge badge-blue" style="font-size:11px;">בריאות</span>'
+  ).join(' ');
+  box.innerHTML = filtered.map(ev => `
+    <div class="event-item">
+      <div class="event-top">
+        <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center;">
+          <span class="badge badge-neutral">${esc(CATEGORY_LABELS[ev.event_category] || ev.event_category)}</span>
+          ${grpBadges(ev.event_groups || ['health'])}
+        </div>
+        <span style="font-size:12px; color:var(--muted);">${esc(ev.date)} · ${esc(ev.source_system)}</span>
+      </div>
+      <div class="event-desc">${formatEventDetails(ev)}</div>
+    </div>
+  `).join('');
 }
 
 const botMessagesCache = [];
