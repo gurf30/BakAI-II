@@ -154,6 +154,7 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
         },
         "farms": farms,
         "default_farm_id": default_farm_id,
+        "session_token": token,
     }
 
 
@@ -164,8 +165,18 @@ def auth_logout(response: Response):
 
 
 @app.get("/api/auth/me")
-def auth_me(request: Request):
+def auth_me(request: Request, response: Response):
     user = get_current_user(request)
+    token = sign_session_token(user)
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=token,
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
     farms = get_accessible_farms(user)
     default_farm_id = user.get("farm_id") or (farms[0]["farm_id"] if farms else "0320013")
     return {
@@ -177,6 +188,7 @@ def auth_me(request: Request):
         },
         "farms": farms,
         "default_farm_id": default_farm_id,
+        "session_token": token,
     }
 
 
@@ -597,11 +609,37 @@ def list_farm_animals(
                     NULLIF(payload->>'lactation', '')::int AS lactation,
                     NULLIF(payload->>'days_in_milk', '')::int AS days_in_milk,
                     NULLIF(payload->>'days_pregnant', '')::int AS days_pregnant,
+                    NULLIF(payload->>'days_since_insemination', '')::int AS days_since_insemination,
+                    NULLIF(payload->>'last_insemination_no', '')::int AS last_insemination_no,
+                    NULLIF(payload->>'avg_daily_milk', '')::numeric AS snap_avg_daily_milk,
                     NULLIF(payload->>'last_scc', '')::numeric AS last_scc,
                     NULLIF(payload->>'age_months', '')::numeric AS age_months
                 FROM events_ledger
                 WHERE event_category = 'HERD_SNAPSHOT'
                 ORDER BY animal_uuid, event_date DESC
+            ),
+            milk_7d AS (
+                SELECT
+                    animal_uuid,
+                    ROUND(AVG(milk_kg), 1) AS avg_milk_7d
+                FROM (
+                    SELECT
+                        animal_uuid,
+                        milk_kg,
+                        ROW_NUMBER() OVER (PARTITION BY animal_uuid ORDER BY milk_date DESC) AS rn
+                    FROM noa_daily_milk
+                    WHERE milk_kg > 0
+                ) t
+                WHERE rn <= 7
+                GROUP BY animal_uuid
+            ),
+            latest_rev AS (
+                SELECT DISTINCT ON (animal_uuid)
+                    animal_uuid,
+                    scc AS review_scc
+                FROM noa_milk_reviews
+                WHERE scc IS NOT NULL
+                ORDER BY animal_uuid, review_date DESC
             ),
             recent_diag AS (
                 SELECT
@@ -625,24 +663,41 @@ def list_farm_animals(
                 a.gov_id,
                 a.sex,
                 a.birth_date,
+                CASE
+                    WHEN a.birth_date IS NOT NULL THEN (CURRENT_DATE - a.birth_date)::int
+                    WHEN ls.age_months IS NOT NULL THEN ROUND(ls.age_months * 30.4375)::int
+                    ELSE NULL
+                END AS age_days,
                 cms.herd_status,
                 cms.current_group,
                 cms.last_milk_date,
                 cms.last_daily_yield,
-                cms.weekly_ecm,
+                CASE
+                    WHEN COALESCE(ls.snap_avg_daily_milk, 0) > 0 THEN ROUND(ls.snap_avg_daily_milk, 1)
+                    WHEN COALESCE(cms.last_daily_yield, 0) > 0 AND COALESCE(m7.avg_milk_7d, 0) > 0 THEN m7.avg_milk_7d
+                    ELSE NULL
+                END AS weekly_avg_milk,
+                CASE
+                    WHEN COALESCE(cms.weekly_ecm, 0) > 0 THEN ROUND(cms.weekly_ecm, 1)
+                    ELSE NULL
+                END AS weekly_ecm,
                 cms.marked_for_exit,
                 cms.needs_review,
                 cms.review_reason,
                 ls.lactation,
                 ls.days_in_milk,
                 ls.days_pregnant,
-                ls.last_scc,
+                ls.days_since_insemination,
+                ls.last_insemination_no,
+                COALESCE(NULLIF(ls.last_scc, 0)::int, lr.review_scc) AS last_scc,
                 ls.age_months,
                 COALESCE(rd.treatment_count_7d, 0) AS treatment_count_7d,
                 rd.last_treatment_date
             FROM animals a
             JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
             LEFT JOIN latest_snap ls ON ls.animal_uuid = a.animal_uuid
+            LEFT JOIN milk_7d m7 ON m7.animal_uuid = a.animal_uuid
+            LEFT JOIN latest_rev lr ON lr.animal_uuid = a.animal_uuid
             LEFT JOIN recent_diag rd ON rd.animal_uuid = a.animal_uuid
             {where_sql}
             ORDER BY
@@ -1389,9 +1444,10 @@ def drilldown_report_view(
             sections.append({
                 "heading": "טבלת פירוט מלאה",
                 "kpis": kpis,
-                "headers": ["מס' אוזן", "ממשלתי", "קבוצה", "תחלובה", "ימי חליבה", "חמ\"מ שבוע אחרון", "חלב יום אחרון", "סטטוס"],
+                "headers": ["#", "פרה", "ממשלתי", "קב.", "תח.", "ימים בתח.", "חמ\"מ שבוע", "חלב אחרון", "סטטוס"],
                 "rows": [
                     [
+                        str(idx),
                         f"#{r['farm_tag']}",
                         r["gov_id"],
                         r["current_group"],
@@ -1401,7 +1457,7 @@ def drilldown_report_view(
                         str(r["last_daily_yield"]) if r["last_daily_yield"] is not None else "—",
                         "מסומנת ליציאה" if r["marked_for_exit"] else (r["review_reason"] if r["needs_review"] else ("יצאה" if r["herd_status"] == "EXITED" else "פעילה")),
                     ]
-                    for r in rows
+                    for idx, r in enumerate(rows, start=1)
                 ],
             })
 
@@ -1441,19 +1497,19 @@ def drilldown_report_view(
             summary = f"פתוחים {len(visits)} זימונים פעילים ו-{len(details)} פרות בביקור המתועד האחרון."
             sections.append({
                 "heading": "זימוני רופא פתוחים / קרובים (VetVisits)",
-                "headers": ["מס' אוזן", "קבוצה", "תאריך זימון", "סוג זימון", "סיבה", "תאריך אבחנה"],
+                "headers": ["#", "פרה", "קב.", "תאריך זימון", "סוג זימון", "סיבה", "תאריך אבחנה"],
                 "rows": [
-                    [f"#{v['farm_tag']}", v["current_group"] or "—", str(v["visit_date"] or "—"), v["visit_type"] or "—", v["reason"] or "—", v["diagnosis_date"] or "פתוח"]
-                    for v in visits
+                    [str(idx), f"#{v['farm_tag']}", v["current_group"] or "—", str(v["visit_date"] or "—"), v["visit_type"] or "—", v["reason"] or "—", v["diagnosis_date"] or "פתוח"]
+                    for idx, v in enumerate(visits, start=1)
                 ],
             })
             if details:
                 sections.append({
                     "heading": "רשימת פרות בביקור רופא אחרון (VetVisitDetail)",
-                    "headers": ["מס' אוזן", "קבוצה", "תאריך ביקור", "סוג זימון", "סיבת זימון", "בוצע ביקור"],
+                    "headers": ["#", "פרה", "קב.", "תאריך ביקור", "סוג זימון", "סיבת זימון", "בוצע ביקור"],
                     "rows": [
-                        [f"#{d['farm_tag']}", d["current_group"] or "—", str(d["visit_date"] or "—"), d.get("visit_type") or "—", d["reason"] or "—", d.get("completed") or "—"]
-                        for d in details
+                        [str(idx), f"#{d['farm_tag']}", d["current_group"] or "—", str(d["visit_date"] or "—"), d.get("visit_type") or "—", d["reason"] or "—", d.get("completed") or "—"]
+                        for idx, d in enumerate(details, start=1)
                     ],
                 })
 
@@ -1464,10 +1520,10 @@ def drilldown_report_view(
             summary = f"נמצאו {len(txs)} אירועי אבחנה וטיפול עד תאריך {tasks.get('as_of_date') or '—'}."
             sections.append({
                 "heading": "רשימת טיפולים ותרופות (DiagTreat)",
-                "headers": ["מס' אוזן", "קבוצה", "תאריך", "אבחנה / סיבה", "טיפול", "תרופה", "רופא"],
+                "headers": ["#", "פרה", "קב.", "תאריך", "אבחנה / סיבה", "טיפול", "תרופה", "רופא"],
                 "rows": [
-                    [f"#{t['farm_tag']}", t["current_group"] or "—", str(t["event_date"] or "—"), t["diagnosis"] or t["reason"] or "—", t["treatment"] or "—", t["medication"] or "—", t["vet_name"] or "—"]
-                    for t in txs
+                    [str(idx), f"#{t['farm_tag']}", t["current_group"] or "—", str(t["event_date"] or "—"), t["diagnosis"] or t["reason"] or "—", t["treatment"] or "—", t["medication"] or "—", t["vet_name"] or "—"]
+                    for idx, t in enumerate(txs, start=1)
                 ],
             })
 

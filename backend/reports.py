@@ -372,6 +372,54 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
           }}
           return false;
         }}
+        function parseRepCellVal(td) {{
+          if (!td) return {{ empty: true, num: null, text: '' }};
+          const ds = td.getAttribute('data-sort');
+          const raw = (ds !== null ? ds : (td.textContent || '')).trim();
+          if (!raw || raw === '—' || raw === '-') return {{ empty: true, num: null, text: '' }};
+          const iso = raw.match(/^(\\d{{4}})-(\\d{{2}})-(\\d{{2}})/);
+          if (iso) return {{ empty: false, num: Number(iso[1] + iso[2] + iso[3]), text: raw }};
+          const il = raw.match(/^(\\d{{1,2}})\\/(\\d{{1,2}})\\/(\\d{{4}})$/);
+          if (il) return {{ empty: false, num: Number(il[3] + il[2].padStart(2,'0') + il[1].padStart(2,'0')), text: raw }};
+          const numClean = raw.replace(/[#,%]/g, '').replace(/ק"ג|ל'|אלף|ש׳|ח׳|י׳/g, '').trim();
+          if (/^-?\\d+(\\.\\d+)?$/.test(numClean)) return {{ empty: false, num: Number(numClean), text: raw }};
+          if (raw === 'V' || raw === '✓') return {{ empty: false, num: 1, text: raw }};
+          return {{ empty: false, num: null, text: raw }};
+        }}
+        document.addEventListener('click', function(evt) {{
+          const th = evt.target && evt.target.closest ? evt.target.closest('table thead th') : null;
+          if (!th) return;
+          const table = th.closest('table');
+          if (!table) return;
+          const tbody = table.querySelector('tbody');
+          if (!tbody) return;
+          const ths = Array.from(th.parentElement.children);
+          const colIdx = ths.indexOf(th);
+          if (colIdx < 0) return;
+          const rows = Array.from(tbody.querySelectorAll('tr'));
+          if (rows.length <= 1) return;
+          const curDir = th.getAttribute('data-sort-dir');
+          const nextDir = curDir === 'asc' ? 'desc' : 'asc';
+          ths.forEach(h => {{ h.removeAttribute('data-sort-dir'); h.classList.remove('sort-asc', 'sort-desc'); }});
+          th.setAttribute('data-sort-dir', nextDir);
+          th.classList.add(nextDir === 'asc' ? 'sort-asc' : 'sort-desc');
+          rows.sort((ra, rb) => {{
+            const a = parseRepCellVal(ra.children[colIdx]);
+            const b = parseRepCellVal(rb.children[colIdx]);
+            if (a.empty && b.empty) return 0;
+            if (a.empty) return 1;
+            if (b.empty) return -1;
+            let cmp = 0;
+            if (a.num !== null && b.num !== null) cmp = a.num - b.num;
+            else cmp = a.text.localeCompare(b.text, 'he', {{ numeric: true }});
+            return nextDir === 'asc' ? cmp : -cmp;
+          }});
+          const hasIndexCol = ths[0] && ths[0].textContent.replace(/[▲▼\\s]/g, '').trim() === '#';
+          rows.forEach((r, idx) => {{
+            tbody.appendChild(r);
+            if (hasIndexCol && colIdx !== 0 && r.children[0]) r.children[0].textContent = String(idx + 1);
+          }});
+        }});
         </script>
         """
 
@@ -488,8 +536,11 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
   ul {{ margin: 6px 0; padding-right: 20px; line-height: 1.65; font-size: 14px; }}
   .tbl-wrap {{ overflow-x: auto; margin-top: 8px; }}
   table {{ width: 100%; border-collapse: collapse; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }}
-  th, td {{ border: 1px solid #dfe6e3; padding: 8px 10px; }}
-  th {{ background: #eef4f1; color: #004d40; font-weight: 700; }}
+  th, td {{ border: 1px solid #dfe6e3; padding: 8px 9px; }}
+  th {{ background: #eef4f1; color: #004d40; font-weight: 700; white-space: normal; line-height: 1.25; cursor: pointer; user-select: none; }}
+  th:hover {{ background: #dfeae5; }}
+  th.sort-asc::after {{ content: " ▲"; font-size: 10px; }}
+  th.sort-desc::after {{ content: " ▼"; font-size: 10px; }}
   tbody tr:nth-child(even) {{ background: #fbfdfc; }}
   .tag-pill {{ display: inline-block; background: #E0F2F1; color: #004D40; border: 1px solid #80cbc4; border-radius: 999px; padding: 1px 8px; font-weight: 700; text-decoration: none; cursor: pointer; }}
   a.tag-pill:hover {{ background: #b2dfdb; color: #004D40; border-color: #004D40; }}
