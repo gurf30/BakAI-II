@@ -369,6 +369,7 @@ def get_cow_card(farm_id: str, farm_tag: str, request: Request):
         SELECT event_category, event_date::date AS date, source_system, numeric_value, payload
         FROM events_ledger
         WHERE animal_uuid = %s
+          AND event_category != 'MILKING'
         ORDER BY event_date DESC
         LIMIT 14
     """, (cow["animal_uuid"],))
@@ -842,6 +843,7 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
                 payload
             FROM v_canonical_events
             WHERE animal_uuid = %s::uuid
+              AND event_category != 'MILKING'
             ORDER BY event_date DESC
             LIMIT 40
         """, (cow_dict["animal_uuid"],))

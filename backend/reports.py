@@ -324,7 +324,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
             const c = data.cow || {{}};
             const s = c.snapshot || {{}};
             const lac = data.lactation_milk_summary || [];
-            const evs = data.recent_events || [];
+            const evs = (data.recent_events || []).filter(ev => ev.event_category !== 'MILKING');
             const milk = data.noa_milk_history || [];
             const comp = milk.find(m => m.fat_pct !== null || m.protein_pct !== null) || null;
             const dashUrl = `/?farm=${{encodeURIComponent(REPORT_FARM_ID)}}&cow=${{encodeURIComponent(farmTag)}}`;

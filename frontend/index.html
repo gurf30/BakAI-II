@@ -2123,7 +2123,7 @@ async function openCowCard(farmTag) {
     const data = await fetchJson(`/api/farms/${FARM_ID}/animals/${encodeURIComponent(farmTag)}`);
     const c = data.cow || {};
     const s = c.snapshot || {};
-    const events = data.recent_events || [];
+    const events = (data.recent_events || []).filter(ev => ev.event_category !== 'MILKING');
     const afi = (data.afimilk_metrics && data.afimilk_metrics[0]) || null;
     const rumHist = data.rumination_history || [];
     const noaMilk = data.noa_milk_history || [];
