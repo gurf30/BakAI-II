@@ -3,8 +3,8 @@
 ## Active Architecture & Components
 - **Database:** Neon (PostgreSQL) - Connected via `.env.local`
 - **NOA Export Robots (`edge_agent/robot_runner/`):**
-  - `Bakai2_HerdData.ps1` - Live-verified herd export (`WM_COMMAND` 10012 -> `noa_herd_*.xlsx`), supports `-AsLibrary`, `-ExportDir`, `-ConfigPath`.
-  - `Bakai2_Export.ps1` - Live-verified daily NOA export runner for `AllEvents`, `DiagTreat`, `Insem`, `Calvings`, `Abortions`, `DryOff`, `Exits` (`WM_COMMAND` 10073 + dynamic `noa.exits_down` from `BakaiFarm.json` with default 14 + title gate), `MilkReviews` (`WM_COMMAND` 10128), `VetVisits` (`WM_COMMAND` 10052), `VetVisitsList` (`WM_COMMAND` 10042), and `VetVisitDetail` (`WM_COMMAND` 10042 -> row selection + `WM_COMMAND` 10244 -> `WM_COMMAND` 10306). Supports optional `-FromDate`/`-ToDate` and empty-range `EMPTY_SHEET` handling for historical backfills.
+  - `Bakai2_HerdData.ps1` & `Bakai2_HerdDataAll.ps1` - Live-verified herd exports (`WM_COMMAND` 10012): `-Scope InHerd` (`noa_herd_*.xlsx`, 228 rows) and `-Scope All` (`noa_herd_all_*.xlsx`, 912 rows including exited & pension), both with 5s banner lead-time (`Pump 5000`), armed keyboard/mouse guard, and UTF-8 BOM.
+  - `Bakai2_Export.ps1` - Live-verified daily NOA export runner for `AllEvents`, `DiagTreat`, `Insem`, `Calvings`, `Abortions`, `DryOff`, `Exits` (`WM_COMMAND` 10073 + dynamic `noa.exits_down` from `BakaiFarm.json` with default 14 + title gate), `MilkReviews` (`WM_COMMAND` 10128), `VetVisits` (`WM_COMMAND` 10052), `VetVisitsList` (`WM_COMMAND` 10042), and `VetVisitDetail` (`WM_COMMAND` 10042 -> row selection + `WM_COMMAND` 10244 -> `WM_COMMAND` 10306), with 5s banner lead-time (`Pump 5000`). Supports optional `-FromDate`/`-ToDate` and empty-range `EMPTY_SHEET` handling for historical backfills.
   - `Bakai2_MilkDaily.ps1` - Live-verified NOA W257 daily milk per cow export (`דו"ח חלב יומי לפרה` -> `noa_milkdaily_*.xlsx`; verified 3 months `12/09/2026..11/12/2026`: 16,500 rows, 212 cows, 91 days).
   - `Run-HistoricalBackfill.ps1` - Resumable chunked historical NOA backfill runner (`-StartDate`, `-EndDate`, 6-month chunks across 7 NOA event reports plus `-Reports MilkDaily`, `backfill_done.json`).
   - `Run-VetVisitSync.ps1` - Exports `VetVisitsList` (`10042`) and syncs `VetVisitDetail` rows either for the full last year (`-AllLastYear`) or in intra-week watch mode (`-WatchTopRows 8`, exporting only new visits or visits with changed cow counts).
@@ -12,7 +12,7 @@
   - `Bakai2_Paths.ps1` - Resolves install-time paths from `farm_identity.json` (`-ConfigPath` or `BAKAI_CONFIG`), removing hardcoded repo/user paths.
   - `Run-DailyExports.ps1` - Orchestrates all 10 daily NOA exports plus a rolling 7-day `Bakai2_MilkDaily.ps1` export sequentially.
   - `ref_tables/Bakai2_GenericExport.ps1` & `ref_tables/noa_tables_catalog.json` - Generic NOA reference/system table export robot covering 26 cataloged tables (9 direct `WM_COMMAND` + 17 from `10186` system tables) into `noa_ref_<table_key>_*.xlsx` (see `ref_tables/HANDOFF.md`).
-  - `NOA_RobotCore.ps1` - Shared NOA window handling, keyboard/mouse safety hook, and config-aware paths.
+  - `NOA_RobotCore.ps1` - Shared NOA window handling, keyboard hook + post-5s-warning mouse guard, auto-backup dialog dismissal, and config-aware paths.
   - Sheet validation: Saves only after header row and first data row pass two consecutive checks (no hardcoded row-count floor).
 - **Edge Agent (`edge_agent/bakai_edge_agent.py` & Scheduling):**
   - Maps all NOA export prefixes (checking `noa_herd_all_` BEFORE `noa_herd_`, plus `noa_allevents_`, `noa_diagtreat_`, `noa_insem_`, `noa_calvings_`, `noa_abortions_`, `noa_dryoff_`, `noa_exits_`, `noa_milkreviews_`, `noa_milkdaily_`, `noa_vetvisits_list_`, `noa_vetvisit_detail_`, `noa_vetvisits_`), AfiFarm feed-efficiency & SAVEFILE CSVs (`יעילות הזנה*.csv`, `אכילה ורומינציה`, `במצוקה`, `Ingestion_data`), and `ICBA.DAT` (`ICBA_MILK`, including `C:\BakAI2_Data\exports\icba`) and uploads to `POST /api/farms/0320013/ingest` with SHA-256 verification.
@@ -35,11 +35,13 @@
   - `frontend/index.html` - Light-theme Hebrew RTL Herd & Daily Tasks dashboard at `GET /`, plus a persistent conversational AI assistant drawer with 14-day session history, quick starter chips, Markdown tables, and clickable `#tag` cow card links.
 - **AI Agent:** `backend/ai_agent.py` - Conversational herd advisor with 10 Neon tools (including `get_afimilk_metrics`, `list_reference_tables`, `lookup_reference_table`, and canonical event queries via `v_canonical_events`) and persistent PostgreSQL multi-turn memory (`chat_sessions` / `chat_messages`: 14-day retention, 60-message context window + rolling summary).
 
-## Live Verification Summary (Farm 0320013, 2026-12-10 / 2026-12-12)
-- All 10 daily NOA exports verified live on Gurfinkel PC (`DESKTOP-2M361MD`) into `C:\BakAI2_Data\exports\noa`, plus chunked historical backfill pilot (`Exits` `2021-01-01..2021-06-30` empty chunk `EMPTY_OK` and `2021-07-01..2021-12-31` 8 exits -> Neon `VERIFIED`) and `VetVisitsList` (67 visits over 1 year) + `VetVisitDetail` rows 1 (`10/12/2026`, 9 cows) & 2 (`03/12/2026`, 25 rows / 24 cows) -> Neon `VERIFIED`.
-- Canonical view `v_canonical_events` deployed live in Neon (deduplicates `noa_allevents` summary shadows and `INSEMINATION` aliases against dedicated NOA reports while keeping full raw `events_ledger` provenance).
-- `afimilk_daily_metrics`: 5,472 rows (189 cows, `2026-11-28` to `2026-12-12`, 100% matched to `animal_uuid`), surfaced in `/api/farms/{farm_id}/animals/{farm_tag}`, the UI cow card drawer, and `get_afimilk_metrics`.
-- Windows Task Scheduler tasks active: `BakAI2-Backend` (`Running`), `BakAI2-DailyExports` (`06:00`), `BakAI2-EdgeAgent` (5m), `BakAI2-VetVisitWatch` (3h), plus tonight's one-time `BakAI2-VetVisitBackfill1Y` (`2026-12-13 01:05`) and `BakAI2-HistoricalBackfill` (`2026-12-13 01:30`).
+## Live Verification Summary (Farm 0320013, 2026-12-13)
+- **Full Robot Suite Integrated & Owned under BakAI-II (`edge_agent/robot_runner/`):** All 9 production PowerShell robot/runner scripts (including `Bakai2_HerdDataAll.ps1`, `Bakai2_HerdData.ps1`, `Bakai2_MilkDaily.ps1`, `Bakai2_Export.ps1`, `Bakai2_GenericExport.ps1`, `NOA_RobotCore.ps1`, `Run-DailyExports.ps1`, `Run-HistoricalBackfill.ps1`, `Run-VetVisitSync.ps1`, `Run-FarmOnboarding.ps1`) verified with UTF-8 BOM, 5-second banner lead-time, and 0 parse errors.
+- **Overnight Backfill & Morning Automation (2026-12-13 01:05..08:23):**
+  - `BakAI2-MilkDailyBackfill`: `exit 0` (`Failed chunks=0`) -> `noa_daily_milk` populated with **203,679** daily milk rows (`2021-09-30`..`2026-12-12`, 323 cows).
+  - `BakAI2-HistoricalBackfill`: `events_ledger` populated with **35,904** events (`2021-01-01`..`2026-12-17`, 909 distinct animals; only 1 chunk `Exits|010123|300623` pending retry).
+  - `BakAI2-HerdAllWeekly` (`05:30`), `BakAI2-DailyExports` (`06:00`), `BakAI2-EdgeAgent`: all `exit 0`. Auto-backup prompt `00:01` dismissed automatically via `id=1002`.
+  - Total Neon coverage: **913** animals (`228 ACTIVE`, `685 EXITED`), `5,653` AfiFarm rows (`2026-11-28`..`2026-12-13`), `116,927` rumination rows (`2025-04-23`..`2026-12-13`), `27` reference tables, and canonical view `v_canonical_events`.
 
 ## Next Steps
-- Verify completion of `BakAI2-VetVisitBackfill1Y` (`01:05`) and `BakAI2-HistoricalBackfill` (`01:30`) via `GET /api/farms/0320013/history-coverage`, `C:\BakAI2_Data\logs\vetvisit_sync.log`, and `C:\BakAI2_Data\logs\historical_backfill.log`.
+- Fixed `Run-VetVisitSync.ps1` (ASCII JSON pipe + flat array unwrapping) and `setup_scheduled_tasks.ps1` (removed outer log redirection lock on `BakAI2-VetVisitWatch`). Rescheduled `BakAI2-VetVisitBackfill1Y` (`2026-12-14 01:05`) and `BakAI2-HistoricalBackfill` (`2026-12-14 01:30` for remaining `Exits|010123|300623` chunk).

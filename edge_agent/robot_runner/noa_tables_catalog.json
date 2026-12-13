@@ -1,0 +1,192 @@
+[
+  {
+    "name": "Groups",
+    "prefix": "noa_ref_groups",
+    "command_id": 10013,
+    "description": "טבלת קבוצות"
+  },
+  {
+    "name": "AffiliationGroups",
+    "prefix": "noa_ref_affiliation_groups",
+    "command_id": 10017,
+    "description": "קבוצות שיוך"
+  },
+  {
+    "name": "TreatmentsSpec",
+    "prefix": "noa_ref_treatments_spec",
+    "command_id": 10033,
+    "description": "מפרט טיפולים"
+  },
+  {
+    "name": "VaccinesSpec",
+    "prefix": "noa_ref_vaccines_spec",
+    "command_id": 10044,
+    "description": "מפרט חיסונים"
+  },
+  {
+    "name": "ReportingProtocols",
+    "prefix": "noa_ref_reporting_protocols",
+    "command_id": 10045,
+    "description": "פרוטוקולי דיווח"
+  },
+  {
+    "name": "SyncProtocols",
+    "prefix": "noa_ref_sync_protocols",
+    "command_id": 10046,
+    "description": "פרוטוקולי סינכרון"
+  },
+  {
+    "name": "FeedsList",
+    "prefix": "noa_ref_feeds",
+    "command_id": 10081,
+    "description": "רשימת מזונות"
+  },
+  {
+    "name": "SuppliersCustomers",
+    "prefix": "noa_ref_suppliers",
+    "command_id": 10182,
+    "description": "ספקים/לקוחות"
+  },
+  {
+    "name": "Employees",
+    "prefix": "noa_ref_employees",
+    "command_id": 10183,
+    "description": "רשימת עובדים"
+  },
+  {
+    "name": "Breeds",
+    "prefix": "noa_ref_breeds",
+    "command_id": 10186,
+    "system_table": "גזעים",
+    "system_index": 2,
+    "description": "טבלת גזעים (804)"
+  },
+  {
+    "name": "Bulls",
+    "prefix": "noa_ref_bulls",
+    "command_id": 10186,
+    "system_table": "פרים",
+    "system_index": 4,
+    "description": "טבלת פרים (806)"
+  },
+  {
+    "name": "Inseminators",
+    "prefix": "noa_ref_inseminators",
+    "command_id": 10186,
+    "system_table": "מזריעים",
+    "system_index": 5,
+    "description": "טבלת מזריעים (807)"
+  },
+  {
+    "name": "InsemSubmitReasons",
+    "prefix": "noa_ref_insem_reasons",
+    "command_id": 10186,
+    "system_table": "סיבות הגשה למזריע",
+    "system_index": 6,
+    "description": "טבלת סיבות הגשה למזריע (808)"
+  },
+  {
+    "name": "InseminatorCodes",
+    "prefix": "noa_ref_insem_codes",
+    "command_id": 10186,
+    "system_table": "קודי מזריע",
+    "system_index": 7,
+    "description": "טבלת קודי מזריע (809)"
+  },
+  {
+    "name": "HeatTypes",
+    "prefix": "noa_ref_heat_types",
+    "command_id": 10186,
+    "system_table": "סוגי דרישה",
+    "system_index": 10,
+    "description": "טבלת סוגי דרישה (815)"
+  },
+  {
+    "name": "CalvingTypes",
+    "prefix": "noa_ref_calving_types",
+    "command_id": 10186,
+    "system_table": "אופן המלטה",
+    "system_index": 11,
+    "description": "טבלת אופן המלטה (816)"
+  },
+  {
+    "name": "ExitReasons",
+    "prefix": "noa_ref_exit_reasons",
+    "command_id": 10186,
+    "system_table": "סיבות יציאה",
+    "system_index": 12,
+    "description": "טבלת סיבות יציאה (817)"
+  },
+  {
+    "name": "ExitMethods",
+    "prefix": "noa_ref_exit_methods",
+    "command_id": 10186,
+    "system_table": "אופן יציאה",
+    "system_index": 13,
+    "description": "טבלת אופן יציאה (818)"
+  },
+  {
+    "name": "Vets",
+    "prefix": "noa_ref_vets",
+    "command_id": 10186,
+    "system_table": "רופאים",
+    "system_index": 14,
+    "description": "טבלת רופאים (819)"
+  },
+  {
+    "name": "CalfStatus",
+    "prefix": "noa_ref_calf_status",
+    "command_id": 10186,
+    "system_table": "מצב ולד",
+    "system_index": 15,
+    "description": "טבלת מצב ולד (821)"
+  },
+  {
+    "name": "VetCallReasons",
+    "prefix": "noa_ref_vet_call_reasons",
+    "command_id": 10186,
+    "system_table": "סיבות זימון לרופא",
+    "system_index": 18,
+    "description": "טבלת סיבות זימון לרופא (825)"
+  },
+  {
+    "name": "EventsCatalog",
+    "prefix": "noa_ref_events_catalog",
+    "command_id": 10186,
+    "system_table": "ארועים",
+    "system_index": 22,
+    "description": "טבלת ארועים (830)"
+  },
+  {
+    "name": "MedicalDiagnoses",
+    "prefix": "noa_ref_diagnoses",
+    "command_id": 10186,
+    "system_table": "אבחנות רפואיות",
+    "system_index": 38,
+    "description": "טבלת אבחנות רפואיות (875)"
+  },
+  {
+    "name": "Medicines",
+    "prefix": "noa_ref_medicines",
+    "command_id": 10186,
+    "system_table": "תרופות",
+    "system_index": 40,
+    "description": "טבלת תרופות (877)"
+  },
+  {
+    "name": "BacteriologyCodes",
+    "prefix": "noa_ref_bacteriology",
+    "command_id": 10186,
+    "system_table": "קודים בקטריולוגים",
+    "system_index": 49,
+    "description": "קודים בקטריולוגים (903)"
+  },
+  {
+    "name": "MedicalTreatments",
+    "prefix": "noa_ref_medical_treatments",
+    "command_id": 10186,
+    "system_table": "טיפולים רפואיים",
+    "system_index": 50,
+    "description": "טבלת טיפולים רפואיים (910)"
+  }
+]

@@ -170,9 +170,14 @@ foreach($__n in @('Send','Test-Human','Test-NoaFocus','Set-ControlText','Show-Ba
 }
 # ---------------------------------------------------------------------------
 
-$script:__bk_BannerForm  = $null
-$script:__bk_BannerStage = $null
-$script:__bk_BannerStart = Get-Date
+# A second dot-source (robots load the core, then a library loads it again) must not
+# drop the banner that is already on screen.
+if (-not $script:__bk_CoreBannerInit) {
+  $script:__bk_BannerForm  = $null
+  $script:__bk_BannerStage = $null
+  $script:__bk_BannerStart = Get-Date
+  $script:__bk_CoreBannerInit = $true
+}
 
 # R0 (standard sections 1-3): the banner is shown BEFORE any action and never steals focus from NOA.
 # It lists the subject, the date range and every stage, and highlights the current stage.
@@ -222,10 +227,12 @@ function Wait-Pump([int]$ms){
   # v1.9.3: the banner lives on the script thread, which has no message loop. During a long wait
   # without DoEvents the window stops repainting and Windows can drop its topmost state or blank
   # it - that is why the banner "broke every few minutes". Every wait goes through here.
+  # Human keyboard/mouse is checked on every slice so a touch stops the run during the wait.
   $end = (Get-Date).AddMilliseconds($ms)
   while((Get-Date) -lt $end){
     try { [System.Windows.Forms.Application]::DoEvents() } catch {}
-    Start-Sleep -Milliseconds 200
+    try { Test-Human } catch {}
+    Start-Sleep -Milliseconds 50
   }
   [void](Set-BannerTopMost)
 }
@@ -313,7 +320,7 @@ $script:__bk_NoaFocusHwnd = [IntPtr]::Zero
 $script:__bk_NoaPid       = [uint32]0
 $script:__bk_LastMouse    = [System.Windows.Forms.Cursor]::Position
 $script:__bk_LastInput    = 0
-$script:__bk_MouseLimitPx = 250     # owner 25/10: a real grab, not a cursor twitch
+$script:__bk_MouseLimitPx = 2       # any real pointer move; robot moves are declared via Mark-OwnInput
 
 function Log($m){
   $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $m"
@@ -321,19 +328,36 @@ function Log($m){
   Write-Host $m
 }
 function Test-Human {
-  $pos = [System.Windows.Forms.Cursor]::Position
-  $dx = [math]::Abs($pos.X - $script:__bk_LastMouse.X)
-  $dy = [math]::Abs($pos.Y - $script:__bk_LastMouse.Y)
-  if([math]::Max($dx,$dy) -gt $script:__bk_MouseLimitPx){
-    Start-Sleep -Milliseconds 250
-    $p2 = [System.Windows.Forms.Cursor]::Position
-    $d2 = [math]::Max([math]::Abs($p2.X - $script:__bk_LastMouse.X), [math]::Abs($p2.Y - $script:__bk_LastMouse.Y))
-    if($d2 -gt $script:__bk_MouseLimitPx){ Stop-Human "mouse moved dx=$dx dy=$dy px (limit=$($script:__bk_MouseLimitPx))" 9 }
+  if ($script:__bk_Stopping) { return }
+  # The 5 second warning is not the run. Keyboard and mouse stop the robot only after that warning.
+  if (-not $script:__bk_HumanGuardArmed) { return }
+  # Low-level mouse hook: any non-injected move or button, outside the robot's own-input window, stops now.
+  if(('BkMouse' -as [type]) -and [BkMouse]::Installed){
+    $ev = [BkMouse]::LastTicks
+    $mine = ([BkMouse]::LastInjected) -or ($ev -le [int64]$script:__bk_SelfUntilTicks)
+    if(($ev -gt $script:__bk_MouseMark.Ticks) -and -not $mine){
+      Stop-Human ("mouse moved x=$([BkMouse]::LastX) y=$([BkMouse]::LastY)") 9
+    }
+    if($ev -gt $script:__bk_MouseMark.Ticks){ $script:__bk_MouseMark = Get-Date }
+  } else {
+    $pos = [System.Windows.Forms.Cursor]::Position
+    $dx = [math]::Abs($pos.X - $script:__bk_LastMouse.X)
+    $dy = [math]::Abs($pos.Y - $script:__bk_LastMouse.Y)
+    if([math]::Max($dx,$dy) -gt $script:__bk_MouseLimitPx){
+      if((Get-Date).Ticks -gt [int64]$script:__bk_SelfUntilTicks){
+        Stop-Human "mouse moved dx=$dx dy=$dy px" 9
+      }
+    }
   }
+  $script:__bk_LastMouse = [System.Windows.Forms.Cursor]::Position
   Test-Keyboard
 }
 function Check-Human { Test-Human }
-function Mark-Self(){ $script:__bk_LastMouse = [System.Windows.Forms.Cursor]::Position; Test-Keyboard }
+function Mark-Self(){
+  Test-Human
+  $script:__bk_LastMouse = [System.Windows.Forms.Cursor]::Position
+  $script:__bk_MouseMark = Get-Date
+}
 
 if(-not ('BkKb' -as [type])){
   Add-Type -TypeDefinition @"
@@ -429,11 +453,86 @@ function Register-SelfKeys($keys){
     if($ch -match '^[0-9A-Za-z]$'){ $script:__bk_SelfKeys[[int][char]([string]$ch).ToUpper()] = $now }
   }
 }
-$script:__bk_KbMark = Get-Date
+if (-not $script:__bk_KbMark) { $script:__bk_KbMark = Get-Date }
 try { if(-not $script:__bk_NoKeyboard){ [BkHook]::Start(); if([BkHook]::Installed){ Log 'keyboard hook installed - any key press that is not the robot own stops the run' } else { Log 'keyboard hook NOT installed - falling back to key-state polling' } } } catch { Log ('keyboard hook failed: ' + $_.Exception.Message) }
+
+# Any human mouse move or button, from the moment the core loads until the run ends.
+# Injected events (the robot's own mouse_event) and events inside Mark-OwnInput's window are ignored.
+if(-not ('BkMouse' -as [type])){
+  Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+public class BkMouse {
+  delegate IntPtr LowProc(int nCode, IntPtr wParam, IntPtr lParam);
+  [StructLayout(LayoutKind.Sequential)]
+  public struct MSLLHOOKSTRUCT { public int x; public int y; public int mouseData; public int flags; public int time; public IntPtr dwExtraInfo; }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam; public IntPtr lParam; public uint time; public int ptX; public int ptY; }
+  [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int idHook, LowProc lpfn, IntPtr hMod, uint threadId);
+  [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int n, IntPtr w, IntPtr l);
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+  [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
+  const int WH_MOUSE_LL = 14;
+  static LowProc _proc;
+  static IntPtr _hook = IntPtr.Zero;
+  static Thread _thread;
+  static long _lastTicks = 0;
+  static bool _lastInjected = false;
+  static int _lastX = 0;
+  static int _lastY = 0;
+  public static void Start(){
+    if(_thread != null) return;
+    _proc = HookProc;
+    _thread = new Thread(delegate(){
+      _hook = SetWindowsHookEx(WH_MOUSE_LL, _proc, GetModuleHandle(null), 0);
+      MSG msg;
+      while(GetMessage(out msg, IntPtr.Zero, 0, 0) != 0) { }
+    });
+    _thread.IsBackground = true;
+    _thread.Start();
+    Thread.Sleep(150);
+  }
+  static IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam){
+    try {
+      if(nCode >= 0){
+        int msg = wParam.ToInt32();
+        if(msg == 0x0200 || msg == 0x0201 || msg == 0x0204 || msg == 0x0207 || msg == 0x020A){
+          MSLLHOOKSTRUCT m = (MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(MSLLHOOKSTRUCT));
+          bool injected = (m.flags & 0x01) != 0;
+          _lastTicks = DateTime.Now.Ticks; _lastInjected = injected; _lastX = m.x; _lastY = m.y;
+        }
+      }
+    } catch {}
+    return CallNextHookEx(_hook, nCode, wParam, lParam);
+  }
+  public static bool Installed { get { return _hook != IntPtr.Zero; } }
+  public static long LastTicks { get { return _lastTicks; } }
+  public static bool LastInjected { get { return _lastInjected; } }
+  public static int LastX { get { return _lastX; } }
+  public static int LastY { get { return _lastY; } }
+}
+"@
+}
+if (-not $script:__bk_MouseMark) { $script:__bk_MouseMark = Get-Date }
+try { [BkMouse]::Start(); if([BkMouse]::Installed){ Log 'mouse hook installed - armed only after the 5s warning' } else { Log 'mouse hook NOT installed - falling back to cursor polling' } } catch { Log ('mouse hook failed: ' + $_.Exception.Message) }
+if (-not $script:__bk_HumanGuardInit) {
+  $script:__bk_HumanGuardArmed = $false
+  $script:__bk_HumanGuardInit = $true
+}
+function Enable-HumanGuard {
+  if ($script:__bk_HumanGuardArmed) { return }
+  # Drop every key and mouse event that happened during the warning. Only input from this moment counts.
+  $script:__bk_KbMark = Get-Date
+  $script:__bk_MouseMark = Get-Date
+  $script:__bk_LastMouse = [System.Windows.Forms.Cursor]::Position
+  $script:__bk_HumanGuardArmed = $true
+  Log 'human guard armed - keyboard or mouse now stops the run'
+}
 $script:__bk_SelfUntilTicks = [long]0
 function Test-Keyboard {
   if($script:__bk_NoKeyboard){ return }
+  if (-not $script:__bk_HumanGuardArmed) { return }
   if([BkHook]::Installed){
     $ev = [BkHook]::LastTicks
     $mine = ($ev -le $script:__bk_SelfUntilTicks)
@@ -474,6 +573,8 @@ function Test-Keyboard {
   if([BkKb]::Down($hit)){ Stop-Human ("keyboard key pressed vk=0x" + ('{0:X2}' -f $hit)) 9 }
 }
 function Stop-Human($reason, $code){
+  if ($script:__bk_Stopping) { exit $code }
+  $script:__bk_Stopping = $true
   Log "STOPPED: $reason"
   # v1.17.0 (owner 28/11/2026: "I touched the keyboard and got no alert, or it was too short"):
   # a stop used to be a log line only - the banner closed with the run and the person at the PC
@@ -723,6 +824,7 @@ function Assert-Identity(){
 }
 # R1 - farm identity, then attach to NOA
 function Connect-Noa(){
+  if (Get-Command Enable-HumanGuard -ErrorAction SilentlyContinue) { Enable-HumanGuard }
   $guard = Get-BakaiFarmGuardPath
   if(-not $guard){ Log 'ERROR: Bakai_FarmGuard.ps1 not found - refusing to touch NOA (exit 8)'; exit 8 }
   . $guard
@@ -1375,9 +1477,9 @@ function Close-NoaWindows {
           Write-Host ('step2: skip wm_close - window is not NOA h=' + $h.ToInt64() + ' pid=' + $wpid)
         }
       } catch { Write-Host ('step2: wm_close failed: ' + $_.Exception.Message) }
-      Start-Sleep -Milliseconds 700
+      Wait-Pump 700
     }
-    Start-Sleep -Milliseconds 900
+    Wait-Pump 900
     [void](Sweep-NoaDialogs $p)
     $left = Get-NoaInnerList $p
     Write-Host ('step2: after wm_close remaining=' + $left.Count)
@@ -1400,7 +1502,7 @@ function Assert-NoaZeroWindows {
     if($n -le 0){ Write-Host ('zero-windows: NOA open with 0 inner windows (round ' + $r + ')'); return $true }
     Write-Host ('zero-windows: round ' + $r + ' - ' + $n + ' inner windows, closing')
     [void](Close-NoaWindows $procObj)
-    Start-Sleep -Milliseconds 1200
+    Wait-Pump 1200
   }
   $n = (Get-NoaInnerList $procObj).Count
   if($n -le 0){ Write-Host 'zero-windows: NOA open with 0 inner windows'; return $true }

@@ -42,8 +42,11 @@ Log-Vet "Step 1: Exporting VetVisitsList (AllLastYear=$AllLastYear WatchTopRows=
 $listArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ExportScript, '-Report', 'VetVisitsList')
 if ($ExportDir) { $listArgs += @('-ExportDir', $ExportDir) }
 if ($ConfigPath) { $listArgs += @('-ConfigPath', $ConfigPath) }
-& powershell.exe @listArgs *>> $LogFile
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& powershell.exe @listArgs 2>&1 | ForEach-Object { Add-Content -LiteralPath $LogFile -Value "$_" -Encoding UTF8 }
 $listCode = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
 if ($listCode -ne 0) {
     Log-Vet "ERROR: VetVisitsList failed with exit=$listCode"
     exit $listCode
@@ -100,10 +103,11 @@ for i in range(2, df.height):
         'visit_type': str(raw[2] or '').strip(),
         'cow_count': cow_count,
     })
-print(json.dumps(out, ensure_ascii=False))
+print(json.dumps(out, ensure_ascii=True))
 '@
 $rowsJson = $py | python -
-$visits = @($rowsJson | ConvertFrom-Json)
+$parsedJson = ConvertFrom-Json -InputObject ($rowsJson -join "`n")
+$visits = if ($null -eq $parsedJson) { @() } elseif ($parsedJson -is [System.Array]) { $parsedJson } else { @($parsedJson) }
 Log-Vet "Parsed $($visits.Count) planned visits from list"
 
 $cutoffIso = (Get-Date).Date.AddDays(-370).ToString('yyyy-MM-dd')
@@ -158,8 +162,11 @@ foreach ($item in $toExport) {
     if ($ExportDir) { $detArgs += @('-ExportDir', $ExportDir) }
     if ($ConfigPath) { $detArgs += @('-ConfigPath', $ConfigPath) }
 
-    & powershell.exe @detArgs *>> $LogFile
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & powershell.exe @detArgs 2>&1 | ForEach-Object { Add-Content -LiteralPath $LogFile -Value "$_" -Encoding UTF8 }
     $code = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
     if ($code -eq 0) {
         $done[$v.date_iso] = @{
             cow_count  = [int]$v.cow_count

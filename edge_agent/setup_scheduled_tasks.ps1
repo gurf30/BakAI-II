@@ -162,8 +162,8 @@ Register-ScheduledTask `
     -Force | Out-Null
 
 # 4. Intra-week Vet Visit Detail Watcher (checks every N hours for new/changed vet visits)
-$VetWatchLog = Join-Path $LogDir "vetvisit_sync.log"
-$VetWatchCmd = "& { & '$VetSyncScript' -ConfigPath '$ConfigPath' *>> '$VetWatchLog'; exit `$LASTEXITCODE }"
+# Note: Run-VetVisitSync.ps1 writes its own log file; outer redirection would lock the same file.
+$VetWatchCmd = "& { & '$VetSyncScript' -ConfigPath '$ConfigPath'; exit `$LASTEXITCODE }"
 $VetWatchAction = New-ScheduledTaskAction `
     -Execute "powershell.exe" `
     -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"$VetWatchCmd`"" `

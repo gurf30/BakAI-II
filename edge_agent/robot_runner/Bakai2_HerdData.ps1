@@ -1,6 +1,8 @@
 ﻿param(
     [string]$ExportDir = "",
     [string]$ConfigPath = "",
+    [ValidateSet("InHerd", "All")]
+    [string]$Scope = "InHerd",
     [switch]$AsLibrary
 )
 
@@ -125,6 +127,116 @@ public class NoaWin32 {
     public static void SendKey(byte vk) {
         keybd_event(vk, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(80); keybd_event(vk, 0, 2, UIntPtr.Zero);
     }
+
+    [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+    public static void ClickAt(int x, int y) {
+        SetCursorPos(x, y);
+        System.Threading.Thread.Sleep(40);
+        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(40);
+        mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+    }
+
+}
+"@
+
+# EnumWindows-based dropdown finder (PowerBuilder floating ddDW)
+Add-Type @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public class NoaDdFind {
+    public delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+    public static bool Find(uint pid, out int left, out int top, out int width, out int height) {
+        int l = 0, t = 0, w = 0, h = 0; bool ok = false;
+        EnumWindows(delegate(IntPtr hwnd, IntPtr x) {
+            uint p; GetWindowThreadProcessId(hwnd, out p);
+            if (p != pid || !IsWindowVisible(hwnd)) return true;
+            var sb = new StringBuilder(64); GetClassNameW(hwnd, sb, 64);
+            if (sb.ToString() != "pbdw") return true;
+            RECT r; GetWindowRect(hwnd, out r);
+            int ww = r.R - r.L, hh = r.B - r.T;
+            if (ww > 40 && ww < 400 && hh >= 28 && hh < 320) {
+                if (!ok || hh < h) { l = r.L; t = r.T; w = ww; h = hh; ok = true; }
+            }
+            return true;
+        }, IntPtr.Zero);
+        left = l; top = t; width = w; height = h; return ok;
+    }
+    public static bool FindLb(uint pid, out int left, out int top, out int width, out int height) {
+        int l = 0, t = 0, w = 0, h = 0; bool ok = false;
+        EnumWindows(delegate(IntPtr hwnd, IntPtr x) {
+            uint p; GetWindowThreadProcessId(hwnd, out p);
+            if (p != pid || !IsWindowVisible(hwnd)) return true;
+            var sb = new StringBuilder(64); GetClassNameW(hwnd, sb, 64);
+            if (sb.ToString() != "pbdwlb") return true;
+            RECT r; GetWindowRect(hwnd, out r);
+            int ww = r.R - r.L, hh = r.B - r.T;
+            if (ww > 40 && ww < 200 && hh >= 20 && hh <= 100) {
+                if (!ok || hh < h) { l = r.L; t = r.T; w = ww; h = hh; ok = true; }
+            }
+            return true;
+        }, IntPtr.Zero);
+        left = l; top = t; width = w; height = h; return ok;
+    }
+}
+"@
+
+Add-Type @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public class NoaListClick {
+    public delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    public static void ClickScreen(IntPtr hwnd, int sx, int sy) {
+        POINT p; p.X = sx; p.Y = sy;
+        ScreenToClient(hwnd, ref p);
+        IntPtr lp = (IntPtr)((p.Y << 16) | (p.X & 0xFFFF));
+        SendMessage(hwnd, 0x0201, (IntPtr)1, lp);
+        SendMessage(hwnd, 0x0202, IntPtr.Zero, lp);
+    }
+    public static bool ClickLbRow(uint pid, int row, int nearX) {
+        IntPtr best = IntPtr.Zero;
+        int bestDist = 99999;
+        int bw = 0, bh = 0, bl = 0, bt = 0;
+        EnumWindows(delegate(IntPtr h, IntPtr x) {
+            uint p; GetWindowThreadProcessId(h, out p);
+            if (p != pid || !IsWindowVisible(h)) return true;
+            var sb = new StringBuilder(32); GetClassNameW(h, sb, 32);
+            if (sb.ToString() != "pbdwlb") return true;
+            RECT r; GetWindowRect(h, out r);
+            int w = r.R - r.L, ht = r.B - r.T;
+            if (w < 40 || ht < 20 || ht > 120) return true;
+            int dist = r.L - nearX; if (dist < 0) dist = -dist;
+            if (dist < bestDist) { bestDist = dist; best = h; bw = w; bh = ht; bl = r.L; bt = r.T; }
+            return true;
+        }, IntPtr.Zero);
+        if (best == IntPtr.Zero || bestDist > 80) return false;
+        int sx = bl + bw / 2;
+        int sy = bt + (row * bh / 3) + (bh / 6);
+        POINT pt; pt.X = sx; pt.Y = sy;
+        ScreenToClient(best, ref pt);
+        IntPtr lp = (IntPtr)((pt.Y << 16) | (pt.X & 0xFFFF));
+        SendMessage(best, 0x0201, (IntPtr)1, lp);
+        SendMessage(best, 0x0202, IntPtr.Zero, lp);
+        return true;
+    }
 }
 "@
 
@@ -144,10 +256,14 @@ $HebCancel = Decode-HexStr "05D105D905D805D505DC"
 $HebExport = Decode-HexStr "05D905E605D505D0"
 $HebToExcel = (Decode-HexStr "05D405E205D105E805EA002005D405E005EA05D505E005D905DD002005DC") + "-Excel"
 $HebApprove = Decode-HexStr "05D005E905E8"
+# Full-herd criteria (אוכלוסייה + קבוצה). Live-proven on 0320013: 909 rows.
+$HebAllCattle = ([char[]]@(0x05DB,0x05DC,0x0020,0x05D1,0x05E0,0x05D9,0x0020,0x05D4,0x05D1,0x05E7,0x05E8) -join '') # כל בני הבקר
+$HebAllGroups = ([char[]]@(0x05DB,0x05DC,0x0020,0x05D4,0x05E7,0x05D1,0x05D5,0x05E6,0x05D5,0x05EA) -join '') # כל הקבוצות
 
 $ReportLines = New-Object System.Collections.Generic.List[string]
 $ExitCode = 1
 $BannerForm = $null
+if ($Scope -eq "All") { $script:ExportFilePrefix = "noa_herd_all" } else { $script:ExportFilePrefix = "noa_herd" }
 
 function Log-Step([string]$Msg) {
     $line = "[$(Get-Date -Format 'HH:mm:ss')] $Msg"
@@ -165,12 +281,25 @@ function Start-Banner {
     $l.Font = New-Object System.Drawing.Font("Arial", 14, [System.Drawing.FontStyle]::Bold)
     $l.TextAlign = "MiddleCenter"; $l.Dock = "Fill"; $l.RightToLeft = "Yes"
     $f.Controls.Add($l); $f.Show(); $f.Refresh(); [System.Windows.Forms.Application]::DoEvents()
+    # Same form the core stop-notice updates, so a human touch is visible on this banner.
+    $script:__bk_BannerForm = $f
+    $script:__bk_BannerSubjectLbl = $l
+    $script:__bk_BannerTitleLbl = $l
+    $script:__bk_BannerStage = $l
+    try { $f.TopMost = $true } catch {}
     return $f
 }
 
 function Pump([int]$Ms = 300) {
     $end = (Get-Date).AddMilliseconds($Ms)
-    while ((Get-Date) -lt $end) { if ($BannerForm) { [System.Windows.Forms.Application]::DoEvents() }; Start-Sleep -Milliseconds 50 }
+    while ((Get-Date) -lt $end) {
+        if ($BannerForm -and -not $BannerForm.IsDisposed) {
+            try { [System.Windows.Forms.Application]::DoEvents() } catch {}
+            try { $BannerForm.TopMost = $true } catch {}
+        }
+        if (Get-Command Test-Human -ErrorAction SilentlyContinue) { Test-Human }
+        Start-Sleep -Milliseconds 50
+    }
 }
 
 function Send-Escape {
@@ -278,33 +407,43 @@ function Invoke-ProvenHerdExport($proc) {
             if ($title -like "*$HebExport*") { $selector = $fg; break }
         }
     }
+    if (-not $selector) {
+        Log-Step "Export selector not open. Posting WM_COMMAND 10223"
+        [void][NoaWin32]::PostMessage($script:NoaHwnd, 0x0111, [IntPtr]10223, [IntPtr]::Zero)
+        for ($i = 1; $i -le 6; $i++) {
+            Pump 400
+            $fg = [NOACore]::GetForegroundWindow()
+            $title = ""
+            try { $title = [string](Get-NoaTitle $fg) } catch {}
+            Log-Step "Foreground after 10223 title='$title'"
+            if ($title -like "*$HebExport*") { $selector = $fg; break }
+            foreach ($dlg in @(Get-NoaDialogs $proc)) {
+                $dt = ""
+                try { $dt = [string](Get-NoaTitle $dlg) } catch {}
+                if ($dt -like "*$HebExport*") { $selector = $dlg; break }
+            }
+            if ($selector) { break }
+        }
+    }
     if (-not $selector) { throw "Export selector did not open" }
     if (-not (Confirm-ExportSelector $selector)) { throw "Export selector buttons were not clicked" }
 }
 
 function Clear-NoaStartState($NoaProc) {
-    for ($r = 1; $r -le 5; $r++) {
-        [void](Dismiss-NoaPrompts $NoaProc)
-        $extra = @()
-        if (Get-Command Get-NoaInnerList -ErrorAction SilentlyContinue) {
-            foreach ($h in @(Get-NoaInnerList $NoaProc)) {
-                $title = ""
-                try { $title = [string](Get-NoaTitle $h) } catch {}
-                if ($title -notlike "*$HebHerd*") {
-                    Log-Step "Extra inner window '$title'"
-                    $extra += $h
-                }
-            }
-        }
-        if ($extra.Count -eq 0) { break }
-        Log-Step "WM_CLOSE extra window (round $r of $($extra.Count))"
-        [void][NoaWin32]::PostMessage([IntPtr]$extra[0], 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-        Pump 900
+    # Every run starts from the same screen: no inner window left open, including a herd
+    # window left from the previous run. The old copy skipped the herd window on purpose
+    # and that is why the last run logged "Inner windows left=1".
+    Log-Step "Closing every open NOA window to a clean start"
+    if (-not (Get-Command Assert-NoaZeroWindows -ErrorAction SilentlyContinue)) {
+        throw "Assert-NoaZeroWindows is missing - NOA_RobotCore was not loaded"
+    }
+    if (-not (Assert-NoaZeroWindows $NoaProc 4)) {
+        throw "NOA did not reach a clean start: inner windows are still open"
     }
     [void](Dismiss-NoaPrompts $NoaProc)
-    $left = 0
-    if (Get-Command Get-NoaInnerList -ErrorAction SilentlyContinue) { $left = @(Get-NoaInnerList $NoaProc).Count }
-    Log-Step "Start-state clear finished. Inner windows left=$left"
+    $left = @(Get-NoaInnerList $NoaProc).Count
+    Log-Step "Start state ready. Inner windows left=$left"
+    if ($left -ne 0) { throw "NOA start state is not empty (left=$left)" }
 }
 
 function Get-LiveExcelBooks {
@@ -605,14 +744,284 @@ function Get-ActiveChildWindow($NoaProc) {
     return $null
 }
 
+function Get-HerdCriteriaDw([IntPtr]$HerdHwnd) {
+    foreach ($h in @([BkField]::Kids($HerdHwnd))) {
+        $cls = ""
+        try { $cls = [string][BkField]::Cls($h) } catch {}
+        $id = 0
+        try { $id = [int][BkField]::Id($h) } catch {}
+        if ($cls -eq "pbdw" -and $id -eq 1011) { return $h }
+    }
+    # Fallback: parent of the population/group edits (texts may already be filled)
+    foreach ($h in @([BkField]::Kids($HerdHwnd))) {
+        $cls = ""
+        try { $cls = [string][BkField]::Cls($h) } catch {}
+        if ($cls -ne "Edit") { continue }
+        $tx = ""
+        try { $tx = [BkField]::WmText($h) } catch {}
+        if ($tx -and ($tx -like "*$HebAllCattle*" -or $tx -like "*$HebAllGroups*" -or $tx.Length -gt 0)) {
+            $parent = [NoaWin32]::GetParent($h)
+            if ($parent -ne [IntPtr]::Zero) {
+                $pcls = ""
+                try { $pcls = [string][BkField]::Cls($parent) } catch {}
+                if ($pcls -eq "pbdw") { return $parent }
+            }
+        }
+    }
+    return [IntPtr]::Zero
+}
+
+function Get-HerdListCaption([IntPtr]$HerdHwnd) {
+    foreach ($h in @([BkField]::Kids($HerdHwnd))) {
+        if ([BkField]::Id($h) -eq 1013) {
+            $cap = ""
+            try { $cap = [BkField]::WinText($h) } catch {}
+            return $cap
+        }
+    }
+    return ""
+}
+
+function Get-HerdCriteriaTexts([IntPtr]$HerdHwnd) {
+    $parts = @()
+    $crit = Get-HerdCriteriaDw $HerdHwnd
+    if ($crit -eq [IntPtr]::Zero) { return "" }
+    foreach ($k in @([BkField]::Kids($crit))) {
+        if ([BkField]::Cls($k) -ne "Edit") { continue }
+        $tx = ""
+        try { $tx = [BkField]::WmText($k) } catch {}
+        if ($tx) { $parts += ("id=" + [BkField]::Id($k) + " '" + $tx + "'") }
+    }
+    return ($parts -join " || ")
+}
+
+function Open-HerdCriteriaDropdown([uint32]$ProcId, [int]$ClickX, [int]$ClickY, [switch]$Once) {
+    $left = 0; $top = 0; $width = 0; $height = 0
+    if (Get-Command Mark-OwnInput -ErrorAction SilentlyContinue) { Mark-OwnInput 2500 }
+    if (Get-Command Phys-Key -ErrorAction SilentlyContinue) { Phys-Key 0x1B } else { [System.Windows.Forms.SendKeys]::SendWait("{ESC}") }
+    Pump 150
+    [NoaWin32]::ClickAt($ClickX, $ClickY)
+    Pump 200
+    if (Get-Command Alt-Phys-Key -ErrorAction SilentlyContinue) {
+        if (Get-Command Mark-OwnInput -ErrorAction SilentlyContinue) { Mark-OwnInput 2000 }
+        Alt-Phys-Key 0x28
+    } else {
+        if (Get-Command Mark-OwnInput -ErrorAction SilentlyContinue) { Mark-OwnInput 2000 }
+        [System.Windows.Forms.SendKeys]::SendWait("%{DOWN}")
+    }
+    for ($wait = 0; $wait -lt 6; $wait++) {
+        Pump 150
+        if ([NoaDdFind]::Find($ProcId, [ref]$left, [ref]$top, [ref]$width, [ref]$height)) {
+            return @{ Ok = $true; L = $left; T = $top; W = $width; H = $height }
+        }
+    }
+    if ($Once) { return @{ Ok = $false; L = 0; T = 0; W = 0; H = 0 } }
+    [NoaWin32]::ClickAt($ClickX, $ClickY)
+    Pump 150
+    if (Get-Command Phys-Key -ErrorAction SilentlyContinue) {
+        if (Get-Command Mark-OwnInput -ErrorAction SilentlyContinue) { Mark-OwnInput 1200 }
+        Phys-Key 0x73
+    }
+    Pump 400
+    if ([NoaDdFind]::Find($ProcId, [ref]$left, [ref]$top, [ref]$width, [ref]$height)) {
+        return @{ Ok = $true; L = $left; T = $top; W = $width; H = $height }
+    }
+    return @{ Ok = $false; L = 0; T = 0; W = 0; H = 0 }
+}
+
+function Select-OpenDropdownRow($dd, [int]$rowIndex) {
+    $top = [int]$dd.T
+    $height = [int]$dd.H
+    $rowH = [Math]::Max(14, [int]($height / 3))
+    $yx = $top + ($rowIndex * $rowH) + [int]($rowH / 2)
+    $limit = $top + $height - 4
+    if ($yx -gt $limit) { $yx = $top + $height - [int]($rowH / 2) }
+    $xx = [int]$dd.L + [int]([int]$dd.W / 2)
+    if (Get-Command Mark-OwnInput -ErrorAction SilentlyContinue) { Mark-OwnInput 1200 }
+    [NoaWin32]::ClickAt($xx, $yx)
+    Pump 700
+}
+
+function Open-ShortHerdDropdown([uint32]$ProcId, [int]$ClickX, [int]$ClickY) {
+    # Click the field, then Alt+Down. A still-open קבוצה menu eats that Alt+Down,
+    # so a tall menu is dismissed with a grid click (Escape would return focus to קבוצה).
+    foreach ($dx in @(0, -20, -40)) {
+        $x = $ClickX + $dx
+        $gl = 0; $gt = 0; $gw = 0; $gh = 0
+        if ([NoaDdFind]::Find($ProcId, [ref]$gl, [ref]$gt, [ref]$gw, [ref]$gh) -and $gh -gt 90) {
+            Log-Step "Dismissing tall menu @$gl h=$gh before x=$x"
+            if (Get-Command Mark-OwnInput -ErrorAction SilentlyContinue) { Mark-OwnInput 800 }
+            [NoaWin32]::ClickAt(980, 460)
+            Pump 350
+        }
+        if (Get-Command Mark-OwnInput -ErrorAction SilentlyContinue) { Mark-OwnInput 1500 }
+        [NoaWin32]::ClickAt($x, $ClickY)
+        Pump 250
+        if (Get-Command Alt-Phys-Key -ErrorAction SilentlyContinue) {
+            if (Get-Command Mark-OwnInput -ErrorAction SilentlyContinue) { Mark-OwnInput 1500 }
+            Alt-Phys-Key 0x28
+        }
+        $left = 0; $top = 0; $width = 0; $height = 0
+        $got = $false
+        for ($wait = 0; $wait -lt 5; $wait++) {
+            Pump 120
+            if ([NoaDdFind]::FindLb($ProcId, [ref]$left, [ref]$top, [ref]$width, [ref]$height)) { $got = $true; break }
+        }
+        if ($got) { return @{ Ok = $true; L = $left; T = $top; W = $width; H = $height } }
+        $fl = 0; $ft = 0; $fw = 0; $fh = 0
+        $fk = [NoaDdFind]::Find($ProcId, [ref]$fl, [ref]$ft, [ref]$fw, [ref]$fh)
+        Log-Step "No מין/סטטוס menu at x=$x y=$ClickY tall=$fk ${fw}x${fh} @$fl,$ft"
+        if (Get-Command Mark-OwnInput -ErrorAction SilentlyContinue) { Mark-OwnInput 600 }
+        [NoaWin32]::ClickAt(980, 460)
+        Pump 300
+    }
+    return @{ Ok = $false; L = 0; T = 0; W = 0; H = 0 }
+}
+
+function Select-HerdCriteriaOption([IntPtr]$HerdHwnd, [uint32]$ProcId, [int]$ClickX, [int]$ClickY, [string]$Want, [int]$MaxRows = 12) {
+    $dd = Open-HerdCriteriaDropdown $ProcId $ClickX $ClickY
+    if (-not $dd.Ok) {
+        # Retry a few px left (dropdown arrow / field center)
+        $dd = Open-HerdCriteriaDropdown $ProcId ($ClickX - 35) $ClickY
+    }
+    if (-not $dd.Ok) {
+        Log-Step "Criteria dropdown did not open at $ClickX,$ClickY"
+        return $false
+    }
+    $left = [int]$dd.L; $top = [int]$dd.T; $width = [int]$dd.W; $height = [int]$dd.H
+    $script:HerdLastDd = @{ L = $left; T = $top; W = $width; H = $height }
+    Log-Step ("Dropdown " + $width + "x" + $height + " @" + $left + "," + $top + " want='" + $Want + "'")
+    $rowH = 16
+    $n = [Math]::Max(1, [int]($height / $rowH))
+    for ($i = 0; $i -lt [Math]::Min($n, $MaxRows); $i++) {
+        $yx = $top + 8 + ($i * $rowH)
+        $xx = $left + [int]($width / 2)
+        if (Get-Command Mark-OwnInput -ErrorAction SilentlyContinue) { Mark-OwnInput 1500 }
+        [NoaWin32]::ClickAt($xx, $yx)
+        Pump 700
+        $texts = Get-HerdCriteriaTexts $HerdHwnd
+        $cap = Get-HerdListCaption $HerdHwnd
+        Log-Step ("  row$i -> $texts | $cap")
+        if ($texts -like ("*" + $Want + "*")) { return $true }
+        $dd = Open-HerdCriteriaDropdown $ProcId $ClickX $ClickY
+        if (-not $dd.Ok) { break }
+        $left = [int]$dd.L; $top = [int]$dd.T; $width = [int]$dd.W; $height = [int]$dd.H
+    }
+    return $false
+}
+
+function Set-HerdCriteriaAll([IntPtr]$HerdHwnd, $NoaProc) {
+    # Screen capture target: אוכלוסייה=כל בני הבקר, קבוצה=כל הקבוצות
+    # Re-selecting both via dropdown triggers retrieve — live: 909 rows on 0320013.
+    $crit = [IntPtr]::Zero
+    for ($attempt = 1; $attempt -le 8; $attempt++) {
+        $crit = Get-HerdCriteriaDw $HerdHwnd
+        if ($crit -ne [IntPtr]::Zero) { break }
+        $kidN = 0
+        try { $kidN = @([BkField]::Kids($HerdHwnd)).Count } catch {}
+        Log-Step "Criteria DW not ready (attempt $attempt, kids=$kidN)..."
+        Pump 500
+    }
+    if ($crit -eq [IntPtr]::Zero) { throw "Herd criteria datawindow (1011) not found" }
+    $rc = New-Object NoaWin32+RECT
+    [void][NoaWin32]::GetWindowRect($crit, [ref]$rc)
+    $cy = [int](($rc.Top + $rc.Bottom) / 2)
+    $procId = [uint32]$NoaProc.Id
+
+    Log-Step ("Before criteria: " + (Get-HerdCriteriaTexts $HerdHwnd) + " | " + (Get-HerdListCaption $HerdHwnd))
+
+    $popX = $rc.Right - 40
+    if (-not (Select-HerdCriteriaOption $HerdHwnd $procId $popX $cy $HebAllCattle 8)) {
+        throw "Failed to set population to כל בני הבקר"
+    }
+    $popDd = $script:HerdLastDd
+
+    $grpX = $rc.Left + 420
+    if ($grpX -ge ($rc.Right - 80)) { $grpX = $rc.Left + [int](($rc.Right - $rc.Left) * 0.55) }
+    if (-not (Select-HerdCriteriaOption $HerdHwnd $procId $grpX $cy $HebAllGroups 16)) {
+        throw "Failed to set group to כל הקבוצות"
+    }
+    $grpDd = $script:HerdLastDd
+    if (-not $grpDd) { throw "Group dropdown position was not recorded" }
+
+    # מין and סטטוס are pbdw buttons on the criteria bar. A hardware click does not
+    # change those columns after קבוצה is chosen, and it does not select a pbdwlb row.
+    # SendMessage to the criteria window opens the list; SendMessage to that list selects the row.
+    # Measured on 0320013: sex button = criteria.Left+265 (כולם is row 0), status button = criteria.Left+105 (כולם is row 2).
+    $beforeCap = Get-HerdListCaption $HerdHwnd
+    $beforeN = 0
+    if ($beforeCap -match '(\d+)') { $beforeN = [int]$Matches[1] }
+    $sexX = [int]$rc.Left + 265
+    $statusX = [int]$rc.Left + 105
+    Log-Step "Baseline $beforeCap. Sex button $sexX,$cy status button $statusX,$cy"
+    Pump 400
+
+    $lbL = 0; $lbT = 0; $lbW = 0; $lbH = 0
+    $opened = $false
+    foreach ($dx in @(0, -8, 8, 16)) {
+        [NoaListClick]::ClickScreen($crit, ($sexX + $dx), $cy)
+        Pump 350
+        if ([NoaDdFind]::FindLb($procId, [ref]$lbL, [ref]$lbT, [ref]$lbW, [ref]$lbH) -and [Math]::Abs($lbL - $sexX) -lt 80) { $opened = $true; break }
+    }
+    if (-not $opened) { throw "מין menu did not open at $sexX,$cy" }
+    Log-Step "מין menu @$lbL,$lbT ${lbW}x${lbH} — selecting כולם (top row)"
+    if (-not [NoaListClick]::ClickLbRow($procId, 0, $sexX)) { throw "מין row click failed" }
+    Pump 700
+
+    $opened = $false
+    foreach ($dx in @(0, -8, 8, -16)) {
+        [NoaListClick]::ClickScreen($crit, ($statusX + $dx), $cy)
+        Pump 400
+        $lbL = 0; $lbT = 0; $lbW = 0; $lbH = 0
+        if ([NoaDdFind]::FindLb($procId, [ref]$lbL, [ref]$lbT, [ref]$lbW, [ref]$lbH) -and [Math]::Abs($lbL - $statusX) -lt 80) { $opened = $true; break }
+        Log-Step "Status click x=$($statusX + $dx) saw menu @$lbL,$lbT ${lbW}x${lbH}"
+    }
+    if (-not $opened) { throw "סטטוס menu did not open at $statusX,$cy" }
+    Log-Step "סטטוס menu @$lbL,$lbT ${lbW}x${lbH} — selecting כולם (bottom row)"
+    Start-Sleep -Milliseconds 200
+    if (-not [NoaListClick]::ClickLbRow($procId, 2, $statusX)) { throw "סטטוס row click failed" }
+    $cap = ""
+    $n = 0
+    for ($waitN = 1; $waitN -le 12; $waitN++) {
+        Pump 800
+        $cap = Get-HerdListCaption $HerdHwnd
+        $n = 0
+        if ($cap -match '(\d+)') { $n = [int]$Matches[1] }
+        Log-Step "After סטטוס click ${waitN}: $cap"
+        if ($beforeN -gt 0 -and $n -gt ($beforeN * 2)) { break }
+    }
+    $need = 1
+    if ($beforeN -gt 0) { $need = [Math]::Max($beforeN + 100, [int]($beforeN * 2)) }
+    if ($n -lt $need) { throw "Full herd was not reached (baseline $beforeCap, now $cap, need >= $need)" }
+
+    $cap = Get-HerdListCaption $HerdHwnd
+    $texts = Get-HerdCriteriaTexts $HerdHwnd
+    Log-Step ("After criteria All: $texts | $cap")
+    if ($texts -notlike ("*" + $HebAllCattle + "*")) { throw "Population criterion was not applied" }
+    if ($texts -notlike ("*" + $HebAllGroups + "*")) { throw "Group criterion was not applied" }
+    if ($cap -match '(\d+)') {
+        $n = [int]$Matches[1]
+        if ($n -lt 1) { throw "Full-herd list is empty after criteria ($cap)" }
+        Log-Step "Full-herd row count from caption: $n"
+    }
+    Pump 800
+}
+
+# Core first: keyboard hook, mouse hook, and Test-Human exist before the banner
+# and before any NOA window is touched. Library callers (Export, MilkDaily, GenericExport)
+# get the same guards the moment they dot-source this file.
+if (-not (Get-Command Enter-NoaReady -ErrorAction SilentlyContinue)) {
+    . (Join-Path $PSScriptRoot "NOA_RobotCore.ps1")
+}
+
 if (-not $AsLibrary) {
 try {
-    Get-Process excel -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -eq 0 } | Stop-Process -Force -ErrorAction SilentlyContinue
     $BannerForm = Start-Banner
-    Log-Step "Bakai2_HerdData Run Report (v14) - waiting 5s banner lead-time"
+    Log-Step "Bakai2_HerdData Scope=$Scope prefix=$($script:ExportFilePrefix) - waiting 5s banner lead-time"
     Pump 5000
+    Enable-HumanGuard
+    Get-Process excel -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -eq 0 } | Stop-Process -Force -ErrorAction SilentlyContinue
 
-    . (Join-Path $PSScriptRoot "NOA_RobotCore.ps1")
     if (-not (Test-Path $ExportDir)) { New-Item -ItemType Directory -Path $ExportDir -Force | Out-Null }
 
     Log-Step "Connecting to NOA..."
@@ -645,6 +1054,16 @@ try {
     if (-not $herdWin) { throw "Failed to open Herd Data window" }
     if ($herdWin -is [System.Array]) { $herdWin = @($herdWin)[-1] }
 
+    if ($Scope -eq "All") {
+        Log-Step "Scope=All — setting criteria to כל בני הבקר + כל הקבוצות"
+        [void][NoaWin32]::SetForegroundWindow($script:NoaHwnd)
+        [void][NoaWin32]::ActivateMdi([IntPtr]$herdWin)
+        Pump 400
+        Set-HerdCriteriaAll ([IntPtr]$herdWin) $proc
+    } else {
+        Log-Step "Scope=InHerd — exporting current herd list without criteria change"
+    }
+
     $existingExcelPids = @(Get-Process excel -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
     $knownBooks = Get-ExcelNameMap
     Log-Step ("Excel workbooks already open: " + (($knownBooks.Keys | Sort-Object) -join ", "))
@@ -663,6 +1082,16 @@ try {
     Log-Step "New herd workbook detected: $($found.Name) A1=$($found.A1)"
     $sheetMark = Wait-NoaSheetReady $found.Book "noa_herd"
     Log-Step "Herd sheet accepted: $sheetMark"
+    if ($Scope -eq "All") {
+        $excelRows = 0
+        for ($grow = 1; $grow -le 30; $grow++) {
+            try { $excelRows = [int]$found.Book.Worksheets.Item(1).UsedRange.Rows.Count } catch { $excelRows = 0 }
+            Log-Step "Excel used rows=$excelRows"
+            if ($excelRows -ge 900) { break }
+            Pump 1000
+        }
+        if ($excelRows -lt 900) { throw "Full herd workbook stopped at $excelRows rows" }
+    }
 
     $TargetXlsx = Join-Path $ExportDir "$(if ($script:ExportFilePrefix) { $script:ExportFilePrefix } else { 'noa_herd' })_$(Get-Date -Format 'yyyyMMdd_HHmmss').xlsx"
     $excel = $found.App

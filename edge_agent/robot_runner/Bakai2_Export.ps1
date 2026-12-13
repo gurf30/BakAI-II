@@ -198,11 +198,14 @@ function Wait-ReportTitle {
 
 $ExitCode = 1
 try {
-    Get-Process excel -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -eq 0 } | Stop-Process -Force -ErrorAction SilentlyContinue
+    if (-not (Get-Command Enter-NoaReady -ErrorAction SilentlyContinue)) {
+        . (Join-Path $RobotDir "NOA_RobotCore.ps1")
+    }
     $BannerForm = Start-Banner
     Log-Step "Bakai2_Export $Report - waiting 5s banner lead-time"
     Pump 5000
-    . (Join-Path $RobotDir "NOA_RobotCore.ps1")
+    Enable-HumanGuard
+    Get-Process excel -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -eq 0 } | Stop-Process -Force -ErrorAction SilentlyContinue
     if (-not (Test-Path $ExportDir)) { New-Item -ItemType Directory -Path $ExportDir -Force | Out-Null }
 
     Log-Step "Connecting to NOA..."

@@ -314,12 +314,15 @@ function Export-SingleTarget($NoaProc, $Target) {
 $ExitCode = 1
 try {
     $targets = @(Resolve-Targets)
-    Get-Process excel -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -eq 0 } | Stop-Process -Force -ErrorAction SilentlyContinue
+    if (-not (Get-Command Enter-NoaReady -ErrorAction SilentlyContinue)) {
+        . (Join-Path $RobotDir "NOA_RobotCore.ps1")
+    }
     $BannerForm = Start-Banner
-    Log-Step "Bakai2_GenericExport targets=$($targets.Count)"
-    Pump 1500
+    Log-Step "Bakai2_GenericExport targets=$($targets.Count) - waiting 5s banner lead-time"
+    Pump 5000
+    Enable-HumanGuard
+    Get-Process excel -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -eq 0 } | Stop-Process -Force -ErrorAction SilentlyContinue
 
-    . (Join-Path $RobotDir "NOA_RobotCore.ps1")
     if (-not (Test-Path $ExportDir)) { New-Item -ItemType Directory -Path $ExportDir -Force | Out-Null }
 
     Log-Step "Connecting to NOA..."
