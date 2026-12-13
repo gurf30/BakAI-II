@@ -1007,6 +1007,53 @@ function Set-HerdCriteriaAll([IntPtr]$HerdHwnd, $NoaProc) {
     Pump 800
 }
 
+function Set-HerdCriteriaSexAll([IntPtr]$HerdHwnd, $NoaProc) {
+    # Keep InHerd population/group/status defaults, and switch only the Sex (Min) button to All (row 0)
+    $crit = [IntPtr]::Zero
+    for ($attempt = 1; $attempt -le 8; $attempt++) {
+        $crit = Get-HerdCriteriaDw $HerdHwnd
+        if ($crit -ne [IntPtr]::Zero) { break }
+        Log-Step "Criteria DW not ready for sex filter (attempt $attempt)..."
+        Pump 500
+    }
+    if ($crit -eq [IntPtr]::Zero) { throw "Herd criteria datawindow (1011) not found for sex filter" }
+    $rc = New-Object NoaWin32+RECT
+    [void][NoaWin32]::GetWindowRect($crit, [ref]$rc)
+    $cy = [int](($rc.Top + $rc.Bottom) / 2)
+    $procId = [uint32]$NoaProc.Id
+
+    $beforeCap = Get-HerdListCaption $HerdHwnd
+    $beforeN = 0
+    if ($beforeCap -match '(\d+)') { $beforeN = [int]$Matches[1] }
+    $sexX = [int]$rc.Left + 265
+    Log-Step "Scope=InHerd baseline '$beforeCap' - setting Sex filter to All at $sexX,$cy"
+    Pump 400
+
+    $lbL = 0; $lbT = 0; $lbW = 0; $lbH = 0
+    $opened = $false
+    foreach ($dx in @(0, -8, 8, 16)) {
+        [NoaListClick]::ClickScreen($crit, ($sexX + $dx), $cy)
+        Pump 350
+        if ([NoaDdFind]::FindLb($procId, [ref]$lbL, [ref]$lbT, [ref]$lbW, [ref]$lbH) -and [Math]::Abs($lbL - $sexX) -lt 80) { $opened = $true; break }
+    }
+    if (-not $opened) { throw "Sex menu did not open at $sexX,$cy" }
+    Log-Step "Sex menu @$lbL,$lbT ${lbW}x${lbH} - selecting All (top row 0)"
+    if (-not [NoaListClick]::ClickLbRow($procId, 0, $sexX)) { throw "Sex row 0 click failed" }
+
+    $cap = $beforeCap
+    $n = $beforeN
+    for ($waitN = 1; $waitN -le 8; $waitN++) {
+        Pump 600
+        $cap = Get-HerdListCaption $HerdHwnd
+        if ($cap -match '(\d+)') { $n = [int]$Matches[1] }
+        Log-Step "After Sex=All click ${waitN}: $cap"
+        if ($beforeN -gt 0 -and $n -gt $beforeN) { break }
+        if ($waitN -ge 3 -and $n -eq $beforeN) { break }
+    }
+    if ($n -lt 1) { throw "InHerd list is empty after Sex=All ($cap)" }
+    Pump 600
+}
+
 # Core first: keyboard hook, mouse hook, and Test-Human exist before the banner
 # and before any NOA window is touched. Library callers (Export, MilkDaily, GenericExport)
 # get the same guards the moment they dot-source this file.
@@ -1061,7 +1108,11 @@ try {
         Pump 400
         Set-HerdCriteriaAll ([IntPtr]$herdWin) $proc
     } else {
-        Log-Step "Scope=InHerd — exporting current herd list without criteria change"
+        Log-Step "Scope=InHerd - setting Sex filter to All (including males)"
+        [void][NoaWin32]::SetForegroundWindow($script:NoaHwnd)
+        [void][NoaWin32]::ActivateMdi([IntPtr]$herdWin)
+        Pump 400
+        Set-HerdCriteriaSexAll ([IntPtr]$herdWin) $proc
     }
 
     $existingExcelPids = @(Get-Process excel -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
