@@ -2011,6 +2011,24 @@ function getEventAllFieldEntries(ev) {
       seenKeys.add('מדד חמ"מ פר');
     }
   }
+  if (ev.vet_meta) {
+    const vm = ev.vet_meta;
+    if (vm.reason) {
+      out.push(['סיבת זימון', `${vm.reason}${vm.visit_type ? ' (' + vm.visit_type + ')' : ''}`]);
+      seenKeys.add('סיבת זימון');
+      seenKeys.add('תאור סיבה');
+    }
+    if (Array.isArray(vm.results) && vm.results.length) {
+      vm.results.forEach((res, idx) => {
+        const pfx = vm.results.length > 1 ? `תוצאה #${idx + 1} · ` : '';
+        if (res.diagnosis) out.push([`${pfx}אבחנה (תוצאת ביקור)`, res.diagnosis]);
+        if (res.treatment) out.push([`${pfx}טיפול (תוצאת ביקור)`, res.treatment]);
+        if (res.medication && res.medication !== 'כללי') out.push([`${pfx}תרופה`, res.medication]);
+        if (res.vet_name) out.push([`${pfx}רופא מטפל`, res.vet_name]);
+        if (res.notes) out.push([`${pfx}הערות רופא`, res.notes]);
+      });
+    }
+  }
 
   for (const [k, rawV] of Object.entries(f || {})) {
     if (skip.has(k) || seenKeys.has(k)) continue;
@@ -2106,12 +2124,27 @@ function formatEventDetails(ev) {
     if (f['תאור הארוע']) parts.push(esc(cleanEvVal(f['תאור הארוע'])));
     return parts.join(' · ') || esc(p.event_type || 'טיפול');
   }
-  if (ev.event_category === 'VET_VISIT') {
-    return `זימון רופא (${esc(f['סוג זימון'] || '')}): ${esc(f['תאור סיבה'] || '')}`;
-  }
-  if (ev.event_category === 'VET_VISIT_DETAIL') {
-    const doneTxt = f['בוצע ביקור'] === 'כן' ? ' · דווח ✓' : '';
-    return `ביקור רופא (${esc(f['סוג זימון'] || '')}): ${esc(f['סיבת זימון'] || '')}${doneTxt}`;
+  if (ev.event_category === 'VET_VISIT' || ev.event_category === 'VET_VISIT_DETAIL') {
+    const vm = ev.vet_meta || {};
+    const vType = vm.visit_type || cleanEvVal(f['סוג זימון']);
+    const reason = vm.reason || cleanEvVal(f['סיבת זימון']) || cleanEvVal(f['תאור סיבה']) || 'ביקור רופא';
+    const doneTxt = (vm.completed || cleanEvVal(f['בוצע ביקור'])) === 'כן' ? ' · בוצע ✓' : '';
+    let head = `זימון${vType ? ' (' + esc(vType) + ')' : ''}: <strong>${esc(reason)}</strong>${doneTxt}`;
+    const results = Array.isArray(vm.results) ? vm.results : [];
+    if (results.length) {
+      const resStr = results.map(r => {
+        const sub = [];
+        if (r.diagnosis) sub.push(`אבחנה: <strong>${esc(r.diagnosis)}</strong>`);
+        const medSuffix = (r.medication && r.medication !== 'כללי') ? ` (${esc(r.medication)})` : '';
+        if (r.treatment) sub.push(`טיפול: <strong>${esc(r.treatment)}</strong>${medSuffix}`);
+        else if (medSuffix) sub.push(`תרופה: <strong>${esc(r.medication)}</strong>`);
+        return sub.join(' · ');
+      }).filter(Boolean).join(' | ');
+      if (resStr) head += ` → ${resStr}`;
+    } else if (ev.event_category === 'VET_VISIT' && cleanEvVal(f['תאריך האבחנה'])) {
+      head += ` · תאריך אבחנה: ${esc(cleanEvVal(f['תאריך האבחנה']))}`;
+    }
+    return head;
   }
   if (ev.event_category === 'AFIMILK_DISTRESS') {
     const parts = [];

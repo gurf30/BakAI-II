@@ -523,10 +523,30 @@ def get_daily_tasks(farm_id: str, request: Request, days: int = 7):
                 e.event_date::date AS visit_date,
                 COALESCE(e.payload->'fields'->>'סיבת זימון', '') AS reason,
                 COALESCE(e.payload->'fields'->>'סוג זימון', '') AS visit_type,
-                COALESCE(e.payload->'fields'->>'בוצע ביקור', '') AS completed
+                COALESCE(e.payload->'fields'->>'בוצע ביקור', '') AS completed,
+                COALESCE(dt.diagnosis, '') AS diagnosis,
+                COALESCE(dt.treatment, '') AS treatment,
+                COALESCE(dt.medication, '') AS medication,
+                COALESCE(dt.vet_name, '') AS vet_name
             FROM events_ledger e
             JOIN animals a ON a.animal_uuid = e.animal_uuid
             LEFT JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
+            LEFT JOIN LATERAL (
+                SELECT
+                    COALESCE(d.payload->'fields'->>'אבחנה', '') AS diagnosis,
+                    COALESCE(d.payload->'fields'->>'טיפול', '') AS treatment,
+                    COALESCE(d.payload->'fields'->>'תרופה', '') AS medication,
+                    COALESCE(d.payload->'fields'->>'רופא', '') AS vet_name
+                FROM v_canonical_events d
+                WHERE d.animal_uuid = e.animal_uuid
+                  AND d.event_category = 'DIAG_TREAT'
+                  AND d.event_date::date BETWEEN e.event_date::date AND (e.event_date::date + INTERVAL '1 day')
+                ORDER BY
+                    (COALESCE(d.payload->'fields'->>'סיבת זימון', '') = COALESCE(e.payload->'fields'->>'סיבת זימון', '')) DESC,
+                    d.event_date::date ASC,
+                    d.event_date DESC
+                LIMIT 1
+            ) dt ON TRUE
             WHERE e.event_category = 'VET_VISIT_DETAIL'
               AND e.event_date::date = (
                   SELECT MAX(event_date::date) FROM events_ledger WHERE event_category = 'VET_VISIT_DETAIL'
@@ -1072,6 +1092,53 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
                     "is_beef_bull": is_beef,
                     "embryo_ecm_label": embryo_label,
                 }
+
+        # Link VET_VISIT / VET_VISIT_DETAIL events with matching DIAG_TREAT outcomes (diagnosis & treatment)
+        diag_events = [ev for ev in history if ev.get("event_category") == "DIAG_TREAT"]
+        for ev in history:
+            if ev.get("event_category") not in ("VET_VISIT", "VET_VISIT_DETAIL"):
+                continue
+            p = ev.get("payload") or {}
+            f = p.get("fields") if isinstance(p.get("fields"), dict) else p
+            v_dt = ev.get("date")
+            reason = str(f.get("סיבת זימון") or f.get("תאור סיבה") or "").strip()
+            visit_type = str(f.get("סוג זימון") or "").strip()
+            completed = str(f.get("בוצע ביקור") or "").strip()
+            diag_ref = str(f.get("תאריך האבחנה") or "").strip()[:10]
+            matched_results = []
+            if v_dt is not None:
+                cands = []
+                for dt_ev in diag_events:
+                    d_dt = dt_ev.get("date")
+                    if d_dt is None:
+                        continue
+                    diff = (d_dt - v_dt).days
+                    if 0 <= diff <= 1:
+                        df = ((dt_ev.get("payload") or {}).get("fields") or dt_ev.get("payload") or {})
+                        d_reason = str(df.get("סיבת זימון") or "").strip()
+                        same_reason = bool(reason and d_reason and reason == d_reason)
+                        cands.append((0 if same_reason else 1, diff, df, d_dt))
+                cands.sort(key=lambda x: (x[0], x[1]))
+                if cands:
+                    best_same = cands[0][0]
+                    for rank, _, df, d_dt in cands:
+                        if rank != best_same:
+                            break
+                        matched_results.append({
+                            "date": str(d_dt),
+                            "diagnosis": str(df.get("אבחנה") or "").strip(),
+                            "treatment": str(df.get("טיפול") or "").strip(),
+                            "medication": str(df.get("תרופה") or "").strip(),
+                            "vet_name": str(df.get("רופא") or "").strip(),
+                            "notes": str(df.get("הערות") or "").strip(),
+                        })
+            ev["vet_meta"] = {
+                "visit_type": visit_type,
+                "reason": reason,
+                "completed": completed,
+                "diagnosis_date_ref": diag_ref or None,
+                "results": matched_results,
+            }
 
         cur.execute("""
             SELECT
@@ -2295,11 +2362,18 @@ def drilldown_report_view(
                 ],
             })
             if details:
+                def _fmt_vet_tx(d: dict) -> str:
+                    tx = (d.get("treatment") or "").strip()
+                    med = (d.get("medication") or "").strip()
+                    if tx and med and med != "כללי":
+                        return f"{tx} ({med})"
+                    return tx or med or "—"
+
                 sections.append({
                     "heading": "רשימת פרות בביקור רופא אחרון (VetVisitDetail)",
-                    "headers": ["#", "פרה", "קב.", "תאריך ביקור", "סוג זימון", "סיבת זימון", "בוצע ביקור"],
+                    "headers": ["#", "פרה", "קב.", "תאריך ביקור", "סוג זימון", "סיבת זימון", "בוצע ביקור", "אבחנה", "טיפול / תרופה"],
                     "rows": [
-                        [str(idx), f"#{d['farm_tag']}", d["current_group"] or "—", str(d["visit_date"] or "—"), d.get("visit_type") or "—", d["reason"] or "—", d.get("completed") or "—"]
+                        [str(idx), f"#{d['farm_tag']}", d["current_group"] or "—", str(d["visit_date"] or "—"), d.get("visit_type") or "—", d["reason"] or "—", d.get("completed") or "—", d.get("diagnosis") or "—", _fmt_vet_tx(d)]
                         for idx, d in enumerate(details, start=1)
                     ],
                 })

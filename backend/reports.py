@@ -415,6 +415,20 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
               seen.add('חמ"מ עובר צפוי');
             }}
           }}
+          if (ev.vet_meta) {{
+            const vm = ev.vet_meta;
+            if (vm.reason) {{
+              entries.push(['סיבת זימון', `${{vm.reason}}${{vm.visit_type ? ' (' + vm.visit_type + ')' : ''}}`]);
+              seen.add('סיבת זימון'); seen.add('תאור סיבה');
+            }}
+            (vm.results || []).forEach((res) => {{
+              if (res.diagnosis) entries.push(['אבחנה (תוצאת ביקור)', res.diagnosis]);
+              if (res.treatment) entries.push(['טיפול (תוצאת ביקור)', res.treatment]);
+              if (res.medication && res.medication !== 'כללי') entries.push(['תרופה', res.medication]);
+              if (res.vet_name) entries.push(['רופא מטפל', res.vet_name]);
+              if (res.notes) entries.push(['הערות רופא', res.notes]);
+            }});
+          }}
           for (const [k, v] of Object.entries(f || {{}})) {{
             if (skip.has(k) || seen.has(k)) continue;
             const cv = cleanRepEvVal(v);
@@ -446,10 +460,18 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
               const bn = im.bull_name || cleanRepEvVal(f['שם פר']) || '—';
               const bid = im.bull_id || cleanRepEvVal(f['מספר פר']);
               det = `פר: <b>${{escHtml(bn)}}</b>${{bid ? ' (#' + escHtml(bid) + ')' : ''}}${{im.embryo_ecm_label ? ' · חמ"מ עובר צפוי: <b style="color:#8b4513;">' + escHtml(im.embryo_ecm_label) + '</b>' : ''}}`;
+            }} else if (ev.event_category === 'VET_VISIT' || ev.event_category === 'VET_VISIT_DETAIL') {{
+              const vm = ev.vet_meta || {{}};
+              const rsn = vm.reason || cleanRepEvVal(f['סיבת זימון']) || cleanRepEvVal(f['תאור סיבה']) || 'ביקור רופא';
+              const resTxt = (vm.results || []).map(r => [
+                r.diagnosis ? `אבחנה: <b>${{escHtml(r.diagnosis)}}</b>` : '',
+                r.treatment ? `טיפול: <b>${{escHtml(r.treatment)}}</b>${{(r.medication && r.medication !== 'כללי') ? ' (' + escHtml(r.medication) + ')' : ''}}` : '',
+              ].filter(Boolean).join(' · ')).filter(Boolean).join(' | ');
+              det = `זימון: <b>${{escHtml(rsn)}}</b>${{resTxt ? ' → ' + resTxt : ''}}`;
             }} else {{
               det = escHtml([f['אבחנה'], f['טיפול'], f['תרופה'], f['תאור הארוע']].filter(Boolean).map(cleanRepEvVal).join(' · ') || ev.event_category);
             }}
-            const extraCount = Object.entries(f).filter(([k,v]) => v && k !== '#' && k !== 'סמן').length;
+            const extraCount = Object.entries(f).filter(([k,v]) => v && k !== '#' && k !== 'סמן').length + ((ev.vet_meta && (ev.vet_meta.results || []).length) ? 2 : 0);
             const hasMore = extraCount > 3;
             const gtags = (ev.event_groups || ['health']).map(g => g === 'gynecology' ? 'גניקולוגי' : 'בריאות').join(' · ');
             return `<div onclick="${{hasMore ? `openRepEventModal(event, ${{idx}})` : ''}}" style="border:1px solid #dfe6e3; border-radius:8px; padding:7px 10px; background:#fbfdfc; font-size:12px; ${{hasMore ? 'cursor:pointer;' : ''}}"><div><b>${{escHtml(ev.date)}}</b> · ${{escHtml(ev.event_category)}} <span style="color:#0b7a63; font-size:11px;">(${{escHtml(gtags)}})</span> ${{hasMore ? `<a href="#" onclick="return openRepEventModal(event, ${{idx}})" style="color:#004d40; font-weight:700; margin-right:6px;">🔍 כל הפרטים (${{extraCount}})</a>` : ''}}</div><div style="color:#3c4f49;">${{det}}</div></div>`;
