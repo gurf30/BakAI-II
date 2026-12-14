@@ -51,6 +51,8 @@ ALLOWED_TASK_FIELDS = {
     "reason_leg",
     "reason_note",
     "pregnant_warning",
+    "pregnant_days",
+    "pregnant_warning_text",
     "milk_discard_required",
     "milk_discard_until",
     "milk_ok_date",
@@ -58,6 +60,8 @@ ALLOWED_TASK_FIELDS = {
     "meat_ok_date",
     "image_url",
     "method_image_url",
+    "protocol_name",
+    "protocol_steps",
     "notes",
 }
 
