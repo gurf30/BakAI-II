@@ -12,6 +12,8 @@ from fastapi import BackgroundTasks, FastAPI, File, Form, Header, HTTPException,
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel
+from fastapi.staticfiles import StaticFiles
+from backend.treatments_api import router as treatments_router
 
 from backend.ai_agent import (
     MEMORY_DAYS,
@@ -80,6 +82,7 @@ logger.setLevel(logging.INFO)
 logger.propagate = False
 
 app = FastAPI(title="BakAI 2 Core API", version="0.1.0")
+app.include_router(treatments_router)
 
 
 def get_db_conn(farm_id: str):
@@ -2776,6 +2779,30 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
 @app.get("/")
 def serve_chat_ui():
     return FileResponse("frontend/index.html")
+
+
+@app.get("/app/treatments/manage")
+def serve_treatments_manage():
+    return FileResponse("frontend/treatments_manage.html")
+
+
+_TREATMENTS_DIST = Path("frontend/treatments_dist")
+if (_TREATMENTS_DIST / "assets").exists():
+    app.mount("/app/treatments/assets", StaticFiles(directory=str(_TREATMENTS_DIST / "assets")), name="treatments_assets")
+
+
+@app.get("/app/treatments")
+@app.get("/app/treatments/{full_path:path}")
+def serve_treatments_spa(full_path: str = ""):
+    dist_dir = Path("frontend/treatments_dist")
+    if full_path:
+        candidate = (dist_dir / full_path).resolve()
+        if str(candidate).startswith(str(dist_dir.resolve())) and candidate.is_file():
+            return FileResponse(candidate)
+    idx = dist_dir / "index.html"
+    if idx.exists():
+        return FileResponse(idx)
+    raise HTTPException(status_code=503, detail="Treatments UI build missing (frontend/treatments_dist/index.html)")
 
 
 @app.get("/logo.png")

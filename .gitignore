@@ -8,3 +8,4 @@ __pycache__/
 edge_agent/robot_runner/AutoTest_Loop.ps1
 edge_agent/robot_runner/* (1).ps1
 backend/received_files/
+frontend/treatments_app/node_modules/

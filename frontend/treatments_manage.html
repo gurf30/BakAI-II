@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BakAI-II | מרכז ניהול טיפולים והזרקות (מחשב)</title>
+  <link rel="icon" type="image/png" href="/logo-512.png" />
+  <style>
+    :root {
+      --bg: #f4f7f5;
+      --card: #ffffff;
+      --primary: #064e3b;
+      --accent: #10b981;
+      --border: #d1d5db;
+      --text: #0f172a;
+      --muted: #64748b;
+      --danger: #b91c1c;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); color: var(--text); }
+    .topbar {
+      background: var(--primary); color: #fff; padding: 12px 20px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      position: sticky; top: 0; z-index: 40; box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+    }
+    .topbar-left { display: flex; align-items: center; gap: 12px; }
+    .topbar img { width: 36px; height: 36px; border-radius: 50%; background: #fff; }
+    .topbar h1 { margin: 0; font-size: 18px; }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; }
+    .btn {
+      border: 1px solid #cbd5e1; background: #fff; color: var(--text);
+      padding: 7px 14px; border-radius: 8px; font-weight: 600; font-size: 13px; cursor: pointer;
+    }
+    .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn-danger { background: #fee2e2; color: var(--danger); border-color: #fca5a5; }
+    .btn-sm { padding: 4px 10px; font-size: 12px; }
+    .desktop-only-banner {
+      display: none; background: #fef3c7; color: #92400e; padding: 16px; margin: 16px;
+      border: 1px solid #f59e0b; border-radius: 10px; text-align: center; font-weight: 600;
+    }
+    @media (max-width: 899px) {
+      .desktop-only-banner { display: block; }
+      .main-wrap { display: none !important; }
+    }
+    .main-wrap { max-width: 1480px; margin: 0 auto; padding: 16px 20px 40px; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px; }
+    .tab-btn {
+      border: 1px solid #cbd5e1; background: #fff; color: #334155; padding: 8px 16px;
+      border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 13px;
+    }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .card {
+      background: var(--card); border: 1px solid #e2e8f0; border-radius: 12px;
+      padding: 14px 16px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }
+    .grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; }
+    label { display: block; font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 4px; }
+    input, select, textarea {
+      width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 7px;
+      font-size: 13px; background: #fff; color: var(--text);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border-bottom: 1px solid #e2e8f0; padding: 7px 8px; text-align: right; vertical-align: middle; }
+    th { background: #f8fafc; font-weight: 700; color: #334155; position: sticky; top: 58px; z-index: 10; }
+    tr:hover td { background: #f0fdf4; }
+    .pill {
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    }
+    .pill-ok { background: #dcfce7; color: #166534; }
+    .pill-warn { background: #fef3c7; color: #92400e; }
+    .pill-bad { background: #fee2e2; color: #991b1b; }
+    .pill-muted { background: #e2e8f0; color: #475569; }
+    .search-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+    .search-row input { max-width: 340px; }
+    .hidden { display: none !important; }
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(15,23,42,0.55); z-index: 60;
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-box { background: #fff; border-radius: 12px; max-width: 680px; width: 100%; padding: 18px; max-height: 90vh; overflow-y: auto; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-left">
+      <img src="/logo-512.png" alt="BakAI-II" />
+      <div>
+        <h1>BakAI-II | מרכז ניהול טיפולים והזרקות (שולחני)</h1>
+        <div id="userBadge" style="font-size:12px;opacity:0.85;">טוען הרשאות...</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn" onclick="window.location.href='/app/treatments/'">📱 לאפליקציית השטח</button>
+      <button class="btn" onclick="window.location.href='/?farm=' + encodeURIComponent(FARM_ID)">🏠 לפורטל בקאי-2</button>
+      <button class="btn btn-primary" onclick="loadAll()">🔄 רענן</button>
+    </div>
+  </div>
+
+  <div class="desktop-only-banner">
+    מסך הניהול המלא (מחליף אקסל הטיפולים) מיועד לעבודה ממחשב/מסך רחב בלבד.<br /><br />
+    <button class="btn btn-primary" onclick="window.location.href='/app/treatments/'">מעבר למסך הנייד של טיפולים והזרקות</button>
+  </div>
+
+  <div class="main-wrap">
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="injections" onclick="switchTab('injections')">💉 הזנת טיפול והזרקות</button>
+      <button class="tab-btn" data-tab="sync" onclick="switchTab('sync')">🔁 פרוטוקולי סנכרון (Ovsynch)</button>
+      <button class="tab-btn" data-tab="drugs" onclick="switchTab('drugs')">💊 קטלוג תרופות מאוחד (נעה 877 + בקאי)</button>
+      <button class="tab-btn" data-tab="sys" onclick="switchTab('sys')">📚 טבלאות מערכת רשמיות (875 / 910 / שיטות)</button>
+      <button class="tab-btn" data-tab="outbox" onclick="switchTab('outbox')">📤 תור כתיבה לנעה + קודי עובדים</button>
+    </div>
+
+    <!-- Tab 1: Treatments entry & grid -->
+    <div id="tab-injections" class="tab-pane">
+      <div class="card">
+        <h3 style="margin:0 0 10px;">הזנת טיפול והזרקה חדש</h3>
+        <div class="grid-form">
+          <div><label>מספר פרה</label><input id="txCow" placeholder="לדוגמה 1953" /></div>
+          <div><label>תרופה</label><select id="txDrug"></select></div>
+          <div><label>אופן מתן</label><select id="txMethod"></select></div>
+          <div><label>מינון למנה</label><input id="txDose" placeholder="אוטומטי מהקטלוג" /></div>
+          <div><label>תאריך התחלה</label><input id="txStart" type="date" /></div>
+          <div><label>סה״כ הזרקות</label><input id="txCount" type="number" min="1" value="1" /></div>
+          <div><label>פעמים ביום</label><input id="txPerDay" type="number" min="1" value="1" /></div>
+          <div><label>אבחנה (נעה 875)</label><select id="txDiag"></select></div>
+          <div><label>הערה</label><input id="txNote" placeholder="אופציונלי" /></div>
+          <div><button class="btn btn-primary" style="width:100%;" onclick="addTreatment()">➕ הוסף משימות</button></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="search-row">
+          <strong>רשימת טיפולים והזרקות (Neon)</strong>
+          <input id="txSearch" placeholder="חיפוש פרה / תרופה / עובד..." oninput="renderTasks()" />
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>תאריך</th><th>מקטע</th><th>פרה</th><th>תרופה</th><th>אופן מתן</th><th>מינון</th>
+              <th>הריון</th><th>פסילת חלב עד</th><th>סטטוס</th><th>בוצע ע״י</th><th>מקור</th><th>פעולות</th>
+            </tr>
+          </thead>
+          <tbody id="txBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 2: Sync Protocols -->
+    <div id="tab-sync" class="tab-pane hidden">
+      <div class="card">
+        <h3 style="margin:0 0 10px;">הוספת פרה לפרוטוקול סנכרון (מייצר זריקות ורופא אוטומטית)</h3>
+        <div class="grid-form">
+          <div>
+            <label>פרוטוקול</label>
+            <select id="syType">
+              <option value="sync">סנכרון רגיל (GB → PG → PG → GB → Doctor)</option>
+              <option value="double_ovsynch">דאבל אובסינק (Double Ovsynch)</option>
+            </select>
+          </div>
+          <div><label>מספר פרה</label><input id="syCow" placeholder="לדוגמה 1521" /></div>
+          <div><label>תאריך התחלה</label><input id="syStart" type="date" /></div>
+          <div><label>קבוצה</label><input id="syGroup" placeholder="אופציונלי" /></div>
+          <div><label>הערה</label><input id="syNote" placeholder="הערה" /></div>
+          <div><button class="btn btn-primary" style="width:100%;" onclick="enrollSync()">➕ צרף לסנכרון</button></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="search-row">
+          <strong>פרות בפרוטוקולי סנכרון</strong>
+          <input id="sySearch" placeholder="חיפוש פרה / פרוטוקול..." oninput="renderSync()" />
+        </div>
+        <table>
+          <thead>
+            <tr><th>פרוטוקול</th><th>פרה</th><th>התחלה</th><th>קבוצה</th><th>מצב</th><th>שלבים מתוכננים</th><th>הערה</th></tr>
+          </thead>
+          <tbody id="syBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 3: Unified Drug Catalog -->
+    <div id="tab-drugs" class="tab-pane hidden">
+      <div class="card">
+        <div class="search-row">
+          <div>
+            <strong>קטלוג תרופות מאוחד: נעה טבלה 877 + בקאי/אקסל</strong>
+            <div style="font-size:12px;color:#64748b;">ימי המתנה לבשר נשארים ריקים (NULL / "לא ידוע") עד להזנת מקור מאומת.</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input id="drSearch" placeholder="חיפוש שם תרופה / קוד 877..." oninput="renderDrugs()" />
+            <button class="btn btn-primary" onclick="openDrugModal(null)">➕ תרופה חדשה</button>
+          </div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>שם באפליקציה</th><th>קוד נעה 877</th><th>שם בנועה</th><th>קבוצה</th>
+              <th>מינון</th><th>טיפולים</th><th>ליום</th><th>המתנה חלב (ימים)</th><th>המתנה בשר</th>
+              <th>בהריון</th><th>אופן ביצוע</th><th>פעולות</th>
+            </tr>
+          </thead>
+          <tbody id="drBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 4: Official System Tables -->
+    <div id="tab-sys" class="tab-pane hidden">
+      <div class="card">
+        <div class="search-row">
+          <strong>טבלאות מערכת רשמיות מסונכרנות מנעה</strong>
+          <select id="sysSubTab" style="max-width:280px;" onchange="renderSysTable()">
+            <option value="diag">אבחנות רפואיות — נעה 875</option>
+            <option value="treat">טיפולים רפואיים — נעה 910</option>
+            <option value="med">תרופות רשמיות — נעה 877 (817 רשומות)</option>
+            <option value="methods">שיטות יישום תרופה (מיפוי 910)</option>
+          </select>
+          <input id="sysSearch" placeholder="סינון לפי קוד או שם..." oninput="renderSysTable()" />
+        </div>
+        <table>
+          <thead id="sysHead"></thead>
+          <tbody id="sysBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 5: NOA Outbox + Worker Access Codes -->
+    <div id="tab-outbox" class="tab-pane hidden">
+      <div class="card">
+        <h3 style="margin:0 0 10px;">ניהול קודי עובדים וגישה (לעדכון מיידי מכל מכשיר)</h3>
+        <div class="grid-form" style="margin-bottom:12px;">
+          <div><label>שם עובד / תיאור</label><input id="wcLabel" placeholder="לדוגמה עובד חליבה" /></div>
+          <div><label>קוד גישה (6+ תווים)</label><input id="wcCode" placeholder="לדוגמה 000104" /></div>
+          <div>
+            <label>תפקיד</label>
+            <select id="wcRole">
+              <option value="farm_worker">עובד רפת (ביצוע + הוספה + תיעוד)</option>
+              <option value="farm_viewer_ai">צפייה בלבד</option>
+              <option value="farm_admin">מנהל רפת (כולל מחיקה וניהול)</option>
+            </select>
+          </div>
+          <div><button class="btn btn-primary" onclick="addWorkerCode()">➕ הוסף קוד</button></div>
+        </div>
+        <table>
+          <thead><tr><th>תיאור</th><th>תפקיד</th><th>רמז קוד</th><th>סטטוס</th><th>שימוש אחרון</th><th>פעולה</th></tr></thead>
+          <tbody id="wcBody"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <div class="search-row">
+          <strong>תור טיפולים שנולדו באפליקציה לכתיבה לנעה (noa_treatment_outbox)</strong>
+        </div>
+        <table>
+          <thead>
+            <tr><th>תאריך</th><th>פרה</th><th>תרופה באפליקציה</th><th>קוד נעה 877</th><th>אבחנה 875</th><th>טיפול 910</th><th>שורת תור</th><th>סטטוס</th></tr>
+          </thead>
+          <tbody id="obBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Drug Editor Modal -->
+  <div id="drugModal" class="modal-bg hidden" onclick="if(event.target===this) closeDrugModal()">
+    <div class="modal-box">
+      <h3 style="margin:0 0 12px;" id="dmTitle">עריכת תרופה מאוחדת</h3>
+      <div class="grid-form">
+        <div><label>שם תרופה (אפליקציה)</label><input id="dmName" /></div>
+        <div><label>קישור לקוד נעה 877</label><select id="dmNoaCode"></select></div>
+        <div><label>מינון ברירת מחדל</label><input id="dmDose" placeholder="25CC" /></div>
+        <div><label>מספר הזרקות</label><input id="dmInj" placeholder="3" /></div>
+        <div><label>פעמים ביום</label><input id="dmPerDay" placeholder="1" /></div>
+        <div><label>ימי המתנה חלב</label><input id="dmMilkDays" type="number" min="0" /></div>
+        <div><label>ימי המתנה בשר (השאר ריק אם לא ידוע)</label><input id="dmMeatDays" type="number" min="0" placeholder="לא ידוע" /></div>
+        <div>
+          <label>מותר בהריון</label>
+          <select id="dmPreg"><option value="">לא ידוע</option><option value="כן">כן</option><option value="לא">לא (אסור)</option></select>
+        </div>
+        <div><label>אופן מתן</label><select id="dmMethod"></select></div>
+        <div style="grid-column: 1 / -1;"><label>קישור תמונה</label><input id="dmUrl" placeholder="https://..." /></div>
+        <div style="grid-column: 1 / -1;"><label>תיאור והערות</label><textarea id="dmDesc" rows="2"></textarea></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button class="btn" onclick="closeDrugModal()">ביטול</button>
+        <button class="btn btn-primary" onclick="saveDrug()">💾 שמור תרופה מאוחדת</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const qs = new URLSearchParams(window.location.search);
+    const FARM_ID = qs.get('farm') || localStorage.getItem('bakai_active_farm') || '0320013';
+    let DATA = null;
+
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const todayIso = () => new Date().toISOString().slice(0, 10);
+
+    async function api(url, opts = {}) {
+      const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+      const tok = localStorage.getItem('bakai_session_token') || '';
+      if (tok && !headers.Authorization) headers.Authorization = 'Bearer ' + tok;
+      const r = await fetch(url, { credentials: 'same-origin', ...opts, headers });
+      if (r.status === 401 || r.status === 403) {
+        alert('נדרשת הרשאת מנהל רפת / מנהל-על. מעביר לפורטל.');
+        window.location.href = '/?farm=' + encodeURIComponent(FARM_ID);
+        throw new Error('Unauthorized');
+      }
+      if (!r.ok) {
+        const b = await r.json().catch(() => ({}));
+        throw new Error(b.detail || 'HTTP ' + r.status);
+      }
+      return r.json();
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('hidden', p.id !== 'tab-' + name));
+    }
+
+    async function loadAll() {
+      DATA = await api(`/api/farms/${FARM_ID}/treatments/manage/overview`);
+      document.getElementById('userBadge').textContent = `משק ${FARM_ID} · ${DATA.user.label} (${DATA.user.role})`;
+      document.getElementById('txStart').value ||= todayIso();
+      document.getElementById('syStart').value ||= todayIso();
+      populatePickers();
+      renderTasks();
+      renderSync();
+      renderDrugs();
+      renderSysTable();
+      renderOutbox();
+      renderCodes();
+    }
+
+    function populatePickers() {
+      document.getElementById('txDrug').innerHTML = DATA.drugs.map(d =>
+        `<option value="${esc(d.name)}">${esc(d.name)}${d.noa_name ? ' (' + esc(d.noa_name) + ')' : ''}</option>`
+      ).join('');
+      const methOpts = DATA.methods.map(m => `<option value="${esc(m.name)}">${esc(m.name)}</option>`).join('');
+      document.getElementById('txMethod').innerHTML = methOpts;
+      document.getElementById('dmMethod').innerHTML = `<option value="">-- בחר --</option>` + methOpts;
+      document.getElementById('txDiag').innerHTML =
+        `<option value="999">999 · כללי</option>` +
+        DATA.noa_diagnoses.map(d => `<option value="${esc(d.code)}">${esc(d.code)} · ${esc(d.name)}</option>`).join('');
+      document.getElementById('dmNoaCode').innerHTML =
+        `<option value="">-- ללא קישור לנעה 877 --</option>` +
+        DATA.noa_medicines.map(m => `<option value="${esc(m.code)}">${esc(m.code)} · ${esc(m.name)}</option>`).join('');
+    }
+
+    function renderTasks() {
+      const q = (document.getElementById('txSearch').value || '').trim().toLowerCase();
+      const rows = (DATA.tasks || []).filter(t =>
+        !q || [t.cow_number, t.drug, t.done_by, t.treatment_type, t.reason_noa_name].some(x => String(x || '').toLowerCase().includes(q))
+      );
+      document.getElementById('txBody').innerHTML = rows.slice(0, 250).map(t => `
+        <tr>
+          <td dir="ltr">${esc(t.injection_date)}</td>
+          <td>${esc(t.section)}</td>
+          <td><strong>${esc(t.cow_number)}</strong></td>
+          <td>${esc(t.drug)}</td>
+          <td>${esc(t.treatment_type || '—')}</td>
+          <td>${esc(t.dose || '—')}</td>
+          <td>${t.pregnant_warning ? '<span class="pill pill-bad">אסור בהריון!</span>' : '—'}</td>
+          <td dir="ltr">${t.milk_discard_required ? '<span class="pill pill-warn">' + esc(t.milk_discard_until || t.milk_ok_date || 'כן') + '</span>' : '—'}</td>
+          <td>${t.done ? '<span class="pill pill-ok">בוצע</span>' : '<span class="pill pill-muted">פתוח</span>'}</td>
+          <td>${esc(t.done_by || '—')}</td>
+          <td>${esc(t.source)}</td>
+          <td>
+            <button class="btn btn-sm" onclick="toggleDone('${t.id}', ${!t.done})">${t.done ? 'בטל' : '✓ בוצע'}</button>
+            <button class="btn btn-sm btn-danger" onclick="deleteTask('${t.id}')">מחק</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function addTreatment() {
+      const cow = document.getElementById('txCow').value.trim();
+      const drugName = document.getElementById('txDrug').value;
+      const method = document.getElementById('txMethod').value;
+      const doseInput = document.getElementById('txDose').value.trim();
+      const start = document.getElementById('txStart').value;
+      const count = Math.max(1, parseInt(document.getElementById('txCount').value || '1', 10));
+      const perDay = Math.max(1, parseInt(document.getElementById('txPerDay').value || '1', 10));
+      const diagSel = document.getElementById('txDiag');
+      const diagCode = parseInt(diagSel.value || '999', 10);
+      const diagName = (diagSel.options[diagSel.selectedIndex]?.text || '').split('·').slice(1).join('·').trim() || 'כללי';
+      const note = document.getElementById('txNote').value.trim();
+      if (!cow || !drugName || !start) return alert('נא למלא פרה, תרופה ותאריך');
+
+      const dObj = DATA.drugs.find(d => d.name === drugName) || {};
+      const dose = doseInput || dObj.dose || '';
+      const totalDays = Math.max(1, Math.ceil(count / perDay));
+      const startDt = new Date(start + 'T00:00:00');
+      const endDt = new Date(startDt); endDt.setDate(endDt.getDate() + totalDays - 1);
+      const endStr = endDt.toISOString().slice(0, 10);
+
+      const discardDays = parseInt(dObj.milk_discard_days || '0', 10) || 0;
+      let discardUntil = null, milkOk = null;
+      if (discardDays > 0) {
+        const du = new Date(endDt); du.setDate(du.getDate() + discardDays); discardUntil = du.toISOString().slice(0, 10);
+        const mo = new Date(du); mo.setDate(mo.getDate() + 1); milkOk = mo.toISOString().slice(0, 10);
+      }
+      const records = [];
+      for (let i = 0; i < totalDays; i++) {
+        const d = new Date(startDt); d.setDate(d.getDate() + i);
+        records.push({
+          injection_date: d.toISOString().slice(0, 10),
+          section: 'treatment', cow_number: cow, drug: drugName, treatment_type: method,
+          dose, times_per_day: String(perDay), start_date: start, end_date: endStr,
+          reason: diagName, reason_noa_code: diagCode, reason_noa_name: diagName,
+          reason_note: note || null, source: 'manual',
+          milk_discard_required: discardDays > 0, milk_discard_until: discardUntil, milk_ok_date: milkOk,
+          image_url: dObj.info_url || null,
+        });
+      }
+      await api(`/api/farms/${FARM_ID}/treatments/farm-data`, {
+        method: 'POST', body: JSON.stringify({ action: 'bulkCreate', entity: 'InjectionTask', data: records })
+      });
+      document.getElementById('txCow').value = '';
+      await loadAll();
+    }
+
+    async function toggleDone(id, val) {
+      await api(`/api/farms/${FARM_ID}/treatments/farm-data`, {
+        method: 'POST', body: JSON.stringify({ action: 'update', entity: 'InjectionTask', id, data: { done: val } })
+      });
+      await loadAll();
+    }
+
+    async function deleteTask(id) {
+      if (!confirm('למחוק שורת טיפול זו?')) return;
+      await api(`/api/farms/${FARM_ID}/treatments/farm-data`, {
+        method: 'POST', body: JSON.stringify({ action: 'delete', entity: 'InjectionTask', id })
+      });
+      await loadAll();
+    }
+
+    function renderSync() {
+      const q = (document.getElementById('sySearch').value || '').trim().toLowerCase();
+      const rows = (DATA.protocols || []).filter(p =>
+        !q || [p.cow_number, p.protocol_type, p.note].some(x => String(x || '').toLowerCase().includes(q))
+      );
+      document.getElementById('syBody').innerHTML = rows.slice(0, 200).map(p => `
+        <tr>
+          <td>${p.protocol_type === 'double_ovsynch' ? 'דאבל אובסינק' : 'סנכרון'}</td>
+          <td><strong>${esc(p.cow_number)}</strong></td>
+          <td dir="ltr">${esc(p.start_date || '—')}</td>
+          <td>${esc(p.group_num || '—')}</td>
+          <td>${p.is_active ? '<span class="pill pill-ok">פעיל</span>' : '<span class="pill pill-muted">הוסרה</span>'}</td>
+          <td style="font-size:11px;">${(p.steps_json || []).map(s => `<span class="pill pill-muted" style="margin:1px;">${esc(s.step)}: ${esc((s.date||'').slice(5))}</span>`).join(' ')}</td>
+          <td>${esc(p.note || '')}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function enrollSync() {
+      const protocol_type = document.getElementById('syType').value;
+      const cow_number = document.getElementById('syCow').value.trim();
+      const start_date = document.getElementById('syStart').value;
+      const group_num = document.getElementById('syGroup').value.trim() || null;
+      const note = document.getElementById('syNote').value.trim() || null;
+      if (!cow_number || !start_date) return alert('נא להזין מספר פרה ותאריך התחלה');
+      await api(`/api/farms/${FARM_ID}/treatments/manage/sync-protocols`, {
+        method: 'POST', body: JSON.stringify({ protocol_type, cow_number, start_date, group_num, note })
+      });
+      document.getElementById('syCow').value = '';
+      await loadAll();
+    }
+
+    function renderDrugs() {
+      const q = (document.getElementById('drSearch').value || '').trim().toLowerCase();
+      const rows = (DATA.drugs || []).filter(d =>
+        !q || [d.name, d.noa_name, d.noa_code, d.method].some(x => String(x || '').toLowerCase().includes(q))
+      );
+      document.getElementById('drBody').innerHTML = rows.map(d => `
+        <tr>
+          <td><strong>${esc(d.name)}</strong></td>
+          <td dir="ltr">${d.noa_code ? `<span class="pill pill-ok">${esc(d.noa_code)}</span>` : '<span class="pill pill-warn">לא מקושר</span>'}</td>
+          <td>${esc(d.noa_name || '—')}</td>
+          <td>${esc(d.noa_group || '—')}</td>
+          <td>${esc(d.dose || '—')}</td>
+          <td>${esc(d.default_injections || '—')}</td>
+          <td>${esc(d.per_day || '—')}</td>
+          <td>${d.milk_discard_days !== '' ? esc(d.milk_discard_days) : '—'}</td>
+          <td>${d.meat_discard_days != null ? esc(d.meat_discard_days) : '<span class="pill pill-muted">לא ידוע</span>'}</td>
+          <td>${esc(d.allowed_pregnant || '—')}</td>
+          <td>${esc(d.method || '—')}</td>
+          <td><button class="btn btn-sm" onclick='openDrugModal(${JSON.stringify(d).replace(/'/g,"&#39;")})'>ערוך</button></td>
+        </tr>
+      `).join('');
+    }
+
+    function openDrugModal(d) {
+      document.getElementById('dmTitle').textContent = d ? `עריכת תרופה: ${d.name}` : 'תרופה חדשה';
+      document.getElementById('dmName').value = d ? d.name : '';
+      document.getElementById('dmNoaCode').value = d?.noa_code || '';
+      document.getElementById('dmDose').value = d?.dose || '';
+      document.getElementById('dmInj').value = d?.default_injections || '';
+      document.getElementById('dmPerDay').value = d?.per_day || '';
+      document.getElementById('dmMilkDays').value = d?.milk_discard_days || '';
+      document.getElementById('dmMeatDays').value = d?.meat_discard_days ?? '';
+      document.getElementById('dmPreg').value = d?.allowed_pregnant || '';
+      document.getElementById('dmMethod').value = d?.method || '';
+      document.getElementById('dmUrl').value = d?.info_url || '';
+      document.getElementById('dmDesc').value = d?.description || '';
+      document.getElementById('drugModal').classList.remove('hidden');
+    }
+    function closeDrugModal() { document.getElementById('drugModal').classList.add('hidden'); }
+    async function saveDrug() {
+      const mMilk = document.getElementById('dmMilkDays').value.trim();
+      const mMeat = document.getElementById('dmMeatDays').value.trim();
+      await api(`/api/farms/${FARM_ID}/treatments/manage/drugs`, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: document.getElementById('dmName').value.trim(),
+          noa_code: document.getElementById('dmNoaCode').value || null,
+          dose: document.getElementById('dmDose').value.trim() || null,
+          default_injections: document.getElementById('dmInj').value.trim() || null,
+          per_day: document.getElementById('dmPerDay').value.trim() || null,
+          milk_discard_days: mMilk !== '' ? parseInt(mMilk, 10) : null,
+          meat_discard_days: mMeat !== '' ? parseInt(mMeat, 10) : null,
+          allowed_pregnant: document.getElementById('dmPreg').value || null,
+          method: document.getElementById('dmMethod').value || null,
+          info_url: document.getElementById('dmUrl').value.trim() || null,
+          description: document.getElementById('dmDesc').value.trim() || null,
+        })
+      });
+      closeDrugModal();
+      await loadAll();
+    }
+
+    function renderSysTable() {
+      const which = document.getElementById('sysSubTab').value;
+      const q = (document.getElementById('sysSearch').value || '').trim().toLowerCase();
+      const head = document.getElementById('sysHead');
+      const body = document.getElementById('sysBody');
+      if (which === 'diag') {
+        head.innerHTML = '<tr><th>קוד 875</th><th>שם אבחנה</th><th>נושא</th><th>בשימוש</th></tr>';
+        body.innerHTML = DATA.noa_diagnoses.filter(r => !q || (r.code + ' ' + r.name + ' ' + r.topic).toLowerCase().includes(q))
+          .map(r => `<tr><td dir="ltr">${esc(r.code)}</td><td>${esc(r.name)}</td><td>${esc(r.topic)}</td><td>${esc(r.in_use)}</td></tr>`).join('');
+      } else if (which === 'treat') {
+        head.innerHTML = '<tr><th>קוד 910</th><th>תאור טיפול</th><th>קבוצה</th><th>בשימוש</th></tr>';
+        body.innerHTML = DATA.noa_treatments.filter(r => !q || (r.code + ' ' + r.name + ' ' + r.group).toLowerCase().includes(q))
+          .map(r => `<tr><td dir="ltr">${esc(r.code)}</td><td>${esc(r.name)}</td><td>${esc(r.group)}</td><td>${esc(r.in_use)}</td></tr>`).join('');
+      } else if (which === 'med') {
+        head.innerHTML = '<tr><th>קוד 877</th><th>שם תרופה (נעה)</th><th>קבוצה</th><th>מארז</th><th>נפח</th><th>בשימוש רפתן</th></tr>';
+        body.innerHTML = DATA.noa_medicines.filter(r => !q || (r.code + ' ' + r.name + ' ' + r.group).toLowerCase().includes(q)).slice(0, 300)
+          .map(r => `<tr><td dir="ltr">${esc(r.code)}</td><td>${esc(r.name)}</td><td>${esc(r.group)}</td><td>${esc(r.package)}</td><td>${esc(r.volume)}</td><td>${esc(r.in_use)}</td></tr>`).join('');
+      } else {
+        head.innerHTML = '<tr><th>שיטה באפליקציה</th><th>קוד נעה 910</th><th>שם בנועה</th><th>פועל להערה</th></tr>';
+        body.innerHTML = DATA.methods.filter(r => !q || r.name.toLowerCase().includes(q))
+          .map(r => `<tr><td>${esc(r.name)}</td><td dir="ltr">${esc(r.noa_treatment_code)}</td><td>${esc(r.noa_treatment_name)}</td><td>${esc(r.verb)}</td></tr>`).join('');
+      }
+    }
+
+    function renderOutbox() {
+      document.getElementById('obBody').innerHTML = (DATA.outbox || []).map(o => `
+        <tr>
+          <td dir="ltr">${esc(o.treatment_date)}</td>
+          <td><strong>${esc(o.cow_number)}</strong></td>
+          <td>${esc(o.app_drug)}</td>
+          <td dir="ltr">${o.noa_drug_code ? esc(o.noa_drug_code) + ' · ' + esc(o.noa_drug_name) : '<span class="pill pill-warn">ממתין למיפוי</span>'}</td>
+          <td>${esc(o.noa_diag_code)} · ${esc(o.noa_diag_name)}</td>
+          <td dir="ltr">${esc(o.noa_treat_code)} (${esc(o.verb)})</td>
+          <td dir="ltr" style="font-family:monospace;font-size:11px;">${esc(o.queue_line || '—')}</td>
+          <td><span class="pill pill-muted">${esc(o.status)}</span></td>
+        </tr>
+      `).join('');
+    }
+
+    function renderCodes() {
+      document.getElementById('wcBody').innerHTML = (DATA.access_codes || []).map(c => `
+        <tr>
+          <td><strong>${esc(c.label)}</strong></td>
+          <td>${esc(c.role)}</td>
+          <td dir="ltr">${esc(c.code_hint || '—')}</td>
+          <td>${c.is_active ? '<span class="pill pill-ok">פעיל</span>' : '<span class="pill pill-bad">מושבת</span>'}</td>
+          <td dir="ltr">${esc((c.last_used_at || '').slice(0,16).replace('T',' ') || '—')}</td>
+          <td>${c.role === 'super_admin' ? '—' : `<button class="btn btn-sm" onclick="toggleCode('${c.code_id}')">${c.is_active ? 'השבת' : 'הפעל'}</button>`}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function addWorkerCode() {
+      const label = document.getElementById('wcLabel').value.trim();
+      const plain_code = document.getElementById('wcCode').value.trim();
+      const role = document.getElementById('wcRole').value;
+      if (!label || plain_code.length < 6) return alert('נדרש שם וקוד בן 6 תווים לפחות');
+      await api(`/api/farms/${FARM_ID}/treatments/manage/worker-codes`, {
+        method: 'POST', body: JSON.stringify({ label, plain_code, role })
+      });
+      document.getElementById('wcLabel').value = '';
+      document.getElementById('wcCode').value = '';
+      await loadAll();
+    }
+
+    async function toggleCode(codeId) {
+      await api(`/api/farms/${FARM_ID}/treatments/manage/worker-codes/${codeId}/toggle`, { method: 'PATCH' });
+      await loadAll();
+    }
+
+    loadAll();
+  </script>
+</body>
+</html>

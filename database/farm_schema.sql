@@ -411,3 +411,185 @@ CREATE TABLE IF NOT EXISTS bull_genetic_merits (
     proof_date DATE,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
+
+-- =========================================================================
+-- 13. BakAI-II Native Treatments & Injections Unified Schema
+-- =========================================================================
+
+CREATE TABLE IF NOT EXISTS method_catalog (
+    method_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    name TEXT NOT NULL,
+    noa_treatment_code VARCHAR(32),
+    noa_treatment_name TEXT,
+    verb TEXT,
+    info_url TEXT,
+    icon_url TEXT,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    UNIQUE (farm_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS drug_catalog (
+    drug_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    name TEXT NOT NULL,
+    noa_code VARCHAR(32),
+    noa_name TEXT,
+    noa_group TEXT,
+    package_type TEXT,
+    package_volume TEXT,
+    unit TEXT,
+    in_farmer_use BOOLEAN,
+    available_in_noa BOOLEAN,
+    dose TEXT,
+    default_injections TEXT,
+    per_day TEXT,
+    milk_discard_days INTEGER,
+    meat_discard_days INTEGER, -- NULL unless explicitly verified; never coerce NULL -> 0
+    allowed_pregnant TEXT,
+    method TEXT,
+    info_url TEXT,
+    description TEXT,
+    source_flags JSONB DEFAULT '{}'::jsonb,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    UNIQUE (farm_id, name)
+);
+CREATE INDEX IF NOT EXISTS idx_drug_catalog_farm_noa ON drug_catalog (farm_id, noa_code);
+
+CREATE TABLE IF NOT EXISTS drug_code_map (
+    map_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    app_drug TEXT NOT NULL,
+    noa_code VARCHAR(32),
+    noa_name TEXT,
+    confidence TEXT,
+    verified BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    UNIQUE (farm_id, app_drug)
+);
+
+CREATE TABLE IF NOT EXISTS treatment_tasks (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    injection_date DATE NOT NULL,
+    section VARCHAR(24) NOT NULL CHECK (section IN ('treatment', 'sync', 'discard')),
+    cow_number VARCHAR(32) NOT NULL,
+    drug TEXT NOT NULL,
+    treatment_type TEXT,
+    dose TEXT,
+    times_per_day TEXT,
+    start_date DATE,
+    end_date DATE,
+    done BOOLEAN NOT NULL DEFAULT FALSE,
+    done_at TIMESTAMP WITH TIME ZONE,
+    done_by TEXT,
+    done_by_code_id UUID,
+    source VARCHAR(32) NOT NULL DEFAULT 'manual',
+    reason TEXT,
+    reason_noa_code INTEGER,
+    reason_noa_name TEXT,
+    reason_leg TEXT,
+    reason_note TEXT,
+    pregnant_warning BOOLEAN NOT NULL DEFAULT FALSE,
+    milk_discard_required BOOLEAN NOT NULL DEFAULT FALSE,
+    milk_discard_until DATE,
+    milk_ok_date DATE,
+    meat_discard_days INTEGER,
+    meat_ok_date DATE,
+    image_url TEXT,
+    method_image_url TEXT,
+    notes TEXT,
+    external_key TEXT,
+    protocol_id UUID,
+    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    UNIQUE (farm_id, external_key)
+);
+CREATE INDEX IF NOT EXISTS idx_treatment_tasks_farm_date ON treatment_tasks (farm_id, injection_date DESC, cow_number) WHERE is_deleted = FALSE;
+CREATE INDEX IF NOT EXISTS idx_treatment_tasks_cow ON treatment_tasks (farm_id, cow_number, injection_date DESC) WHERE is_deleted = FALSE;
+
+CREATE TABLE IF NOT EXISTS sync_protocols (
+    protocol_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    protocol_type VARCHAR(32) NOT NULL CHECK (protocol_type IN ('sync', 'double_ovsynch', 'calf_diarrhea')),
+    cow_number VARCHAR(32) NOT NULL,
+    group_num TEXT,
+    start_date DATE,
+    note TEXT,
+    marked_exit TEXT,
+    previous_sync TEXT,
+    steps_json JSONB DEFAULT '[]'::jsonb,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    external_key TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    UNIQUE (farm_id, external_key)
+);
+
+CREATE TABLE IF NOT EXISTS treatment_rules_config (
+    farm_id VARCHAR(20) PRIMARY KEY,
+    rules_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    notes TEXT,
+    updated_by TEXT,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS treatment_sync_meta (
+    farm_id VARCHAR(20) PRIMARY KEY,
+    synced_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    source_name TEXT,
+    details JSONB DEFAULT '{}'::jsonb
+);
+
+CREATE TABLE IF NOT EXISTS app_state_versions (
+    farm_id VARCHAR(20) NOT NULL,
+    app_key VARCHAR(40) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 1,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    PRIMARY KEY (farm_id, app_key)
+);
+
+CREATE TABLE IF NOT EXISTS noa_treatment_outbox (
+    outbox_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    task_id UUID REFERENCES treatment_tasks(id) ON DELETE CASCADE,
+    cow_number VARCHAR(32) NOT NULL,
+    treatment_date DATE NOT NULL,
+    app_drug TEXT NOT NULL,
+    noa_drug_code VARCHAR(32),
+    noa_drug_name TEXT,
+    noa_diag_code INTEGER,
+    noa_diag_name TEXT,
+    noa_treat_code INTEGER,
+    verb TEXT,
+    dose TEXT,
+    times_per_day TEXT,
+    repeat_days INTEGER DEFAULT 1,
+    queue_line TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'verified', 'skipped', 'failed')),
+    error_message TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    UNIQUE (farm_id, cow_number, treatment_date, app_drug)
+);
+
+-- Shared lock schema reserved cleanly for Inseminator & Vet Visit apps
+CREATE TABLE IF NOT EXISTS cow_work_claims (
+    claim_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL,
+    app_key VARCHAR(32) NOT NULL,
+    work_date DATE NOT NULL,
+    cow_number VARCHAR(32) NOT NULL,
+    claimed_by TEXT NOT NULL,
+    claimed_code_id UUID,
+    device_id TEXT,
+    claimed_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT (NOW() + INTERVAL '30 minutes'),
+    UNIQUE (farm_id, app_key, work_date, cow_number)
+);
+

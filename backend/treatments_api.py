@@ -1,0 +1,1241 @@
+"""BakAI-II Native Treatments & Injections API (Neon PostgreSQL Single Source of Truth).
+
+Replaces Base44 entities/functions for the Treatments app and provides the desktop
+management screen APIs replacing the legacy Excel workbook.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import re
+import uuid
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, HTTPException, Request
+from psycopg2.extras import RealDictCursor
+from pydantic import BaseModel
+
+from backend.auth import (
+    create_access_code_record,
+    ensure_auth_schema,
+    get_core_conn,
+    require_farm_access,
+)
+
+try:
+    IL_TZ = ZoneInfo("Asia/Jerusalem")
+except Exception:
+    IL_TZ = dt.timezone(dt.timedelta(hours=2))
+
+router = APIRouter(prefix="/api/farms/{farm_id}/treatments", tags=["treatments"])
+
+ALLOWED_TASK_FIELDS = {
+    "injection_date",
+    "section",
+    "cow_number",
+    "drug",
+    "treatment_type",
+    "dose",
+    "times_per_day",
+    "start_date",
+    "end_date",
+    "done",
+    "done_at",
+    "done_by",
+    "source",
+    "reason",
+    "reason_noa_code",
+    "reason_noa_name",
+    "reason_leg",
+    "reason_note",
+    "pregnant_warning",
+    "milk_discard_required",
+    "milk_discard_until",
+    "milk_ok_date",
+    "meat_discard_days",
+    "meat_ok_date",
+    "image_url",
+    "method_image_url",
+    "notes",
+}
+
+DATE_FIELDS = {
+    "injection_date",
+    "start_date",
+    "end_date",
+    "milk_discard_until",
+    "milk_ok_date",
+    "meat_ok_date",
+}
+
+
+def _today_il() -> dt.date:
+    return dt.datetime.now(IL_TZ).date()
+
+
+def _d10(v: Any) -> str | None:
+    if v is None:
+        return None
+    if isinstance(v, (dt.date, dt.datetime)):
+        return v.strftime("%Y-%m-%d")
+    s = str(v).strip()
+    return s[:10] if len(s) >= 10 else (s or None)
+
+
+def _iso(v: Any) -> str | None:
+    if v is None:
+        return None
+    if isinstance(v, dt.datetime):
+        return v.isoformat()
+    if isinstance(v, dt.date):
+        return v.isoformat()
+    return str(v)
+
+
+def _bump_version(cur, farm_id: str) -> int:
+    cur.execute(
+        """
+        INSERT INTO app_state_versions (farm_id, app_key, version, updated_at)
+        VALUES (%s, 'treatments', 1, NOW())
+        ON CONFLICT (farm_id, app_key) DO UPDATE SET
+            version = app_state_versions.version + 1,
+            updated_at = NOW()
+        RETURNING version
+        """,
+        (farm_id,),
+    )
+    row = cur.fetchone()
+    return int(row["version"]) if row else 1
+
+
+def _serialize_task(row: dict[str, Any]) -> dict[str, Any]:
+    out = dict(row)
+    out["id"] = str(out["id"])
+    if out.get("done_by_code_id"):
+        out["done_by_code_id"] = str(out["done_by_code_id"])
+    if out.get("protocol_id"):
+        out["protocol_id"] = str(out["protocol_id"])
+    for df in DATE_FIELDS:
+        out[df] = _d10(out.get(df))
+    for tf in ("done_at", "created_at", "updated_at"):
+        out[tf] = _iso(out.get(tf))
+    out["created_date"] = out.get("created_at")
+    return out
+
+
+def _serialize_drug(row: dict[str, Any]) -> dict[str, Any]:
+    out = dict(row)
+    out["id"] = str(out["drug_id"])
+    out["drug_id"] = str(out["drug_id"])
+    out["updated_at"] = _iso(out.get("updated_at"))
+    out["created_at"] = _iso(out.get("created_at"))
+    out["milk_discard_days"] = (
+        str(out["milk_discard_days"]) if out.get("milk_discard_days") is not None else ""
+    )
+    out["meat_discard_display"] = (
+        str(out["meat_discard_days"]) if out.get("meat_discard_days") is not None else "לא ידוע"
+    )
+    return out
+
+
+def _serialize_method(row: dict[str, Any]) -> dict[str, Any]:
+    out = dict(row)
+    out["id"] = str(out["method_id"])
+    out["method_id"] = str(out["method_id"])
+    out["updated_at"] = _iso(out.get("updated_at"))
+    return out
+
+
+def _get_cow_pregnancy_status(cur, cow_number: str) -> bool:
+    cur.execute(
+        """
+        SELECT COALESCE(NULLIF(e.payload->>'days_pregnant', '')::int, 0) AS dp
+        FROM events_ledger e
+        JOIN animals a ON a.animal_uuid = e.animal_uuid
+        WHERE a.farm_tag = %s
+          AND e.event_category = 'HERD_SNAPSHOT'
+        ORDER BY e.event_date DESC
+        LIMIT 1
+        """,
+        (str(cow_number).strip(),),
+    )
+    r = cur.fetchone()
+    return bool(r and float(r["dp"] or 0) > 0)
+
+
+def _is_drug_forbidden_pregnant(cur, farm_id: str, drug_label: str) -> bool:
+    cur.execute(
+        """
+        SELECT allowed_pregnant
+        FROM drug_catalog
+        WHERE farm_id = %s
+          AND (UPPER(name) = UPPER(%s) OR UPPER(%s) LIKE UPPER(name) || '-%%')
+        ORDER BY LENGTH(name) DESC
+        LIMIT 1
+        """,
+        (farm_id, drug_label, drug_label),
+    )
+    r = cur.fetchone()
+    if not r or not r.get("allowed_pregnant"):
+        return False
+    return str(r["allowed_pregnant"]).strip().startswith("לא")
+
+
+def _write_through_event_ledger(
+    cur,
+    task: dict[str, Any],
+    done: bool,
+    actor_label: str,
+) -> None:
+    """Record or revert an executed treatment in Neon events_ledger immediately."""
+    task_id_str = str(task["id"])
+    cow = str(task.get("cow_number") or "").strip()
+    if not cow:
+        return
+    cur.execute(
+        """
+        SELECT animal_uuid
+        FROM animals
+        WHERE farm_tag = %s
+        ORDER BY updated_at DESC NULLS LAST, created_at DESC NULLS LAST
+        LIMIT 1
+        """,
+        (cow,),
+    )
+    arow = cur.fetchone()
+    if not arow:
+        return
+    animal_uuid = arow["animal_uuid"]
+    ev_date = task.get("done_at") or dt.datetime.now(IL_TZ)
+    inj_date = _d10(task.get("injection_date")) or _today_il().isoformat()
+
+    cur.execute(
+        """
+        SELECT event_id, payload
+        FROM events_ledger
+        WHERE animal_uuid = %s
+          AND source_system = 'BAKAI2_APP_TREATMENTS'
+          AND payload->>'task_id' = %s
+        LIMIT 1
+        """,
+        (animal_uuid, task_id_str),
+    )
+    existing = cur.fetchone()
+
+    diag_label = task.get("reason_noa_name") or task.get("reason") or "טיפול"
+    method_label = task.get("treatment_type") or "הזרקה"
+    drug_label = task.get("drug") or ""
+    payload = {
+        "task_id": task_id_str,
+        "event_type": "אבחנות וטיפולים",
+        "executed": bool(done),
+        "executed_by": actor_label,
+        "reverted": not bool(done),
+        "reverted_at": None if done else dt.datetime.now(IL_TZ).isoformat(),
+        "reverted_by": None if done else actor_label,
+        "fields": {
+            "זיהוי בן בקר": cow,
+            "תאריך אירוע": f"{inj_date} 00:00:00",
+            "סוג ארוע": "אבחנות וטיפולים",
+            "אבחנה": diag_label,
+            "טיפול": method_label,
+            "תרופה": drug_label,
+            "מינון": task.get("dose") or "",
+            "הערות": f"בקאי-2 ({actor_label})" + (f" · {task['reason_note']}" if task.get("reason_note") else ""),
+        },
+    }
+
+    if existing:
+        cur.execute(
+            """
+            UPDATE events_ledger
+            SET event_date = %s,
+                payload = %s::jsonb
+            WHERE event_id = %s
+            """,
+            (ev_date, json.dumps(payload, ensure_ascii=False), existing["event_id"]),
+        )
+    elif done:
+        cur.execute(
+            """
+            INSERT INTO events_ledger (
+                event_id, animal_uuid, event_category, event_date, source_system, payload
+            )
+            VALUES (gen_random_uuid(), %s, 'DIAG_TREAT', %s, 'BAKAI2_APP_TREATMENTS', %s::jsonb)
+            """,
+            (animal_uuid, ev_date, json.dumps(payload, ensure_ascii=False)),
+        )
+
+
+def _enqueue_noa_outbox(cur, farm_id: str, task: dict[str, Any]) -> None:
+    """Queue app-born manual treatments into noa_treatment_outbox using NOA codes."""
+    if str(task.get("section") or "") != "treatment":
+        return
+    if str(task.get("source") or "") not in ("manual", "vet", "calf"):
+        return
+    cow = str(task.get("cow_number") or "").strip()
+    tdate = _d10(task.get("injection_date"))
+    drug = str(task.get("drug") or "").strip()
+    if not cow or not tdate or not drug:
+        return
+
+    cur.execute(
+        """
+        SELECT noa_code, noa_name
+        FROM drug_catalog
+        WHERE farm_id = %s
+          AND (UPPER(name) = UPPER(%s) OR UPPER(%s) LIKE UPPER(name) || '-%%')
+        ORDER BY LENGTH(name) DESC
+        LIMIT 1
+        """,
+        (farm_id, drug, drug),
+    )
+    drow = cur.fetchone()
+    noa_drug_code = drow["noa_code"] if drow else None
+    noa_drug_name = drow["noa_name"] if drow else None
+
+    method = str(task.get("treatment_type") or "").strip()
+    cur.execute(
+        "SELECT noa_treatment_code, verb FROM method_catalog WHERE farm_id = %s AND name = %s LIMIT 1",
+        (farm_id, method),
+    )
+    mrow = cur.fetchone()
+    noa_treat_code = int(mrow["noa_treatment_code"]) if mrow and str(mrow["noa_treatment_code"] or "").isdigit() else 591
+    verb = (mrow["verb"] if mrow else None) or "הזרקה"
+
+    diag_code = task.get("reason_noa_code") or 999
+    diag_name = task.get("reason_noa_name") or task.get("reason") or "כללי"
+
+    try:
+        ddmmyy = dt.date.fromisoformat(tdate).strftime("%d%m%y")
+    except ValueError:
+        return
+
+    queue_line = None
+    if noa_drug_code:
+        queue_line = f"{cow};{ddmmyy};{diag_code}@{noa_treat_code}@{noa_drug_code};{verb}"
+
+    cur.execute(
+        """
+        INSERT INTO noa_treatment_outbox (
+            farm_id, task_id, cow_number, treatment_date, app_drug,
+            noa_drug_code, noa_drug_name, noa_diag_code, noa_diag_name,
+            noa_treat_code, verb, dose, times_per_day, queue_line, status
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'pending')
+        ON CONFLICT (farm_id, cow_number, treatment_date, app_drug) DO UPDATE SET
+            task_id = EXCLUDED.task_id,
+            noa_drug_code = COALESCE(EXCLUDED.noa_drug_code, noa_treatment_outbox.noa_drug_code),
+            noa_drug_name = COALESCE(EXCLUDED.noa_drug_name, noa_treatment_outbox.noa_drug_name),
+            noa_diag_code = EXCLUDED.noa_diag_code,
+            noa_diag_name = EXCLUDED.noa_diag_name,
+            noa_treat_code = EXCLUDED.noa_treat_code,
+            verb = EXCLUDED.verb,
+            dose = EXCLUDED.dose,
+            times_per_day = EXCLUDED.times_per_day,
+            queue_line = COALESCE(EXCLUDED.queue_line, noa_treatment_outbox.queue_line),
+            updated_at = NOW()
+        """,
+        (
+            farm_id,
+            task["id"],
+            cow,
+            tdate,
+            drug,
+            noa_drug_code,
+            noa_drug_name,
+            diag_code,
+            diag_name,
+            noa_treat_code,
+            verb,
+            task.get("dose"),
+            task.get("times_per_day") or "1",
+            queue_line,
+        ),
+    )
+
+
+def _match_filter(row: dict[str, Any], query: dict[str, Any] | None) -> bool:
+    if not query:
+        return True
+    for k, cond in query.items():
+        if k in ("farm_id", "$or", "$and"):
+            continue
+        val = row.get(k)
+        if k in DATE_FIELDS and val is not None:
+            val = _d10(val)
+        if isinstance(cond, dict):
+            for op, target in cond.items():
+                if k in DATE_FIELDS and isinstance(target, str):
+                    target = _d10(target)
+                if op == "$gte":
+                    if val is None or str(val) < str(target):
+                        return False
+                elif op == "$lte":
+                    if val is None or str(val) > str(target):
+                        return False
+                elif op == "$gt":
+                    if val is None or str(val) <= str(target):
+                        return False
+                elif op == "$lt":
+                    if val is None or str(val) >= str(target):
+                        return False
+                elif op == "$in":
+                    tlist = [_d10(x) if k in DATE_FIELDS else x for x in (target or [])]
+                    if val not in tlist:
+                        return False
+                elif op == "$ne":
+                    if val == target:
+                        return False
+        else:
+            if k in DATE_FIELDS and isinstance(cond, str):
+                cond = _d10(cond)
+            if val != cond:
+                return False
+    return True
+
+
+def _apply_sort(rows: list[dict[str, Any]], sort: str | None) -> list[dict[str, Any]]:
+    if not sort:
+        return rows
+    desc = sort.startswith("-")
+    field = sort[1:] if desc else sort
+    if field == "created_date":
+        field = "created_at"
+    return sorted(rows, key=lambda r: (r.get(field) is None, str(r.get(field) or "")), reverse=desc)
+
+
+class FarmDataReq(BaseModel):
+    action: str
+    entity: str
+    id: str | None = None
+    ids: list[str] | None = None
+    query: dict[str, Any] | None = None
+    data: Any = None
+    updates: list[dict[str, Any]] | None = None
+    sort: str | None = None
+    limit: int | None = 500
+    skip: int | None = 0
+    field: str | None = None
+    operation: str | None = None
+
+
+class DrugUpsertReq(BaseModel):
+    name: str
+    noa_code: str | None = None
+    noa_name: str | None = None
+    noa_group: str | None = None
+    dose: str | None = None
+    default_injections: str | None = None
+    per_day: str | None = None
+    milk_discard_days: int | None = None
+    meat_discard_days: int | None = None
+    allowed_pregnant: str | None = None
+    method: str | None = None
+    info_url: str | None = None
+    description: str | None = None
+
+
+class SyncEnrollReq(BaseModel):
+    protocol_type: str = "sync"
+    cow_number: str
+    start_date: str
+    group_num: str | None = None
+    note: str | None = None
+
+
+class WorkerCodeCreateReq(BaseModel):
+    label: str
+    plain_code: str
+    role: str = "farm_worker"
+
+
+@router.get("/state-version")
+def get_state_version(farm_id: str, request: Request):
+    user = require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
+    from backend.main import get_db_conn
+
+    conn = get_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT version, updated_at FROM app_state_versions WHERE farm_id = %s AND app_key = 'treatments'",
+                (farm_id,),
+            )
+            ver = cur.fetchone()
+            cur.execute("SELECT synced_at FROM treatment_sync_meta WHERE farm_id = %s", (farm_id,))
+            sm = cur.fetchone()
+        return {
+            "version": int(ver["version"]) if ver else 1,
+            "updated_at": _iso(ver["updated_at"]) if ver else None,
+            "synced_at": _iso(sm["synced_at"]) if sm else None,
+            "user": {
+                "code_id": user.get("code_id"),
+                "label": user.get("label"),
+                "role": user.get("role"),
+                "farm_id": user.get("farm_id") or farm_id,
+                "can_edit": user.get("role") in ("super_admin", "farm_admin", "farm_worker"),
+                "can_delete": user.get("role") in ("super_admin", "farm_admin"),
+                "is_admin": user.get("role") in ("super_admin", "farm_admin"),
+            },
+        }
+    finally:
+        conn.close()
+
+
+@router.post("/farm-data")
+def handle_farm_data(farm_id: str, body: FarmDataReq, request: Request):
+    action = body.action
+    entity = body.entity
+    is_read = action in ("list", "filter", "get", "count", "aggregate")
+    is_delete = action in ("delete", "deleteMany")
+
+    if is_read:
+        user = require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
+    elif is_delete:
+        user = require_farm_access(request, farm_id, allow_viewer=False, allow_worker=False)
+    else:
+        # Both admins and barn workers can mark done, document, add, or edit treatments
+        if entity == "InjectionTask":
+            user = require_farm_access(request, farm_id, allow_viewer=False, allow_worker=True)
+        else:
+            user = require_farm_access(request, farm_id, allow_viewer=False, allow_worker=False)
+
+    from backend.main import get_db_conn
+
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+
+        # ---------- READ-ONLY CATALOG / REFERENCE ENTITIES ----------
+        if entity == "AllowedCow" and is_read:
+            cur.execute(
+                """
+                WITH latest_snap AS (
+                    SELECT DISTINCT ON (animal_uuid)
+                        animal_uuid,
+                        NULLIF(payload->>'lactation', '')::int AS lactation,
+                        NULLIF(payload->>'days_in_milk', '')::int AS days_in_milk,
+                        NULLIF(payload->>'days_pregnant', '')::int AS days_pregnant
+                    FROM events_ledger
+                    WHERE event_category = 'HERD_SNAPSHOT'
+                    ORDER BY animal_uuid, event_date DESC
+                )
+                SELECT
+                    c.farm_tag AS cow_number,
+                    COALESCE(c.current_group, '') AS group_name,
+                    COALESCE(ls.days_in_milk, 0) AS days_in_milk,
+                    COALESCE(ls.lactation, 0) AS lactation,
+                    COALESCE(ls.days_pregnant, 0) AS days_pregnant,
+                    COALESCE(c.last_daily_yield, 0) AS last_daily_yield
+                FROM cattle_master_state c
+                LEFT JOIN latest_snap ls ON ls.animal_uuid = c.animal_uuid
+                WHERE c.herd_status = 'ACTIVE'
+                  AND NULLIF(TRIM(c.farm_tag), '') IS NOT NULL
+                ORDER BY c.farm_tag
+                """
+            )
+            items = []
+            for r in cur.fetchall():
+                grp = str(r["group_name"] or "")
+                lact = int(r["lactation"] or 0)
+                milk = float(r["last_daily_yield"] or 0)
+                is_non_milk = any(tok in grp for tok in ("יבש", "יונק", "עגלות", "פיטום", "עגלים"))
+                is_milking = (milk > 0 or (lact > 0 and not is_non_milk)) and not is_non_milk
+                items.append({
+                    "id": r["cow_number"],
+                    "farm_id": farm_id,
+                    "cow_number": r["cow_number"],
+                    "group_name": grp,
+                    "is_milking": is_milking,
+                    "days_in_milk": int(r["days_in_milk"] or 0),
+                    "lactation": lact,
+                    "days_pregnant": int(r["days_pregnant"] or 0),
+                })
+            if action == "count":
+                return {"count": len(items)}
+            return items
+
+        if entity == "NoaDiagnosis" and is_read:
+            cur.execute(
+                """
+                SELECT item_code, item_name, row_data
+                FROM farm_reference_rows
+                WHERE table_key = 'diagnoses'
+                ORDER BY row_index
+                """
+            )
+            items = []
+            for r in cur.fetchall():
+                rd = r["row_data"] or {}
+                code_str = str(r["item_code"] or rd.get("קוד אבחנה") or "").strip()
+                if not code_str.isdigit():
+                    continue
+                name = str(r["item_name"] or rd.get("תאור אבחנה") or "").strip()
+                topic = str(rd.get("נושא") or "").strip()
+                in_use = str(rd.get("בשימוש") or "").strip() not in ("0", "לא", "False", "false")
+                items.append({
+                    "id": code_str,
+                    "farm_id": farm_id,
+                    "code": int(code_str),
+                    "name": name,
+                    "topic": topic,
+                    "in_use": in_use,
+                    "search_key": f"{code_str} {name} {topic}",
+                })
+            return items
+
+        if entity == "DrugCatalog" and is_read:
+            cur.execute("SELECT * FROM drug_catalog WHERE farm_id = %s AND is_active = TRUE ORDER BY name", (farm_id,))
+            return [_serialize_drug(r) for r in cur.fetchall()]
+
+        if entity == "MethodCatalog" and is_read:
+            cur.execute("SELECT * FROM method_catalog WHERE farm_id = %s AND is_active = TRUE ORDER BY name", (farm_id,))
+            return [_serialize_method(r) for r in cur.fetchall()]
+
+        if entity == "SyncMeta" and is_read:
+            cur.execute("SELECT farm_id, synced_at, source_name FROM treatment_sync_meta WHERE farm_id = %s", (farm_id,))
+            r = cur.fetchone()
+            return [{"id": farm_id, "synced_at": _iso(r["synced_at"]) if r else None, "source_name": r["source_name"] if r else None}] if r else []
+
+        if entity == "InjectionRules" and is_read:
+            cur.execute("SELECT * FROM treatment_rules_config WHERE farm_id = %s", (farm_id,))
+            r = cur.fetchone()
+            return [dict(r)] if r else []
+
+        # ---------- TREATMENT TASKS (InjectionTask) ----------
+        if entity != "InjectionTask":
+            raise HTTPException(status_code=400, detail=f"Unsupported entity operation: {entity}.{action}")
+
+        if action in ("list", "filter", "count", "aggregate"):
+            cur.execute(
+                "SELECT * FROM treatment_tasks WHERE farm_id = %s AND is_deleted = FALSE",
+                (farm_id,),
+            )
+            all_rows = [_serialize_task(r) for r in cur.fetchall()]
+            filtered = [r for r in all_rows if _match_filter(r, body.query)] if action != "list" else all_rows
+
+            if action == "count":
+                return {"count": len(filtered)}
+            if action == "aggregate":
+                field = body.field or "injection_date"
+                counts: dict[str, int] = {}
+                for r in filtered:
+                    key = str(r.get(field) or "")
+                    if key:
+                        counts[key] = counts.get(key, 0) + 1
+                rows_out = [{field: k, "count": v} for k, v in sorted(counts.items(), reverse=True)]
+                return {"rows": rows_out}
+
+            sorted_rows = _apply_sort(filtered, body.sort)
+            skip = max(0, int(body.skip or 0))
+            lim = max(1, min(int(body.limit or 500), 2000))
+            return sorted_rows[skip : skip + lim]
+
+        if action == "get":
+            if not body.id:
+                raise HTTPException(status_code=400, detail="id required")
+            cur.execute("SELECT * FROM treatment_tasks WHERE farm_id = %s AND id = %s::uuid AND is_deleted = FALSE", (farm_id, body.id))
+            r = cur.fetchone()
+            if not r:
+                raise HTTPException(status_code=404, detail="Task not found")
+            return _serialize_task(r)
+
+        if action in ("create", "bulkCreate"):
+            items = body.data if isinstance(body.data, list) else [body.data]
+            created = []
+            for raw in items:
+                if not isinstance(raw, dict):
+                    continue
+                row = {k: v for k, v in raw.items() if k in ALLOWED_TASK_FIELDS}
+                cow = str(row.get("cow_number") or "").strip()
+                drug = str(row.get("drug") or "").strip()
+                inj_date = _d10(row.get("injection_date")) or _today_il().isoformat()
+                if not cow or not drug:
+                    continue
+                is_preg = _get_cow_pregnancy_status(cur, cow)
+                forbid_preg = _is_drug_forbidden_pregnant(cur, farm_id, drug)
+                preg_warn = bool(row.get("pregnant_warning")) or (is_preg and forbid_preg)
+                done_flag = bool(row.get("done", False))
+                done_at = row.get("done_at") or (dt.datetime.now(IL_TZ) if done_flag else None)
+                done_by = user.get("label") if done_flag else None
+                done_by_id = user.get("code_id") if done_flag else None
+                ext_key = f"app:{cow}:{inj_date}:{drug.upper()}:{row.get('treatment_type') or ''}"
+
+                cur.execute(
+                    """
+                    INSERT INTO treatment_tasks (
+                        farm_id, injection_date, section, cow_number, drug, treatment_type, dose,
+                        times_per_day, start_date, end_date, done, done_at, done_by, done_by_code_id,
+                        source, reason, reason_noa_code, reason_noa_name, reason_leg, reason_note,
+                        pregnant_warning, milk_discard_required, milk_discard_until, milk_ok_date,
+                        meat_discard_days, image_url, method_image_url, notes, external_key, created_by
+                    )
+                    VALUES (
+                        %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s::uuid,
+                        %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s,
+                        NULL, %s, %s, %s, %s, %s
+                    )
+                    ON CONFLICT (farm_id, external_key) DO UPDATE SET
+                        is_deleted = FALSE,
+                        dose = COALESCE(EXCLUDED.dose, treatment_tasks.dose),
+                        times_per_day = COALESCE(EXCLUDED.times_per_day, treatment_tasks.times_per_day),
+                        reason = COALESCE(EXCLUDED.reason, treatment_tasks.reason),
+                        reason_noa_code = COALESCE(EXCLUDED.reason_noa_code, treatment_tasks.reason_noa_code),
+                        reason_noa_name = COALESCE(EXCLUDED.reason_noa_name, treatment_tasks.reason_noa_name),
+                        reason_leg = COALESCE(EXCLUDED.reason_leg, treatment_tasks.reason_leg),
+                        reason_note = COALESCE(EXCLUDED.reason_note, treatment_tasks.reason_note),
+                        pregnant_warning = EXCLUDED.pregnant_warning OR treatment_tasks.pregnant_warning,
+                        updated_at = NOW()
+                    RETURNING *
+                    """,
+                    (
+                        farm_id,
+                        inj_date,
+                        row.get("section") or "treatment",
+                        cow,
+                        drug,
+                        row.get("treatment_type"),
+                        row.get("dose"),
+                        row.get("times_per_day") or "1",
+                        _d10(row.get("start_date")) or inj_date,
+                        _d10(row.get("end_date")) or inj_date,
+                        done_flag,
+                        done_at,
+                        done_by,
+                        done_by_id,
+                        row.get("source") or "manual",
+                        row.get("reason"),
+                        row.get("reason_noa_code"),
+                        row.get("reason_noa_name"),
+                        row.get("reason_leg"),
+                        row.get("reason_note"),
+                        preg_warn,
+                        bool(row.get("milk_discard_required", False)),
+                        _d10(row.get("milk_discard_until")),
+                        _d10(row.get("milk_ok_date")),
+                        row.get("image_url"),
+                        row.get("method_image_url"),
+                        row.get("notes"),
+                        ext_key,
+                        user.get("label"),
+                    ),
+                )
+                saved = cur.fetchone()
+                _enqueue_noa_outbox(cur, farm_id, saved)
+                if done_flag:
+                    _write_through_event_ledger(cur, saved, True, user.get("label") or "עובד")
+                created.append(_serialize_task(saved))
+
+            _bump_version(cur, farm_id)
+            conn.commit()
+            return created[0] if action == "create" and created else created
+
+        if action in ("update", "bulkUpdate", "updateMany"):
+            updates_list: list[dict[str, Any]] = []
+            if action == "update":
+                if not body.id or not isinstance(body.data, dict):
+                    raise HTTPException(status_code=400, detail="id and data required")
+                updates_list = [{"id": body.id, **body.data}]
+            elif action == "bulkUpdate":
+                updates_list = list(body.updates or [])
+            else:
+                patch = dict(body.data or {})
+                for tid in body.ids or []:
+                    updates_list.append({"id": tid, **patch})
+
+            updated = []
+            for upd in updates_list:
+                tid = upd.get("id")
+                if not tid:
+                    continue
+                cur.execute("SELECT * FROM treatment_tasks WHERE farm_id = %s AND id = %s::uuid AND is_deleted = FALSE", (farm_id, tid))
+                prev = cur.fetchone()
+                if not prev:
+                    continue
+                cols = []
+                vals = []
+                for k, v in upd.items():
+                    if k == "id" or k not in ALLOWED_TASK_FIELDS:
+                        continue
+                    cols.append(f"{k} = %s")
+                    vals.append(_d10(v) if k in DATE_FIELDS else v)
+                if "done" in upd:
+                    done_flag = bool(upd["done"])
+                    cols.append("done_by = %s")
+                    vals.append(user.get("label") if done_flag else None)
+                    cols.append("done_by_code_id = %s::uuid")
+                    vals.append(user.get("code_id") if done_flag else None)
+                    if "done_at" not in upd:
+                        cols.append("done_at = %s")
+                        vals.append(dt.datetime.now(IL_TZ) if done_flag else None)
+                cols.append("updated_at = NOW()")
+                vals.extend([farm_id, tid])
+                cur.execute(
+                    f"UPDATE treatment_tasks SET {', '.join(cols)} WHERE farm_id = %s AND id = %s::uuid RETURNING *",
+                    vals,
+                )
+                saved = cur.fetchone()
+                if "done" in upd:
+                    _write_through_event_ledger(cur, saved, bool(saved["done"]), user.get("label") or "עובד")
+                updated.append(_serialize_task(saved))
+
+            _bump_version(cur, farm_id)
+            conn.commit()
+            return updated[0] if action == "update" and updated else updated
+
+        if action in ("delete", "deleteMany"):
+            target_ids = [body.id] if action == "delete" and body.id else list(body.ids or [])
+            if not target_ids:
+                return {"deleted": 0}
+            cur.execute(
+                "UPDATE treatment_tasks SET is_deleted = TRUE, updated_at = NOW() WHERE farm_id = %s AND id = ANY(%s::uuid[])",
+                (farm_id, target_ids),
+            )
+            deleted = cur.rowcount
+            _bump_version(cur, farm_id)
+            conn.commit()
+            return {"deleted": deleted}
+
+        raise HTTPException(status_code=400, detail=f"Unsupported action: {action}")
+    finally:
+        conn.close()
+
+
+@router.get("/cow-summary/{cow_number}")
+def get_cow_treatment_summary(farm_id: str, cow_number: str, request: Request):
+    """Neon-backed cow summary for CowInfoDialog (replaces Base44 vetCowData.js)."""
+    require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
+    from backend.main import get_db_conn
+
+    cow = str(cow_number).strip()
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            WITH latest_snap AS (
+                SELECT DISTINCT ON (animal_uuid)
+                    animal_uuid,
+                    NULLIF(payload->>'lactation', '')::int AS lactation,
+                    NULLIF(payload->>'days_in_milk', '')::int AS days_in_milk,
+                    NULLIF(payload->>'days_pregnant', '')::int AS days_pregnant
+                FROM events_ledger
+                WHERE event_category = 'HERD_SNAPSHOT'
+                ORDER BY animal_uuid, event_date DESC
+            )
+            SELECT c.farm_tag, c.current_group, ls.lactation, ls.days_in_milk, ls.days_pregnant, c.last_daily_yield, c.herd_status
+            FROM cattle_master_state c
+            LEFT JOIN latest_snap ls ON ls.animal_uuid = c.animal_uuid
+            WHERE c.farm_tag = %s
+            LIMIT 1
+            """,
+            (cow,),
+        )
+        cms = cur.fetchone() or {}
+        grp = str(cms.get("current_group") or "")
+        is_non_milk = any(tok in grp for tok in ("יבש", "יונק", "עגלות", "פיטום", "עגלים"))
+        milk_val = float(cms["last_daily_yield"]) if cms.get("last_daily_yield") is not None else None
+        is_milking = ((milk_val or 0) > 0 or (int(cms.get("lactation") or 0) > 0 and not is_non_milk)) and not is_non_milk
+
+        cur.execute(
+            """
+            SELECT e.event_date::date AS edate, e.event_category, e.payload
+            FROM events_ledger e
+            JOIN animals a ON a.animal_uuid = e.animal_uuid
+            WHERE a.farm_tag = %s
+              AND e.event_category IN ('DIAG_TREAT', 'VET_VISIT_DETAIL', 'DRY_OFF')
+              AND e.event_date >= NOW() - INTERVAL '180 days'
+            ORDER BY e.event_date DESC
+            LIMIT 12
+            """,
+            (cow,),
+        )
+        diags = []
+        seen = set()
+        for r in cur.fetchall():
+            fields = (r["payload"] or {}).get("fields") or {}
+            diag = str(fields.get("אבחנה") or fields.get("ממצא") or "").strip()
+            drug = str(fields.get("תרופה") or fields.get("תרופה בייבוש") or "").strip()
+            treat = str(fields.get("טיפול") or "").strip()
+            dt_str = _d10(r["edate"])
+            key = (dt_str, diag, drug)
+            if not (diag or drug) or key in seen:
+                continue
+            seen.add(key)
+            diags.append({
+                "date": dt_str,
+                "diagnosis": diag,
+                "treatment": treat,
+                "drug": drug,
+                "note": str(fields.get("הערות") or "").strip(),
+            })
+
+        return {
+            "profile": {
+                "cow_number": cow,
+                "group_name": grp,
+                "lactation": int(cms["lactation"]) if cms.get("lactation") is not None else None,
+                "days_in_milk": int(cms["days_in_milk"]) if cms.get("days_in_milk") is not None else None,
+                "days_pregnant": int(cms["days_pregnant"]) if cms.get("days_pregnant") is not None else None,
+                "milk_kg": milk_val,
+                "is_milking": is_milking,
+                "herd_status": cms.get("herd_status") or "UNKNOWN",
+            },
+            "diagnoses": diags[:6],
+            "stats": {
+                "milk_kg": milk_val,
+                "lactation": int(cms["lactation"]) if cms.get("lactation") is not None else None,
+                "days_in_milk": int(cms["days_in_milk"]) if cms.get("days_in_milk") is not None else None,
+                "days_pregnant": int(cms["days_pregnant"]) if cms.get("days_pregnant") is not None else None,
+            },
+        }
+    finally:
+        conn.close()
+
+
+# =========================================================================
+# Desktop Management Console API (Excel Replacement + NOA System Sync)
+# =========================================================================
+
+@router.get("/manage/overview")
+def manage_overview(farm_id: str, request: Request):
+    user = require_farm_access(request, farm_id, allow_viewer=False, allow_worker=False)
+    from backend.main import get_db_conn
+
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT * FROM drug_catalog WHERE farm_id = %s AND is_active = TRUE ORDER BY name", (farm_id,))
+        drugs = [_serialize_drug(r) for r in cur.fetchall()]
+
+        cur.execute("SELECT * FROM method_catalog WHERE farm_id = %s AND is_active = TRUE ORDER BY name", (farm_id,))
+        methods = [_serialize_method(r) for r in cur.fetchall()]
+
+        cur.execute(
+            """
+            SELECT * FROM treatment_tasks
+            WHERE farm_id = %s AND is_deleted = FALSE
+            ORDER BY injection_date DESC, cow_number
+            LIMIT 400
+            """,
+            (farm_id,),
+        )
+        tasks = [_serialize_task(r) for r in cur.fetchall()]
+
+        cur.execute(
+            "SELECT * FROM sync_protocols WHERE farm_id = %s ORDER BY start_date DESC NULLS LAST, cow_number LIMIT 400",
+            (farm_id,),
+        )
+        protocols = []
+        for r in cur.fetchall():
+            d = dict(r)
+            d["protocol_id"] = str(d["protocol_id"])
+            d["start_date"] = _d10(d.get("start_date"))
+            protocols.append(d)
+
+        cur.execute(
+            "SELECT * FROM noa_treatment_outbox WHERE farm_id = %s ORDER BY treatment_date DESC, created_at DESC LIMIT 200",
+            (farm_id,),
+        )
+        outbox = []
+        for r in cur.fetchall():
+            d = dict(r)
+            d["outbox_id"] = str(d["outbox_id"])
+            if d.get("task_id"):
+                d["task_id"] = str(d["task_id"])
+            d["treatment_date"] = _d10(d.get("treatment_date"))
+            d["created_at"] = _iso(d.get("created_at"))
+            outbox.append(d)
+
+        # Official NOA reference tables for unified mapping & inspection
+        cur.execute(
+            """
+            SELECT item_code, item_name, row_data
+            FROM farm_reference_rows
+            WHERE table_key = 'medicines'
+            ORDER BY row_index
+            """
+        )
+        noa_medicines = [
+            {
+                "code": r["item_code"],
+                "name": r["item_name"],
+                "group": (r["row_data"] or {}).get("קבוצה"),
+                "package": (r["row_data"] or {}).get("מארז"),
+                "volume": (r["row_data"] or {}).get("גודל/נפח"),
+                "in_use": (r["row_data"] or {}).get("בשימוש רפתן"),
+            }
+            for r in cur.fetchall()
+        ]
+        cur.execute(
+            "SELECT item_code, item_name, row_data FROM farm_reference_rows WHERE table_key = 'diagnoses' ORDER BY row_index"
+        )
+        noa_diagnoses = [
+            {"code": r["item_code"], "name": r["item_name"], "topic": (r["row_data"] or {}).get("נושא"), "in_use": (r["row_data"] or {}).get("בשימוש")}
+            for r in cur.fetchall()
+        ]
+        cur.execute(
+            "SELECT item_code, item_name, row_data FROM farm_reference_rows WHERE table_key = 'medical_treatments' ORDER BY row_index"
+        )
+        noa_treatments = [
+            {"code": r["item_code"], "name": r["item_name"], "group": (r["row_data"] or {}).get("קבוצת טיפולים"), "in_use": (r["row_data"] or {}).get("בשימוש")}
+            for r in cur.fetchall()
+        ]
+
+        # Farm access codes (labels & roles only, never exposing secret hashes)
+        core = get_core_conn()
+        try:
+            ensure_auth_schema(core)
+            with core.cursor() as ccur:
+                ccur.execute(
+                    """
+                    SELECT code_id::text AS code_id, label, role, farm_id, code_hint, is_active, last_used_at
+                    FROM access_codes
+                    WHERE farm_id = %s OR role = 'super_admin'
+                    ORDER BY created_at DESC
+                    """,
+                    (farm_id,),
+                )
+                codes = [
+                    {**dict(cr), "last_used_at": _iso(cr.get("last_used_at"))}
+                    for cr in ccur.fetchall()
+                ]
+        finally:
+            core.close()
+
+        return {
+            "user": {"label": user.get("label"), "role": user.get("role")},
+            "drugs": drugs,
+            "methods": methods,
+            "tasks": tasks,
+            "protocols": protocols,
+            "outbox": outbox,
+            "noa_medicines": noa_medicines,
+            "noa_diagnoses": noa_diagnoses,
+            "noa_treatments": noa_treatments,
+            "access_codes": codes,
+        }
+    finally:
+        conn.close()
+
+
+@router.post("/manage/drugs")
+def upsert_drug(farm_id: str, body: DrugUpsertReq, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=False, allow_worker=False)
+    from backend.main import get_db_conn
+
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="שם תרופה חסר")
+
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        # If noa_code provided, enrich with NOA 877 official attributes automatically
+        noa_name = body.noa_name
+        noa_group = body.noa_group
+        pkg_type = pkg_vol = unit = None
+        if body.noa_code:
+            cur.execute(
+                "SELECT item_name, row_data FROM farm_reference_rows WHERE table_key = 'medicines' AND item_code = %s LIMIT 1",
+                (body.noa_code.strip(),),
+            )
+            nr = cur.fetchone()
+            if nr:
+                rd = nr["row_data"] or {}
+                noa_name = noa_name or nr["item_name"]
+                noa_group = noa_group or rd.get("קבוצה")
+                pkg_type = rd.get("מארז")
+                pkg_vol = rd.get("גודל/נפח")
+                unit = rd.get("יחמ\"ד")
+
+        cur.execute(
+            """
+            INSERT INTO drug_catalog (
+                farm_id, name, noa_code, noa_name, noa_group, package_type, package_volume, unit,
+                dose, default_injections, per_day, milk_discard_days, meat_discard_days,
+                allowed_pregnant, method, info_url, description, source_flags, is_active
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, '{"from_manage": true}'::jsonb, TRUE)
+            ON CONFLICT (farm_id, name) DO UPDATE SET
+                noa_code = EXCLUDED.noa_code,
+                noa_name = COALESCE(EXCLUDED.noa_name, drug_catalog.noa_name),
+                noa_group = COALESCE(EXCLUDED.noa_group, drug_catalog.noa_group),
+                package_type = COALESCE(EXCLUDED.package_type, drug_catalog.package_type),
+                package_volume = COALESCE(EXCLUDED.package_volume, drug_catalog.package_volume),
+                unit = COALESCE(EXCLUDED.unit, drug_catalog.unit),
+                dose = EXCLUDED.dose,
+                default_injections = EXCLUDED.default_injections,
+                per_day = EXCLUDED.per_day,
+                milk_discard_days = EXCLUDED.milk_discard_days,
+                meat_discard_days = EXCLUDED.meat_discard_days,
+                allowed_pregnant = EXCLUDED.allowed_pregnant,
+                method = EXCLUDED.method,
+                info_url = EXCLUDED.info_url,
+                description = EXCLUDED.description,
+                is_active = TRUE,
+                updated_at = NOW()
+            RETURNING *
+            """,
+            (
+                farm_id, name, body.noa_code or None, noa_name or None, noa_group or None,
+                pkg_type, pkg_vol, unit,
+                body.dose or None, body.default_injections or None, body.per_day or None,
+                body.milk_discard_days, body.meat_discard_days,
+                body.allowed_pregnant or None, body.method or None, body.info_url or None, body.description or None,
+            ),
+        )
+        saved = cur.fetchone()
+        if body.noa_code:
+            cur.execute(
+                """
+                INSERT INTO drug_code_map (farm_id, app_drug, noa_code, noa_name, confidence, verified)
+                VALUES (%s, %s, %s, %s, 'manual', TRUE)
+                ON CONFLICT (farm_id, app_drug) DO UPDATE SET
+                    noa_code = EXCLUDED.noa_code,
+                    noa_name = EXCLUDED.noa_name,
+                    verified = TRUE,
+                    updated_at = NOW()
+                """,
+                (farm_id, name, body.noa_code, noa_name),
+            )
+        _bump_version(cur, farm_id)
+        conn.commit()
+        return _serialize_drug(saved)
+    finally:
+        conn.close()
+
+
+@router.post("/manage/sync-protocols")
+def add_sync_enrollment(farm_id: str, body: SyncEnrollReq, request: Request):
+    user = require_farm_access(request, farm_id, allow_viewer=False, allow_worker=False)
+    from backend.main import get_db_conn
+
+    cow = body.cow_number.strip()
+    start_str = _d10(body.start_date)
+    if not cow or not start_str:
+        raise HTTPException(status_code=400, detail="cow_number and start_date required")
+    d0 = dt.date.fromisoformat(start_str)
+
+    if body.protocol_type == "double_ovsynch":
+        offsets = [
+            (0, "GB-1CC", "הזרקה לשריר"),
+            (7, "PG-2CC", "הזרקה לשריר"),
+            (10, "GB-1CC", "הזרקה לשריר"),
+            (17, "GB-1CC", "הזרקה לשריר"),
+            (24, "PG-2CC", "הזרקה לשריר"),
+            (25, "PG-2CC", "הזרקה לשריר"),
+            (26, "GB-1CC (PM)", "הזרקה לשריר"),
+            (27, "Doctor", "בדיקת רופא"),
+        ]
+    else:
+        offsets = [
+            (0, "GB-1CC", "הזרקה לשריר"),
+            (7, "PG-2CC", "הזרקה לשריר"),
+            (8, "PG-2CC", "הזרקה לשריר"),
+            (9, "GB-1CC", "הזרקה לשריר"),
+            (10, "Doctor", "בדיקת רופא"),
+        ]
+
+    steps = [{"step": sname, "date": (d0 + dt.timedelta(days=off)).isoformat()} for off, sname, _ in offsets]
+    ext_key = f"manage:{body.protocol_type}:{cow}:{d0.isoformat()}"
+
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            INSERT INTO sync_protocols (farm_id, protocol_type, cow_number, group_num, start_date, note, steps_json, is_active, external_key)
+            VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, TRUE, %s)
+            ON CONFLICT (farm_id, external_key) DO UPDATE SET
+                steps_json = EXCLUDED.steps_json,
+                note = EXCLUDED.note,
+                is_active = TRUE,
+                updated_at = NOW()
+            RETURNING protocol_id
+            """,
+            (farm_id, body.protocol_type, cow, body.group_num, d0, body.note, json.dumps(steps), ext_key),
+        )
+        pid = cur.fetchone()["protocol_id"]
+
+        created_tasks = 0
+        for idx, (off, sname, mname) in enumerate(offsets):
+            sdate = d0 + dt.timedelta(days=off)
+            cur.execute("SELECT info_url FROM drug_catalog WHERE farm_id = %s AND UPPER(name) = UPPER(%s) LIMIT 1", (farm_id, sname.split(" ")[0]))
+            dr = cur.fetchone()
+            cur.execute("SELECT info_url FROM method_catalog WHERE farm_id = %s AND name = %s LIMIT 1", (farm_id, mname))
+            mr = cur.fetchone()
+            t_ext = f"manage:{body.protocol_type}:{cow}:{sdate.isoformat()}:{sname}:{idx}"
+            cur.execute(
+                """
+                INSERT INTO treatment_tasks (
+                    farm_id, injection_date, section, cow_number, drug, treatment_type,
+                    start_date, end_date, source, image_url, method_image_url, notes,
+                    external_key, protocol_id, created_by
+                )
+                VALUES (%s, %s, 'sync', %s, %s, %s, %s, %s, 'sync', %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (farm_id, external_key) DO NOTHING
+                """,
+                (
+                    farm_id, sdate, cow, sname, mname, d0, sdate,
+                    dr["info_url"] if dr else None,
+                    mr["info_url"] if mr else None,
+                    body.note, t_ext, pid, user.get("label"),
+                ),
+            )
+            created_tasks += cur.rowcount
+
+        _bump_version(cur, farm_id)
+        conn.commit()
+        return {"protocol_id": str(pid), "tasks_created": created_tasks, "steps": steps}
+    finally:
+        conn.close()
+
+
+@router.post("/manage/worker-codes")
+def create_worker_code(farm_id: str, body: WorkerCodeCreateReq, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=False, allow_worker=False)
+    if body.role not in ("farm_worker", "farm_viewer_ai", "farm_admin"):
+        raise HTTPException(status_code=400, detail="Unsupported role for farm")
+    rec = create_access_code_record(
+        label=body.label.strip(),
+        role=body.role,
+        farm_id=farm_id,
+        plain_code=body.plain_code.strip(),
+    )
+    return {
+        "code_id": rec["code_id"],
+        "label": rec["label"],
+        "role": rec["role"],
+        "code_hint": rec["code_hint"],
+    }
+
+
+@router.patch("/manage/worker-codes/{code_id}/toggle")
+def toggle_worker_code(farm_id: str, code_id: str, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=False, allow_worker=False)
+    core = get_core_conn()
+    try:
+        ensure_auth_schema(core)
+        with core.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE access_codes
+                SET is_active = NOT is_active
+                WHERE code_id = %s::uuid AND farm_id = %s
+                RETURNING code_id::text AS code_id, is_active
+                """,
+                (code_id, farm_id),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Code not found")
+        core.commit()
+        return dict(row)
+    finally:
+        core.close()

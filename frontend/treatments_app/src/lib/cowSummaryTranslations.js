@@ -1,0 +1,60 @@
+// Cow summary popup strings — shown in the selected language.
+export const CS = {
+  title: {
+    he: "תקציר פרה",
+    en: "Cow summary",
+    th: "สรุปข้อมูลวัว",
+    ml: "പശുവിന്റെ സംഗ്രഹം",
+  },
+  lastDiagnosis: {
+    he: "אבחנה אחרונה",
+    en: "Latest diagnosis",
+    th: "การวินิจฉัยล่าสุด",
+    ml: "ഏറ്റവും പുതിയ രോഗനിർണയം",
+  },
+  previousDiagnoses: {
+    he: "אבחנות קודמות",
+    en: "Previous diagnoses",
+    th: "การวินิจฉัยก่อนหน้า",
+    ml: "മുൻ രോഗനിർണയങ്ങൾ",
+  },
+  noDiagnosis: {
+    he: "אין אבחנות רשומות לפרה זו",
+    en: "No diagnoses recorded for this cow",
+    th: "ไม่มีการวินิจฉัยที่บันทึกไว้สำหรับวัวตัวนี้",
+    ml: "ഈ പശുവിന് രോഗനിർണയങ്ങളൊന്നും രേഖപ്പെടുത്തിയിട്ടില്ല",
+  },
+  treatment: { he: "טיפול", en: "Treatment", th: "การรักษา", ml: "ചികിത്സ" },
+  notes: { he: "הערות", en: "Notes", th: "หมายเหตุ", ml: "കുറിപ്പുകൾ" },
+  group: { he: "קבוצה", en: "Group", th: "กลุ่ม", ml: "ഗ്രൂപ്പ്" },
+  lactation: { he: "תחלובה", en: "Lactation", th: "ระยะให้นม", ml: "ലാക്ടേഷൻ" },
+  daysInMilk: {
+    he: "ימי חליבה",
+    en: "Days in milk",
+    th: "วันให้นม",
+    ml: "പാൽ ദിവസങ്ങൾ",
+  },
+  milk: { he: "חלב (ק״ג)", en: "Milk (kg)", th: "น้ำนม (กก.)", ml: "പാൽ (കിലോ)" },
+  rumination: {
+    he: "עלאת גרה (דק׳)",
+    en: "Rumination (min)",
+    th: "เคี้ยวเอื้อง (นาที)",
+    ml: "അയവിറക്കൽ (മിനിറ്റ്)",
+  },
+  eating: {
+    he: "אכילה (דק׳)",
+    en: "Eating (min)",
+    th: "การกิน (นาที)",
+    ml: "തീറ്റ (മിനിറ്റ്)",
+  },
+  bcs: { he: "ציון גוף", en: "Body score", th: "คะแนนร่างกาย", ml: "ബോഡി സ്കോർ" },
+  dataFrom: { he: "נתוני ייצור מתאריך", en: "Production data from", th: "ข้อมูลการผลิตเมื่อ", ml: "ഉത്പാദന ഡാറ്റ തീയതി" },
+  loadError: {
+    he: "לא ניתן לטעון את נתוני הוטרינר",
+    en: "Could not load the vet data",
+    th: "ไม่สามารถโหลดข้อมูลสัตวแพทย์ได้",
+    ml: "വെറ്റ് ഡാറ്റ ലോഡ് ചെയ്യാനായില്ല",
+  },
+  readAloud: { he: "הקרא", en: "Read aloud", th: "อ่านออกเสียง", ml: "ഉറക്കെ വായിക്കുക" },
+  stopReading: { he: "עצור", en: "Stop", th: "หยุด", ml: "നിർത്തുക" },
+};

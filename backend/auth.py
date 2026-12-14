@@ -19,7 +19,7 @@ load_dotenv()
 
 COOKIE_NAME = "bakai_session"
 SESSION_TTL_SECONDS = 30 * 24 * 3600  # 30 days
-ALLOWED_ROLES = ("super_admin", "farm_admin", "farm_viewer_ai")
+ALLOWED_ROLES = ("super_admin", "farm_admin", "farm_worker", "farm_viewer_ai")
 SAFE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 
 _AUTH_SCHEMA_READY = False
@@ -73,7 +73,7 @@ def ensure_auth_schema(conn=None) -> None:
                 CREATE TABLE IF NOT EXISTS access_codes (
                     code_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                     label TEXT NOT NULL,
-                    role VARCHAR(32) NOT NULL CHECK (role IN ('super_admin', 'farm_admin', 'farm_viewer_ai')),
+                    role VARCHAR(32) NOT NULL CHECK (role IN ('super_admin', 'farm_admin', 'farm_worker', 'farm_viewer_ai')),
                     farm_id VARCHAR(20) REFERENCES farms(farm_id) ON DELETE CASCADE,
                     code_hash CHAR(64) NOT NULL UNIQUE,
                     code_hint VARCHAR(16),
@@ -122,7 +122,7 @@ def create_access_code_record(
     if role == "super_admin":
         farm_id = None
     elif not farm_id:
-        raise HTTPException(status_code=400, detail="farm_id is required for farm_admin and farm_viewer_ai")
+        raise HTTPException(status_code=400, detail="farm_id is required for farm_admin, farm_worker, and farm_viewer_ai")
 
     code_val = normalize_code(plain_code or "")
     if not code_val:
@@ -292,7 +292,12 @@ def get_accessible_farms(user: dict[str, Any]) -> list[dict[str, Any]]:
         conn.close()
 
 
-def require_farm_access(request: Request, farm_id: str, allow_viewer: bool = True) -> dict[str, Any]:
+def require_farm_access(
+    request: Request,
+    farm_id: str,
+    allow_viewer: bool = True,
+    allow_worker: bool = False,
+) -> dict[str, Any]:
     """Ensure current user can access farm_id and meets role requirement."""
     user = get_current_user(request)
     if user["role"] == "super_admin":
@@ -301,6 +306,8 @@ def require_farm_access(request: Request, farm_id: str, allow_viewer: bool = Tru
         raise HTTPException(status_code=403, detail="Access denied for this farm")
     if not allow_viewer and user["role"] == "farm_viewer_ai":
         raise HTTPException(status_code=403, detail="Viewer access code is read & AI-chat only")
+    if not allow_worker and not allow_viewer and user["role"] == "farm_worker":
+        raise HTTPException(status_code=403, detail="Worker access code cannot perform admin actions")
     return user
 
 

@@ -1490,12 +1490,18 @@ function hideLoginOverlay() {
 function roleLabel(role) {
   if (role === 'super_admin') return 'מנהל-על';
   if (role === 'farm_admin') return 'מנהל רפת';
+  if (role === 'farm_worker') return 'עובד רפת';
   return 'צפייה ושאלות בלבד';
 }
 
 function applyAuthUi(data) {
   authState = { user: data.user, farms: data.farms || [] };
   const role = data.user.role;
+  if (role === 'farm_worker') {
+    const tf = data.default_farm_id || data.user.farm_id || '0320013';
+    window.location.replace(`/app/treatments/?farm=${encodeURIComponent(tf)}`);
+    return;
+  }
   const badge = document.getElementById('roleBadge');
   badge.textContent = `${roleLabel(role)} · ${data.user.label || ''}`;
   badge.style.display = 'inline-block';
@@ -3326,8 +3332,7 @@ function selectAppTab(tab) {
   } else if (tab === 'vet') {
     window.open(drillUrl('vet_visits'), '_blank', 'noopener');
   } else if (tab === 'injections') {
-    setQuickFilter('treated');
-    document.getElementById('animalsSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    window.location.href = `/app/treatments/?farm=${encodeURIComponent(FARM_ID)}`;
   } else if (tab === 'hoof') {
     window.open(drillUrl('cattleeye_lameness'), '_blank', 'noopener');
   } else if (tab === 'mating') {
