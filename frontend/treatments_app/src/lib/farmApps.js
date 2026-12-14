@@ -41,4 +41,10 @@ export const FARM_APPS = [
     url: "/app/treatments/manage",
     workerAllowed: false,
   },
+  {
+    name: { he: "טבלאות הזנה לנעה", en: "NOA Outbox", th: "ตารางป้อน NOA", ml: "NOA ഔട്ട്ബോക്സ്" },
+    icon: "layout-grid",
+    url: "/app/noa-outbox/",
+    workerAllowed: false,
+  },
 ];

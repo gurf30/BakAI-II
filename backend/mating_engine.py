@@ -572,16 +572,41 @@ def sync_sion_board_live(conn, farm_id: str, url: str = DEFAULT_SION_URL) -> dic
 
 
 def parse_and_sync_prion_html(conn, farm_id: str, html_or_url: str) -> dict[str, Any]:
-    """Pull Prion board from OneDrive share URL or parse uploaded HTML containing const DATA = [...]."""
+    """Pull Prion board from OneDrive/web share URL or parse uploaded HTML containing const DATA = [...]."""
     raw = html_or_url.strip()
+    html_text = raw
     if raw.startswith("http"):
-        b64 = base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
-        share_url = f"https://graph.microsoft.com/v1.0/shares/u!{b64}/driveItem/content"
-        r = httpx.get(share_url, follow_redirects=True, timeout=45)
-        r.raise_for_status()
-        html_text = r.text
-    else:
-        html_text = raw
+        # Always persist the configured board URL first
+        cur = conn.cursor()
+        cur.execute("""
+            INSERT INTO mating_criteria (farm_id, perion_board_url)
+            VALUES (%s, %s)
+            ON CONFLICT (farm_id) DO UPDATE SET perion_board_url = EXCLUDED.perion_board_url, updated_at = NOW();
+        """, (farm_id, raw))
+        conn.commit()
+
+        fetched = None
+        clean_no_q = raw.split("?", 1)[0]
+        candidates = []
+        for base_u in (clean_no_q, raw):
+            b64 = base64.urlsafe_b64encode(base_u.encode()).decode().rstrip("=")
+            candidates.append(f"https://graph.microsoft.com/v1.0/shares/u!{b64}/driveItem/content")
+        candidates.append(raw + ("&download=1" if "?" in raw else "?download=1"))
+        candidates.append(raw)
+        with httpx.Client(follow_redirects=True, timeout=30, headers={"User-Agent": "Mozilla/5.0"}) as cli:
+            for cand in candidates:
+                try:
+                    r = cli.get(cand)
+                    if r.status_code == 200 and "const DATA" in r.text:
+                        fetched = r.text
+                        break
+                except Exception:
+                    pass
+        if not fetched:
+            raise ValueError(
+                "הקישור של OneDrive נשמר בהצלחה, אך OneDrive של פריון מפנה לעמוד צפייה אינטראקטיבי ואינו מאפשר הורדה אוטומטית ישירה לשרת. הורד את קובץ ה-HTML מתוך הקישור בדפדפן והעלה אותו כאן דרך כפתור 'העלה HTML'."
+            )
+        html_text = fetched
 
     m = re.search(r"const DATA\s*=\s*(\[.*?\]);\s*\n", html_text, re.DOTALL)
     if not m:

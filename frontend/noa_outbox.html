@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BakAI-II | טבלאות להזנה ידנית בנעה (NOA Outbox)</title>
+  <link rel="icon" type="image/png" href="/logo-192.png" />
+  <script src="/static/bakai_cowcard_modal.js" defer></script>
+  <style>
+    :root {
+      --bg: #f4f7f5; --surface: #fff; --brand: #004d40; --brand2: #0b7a63; --mint: #10b981;
+      --border: #dfe6e3; --text: #0f1b18; --muted: #5b6d67;
+      --warn-bg: #fffbeb; --warn-text: #92400e; --mint-bg: #ecfdf5; --mint-text: #065f46;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); color: var(--text); }
+    .topbar {
+      background: linear-gradient(135deg, #064e3b, #0f766e); color: #fff; padding: 10px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 30; flex-wrap: wrap;
+    }
+    .brand-row { display: flex; align-items: center; gap: 10px; }
+    .brand-row img { width: 34px; height: 34px; border-radius: 50%; background: #fff; padding: 2px; }
+    .pill-tag { background: rgba(255,255,255,0.18); color: #d1fae5; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; }
+    .btn { border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 6px 11px; border-radius: 8px; font-weight: 700; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+    .btn-mint { background: var(--mint); color: #fff; border-color: var(--mint); }
+    .btn-brand { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .btn-ghost { background: rgba(255,255,255,0.16); color: #fff; border-color: rgba(255,255,255,0.3); }
+    .wrap { max-width: 1320px; margin: 0 auto; padding: 14px 16px 60px; }
+    .notice { background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; font-size: 13px; color: #92400e; font-weight: 600; }
+    .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+    .stat-box { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; text-align: center; }
+    .stat-box .n { font-size: 22px; font-weight: 800; color: var(--brand); }
+    .stat-box .l { font-size: 12px; color: var(--muted); font-weight: 700; }
+    .tabs-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .tab-btn { border: 1px solid var(--border); background: #fff; color: var(--text); padding: 8px 14px; border-radius: 10px; font-weight: 800; font-size: 13px; cursor: pointer; }
+    .tab-btn.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; text-align: right; vertical-align: middle; }
+    th { background: #f8fafc; font-weight: 800; color: var(--brand); white-space: nowrap; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+    .b-pending { background: #fef3c7; color: #92400e; }
+    .b-sent { background: #d1fae5; color: #065f46; }
+    .b-skipped { background: #f1f5f9; color: #475569; }
+    .gate-box { max-width: 360px; margin: 45px auto; background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 22px; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand-row">
+      <img src="/logo-192.png" alt="BakAI-II" />
+      <div>
+        <div style="font-weight:800;font-size:15px;">BakAI-II | טבלאות להזנה ידנית בנעה (NOA Outbox)</div>
+        <div style="font-size:11px;color:#d1fae5;">תור מאוחד להזרקות, ביקורי וטרינר והזרעות — מוכן להזנה ידנית ולאוטומציה</div>
+      </div>
+      <span class="pill-tag" dir="ltr">BakAI-II</span>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button class="btn btn-mint" onclick="loadQueues()">🔄 רענן תורים</button>
+      <a class="btn btn-ghost" href="/app/treatments/manage">💉 הזרקות</a>
+      <a class="btn btn-ghost" href="/app/vet/">🩺 וטרינר</a>
+      <a class="btn btn-ghost" href="/app/insem/">🧬 מזריע</a>
+      <a class="btn btn-ghost" href="/">🏠 פורטל</a>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <div id="gateView" class="gate-box" style="display:none;">
+      <img src="/logo-192.png" alt="BakAI-II" style="width:64px;height:64px;margin-bottom:10px;" />
+      <h3 style="margin:0 0 8px;">כניסה למסך הזנה לנעה</h3>
+      <input id="codeInput" type="password" inputmode="numeric" placeholder="קוד גישה..." style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;text-align:center;font-size:16px;font-weight:700;margin-bottom:10px;" onkeydown="if(event.key==='Enter') submitCode()" />
+      <button class="btn btn-mint" style="width:100%;justify-content:center;" onclick="submitCode()">כניסה</button>
+      <div id="gateErr" style="color:#b91c1c;font-size:12px;margin-top:8px;"></div>
+    </div>
+
+    <div id="mainView" style="display:none;">
+      <div class="notice">
+        מצב ביניים ידני: כל אירוע חדש שנרשם באפליקציות <strong>טיפולים והזרקות</strong>, <strong>ביקור וטרינר</strong> ו<strong>מזריע</strong> מתווסף אוטומטית לטבלאות כאן. לאחר הזנה בתוכנת נעה לחץ <strong>"✓ הוזן בנעה"</strong>.
+      </div>
+
+      <div class="stats-row" id="statsRow"></div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+        <div class="tabs-bar" style="margin:0;">
+          <button class="tab-btn active" data-q="treatments" onclick="setQueue('treatments')">💉 טיפולים והזרקות (<span id="cntT">0</span>)</button>
+          <button class="tab-btn" data-q="vet" onclick="setQueue('vet')">🩺 ביקורי וטרינר (<span id="cntV">0</span>)</button>
+          <button class="tab-btn" data-q="insem" onclick="setQueue('insem')">🧬 הזרעות (<span id="cntI">0</span>)</button>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <select id="statusFilter" onchange="renderTable()" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;font-weight:700;">
+            <option value="pending">ממתינים להזנה בלבד</option>
+            <option value="all">כל הרשומות (כולל שהוזנו)</option>
+          </select>
+          <button class="btn" onclick="exportCsv()">📥 ייצא לאקסל / CSV</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table id="outboxTable"></table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const QS = new URLSearchParams(window.location.search);
+    const FARM_ID = QS.get('farm') || localStorage.getItem('bakai_active_farm') || '0320013';
+    let DATA = { counts: {}, treatments: [], vet: [], insem: [] };
+    let ACTIVE_Q = 'treatments';
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    async function api(url, opts) {
+      const res = await fetch(url, { credentials: 'same-origin', ...(opts || {}) });
+      if (res.status === 401) { showGate(); throw new Error('נדרש קוד גישה'); }
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.detail || `Error ${res.status}`);
+      return d;
+    }
+
+    function showGate() { document.getElementById('gateView').style.display = 'block'; document.getElementById('mainView').style.display = 'none'; }
+    function showMain() { document.getElementById('gateView').style.display = 'none'; document.getElementById('mainView').style.display = 'block'; }
+
+    async function submitCode() {
+      const code = document.getElementById('codeInput').value.trim();
+      try {
+        await api('/api/auth/login', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ code, farm_id: FARM_ID }) });
+        await initApp();
+      } catch (e) { document.getElementById('gateErr').textContent = e.message; }
+    }
+
+    function setQueue(q) {
+      ACTIVE_Q = q;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.q === q));
+      renderTable();
+    }
+
+    async function loadQueues() {
+      DATA = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/queues`);
+      const c = DATA.counts || {};
+      document.getElementById('cntT').textContent = c.treatments_pending || 0;
+      document.getElementById('cntV').textContent = c.vet_pending || 0;
+      document.getElementById('cntI').textContent = c.insem_pending || 0;
+      document.getElementById('statsRow').innerHTML = `
+        <div class="stat-box"><div class="n" style="color:#b45309;">${c.total_pending || 0}</div><div class="l">סה"כ ממתינים להזנה בנעה</div></div>
+        <div class="stat-box"><div class="n">${c.treatments_pending || 0}</div><div class="l">טיפולים ממתינים</div></div>
+        <div class="stat-box"><div class="n">${c.vet_pending || 0}</div><div class="l">וטרינר ממתינים</div></div>
+        <div class="stat-box"><div class="n">${c.insem_pending || 0}</div><div class="l">הזרעות ממתינות</div></div>
+      `;
+      renderTable();
+    }
+
+    function cowBtn(cow) {
+      return `<button class="btn" style="font-weight:800;color:var(--brand);" onclick="window.openBakAICowCard && window.openBakAICowCard('${esc(cow)}', {farmId:'${esc(FARM_ID)}', mode:'full'})">${esc(cow)}</button>`;
+    }
+
+    function statusBadge(s) {
+      if (s === 'sent' || s === 'verified') return '<span class="badge b-sent">✓ הוזן בנעה</span>';
+      if (s === 'skipped') return '<span class="badge b-skipped">⏭️ דולג</span>';
+      if (s === 'failed') return '<span class="badge" style="background:#fef2f2;color:#b91c1c;">שגיאה</span>';
+      return '<span class="badge b-pending">⏳ ממתין להזנה</span>';
+    }
+
+    function actionBtns(qKey, r) {
+      if (r.status === 'pending' || r.status === 'needs_review') {
+        return `
+          <button class="btn btn-mint" onclick="setStatus('${qKey}','${r.outbox_id}','sent')">✓ הוזן בנעה</button>
+          <button class="btn" onclick="setStatus('${qKey}','${r.outbox_id}','skipped')">⏭️ דלג</button>
+        `;
+      }
+      return `<button class="btn" onclick="setStatus('${qKey}','${r.outbox_id}','pending')">↩️ החזר לממתין</button>`;
+    }
+
+    function renderTable() {
+      const sf = document.getElementById('statusFilter').value;
+      const tbl = document.getElementById('outboxTable');
+      let rows = DATA[ACTIVE_Q] || [];
+      if (sf === 'pending') rows = rows.filter(r => r.status === 'pending' || r.status === 'needs_review');
+
+      const qSingular = ACTIVE_Q === 'treatments' ? 'treatment' : ACTIVE_Q;
+      if (!rows.length) {
+        tbl.innerHTML = '<tbody><tr><td style="text-align:center;padding:28px;color:var(--muted);">אין רשומות תואמות להזנה כרגע.</td></tr></tbody>';
+        return;
+      }
+
+      if (ACTIVE_Q === 'treatments') {
+        tbl.innerHTML = `
+          <thead><tr>
+            <th>תאריך</th><th>פרה</th><th>אבחנה (קוד/שם)</th><th>טיפול (קוד/שם)</th>
+            <th>תרופה באפליקציה</th><th>תרופה בנעה (קוד/שם)</th><th>מינון / תדירות / ימים</th><th>סטטוס</th><th>פעולה</th>
+          </tr></thead>
+          <tbody>${rows.map(r => `<tr>
+            <td>${esc(r.treatment_date)}</td>
+            <td>${cowBtn(r.cow_number)}</td>
+            <td>${r.noa_diag_code ? `<strong>${r.noa_diag_code}</strong> · ` : ''}${esc(r.noa_diag_name || r.reason || '—')}</td>
+            <td>${r.noa_treat_code ? `<strong>${r.noa_treat_code}</strong> · ` : ''}${esc(r.verb || r.treatment_type || '—')}</td>
+            <td><strong>${esc(r.app_drug)}</strong></td>
+            <td>${r.noa_drug_code ? `<strong>${esc(r.noa_drug_code)}</strong> · ` : ''}${esc(r.noa_drug_name || '—')}</td>
+            <td>${esc(r.dose || '—')} · ${esc(r.times_per_day || '1')}x · ${r.repeat_days || 1} ימים</td>
+            <td>${statusBadge(r.status)}</td>
+            <td style="white-space:nowrap;">${actionBtns(qSingular, r)}</td>
+          </tr>`).join('')}</tbody>`;
+      } else if (ACTIVE_Q === 'vet') {
+        tbl.innerHTML = `
+          <thead><tr>
+            <th>תאריך ביקור</th><th>פרה</th><th>סיבת זימון</th><th>אבחנה</th><th>טיפול</th>
+            <th>תרופה</th><th>צ.ג.</th><th>רופא / הערות</th><th>סטטוס</th><th>פעולה</th>
+          </tr></thead>
+          <tbody>${rows.map(r => `<tr>
+            <td>${esc(r.visit_date)}</td>
+            <td>${cowBtn(r.cow_number)}</td>
+            <td>${esc(r.visit_reason || '—')}</td>
+            <td>${r.noa_diag_code ? `<strong>${r.noa_diag_code}</strong> · ` : ''}${esc(r.diag_name || '—')}</td>
+            <td>${r.noa_treat_code ? `<strong>${r.noa_treat_code}</strong> · ` : ''}${esc(r.treat_name || '—')}</td>
+            <td>${r.noa_drug_code ? `<strong>${r.noa_drug_code}</strong> · ` : ''}${esc(r.drug_name || '—')}</td>
+            <td>${r.vet_bcs != null ? esc(r.vet_bcs) : '—'}</td>
+            <td style="font-size:12px;">${esc(r.examined_by || '')} ${esc(r.notes || '')}</td>
+            <td>${statusBadge(r.status)}</td>
+            <td style="white-space:nowrap;">${actionBtns(qSingular, r)}</td>
+          </tr>`).join('')}</tbody>`;
+      } else {
+        tbl.innerHTML = `
+          <thead><tr>
+            <th>תאריך הזרעה</th><th>שעה</th><th>פרה</th><th>חברה</th><th>קוד פר</th>
+            <th>שם פר</th><th>ממוינת</th><th>שם מזריע</th><th>חמ"מ עובר / שארות</th><th>סטטוס</th><th>פעולה</th>
+          </tr></thead>
+          <tbody>${rows.map(r => `<tr>
+            <td>${esc(r.work_date)}</td>
+            <td>${esc(r.insem_time || '—')}</td>
+            <td>${cowBtn(r.cow_number)}</td>
+            <td><strong>${esc(r.company || '—')}</strong></td>
+            <td><strong>${esc(r.bull_id)}</strong></td>
+            <td>${esc(r.bull_name || '—')}</td>
+            <td>${r.is_sexed ? '✓ ממוינת' : 'רגילה'}</td>
+            <td>${esc(r.inseminator_name || '—')}</td>
+            <td style="font-size:12px;">${r.embryo_ecm_bv ?? '—'} / ${r.inbreeding_pct ?? '—'}%</td>
+            <td>${statusBadge(r.status)}</td>
+            <td style="white-space:nowrap;">${actionBtns(qSingular, r)}</td>
+          </tr>`).join('')}</tbody>`;
+      }
+    }
+
+    async function setStatus(queue, outboxId, status) {
+      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ queue, outbox_id: outboxId, status }),
+      });
+      await loadQueues();
+    }
+
+    function exportCsv() {
+      const sf = document.getElementById('statusFilter').value;
+      window.open(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/export.csv?queue=${encodeURIComponent(ACTIVE_Q)}&status_filter=${encodeURIComponent(sf)}`, '_blank');
+    }
+
+    async function initApp() {
+      const st = await api('/api/auth/status');
+      if (!st.authenticated) { showGate(); return; }
+      showMain();
+      await loadQueues();
+    }
+
+    initApp().catch(() => showGate());
+  </script>
+</body>
+</html>

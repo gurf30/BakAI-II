@@ -17,6 +17,7 @@ from backend.treatments_api import router as treatments_router
 from backend.vet_api import router as vet_router
 from backend.mating_api import router as mating_router
 from backend.insem_api import router as insem_router
+from backend.noa_outbox_api import router as noa_outbox_router
 
 from backend.ai_agent import (
     MEMORY_DAYS,
@@ -89,6 +90,7 @@ app.include_router(treatments_router)
 app.include_router(vet_router)
 app.include_router(mating_router)
 app.include_router(insem_router)
+app.include_router(noa_outbox_router)
 
 
 def get_db_conn(farm_id: str):
@@ -2946,6 +2948,12 @@ def mating_pwa_manifest():
 @app.get("/app/insem/")
 def serve_insem_app():
     return FileResponse("frontend/insem.html")
+
+
+@app.get("/app/noa-outbox")
+@app.get("/app/noa-outbox/")
+def serve_noa_outbox_app():
+    return FileResponse("frontend/noa_outbox.html")
 
 
 @app.get("/app/insem/manifest.json")
