@@ -650,6 +650,12 @@ CREATE TABLE IF NOT EXISTS vet_visit_cows (
     raw_transcript TEXT,
     smart_brief TEXT,
     primary_recording_id UUID REFERENCES vet_voice_recordings(recording_id) ON DELETE SET NULL,
+    caught BOOLEAN NOT NULL DEFAULT FALSE,
+    caught_by TEXT,
+    caught_at TIMESTAMPTZ,
+    catch_irrelevant BOOLEAN NOT NULL DEFAULT FALSE,
+    catch_irrelevant_reason TEXT,
+    added_in_app BOOLEAN NOT NULL DEFAULT FALSE,
     status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'completed', 'cancelled')),
     examined_by TEXT,
     examined_at TIMESTAMPTZ,
@@ -662,6 +668,23 @@ CREATE TABLE IF NOT EXISTS vet_visit_cows (
 
 CREATE INDEX IF NOT EXISTS idx_vet_visit_cows_date
     ON vet_visit_cows (farm_id, visit_date DESC, cow_number) WHERE is_deleted = FALSE;
+
+CREATE TABLE IF NOT EXISTS vet_followup_summons (
+    summon_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    cow_number VARCHAR(32) NOT NULL,
+    target_date DATE NOT NULL,
+    source_diag_date DATE,
+    reason TEXT,
+    summon_kind VARCHAR(24) NOT NULL DEFAULT 'חוזר',
+    status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'added', 'dismissed')),
+    added_visit_date DATE,
+    notes TEXT,
+    external_key TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (farm_id, cow_number, target_date)
+);
 
 CREATE TABLE IF NOT EXISTS noa_vet_outbox (
     outbox_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

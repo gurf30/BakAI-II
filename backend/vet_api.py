@@ -295,6 +295,100 @@ def vet_catalogs(farm_id: str, request: Request):
         conn.close()
 
 
+@router.get("/overview")
+def vet_home_overview(farm_id: str, request: Request):
+    """Home overview: separates active/new visits from pending repeat-followup summons and 10+ historical completed visits."""
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT
+                    v.visit_id::text AS visit_id,
+                    v.visit_date,
+                    v.vet_name,
+                    v.status,
+                    v.created_by,
+                    COUNT(c.id) FILTER (WHERE COALESCE(c.is_deleted, FALSE) = FALSE) AS total_cows,
+                    COUNT(c.id) FILTER (WHERE COALESCE(c.is_deleted, FALSE) = FALSE AND c.status = 'completed') AS completed_cows,
+                    COUNT(c.id) FILTER (WHERE COALESCE(c.is_deleted, FALSE) = FALSE AND c.status IN ('pending', 'in_progress')) AS pending_cows,
+                    COUNT(c.id) FILTER (WHERE COALESCE(c.is_deleted, FALSE) = FALSE AND COALESCE(c.caught, FALSE) = TRUE) AS caught_cows,
+                    COUNT(c.id) FILTER (WHERE COALESCE(c.is_deleted, FALSE) = FALSE AND jsonb_array_length(c.diagnoses_json) > 0) AS documented_cows
+                FROM vet_visits v
+                LEFT JOIN vet_visit_cows c ON c.visit_id = v.visit_id
+                WHERE v.farm_id = %s
+                GROUP BY v.visit_id
+                ORDER BY v.visit_date DESC
+                LIMIT 30;
+            """, (farm_id,))
+            visits = []
+            for r in cur.fetchall():
+                d = dict(r)
+                d["visit_date"] = d["visit_date"].isoformat() if d.get("visit_date") else None
+                visits.append(d)
+
+            active_visits = [v for v in visits if v["status"] == "active"]
+            active_visit = active_visits[0] if active_visits else None
+            past_visits = [v for v in visits if v["status"] != "active"]
+
+            cur.execute("""
+                SELECT summon_id::text AS summon_id, cow_number, target_date, source_diag_date,
+                       reason, summon_kind, status, added_visit_date
+                FROM vet_followup_summons
+                WHERE farm_id = %s
+                ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'added' THEN 1 ELSE 2 END,
+                         target_date DESC, cow_number
+                LIMIT 100;
+            """, (farm_id,))
+            followups_raw = [dict(r) for r in cur.fetchall()]
+            f_ctx = _build_cow_clinical_context(cur, [f["cow_number"] for f in followups_raw])
+            followups = []
+            for f in followups_raw:
+                f["target_date"] = f["target_date"].isoformat() if f.get("target_date") else None
+                f["source_diag_date"] = f["source_diag_date"].isoformat() if f.get("source_diag_date") else None
+                f["added_visit_date"] = f["added_visit_date"].isoformat() if f.get("added_visit_date") else None
+                cctx = f_ctx.get(f["cow_number"], {})
+                f["group_num"] = cctx.get("group")
+                f["smart_brief"] = cctx.get("smart_brief") or ""
+                f["lactation"] = cctx.get("lactation")
+                f["dim"] = cctx.get("dim")
+                followups.append(f)
+
+            # Active distress / anomalies from Afimilk
+            cur.execute("""
+                SELECT feed_key, last_report_at, active_count, active_cows
+                FROM afimilk_live_feed_status
+                WHERE feed_key IN ('DISTRESS', 'HEALTH_ANOMALIES');
+            """)
+            distress = []
+            seen_d = set()
+            for r in cur.fetchall():
+                fk = r["feed_key"]
+                for item in (r.get("active_cows") or []):
+                    tag = str(item.get("farm_tag") or item.get("cow_number") or "").strip()
+                    if not tag or tag in seen_d:
+                        continue
+                    seen_d.add(tag)
+                    distress.append({
+                        "cow_number": tag,
+                        "group_num": item.get("group_no") or item.get("group"),
+                        "alert": item.get("alert_code") or ("מצוקה חיה" if fk == "DISTRESS" else "חריגת בריאות"),
+                        "source": fk,
+                    })
+
+            return {
+                "farm_id": farm_id,
+                "today": _today_il().isoformat(),
+                "active_visit": active_visit,
+                "active_visits": active_visits,
+                "past_visits": past_visits,
+                "followups": followups,
+                "distress": distress,
+            }
+    finally:
+        conn.close()
+
+
 @router.get("/visits")
 def list_vet_visits(farm_id: str, request: Request):
     require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
@@ -380,6 +474,12 @@ def list_visit_cows(farm_id: str, visit_date: str, request: Request):
                     vc.raw_transcript,
                     vc.smart_brief,
                     vc.primary_recording_id::text AS primary_recording_id,
+                    COALESCE(vc.caught, FALSE) AS caught,
+                    vc.caught_by,
+                    vc.caught_at,
+                    COALESCE(vc.catch_irrelevant, FALSE) AS catch_irrelevant,
+                    vc.catch_irrelevant_reason,
+                    COALESCE(vc.added_in_app, FALSE) AS added_in_app,
                     vc.status,
                     vc.examined_by,
                     vc.examined_at,
@@ -410,23 +510,29 @@ def list_visit_cows(farm_id: str, visit_date: str, request: Request):
                 r["visit_date"] = r["visit_date"].isoformat()
                 r["vet_bcs"] = float(r["vet_bcs"]) if r.get("vet_bcs") is not None else None
                 r["examined_at"] = r["examined_at"].isoformat() if r.get("examined_at") else None
+                r["caught_at"] = r["caught_at"].isoformat() if r.get("caught_at") else None
                 r["claim_expires_at"] = r["claim_expires_at"].isoformat() if r.get("claim_expires_at") else None
                 r["group_num"] = r.get("group_num") or cctx.get("group")
                 r["lactation"] = cctx.get("lactation")
                 r["dim"] = cctx.get("dim")
                 r["days_insem"] = cctx.get("days_insem")
                 r["days_preg"] = cctx.get("days_preg")
+                r["insem_count"] = cctx.get("insem_count")
                 r["smart_brief"] = cctx.get("smart_brief") or r.get("smart_brief") or ""
                 r["is_bcs_reason"] = _is_bcs_reason(r.get("reason"))
                 r["expected_diagnoses"] = _expected_for_reason(r.get("reason"))
                 r["recording_url"] = f"/api/farms/{farm_id}/vet/recordings/{r['primary_recording_id']}" if r.get("primary_recording_id") else None
                 out.append(r)
 
+            cur.execute("SELECT status, vet_name FROM vet_visits WHERE farm_id=%s AND visit_date=%s;", (farm_id, vdate))
+            vmeta = cur.fetchone() or {}
             cur.execute("SELECT version FROM app_state_versions WHERE farm_id=%s AND app_key='vet';", (farm_id,))
             ver_row = cur.fetchone()
             return {
                 "farm_id": farm_id,
                 "visit_date": vdate.isoformat(),
+                "visit_status": vmeta.get("status") or "active",
+                "vet_name": vmeta.get("vet_name"),
                 "version": int(ver_row["version"]) if ver_row else 1,
                 "cows": out,
             }
@@ -439,6 +545,126 @@ class AddVetCowBody(BaseModel):
     cow_number: str
     reason: str = "בדיקה כללית"
     vet_notes: str | None = None
+
+
+class FollowupActionBody(BaseModel):
+    visit_date: str | None = None
+
+
+@router.post("/followups/{summon_id}/add-to-visit")
+def add_followup_to_active_visit(farm_id: str, summon_id: str, body: FollowupActionBody, request: Request):
+    """Add a repeat-followup cow into an existing active visit (fails cleanly if no active visit exists)."""
+    sess = require_farm_access(request, farm_id, allow_worker=True)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        if body.visit_date:
+            vdate = _parse_date(body.visit_date)
+            cur.execute("SELECT visit_id::text, visit_date, status FROM vet_visits WHERE farm_id=%s AND visit_date=%s;", (farm_id, vdate))
+        else:
+            cur.execute("SELECT visit_id::text, visit_date, status FROM vet_visits WHERE farm_id=%s AND status='active' ORDER BY visit_date DESC LIMIT 1;", (farm_id,))
+        vrow = cur.fetchone()
+        if not vrow or vrow["status"] != "active":
+            raise HTTPException(status_code=400, detail="אין כרגע ביקור חדש/פעיל. יש לפתוח ביקור חדש או לייבא ביקור מנעה לפני הוספת פרות לזימון חוזר.")
+
+        cur.execute("SELECT * FROM vet_followup_summons WHERE summon_id=%s::uuid AND farm_id=%s;", (summon_id, farm_id))
+        f = cur.fetchone()
+        if not f:
+            raise HTTPException(status_code=404, detail="זימון חוזר לא נמצא")
+
+        cur.execute("SELECT current_group FROM animals WHERE farm_tag=%s ORDER BY updated_at DESC LIMIT 1;", (f["cow_number"],))
+        ar = cur.fetchone()
+        grp = ar["current_group"] if ar else None
+
+        cur.execute("""
+            INSERT INTO vet_visit_cows (
+                visit_id, farm_id, visit_date, cow_number, group_num, reason, visit_type, added_in_app, status
+            ) VALUES (%s::uuid, %s, %s, %s, %s, %s, %s, TRUE, 'pending')
+            ON CONFLICT (farm_id, visit_date, cow_number) DO UPDATE SET
+                reason = EXCLUDED.reason,
+                added_in_app = TRUE,
+                is_deleted = FALSE,
+                updated_at = NOW();
+        """, (vrow["visit_id"], farm_id, vrow["visit_date"], f["cow_number"], grp, f.get("reason") or "זימון חוזר", f.get("summon_kind") or "חוזר"))
+
+        cur.execute("""
+            UPDATE vet_followup_summons
+            SET status = 'added', added_visit_date = %s, updated_at = NOW()
+            WHERE summon_id = %s::uuid;
+        """, (vrow["visit_date"], summon_id))
+        ver = _bump_version(cur, farm_id, "vet")
+        conn.commit()
+        return {"ok": True, "cow_number": f["cow_number"], "visit_date": vrow["visit_date"].isoformat(), "version": ver}
+    finally:
+        conn.close()
+
+
+@router.post("/followups/{summon_id}/dismiss")
+def dismiss_followup(farm_id: str, summon_id: str, request: Request):
+    require_farm_access(request, farm_id, allow_worker=True)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        cur.execute("UPDATE vet_followup_summons SET status='dismissed', updated_at=NOW() WHERE summon_id=%s::uuid AND farm_id=%s;", (summon_id, farm_id))
+        ver = _bump_version(cur, farm_id, "vet")
+        conn.commit()
+        return {"ok": True, "version": ver}
+    finally:
+        conn.close()
+
+
+@router.post("/visits/{visit_date}/finish")
+def finish_vet_visit(farm_id: str, visit_date: str, request: Request):
+    require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(visit_date)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        cur.execute("UPDATE vet_visits SET status='completed', updated_at=NOW() WHERE farm_id=%s AND visit_date=%s;", (farm_id, vdate))
+        ver = _bump_version(cur, farm_id, "vet")
+        conn.commit()
+        return {"ok": True, "visit_date": vdate.isoformat(), "status": "completed", "version": ver}
+    finally:
+        conn.close()
+
+
+class ToggleCatchBody(BaseModel):
+    visit_date: str | None = None
+    caught: bool | None = None
+    catch_irrelevant: bool | None = None
+    reason: str | None = None
+
+
+@router.post("/cows/{cow_number}/toggle-catch")
+def toggle_cow_catch(farm_id: str, cow_number: str, body: ToggleCatchBody, request: Request):
+    """Toggle catching-sheet mark (קשירה) atomically across all connected devices."""
+    sess = require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(body.visit_date)
+    cow = _clean_text(cow_number)
+    actor = sess.get("label") or "עובד"
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT id::text, COALESCE(caught, FALSE) AS caught FROM vet_visit_cows WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;", (farm_id, vdate, cow))
+        r = cur.fetchone()
+        if not r:
+            raise HTTPException(status_code=404, detail="רשומת פרה לא נמצאה בביקור")
+        new_caught = (not r["caught"]) if body.caught is None else bool(body.caught)
+        cur.execute("""
+            UPDATE vet_visit_cows
+            SET caught = %s,
+                caught_by = CASE WHEN %s THEN %s ELSE NULL END,
+                caught_at = CASE WHEN %s THEN NOW() ELSE NULL END,
+                catch_irrelevant = COALESCE(%s, catch_irrelevant),
+                catch_irrelevant_reason = COALESCE(%s, catch_irrelevant_reason),
+                updated_at = NOW()
+            WHERE id = %s::uuid;
+        """, (new_caught, new_caught, actor, new_caught, body.catch_irrelevant, body.reason, r["id"]))
+        ver = _bump_version(cur, farm_id, "vet")
+        conn.commit()
+        return {"ok": True, "cow_number": cow, "caught": new_caught, "caught_by": actor if new_caught else None, "version": ver}
+    finally:
+        conn.close()
 
 
 @router.post("/cows")

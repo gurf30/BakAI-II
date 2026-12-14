@@ -1,0 +1,210 @@
+"""Sync 10+ historical vet visits (VET_VISIT_DETAIL + DIAG_TREAT) and repeat-followup summons (VET_VISIT) cleanly into Neon."""
+from __future__ import annotations
+
+import os
+from datetime import date
+from pathlib import Path
+
+import psycopg2
+from dotenv import load_dotenv
+from psycopg2.extras import Json
+
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env.local")
+load_dotenv(ROOT / ".env")
+
+
+def _txt(v) -> str:
+    return " ".join(str(v or "").split()).strip()
+
+
+def sync_vet_history(farm_id: str = "0320013") -> dict[str, int]:
+    conn = psycopg2.connect(os.getenv("DATABASE_URL"))
+    cur = conn.cursor()
+
+    # Apply additive columns/table idempotently
+    cur.execute("""
+        ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS caught BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS caught_by TEXT;
+        ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS caught_at TIMESTAMPTZ;
+        ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS catch_irrelevant BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS catch_irrelevant_reason TEXT;
+        ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS added_in_app BOOLEAN NOT NULL DEFAULT FALSE;
+
+        CREATE TABLE IF NOT EXISTS vet_followup_summons (
+            summon_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+            cow_number VARCHAR(32) NOT NULL,
+            target_date DATE NOT NULL,
+            source_diag_date DATE,
+            reason TEXT,
+            summon_kind VARCHAR(24) NOT NULL DEFAULT 'חוזר',
+            status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'added', 'dismissed')),
+            added_visit_date DATE,
+            notes TEXT,
+            external_key TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (farm_id, cow_number, target_date)
+        );
+    """)
+
+    # Clean old mis-classified follow-up-only synthetic active visit (2026-12-17 had only VET_VISIT חוזר rows, no VET_VISIT_DETAIL!)
+    cur.execute("""
+        DELETE FROM vet_visits v
+        WHERE v.farm_id = %s
+          AND NOT EXISTS (
+              SELECT 1 FROM vet_visit_cows c
+              WHERE c.visit_id = v.visit_id AND c.external_key LIKE 'VET_VISIT_DETAIL:%%'
+          )
+          AND EXISTS (
+              SELECT 1 FROM vet_visit_cows c
+              WHERE c.visit_id = v.visit_id AND c.external_key LIKE 'VET_VISIT:%%'
+          );
+    """, (farm_id,))
+
+    # Fetch last 12 distinct VET_VISIT_DETAIL dates from events_ledger (>= 10 past visits guaranteed!)
+    cur.execute("""
+        SELECT DISTINCT
+            COALESCE(
+                NULLIF(SUBSTRING(payload->'fields'->>'תאריך ביקור' FROM 1 FOR 10), '')::date,
+                (event_date AT TIME ZONE 'Asia/Jerusalem')::date
+            ) AS vdate
+        FROM events_ledger
+        WHERE event_category = 'VET_VISIT_DETAIL'
+        ORDER BY 1 DESC
+        LIMIT 12;
+    """)
+    past_dates = [r[0] for r in cur.fetchall() if r[0] is not None]
+
+    # Preload DIAG_TREAT events around those past dates to populate diagnoses/treatments/drugs cleanly on historical summary
+    diag_map: dict[tuple[date, str], list[dict]] = {}
+    if past_dates:
+        min_d, max_d = min(past_dates), max(past_dates)
+        cur.execute("""
+            SELECT
+                a.farm_tag,
+                COALESCE(
+                    NULLIF(SUBSTRING(e.payload->'fields'->>'תאריך אירוע' FROM 1 FOR 10), '')::date,
+                    (e.event_date AT TIME ZONE 'Asia/Jerusalem')::date
+                ) AS ev_date,
+                e.payload->'fields' AS f
+            FROM events_ledger e
+            JOIN animals a ON a.animal_uuid = e.animal_uuid
+            WHERE e.event_category = 'DIAG_TREAT'
+              AND (e.event_date AT TIME ZONE 'Asia/Jerusalem')::date BETWEEN %s - 1 AND %s + 1;
+        """, (min_d, max_d))
+        for ftag, evd, f in cur.fetchall():
+            if f:
+                diag_map.setdefault((evd, ftag), []).append(f)
+
+    visits_done = 0
+    cows_done = 0
+    for vd in past_dates:
+        cur.execute("""
+            INSERT INTO vet_visits (farm_id, visit_date, status, created_by)
+            VALUES (%s, %s, 'completed', 'noa_history')
+            ON CONFLICT (farm_id, visit_date) DO UPDATE SET
+                status = CASE WHEN vet_visits.visit_date < CURRENT_DATE THEN 'completed' ELSE vet_visits.status END,
+                updated_at = NOW()
+            RETURNING visit_id::text;
+        """, (farm_id, vd))
+        vid = cur.fetchone()[0]
+        visits_done += 1
+
+        cur.execute("""
+            SELECT DISTINCT ON (a.farm_tag)
+                a.farm_tag, e.payload->'fields' AS f
+            FROM events_ledger e
+            JOIN animals a ON a.animal_uuid = e.animal_uuid
+            WHERE e.event_category = 'VET_VISIT_DETAIL'
+              AND COALESCE(
+                  NULLIF(SUBSTRING(e.payload->'fields'->>'תאריך ביקור' FROM 1 FOR 10), '')::date,
+                  (e.event_date AT TIME ZONE 'Asia/Jerusalem')::date
+              ) = %s
+            ORDER BY a.farm_tag, e.event_date DESC;
+        """, (vd,))
+        for ftag, f in cur.fetchall():
+            fd = f or {}
+            reason = _txt(fd.get("סיבת זימון")) or "בדיקה"
+            vtype = _txt(fd.get("סוג זימון")) or "אוטומטי"
+            grp = _txt(fd.get("קבוצה"))
+            done_yn = _txt(fd.get("בוצע ביקור")) == "כן" or vd < date.today()
+            matched_dt = diag_map.get((vd, ftag), [])
+            diags = []
+            treats = []
+            vet_nm = None
+            bcs_val = None
+            for drec in matched_dt:
+                dg = _txt(drec.get("אבחנה"))
+                if dg and dg not in ("כללי", "") and dg not in diags:
+                    diags.append(dg)
+                tr = _txt(drec.get("טיפול"))
+                dr = _txt(drec.get("תרופה"))
+                if (tr and tr != "כללי") or (dr and dr != "כללי"):
+                    treats.append({"treatment": tr, "drug": "" if dr == "כללי" else dr, "dose": "", "days": 1})
+                if drec.get("רופא") and not vet_nm:
+                    vet_nm = _txt(drec.get("רופא"))
+                if drec.get("מצב גופני"):
+                    try:
+                        bcs_val = float(str(drec.get("מצב גופני")).strip())
+                    except ValueError:
+                        pass
+
+            cur.execute("""
+                INSERT INTO vet_visit_cows (
+                    visit_id, farm_id, visit_date, cow_number, group_num, reason, visit_type,
+                    diagnoses_json, treatments_json, vet_bcs, examined_by, status, external_key, caught
+                ) VALUES (%s, %s, %s, %s, NULLIF(%s,''), %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (farm_id, visit_date, cow_number) DO UPDATE SET
+                    diagnoses_json = CASE WHEN jsonb_array_length(EXCLUDED.diagnoses_json) > 0 THEN EXCLUDED.diagnoses_json ELSE vet_visit_cows.diagnoses_json END,
+                    treatments_json = CASE WHEN jsonb_array_length(EXCLUDED.treatments_json) > 0 THEN EXCLUDED.treatments_json ELSE vet_visit_cows.treatments_json END,
+                    status = EXCLUDED.status,
+                    caught = vet_visit_cows.caught OR EXCLUDED.caught,
+                    external_key = EXCLUDED.external_key;
+            """, (
+                vid, farm_id, vd, ftag, grp, reason, vtype,
+                Json(diags), Json(treats), bcs_val, vet_nm,
+                "completed" if done_yn else "pending",
+                f"VET_VISIT_DETAIL:{vd}:{ftag}",
+                done_yn,
+            ))
+            cows_done += 1
+
+    # Import repeat-followup summons (VET_VISIT where target_date >= max past date or סוג זימון = 'חוזר')
+    cur.execute("""
+        SELECT DISTINCT ON (a.farm_tag, tdate)
+            a.farm_tag,
+            COALESCE(NULLIF(SUBSTRING(e.payload->'fields'->>'תאריך זימון' FROM 1 FOR 10), '')::date, (e.event_date AT TIME ZONE 'Asia/Jerusalem')::date) AS tdate,
+            NULLIF(SUBSTRING(e.payload->'fields'->>'תאריך האבחנה' FROM 1 FOR 10), '')::date AS diag_date,
+            e.payload->'fields'->>'תאור סיבה' AS reason,
+            e.payload->'fields'->>'סוג זימון' AS kind
+        FROM events_ledger e
+        JOIN animals a ON a.animal_uuid = e.animal_uuid
+        WHERE e.event_category = 'VET_VISIT'
+          AND e.event_date >= NOW() - INTERVAL '30 days'
+        ORDER BY a.farm_tag, tdate DESC, e.event_date DESC;
+    """)
+    summons_cnt = 0
+    for ftag, tdate, ddate, reason, kind in cur.fetchall():
+        if not tdate:
+            continue
+        cur.execute("""
+            INSERT INTO vet_followup_summons (
+                farm_id, cow_number, target_date, source_diag_date, reason, summon_kind, status, external_key
+            ) VALUES (%s, %s, %s, %s, %s, %s, 'pending', %s)
+            ON CONFLICT (farm_id, cow_number, target_date) DO UPDATE SET
+                reason = EXCLUDED.reason,
+                summon_kind = EXCLUDED.summon_kind,
+                updated_at = NOW();
+        """, (farm_id, ftag, tdate, ddate, _txt(reason) or "אחר", _txt(kind) or "חוזר", f"VET_VISIT:{tdate}:{ftag}"))
+        summons_cnt += 1
+
+    conn.commit()
+    cur.close()
+    conn.close()
+    return {"past_visits_synced": visits_done, "past_visit_cows": cows_done, "followup_summons": summons_cnt}
+
+
+if __name__ == "__main__":
+    print("Vet history sync:", sync_vet_history())
