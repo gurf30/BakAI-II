@@ -135,7 +135,7 @@ Write-Host "[SAVED] Farm configuration written to $ConfigPath" -ForegroundColor 
 Write-Host ""
 $hasCattleEye = Read-Host "Does this farm use CattleEye? [y/N]"
 if ($hasCattleEye.Trim().ToLower() -in @("y", "yes")) {
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $CattleEyeSetupScript -RepoRoot $RepoRoot -ConfigPath $ConfigPath -PythonExe $PythonExe -SkipSync
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $CattleEyeSetupScript -RepoRoot $RepoRoot -ConfigPath $ConfigPath -PythonExe $PythonExe
 }
 
 Write-Host ""

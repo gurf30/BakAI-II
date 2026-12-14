@@ -182,14 +182,42 @@ if (-not $existingTask -and (Test-Path -LiteralPath $TaskSetupScript)) {
 
 if (-not $SkipSync) {
     Write-Host ""
-    $ans = Read-Host "Run initial 90-day CattleEye sync + upload to Neon now? [Y/n]"
-    if ([string]::IsNullOrWhiteSpace($ans) -or $ans.Trim().ToLower() -in @("y", "yes")) {
-        Write-Host "Downloading last 90 days from CattleEye (may take ~15-60s)..." -ForegroundColor Yellow
-        & $PythonExe $FetcherScript --auto-sync --config $ConfigPath
+    $restoreDays = 0
+    $restoreMode = ""
+    while (-not $restoreMode) {
+        $rawHist = Read-Host "How much CattleEye history to restore now? ('max' for full history, number of days e.g. 90/365, or 'skip') [max]"
+        $trimmed = $rawHist.Trim().ToLower()
+        if ([string]::IsNullOrWhiteSpace($trimmed) -or $trimmed -in @("max", "all")) {
+            $restoreMode = "max"
+        } elseif ($trimmed -in @("0", "skip", "n", "no")) {
+            $restoreMode = "skip"
+        } else {
+            $parsedDays = 0
+            if ([int]::TryParse($trimmed, [ref]$parsedDays) -and $parsedDays -ge 1) {
+                $restoreMode = "days"
+                $restoreDays = $parsedDays
+            } else {
+                Write-Host "  Please enter 'max' (or press Enter), a positive number of days, or 'skip'." -ForegroundColor Yellow
+            }
+        }
+    }
+
+    if ($restoreMode -eq "max") {
+        Write-Host "Downloading MAX available CattleEye history (from 2020-01-01 to today)..." -ForegroundColor Yellow
+        & $PythonExe $FetcherScript --max-history --mark-synced --config $ConfigPath
         if ($LASTEXITCODE -ne 0) { throw "CattleEye download failed." }
-        Write-Host "Uploading CSV via BakAI-II Edge Agent..." -ForegroundColor Yellow
+    } elseif ($restoreMode -eq "days") {
+        Write-Host "Downloading last $restoreDays days from CattleEye..." -ForegroundColor Yellow
+        & $PythonExe $FetcherScript --days $restoreDays --mark-synced --config $ConfigPath
+        if ($LASTEXITCODE -ne 0) { throw "CattleEye download failed." }
+    }
+
+    if ($restoreMode -ne "skip") {
+        Write-Host "Uploading CSV(s) via BakAI-II Edge Agent..." -ForegroundColor Yellow
         & $PythonExe $EdgeScript
         if ($LASTEXITCODE -ne 0) { throw "Edge agent upload failed." }
-        Write-Host "[DONE] CattleEye is connected, synced, and scheduled (08:15 & 19:15 daily)!" -ForegroundColor Green
+        Write-Host "[DONE] CattleEye is connected, synced ($restoreMode), and scheduled (08:15 & 19:15 daily)!" -ForegroundColor Green
+    } else {
+        Write-Host "[SAVED] CattleEye credentials saved & scheduled (08:15 & 19:15 daily); initial download skipped." -ForegroundColor Yellow
     }
 }

@@ -292,9 +292,66 @@ def _write_log(log_file: Path | None, message: str) -> None:
             fh.write(line + "\n")
 
 
+def _has_data_rows(csv_path: Path) -> bool:
+    try:
+        lines = [ln for ln in csv_path.read_text(encoding="utf-8-sig", errors="replace").splitlines() if ln.strip()]
+        return len(lines) > 1
+    except Exception:
+        return csv_path.exists() and csv_path.stat().st_size > 200
+
+
+def export_range_resilient(
+    from_dt: date,
+    to_dt: date,
+    *,
+    out_dir: Path | None = None,
+    farm_id: str | None = None,
+    config_path: Path = DEFAULT_CONFIG_PATH,
+    chunk_days: int = 180,
+    log_file: Path | None = None,
+) -> list[Path]:
+    """Try full range first; if wide multi-year export fails, fall back cleanly to 180d chunks."""
+    try:
+        p = export_score_history_csv(from_dt, to_dt, out_dir=out_dir, farm_id=farm_id, config_path=config_path)
+        return [p]
+    except Exception as exc:
+        if (to_dt - from_dt).days <= chunk_days:
+            raise
+        _write_log(log_file, f"Full range {from_dt}..{to_dt} failed ({exc}); retrying in {chunk_days}d chunks backwards...")
+
+    paths: list[Path] = []
+    cur_to = to_dt
+    consecutive_empty = 0
+    while cur_to >= from_dt:
+        cur_from = max(from_dt, cur_to - timedelta(days=chunk_days - 1))
+        try:
+            p = export_score_history_csv(cur_from, cur_to, out_dir=out_dir, farm_id=farm_id, config_path=config_path)
+            if _has_data_rows(p):
+                paths.append(p)
+                consecutive_empty = 0
+                _write_log(log_file, f"Chunk {cur_from}..{cur_to} -> {p.name}")
+            else:
+                p.unlink(missing_ok=True)
+                consecutive_empty += 1
+                _write_log(log_file, f"Chunk {cur_from}..{cur_to} empty ({consecutive_empty}/2)")
+                if consecutive_empty >= 2 and paths:
+                    break
+        except Exception as chunk_exc:
+            consecutive_empty += 1
+            _write_log(log_file, f"Chunk {cur_from}..{cur_to} skipped ({chunk_exc})")
+            if consecutive_empty >= 2 and paths:
+                break
+        cur_to = cur_from - timedelta(days=1)
+
+    if not paths:
+        raise RuntimeError(f"CattleEye chunked export failed for {from_dt}..{to_dt}")
+    return paths
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Fetch CattleEye score-history CSV via GraphQL.")
     parser.add_argument("--days", type=int, default=30, help="Trailing days when --from/--to omitted")
+    parser.add_argument("--max-history", action="store_true", help="Restore maximum available history (from 2020-01-01 to today)")
     parser.add_argument("--from-date", dest="from_date", help="YYYY-MM-DD")
     parser.add_argument("--to-date", dest="to_date", help="YYYY-MM-DD")
     parser.add_argument("--farm", default=None, help="Explicit CattleEye farm id or name")
@@ -302,7 +359,8 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     parser.add_argument("--list-farms", action="store_true", help="List active CattleEye farms for current credentials")
     parser.add_argument("--if-configured", action="store_true", help="Exit 0 cleanly when credentials are not set")
-    parser.add_argument("--auto-sync", action="store_true", help="Use 90d initial backfill on first sync, then 14d rolling sync")
+    parser.add_argument("--auto-sync", action="store_true", help="Use max history on first sync, then 14d rolling sync")
+    parser.add_argument("--mark-synced", action="store_true", help="Persist initial_backfill_done=true in cattleeye_sync_state.json")
     parser.add_argument("--log-file", type=Path, default=None)
     args = parser.parse_args()
 
@@ -319,26 +377,32 @@ def main() -> None:
             return
 
         sync_state_path = args.config.parent / "cattleeye_sync_state.json"
-        days = args.days
-        if args.auto_sync and not args.from_date:
+        to_dt = date.fromisoformat(args.to_date) if args.to_date else date.today()
+
+        if args.from_date:
+            from_dt = date.fromisoformat(args.from_date)
+        elif args.max_history:
+            from_dt = date(2020, 1, 1)
+        elif args.auto_sync:
             state = {}
             if sync_state_path.exists():
                 try:
-                    state = json.loads(sync_state_path.read_text(encoding="utf-8"))
+                    state = json.loads(sync_state_path.read_text(encoding="utf-8-sig"))
                 except Exception:
                     state = {}
-            days = 14 if state.get("initial_backfill_done") else 90
+            from_dt = (to_dt - timedelta(days=14)) if state.get("initial_backfill_done") else date(2020, 1, 1)
+        else:
+            from_dt = to_dt - timedelta(days=args.days)
 
-        to_dt = date.fromisoformat(args.to_date) if args.to_date else date.today()
-        from_dt = date.fromisoformat(args.from_date) if args.from_date else (to_dt - timedelta(days=days))
-        path = export_score_history_csv(
+        paths = export_range_resilient(
             from_dt,
             to_dt,
             out_dir=args.out_dir,
             farm_id=args.farm,
             config_path=args.config,
+            log_file=args.log_file,
         )
-        if args.auto_sync:
+        if args.auto_sync or args.mark_synced:
             sync_state_path.parent.mkdir(parents=True, exist_ok=True)
             sync_state_path.write_text(
                 json.dumps(
@@ -347,14 +411,16 @@ def main() -> None:
                         "last_sync_at": datetime.now().isoformat(),
                         "last_from": from_dt.isoformat(),
                         "last_to": to_dt.isoformat(),
-                        "last_file": path.name,
+                        "last_file": paths[0].name,
+                        "files_count": len(paths),
                     },
                     indent=2,
                     ensure_ascii=False,
                 ),
                 encoding="utf-8",
             )
-        _write_log(args.log_file, f"Downloaded CattleEye CSV -> {path}")
+        for p in paths:
+            _write_log(args.log_file, f"Downloaded CattleEye CSV -> {p}")
     except Exception as exc:
         _write_log(args.log_file, f"ERROR: {exc}")
         raise
