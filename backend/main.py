@@ -2894,6 +2894,11 @@ def serve_bakai_app_fabs_js():
     return FileResponse("frontend/bakai_app_fabs.js", media_type="application/javascript; charset=utf-8")
 
 
+@app.get("/static/bakai_lang_bar.js")
+def serve_bakai_lang_bar_js():
+    return FileResponse("frontend/bakai_lang_bar.js", media_type="application/javascript; charset=utf-8")
+
+
 @app.get("/app/cowcard")
 @app.get("/app/cowcard/")
 def serve_cowcard_app():

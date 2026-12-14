@@ -9,6 +9,7 @@
   <link rel="manifest" href="/app/vet/manifest.json" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
   <script src="/static/bakai_app_fabs.js" defer></script>
+  <script src="/static/bakai_lang_bar.js" defer></script>
   <style>
     :root {
       --bg: #f6faf8; --surface: #ffffff; --primary: #047857; --primary-dark: #004d40;
@@ -45,9 +46,11 @@
     .main-wrap { padding: 12px 12px 70px; }
     .action-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
     .stats-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
-    .stat-tile { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; text-align: center; }
-    .stat-tile .n { font-size: 22px; font-weight: 900; color: var(--primary); }
-    .stat-tile .l { font-size: 12px; color: var(--muted); font-weight: 700; }
+    .stat-tile { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; text-align: center; cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s, transform 0.1s; font-family: inherit; width: 100%; }
+    .stat-tile:hover { border-color: var(--mint); box-shadow: 0 3px 12px rgba(16,185,129,0.14); }
+    .stat-tile:active { transform: scale(0.98); }
+    .stat-tile .n { font-size: 22px; font-weight: 900; color: var(--primary); text-decoration: underline; text-underline-offset: 4px; }
+    .stat-tile .l { font-size: 12px; color: var(--muted); font-weight: 700; margin-top: 2px; }
     .highlight-visit { background: linear-gradient(135deg, #065f46, #047857); color: #fff; border-radius: 16px; padding: 16px; margin-bottom: 14px; box-shadow: 0 6px 18px rgba(4,120,87,0.2); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
     .empty-visit-box { background: #fff; border: 2px dashed #99f6e4; border-radius: 16px; padding: 16px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
     .card { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.03); }
@@ -388,12 +391,9 @@
           + (PREFETCH_STATUS ? `<span style="align-self:center;font-size:11px;font-weight:700;color:var(--primary-dark);padding:0 8px;white-space:nowrap;">${esc(PREFETCH_STATUS)}</span>` : '');
       } else {
         if (titleEl) titleEl.textContent = 'ביקור וטרינר';
-        const pendFollow = (OVERVIEW.followups || []).filter(f => f.status === 'pending').length;
         const homeTabs = [
           ['home', '🏠 ראשי'],
           ['done', `🕒 ביקורים שהסתיימו (${(OVERVIEW.past_visits||[]).length})`],
-          ['followups', `🔁 זימון חוזר (${pendFollow})`],
-          ['distress', `⚠️ פרות במצוקה (${(OVERVIEW.distress||[]).length})`],
         ];
         bar.innerHTML = homeTabs.map(([k, lbl]) => `
           <button type="button" class="stage-tab ${ROUTE.view === k ? 'active' : ''}" onclick="switchHomeTab('${k}')">${esc(lbl)}</button>`).join('');
@@ -525,13 +525,21 @@
       return `
         <div class="action-row">
           <button class="btn btn-outline-mint" onclick="openNewVisitModal()">+ ביקור חדש</button>
-          <a class="btn btn-outline-mint" href="/app/noa-outbox/">📋 הזנה ידנית לנעה</a>
         </div>
 
         <div class="stats-strip">
-          <div class="stat-tile"><div class="n">${av ? av.total_cows : 0}</div><div class="l">פרות בביקור פעיל</div></div>
-          <div class="stat-tile"><div class="n" style="color:#b45309;">${pendFollow}</div><div class="l">זימון חוזר ממתין</div></div>
-          <div class="stat-tile"><div class="n" style="color:#b91c1c;">${distCnt}</div><div class="l">פרות במצוקה</div></div>
+          <button type="button" class="stat-tile" onclick="${av ? `openVisit('${av.visit_date}','roster')` : 'openNewVisitModal()'}" title="כניסה לביקור הפעיל">
+            <div class="n">${av ? av.total_cows : 0}</div>
+            <div class="l">פרות בביקור פעיל</div>
+          </button>
+          <button type="button" class="stat-tile" onclick="switchHomeTab('followups')" title="פתח רשימת זימון חוזר ממתין">
+            <div class="n" style="color:#b45309;">${pendFollow}</div>
+            <div class="l">זימון חוזר ממתין</div>
+          </button>
+          <button type="button" class="stat-tile" onclick="switchHomeTab('distress')" title="פתח רשימת פרות במצוקה">
+            <div class="n" style="color:#b91c1c;">${distCnt}</div>
+            <div class="l">פרות במצוקה</div>
+          </button>
         </div>
 
         ${av ? `
@@ -546,15 +554,10 @@
           <div class="empty-visit-box">
             <div>
               <div style="font-weight:900;font-size:16px;color:var(--primary-dark);">אין כרגע ביקור חדש / פעיל פתוח</div>
-              <div style="font-size:13px;color:var(--muted);">הזימונים של ה־17/12 הם פרות לזימון חוזר (מטה). לחץ '+ ביקור חדש' כשתפתח ביקור אמיתי או יגיע קובץ ביקור מנעה.</div>
+              <div style="font-size:13px;color:var(--muted);">הזימונים של ה־17/12 הם פרות לזימון חוזר. לחץ על המספר ב״זימון חוזר ממתין״ לצפייה, או '+ ביקור חדש'.</div>
             </div>
             <button class="btn btn-mint" onclick="openNewVisitModal()">+ פתח ביקור חדש</button>
           </div>`}
-
-        <button type="button" class="card" style="width:100%;display:flex;justify-content:space-between;align-items:center;cursor:pointer;border:1px solid var(--border);text-align:right;" onclick="switchHomeTab('followups')">
-          <span style="font-weight:900;color:var(--primary-dark);font-size:15px;">🔁 פרות לזימון חוזר (${pendFollow})</span>
-          <span style="font-weight:800;color:var(--primary);">פתח טבלת פרות לזימון חוזר ←</span>
-        </button>
 
         <div class="card">
           <h3 class="sec-hdr">ביקורים שבוצעו (10+ ביקורים קודמים מהמסד)</h3>
@@ -873,7 +876,7 @@
         return `${examHtml}
           <div class="action-row">
             <button class="btn btn-outline-mint" onclick="window.print()">🖨️ הדפסת דוח סיכום</button>
-            <a class="btn btn-outline-mint" href="/app/noa-outbox/">📋 טבלת הזנה לנעה</a>
+            <a class="btn btn-outline-mint" href="/app/noa-outbox/">📋 הזנה לנעה</a>
             ${VISIT_DATA.visit_status === 'active' ? `<button class="btn btn-primary" onclick="finishVisit('${vd}')">✓ סיים וסגור ביקור</button>` : `<span class="pill-status done">הביקור הסתיים</span>`}
           </div>
           <div class="table-wrap">
@@ -913,6 +916,7 @@
         <div class="action-row no-print">
           <button class="btn btn-outline-mint" onclick="window.print()">🖨️ הדפסה</button>
           <button class="btn btn-primary" onclick="document.getElementById('addCowModal').classList.add('open')">+ הוסף פרה לביקור</button>
+          <a class="btn btn-outline-mint" href="/app/noa-outbox/">📋 הזנה לנעה</a>
           ${VISIT_DATA.visit_status==='active' ? `<button class="btn btn-outline-mint" onclick="finishVisit('${vd}')">🔒 סיים ביקור</button>` : ''}
         </div>
 
