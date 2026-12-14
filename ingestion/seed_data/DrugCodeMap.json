@@ -1,0 +1,442 @@
+[
+  {
+    "farm_id": "320013",
+    "app_drug": "Actionis",
+    "drug_key": "ACTIONIS",
+    "noa_code": 3081.0,
+    "noa_name": "אקטיוניס 100 מל",
+    "confidence": "high",
+    "source": "translit",
+    "note": "מארז 100 לפי כלל הבעלים (07/11/2026): בכפילות שם שההבדל בה גודל מארז - משתמשים במארז 100"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Alamaycin",
+    "drug_key": "ALAMAYCIN",
+    "noa_code": 1053.0,
+    "noa_name": "אלמיצין L.A-100 סמ\"ק",
+    "confidence": "high",
+    "source": "exact",
+    "note": null
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Buscosol",
+    "drug_key": "BUSCOSOL",
+    "noa_code": 2275.0,
+    "noa_name": "בוסקוסול 100 סמ\"ק",
+    "confidence": "high",
+    "source": "exact",
+    "note": null
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Amoxy LA",
+    "drug_key": "AMOXYLA",
+    "noa_code": 1073.0,
+    "noa_name": "אמוקסיצילין 15%",
+    "confidence": "high",
+    "source": "exact",
+    "note": null
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "CalCiMIP",
+    "drug_key": "CALCIMIP",
+    "noa_code": 3222.0,
+    "noa_name": "קלצי מיפ וטרינרי",
+    "confidence": "high",
+    "source": "exact",
+    "note": "קלצי מיפ וטרינרי"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Censulfatrim",
+    "drug_key": "CENSULFATRIM",
+    "noa_code": 2215.0,
+    "noa_name": "סנסולפטרים 100 סמ\"ק",
+    "confidence": "high",
+    "source": "translit",
+    "note": "מארז 100 לפי כלל הבעלים (07/11/2026): בכפילות שם שההבדל בה גודל מארז - משתמשים במארז 100"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Cobactan",
+    "drug_key": "COBACTAN",
+    "noa_code": 1104.0,
+    "noa_name": "קובקטן-L.C",
+    "confidence": "high",
+    "source": "exact",
+    "note": "קובקטן L.C - טיובה לרבע"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Colvasone",
+    "drug_key": "COLVASONE",
+    "noa_code": 2353.0,
+    "noa_name": "קולבסון 50 סמ\"ק",
+    "confidence": "high",
+    "source": "exact",
+    "note": null
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Dexakal",
+    "drug_key": "DEXAKAL",
+    "noa_code": 2354.0,
+    "noa_name": "דקסא קל 50 מ\"ל",
+    "confidence": "high",
+    "source": "exact",
+    "note": "כפילות באותו קוד כמו Dexakal - לאשר אם שתי רשומות נדרשות"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Dodicile",
+    "drug_key": "DODICILE",
+    "noa_code": 2304.0,
+    "noa_name": "דודיסיל 100 סמ\"ק",
+    "confidence": "high",
+    "source": "exact",
+    "note": null
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Electrolit",
+    "drug_key": "ELECTROLIT",
+    "noa_code": 2484.0,
+    "noa_name": "אלקטרוליטים לבקר 5 ק",
+    "confidence": "medium",
+    "source": "translit",
+    "note": "אלקטרוליטים לבקר 5 ק\""
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Intertrim",
+    "drug_key": "INTERTRIM",
+    "noa_code": 2227.0,
+    "noa_name": "אינטרטרים ל.א 100 סמ",
+    "confidence": "high",
+    "source": "exact",
+    "note": null
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "GENTA",
+    "drug_key": "GENTA",
+    "noa_code": 2015.0,
+    "noa_name": "ג'נטאמיצין 10% 100 ס",
+    "confidence": "medium",
+    "source": "translit",
+    "note": "ג'נטאמיצין 10% 100 סמ\"ק; מינון האפליקציה 25CC"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Excenel",
+    "drug_key": "EXCENEL",
+    "noa_code": 2082.0,
+    "noa_name": "אקסאנל RTU",
+    "confidence": "high",
+    "source": "exact",
+    "note": "אקסאנל RTU"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Intramar LC",
+    "drug_key": "INTRAMARLC",
+    "noa_code": 3108.0,
+    "noa_name": "אינטרמר LC",
+    "confidence": "high",
+    "source": "exact",
+    "note": null
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Ketoprosol",
+    "drug_key": "KETOPROSOL",
+    "noa_code": 2260.0,
+    "noa_name": "קטופרוסול",
+    "confidence": "high",
+    "source": "exact",
+    "note": null
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Marbosyva Veterinary",
+    "drug_key": "MARBOSYVAVETERINARY",
+    "noa_code": 2057.0,
+    "noa_name": "מרבוסיווה 10% 100 סמ",
+    "confidence": "high",
+    "source": "exact",
+    "note": "מרבוסיווה 10%"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Marbocyl",
+    "drug_key": "MARBOCYL",
+    "noa_code": 2076.0,
+    "noa_name": "מרבוסיל 100 סמ\"ק",
+    "confidence": "high",
+    "source": "exact",
+    "note": null
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Norocillin",
+    "drug_key": "NOROCILLIN",
+    "noa_code": 1065.0,
+    "noa_name": "נורוצילין 100 מיל",
+    "confidence": "high",
+    "source": "exact",
+    "note": "נורוצילין 100 מיל"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Micospectone",
+    "drug_key": "MICOSPECTONE",
+    "noa_code": 2288.0,
+    "noa_name": "מיקוספקטונה 100מ\"ל",
+    "confidence": "high",
+    "source": "translit",
+    "note": "מארז 100 לפי כלל הבעלים (07/11/2026): בכפילות שם שההבדל בה גודל מארז - משתמשים במארז 100"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "NORODINE",
+    "drug_key": "NORODINE",
+    "noa_code": 1224.0,
+    "noa_name": "נורודין-100 סמ\"ק",
+    "confidence": "high",
+    "source": "exact",
+    "note": "נורודין 100 סמ\"ק"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Oxivet",
+    "drug_key": "OXIVET",
+    "noa_code": 3148.0,
+    "noa_name": "אוקסי - וט",
+    "confidence": "medium",
+    "source": "translit",
+    "note": "אוקסי-וט; לאשר מול ספריי אוקסיטטרציקלין"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Pen & Strep",
+    "drug_key": "PENSTREP",
+    "noa_code": 1067.0,
+    "noa_name": "פן סטרפ 100 סמ\"ק",
+    "confidence": "high",
+    "source": "exact",
+    "note": null
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Propylene glycol",
+    "drug_key": "PROPYLENEGLYCOL",
+    "noa_code": 2429.0,
+    "noa_name": "פרופילן גליקול 1 ליט",
+    "confidence": "high",
+    "source": "exact",
+    "note": "קיים גם 1430 5 ליטר"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Rimadyl",
+    "drug_key": "RIMADYL",
+    "noa_code": 2298.0,
+    "noa_name": "רימדיל 50 סמ\"ק",
+    "confidence": "high",
+    "source": "exact",
+    "note": null
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Recocam",
+    "drug_key": "RECOCAM",
+    "noa_code": 2253.0,
+    "noa_name": "רקוקאם",
+    "confidence": "high",
+    "source": "exact",
+    "note": null
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Sodium Bicarbonara",
+    "drug_key": "SODIUMBICARBONARA",
+    "noa_code": 2577.0,
+    "noa_name": "סודיום ביקרבונט 300",
+    "confidence": "high",
+    "source": "exact",
+    "note": null
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Terrexine",
+    "drug_key": "TERREXINE",
+    "noa_code": 3109.0,
+    "noa_name": "טרקסין",
+    "confidence": "high",
+    "source": "exact",
+    "note": "טרקסין - טיובה לרבע"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Trimadox",
+    "drug_key": "TRIMADOX",
+    "noa_code": 2207.0,
+    "noa_name": "טרימאדוקס 100 מל'.",
+    "confidence": "high",
+    "source": "exact",
+    "note": "טרימאדוקס 100 מ\"ל"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Vetrimoxin",
+    "drug_key": "VETRIMOXIN",
+    "noa_code": 3070.0,
+    "noa_name": "וטרימוקסין",
+    "confidence": "high",
+    "source": "exact",
+    "note": null
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "liquid paraffin",
+    "drug_key": "LIQUIDPARAFFIN",
+    "noa_code": 1437.0,
+    "noa_name": "פרפין שמן 1 ליטר",
+    "confidence": "high",
+    "source": "exact",
+    "note": "פרפין שמן 1 ליטר"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Procactive",
+    "drug_key": "PROCACTIVE",
+    "noa_code": 2045.0,
+    "noa_name": "פרוקאקטיב 100 סמ\"ק",
+    "confidence": "high",
+    "source": "fixed",
+    "note": "שם כפי שמופיע ב-InjectionTask"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "PG",
+    "drug_key": "PG",
+    "noa_code": 2003.0,
+    "noa_name": "PG",
+    "confidence": "high",
+    "source": "fixed",
+    "note": "פרוגסטלין (אישור בעלים 07/11). חלופות בטבלה: 1372 פרוסלבין 20 סמ\"ק / 1379 פרוסלבין 10 סמ\"ק"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "GB",
+    "drug_key": "GB",
+    "noa_code": 1370.0,
+    "noa_name": "גונבריד",
+    "confidence": "high",
+    "source": "fixed",
+    "note": "שם כפי שמופיע ב-InjectionTask; גונבריד"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "DOCTOR",
+    "drug_key": "DOCTOR",
+    "noa_code": 0.0,
+    "noa_name": "אינו תרופה",
+    "confidence": "high",
+    "source": "confirmed",
+    "note": "זימון רופא/מזריע להזרקת התרופה - לא להזין קוד תרופה בנועה (0)"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "OPTICLOX",
+    "drug_key": "OPTICLOX",
+    "noa_code": 2521.0,
+    "noa_name": "אופטיקלוקס משחת עיני",
+    "confidence": "high",
+    "source": "confirmed",
+    "note": "הוכרע ע\"י הבעלים 08/11/2026. מארז מזרק יחידה, קבוצת אנטיביוטיקה, בשימוש ברפת. אופן יישום: משחה לעין."
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Nafpenzal DC",
+    "drug_key": "NAFPENZALDC",
+    "noa_code": 0.0,
+    "noa_name": "נפפנזל D.C",
+    "confidence": "low",
+    "source": "noa-only",
+    "note": "ממופה 25/11/2026 — שם תרופה שמופיע בנועה ואינו בגיליון 'תרופות'; אין קוד 877 ואין נתוני מינון"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "GENTA",
+    "drug_key": "GENTAGECT10",
+    "noa_code": 0.0,
+    "noa_name": "ג'נטג'קט 10% 100 סמ\"",
+    "confidence": "low",
+    "source": "noa-only",
+    "note": "ממופה 25/11/2026 — שם תרופה שמופיע בנועה ואינו בגיליון 'תרופות'; אין קוד 877 ואין נתוני מינון"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Propylene glycol",
+    "drug_key": "PROPYLENEGLYCOL",
+    "noa_code": 0.0,
+    "noa_name": "פרופילנגליקול-5 ליטר",
+    "confidence": "high",
+    "source": "fixed",
+    "note": "ממופה 25/11/2026 — שם תרופה שמופיע בנועה ואינו בגיליון 'תרופות'; אין קוד 877 ואין נתוני מינון"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Calci-Cal 500",
+    "drug_key": "CALCI-CAL500",
+    "noa_code": 0.0,
+    "noa_name": "קלצי-קל - 500 סמ\"ק",
+    "confidence": "low",
+    "source": "noa-only",
+    "note": "ממופה 25/11/2026 — שם תרופה שמופיע בנועה ואינו בגיליון 'תרופות'; אין קוד 877 ואין נתוני מינון"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "PGF-VAX",
+    "drug_key": "PGF-VAX",
+    "noa_code": 0.0,
+    "noa_name": "פי.ג'י.אפ. ואייקס",
+    "confidence": "low",
+    "source": "noa-only",
+    "note": "ממופה 25/11/2026 — שם תרופה שמופיע בנועה ואינו בגיליון 'תרופות'; אין קוד 877 ואין נתוני מינון"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Rotagal 90",
+    "drug_key": "ROTAGEL90",
+    "noa_code": 0.0,
+    "noa_name": "רוטאגל 90 סמ''ק",
+    "confidence": "low",
+    "source": "noa-only",
+    "note": "ממופה 25/11/2026 — שם תרופה שמופיע בנועה ואינו בגיליון 'תרופות'; אין קוד 877 ואין נתוני מינון"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Flunixin",
+    "drug_key": "FLUNIXIN",
+    "noa_code": 0.0,
+    "noa_name": "פלוניקסין מגלומין 10",
+    "confidence": "high",
+    "source": "fixed",
+    "note": "ממופה 25/11/2026 — שם תרופה שמופיע בנועה ואינו בגיליון 'תרופות'; אין קוד 877 ואין נתוני מינון"
+  },
+  {
+    "farm_id": "320013",
+    "app_drug": "Aquamectin 500",
+    "drug_key": "AQUAMECTIN500",
+    "noa_code": 0.0,
+    "noa_name": "אקומקטין 500 מ\"ל",
+    "confidence": "low",
+    "source": "noa-only",
+    "note": "ממופה 25/11/2026 — שם תרופה שמופיע בנועה ואינו בגיליון 'תרופות'; אין קוד 877 ואין נתוני מינון"
+  }
+]

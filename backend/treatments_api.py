@@ -270,7 +270,7 @@ def _write_through_event_ledger(
 
 
 def _enqueue_noa_outbox(cur, farm_id: str, task: dict[str, Any]) -> None:
-    """Queue app-born manual treatments into noa_treatment_outbox using NOA codes."""
+    """Queue app-born manual treatments into noa_treatment_outbox with strict validation."""
     if str(task.get("section") or "") != "treatment":
         return
     if str(task.get("source") or "") not in ("manual", "vet", "calf"):
@@ -281,9 +281,10 @@ def _enqueue_noa_outbox(cur, farm_id: str, task: dict[str, Any]) -> None:
     if not cow or not tdate or not drug:
         return
 
+    # 1) Lookup drug against drug_catalog & explicit drug_code_map (letter-only key like drug_code_lookup.py)
     cur.execute(
         """
-        SELECT noa_code, noa_name
+        SELECT noa_code, noa_name, method
         FROM drug_catalog
         WHERE farm_id = %s
           AND (UPPER(name) = UPPER(%s) OR UPPER(%s) LIKE UPPER(name) || '-%%')
@@ -293,17 +294,56 @@ def _enqueue_noa_outbox(cur, farm_id: str, task: dict[str, Any]) -> None:
         (farm_id, drug, drug),
     )
     drow = cur.fetchone()
-    noa_drug_code = drow["noa_code"] if drow else None
-    noa_drug_name = drow["noa_name"] if drow else None
+    noa_drug_code = str(drow["noa_code"]).strip() if drow and drow.get("noa_code") is not None else None
+    noa_drug_name = drow.get("noa_name") if drow else None
+    confidence = "high" if noa_drug_code else None
 
-    method = str(task.get("treatment_type") or "").strip()
+    alpha_key = re.sub(r"[^A-Za-z]", "", drug).upper()
+    if alpha_key:
+        cur.execute("SELECT app_drug, noa_code, noa_name, confidence FROM drug_code_map WHERE farm_id = %s", (farm_id,))
+        best = None
+        for m in cur.fetchall():
+            mkey = re.sub(r"[^A-Za-z]", "", m["app_drug"] or "").upper()
+            if not mkey:
+                continue
+            if mkey == alpha_key:
+                best = m
+                break
+            if alpha_key.startswith(mkey) or mkey.startswith(alpha_key):
+                if not best or len(mkey) > len(re.sub(r"[^A-Za-z]", "", best["app_drug"] or "")):
+                    best = m
+        if best and best.get("noa_code") is not None:
+            noa_drug_code = str(best["noa_code"]).strip()
+            noa_drug_name = best.get("noa_name") or noa_drug_name
+            confidence = best.get("confidence") or "high"
+
+    # Skip D_SKIP (DOCTOR = 0, doctor/inseminator summons, not a medicine)
+    if noa_drug_code == "0":
+        cur.execute(
+            """
+            INSERT INTO noa_treatment_outbox (
+                farm_id, task_id, cow_number, treatment_date, app_drug,
+                noa_drug_code, noa_drug_name, status, error_message
+            )
+            VALUES (%s, %s, %s, %s, %s, '0', %s, 'skipped', 'DOCTOR (קוד 0) — אינו תרופה')
+            ON CONFLICT (farm_id, cow_number, treatment_date, app_drug) DO UPDATE SET
+                status = 'skipped',
+                error_message = 'DOCTOR (קוד 0) — אינו תרופה',
+                updated_at = NOW()
+            """,
+            (farm_id, task["id"], cow, tdate, drug, noa_drug_name or "DOCTOR"),
+        )
+        return
+
+    # 2) Resolve method strictly (do NOT blindly guess 591 if method is unknown)
+    method = str(task.get("treatment_type") or (drow.get("method") if drow else "") or "").strip()
     cur.execute(
         "SELECT noa_treatment_code, verb FROM method_catalog WHERE farm_id = %s AND name = %s LIMIT 1",
         (farm_id, method),
     )
     mrow = cur.fetchone()
-    noa_treat_code = int(mrow["noa_treatment_code"]) if mrow and str(mrow["noa_treatment_code"] or "").isdigit() else 591
-    verb = (mrow["verb"] if mrow else None) or "הזרקה"
+    noa_treat_code = int(mrow["noa_treatment_code"]) if mrow and str(mrow.get("noa_treatment_code") or "").isdigit() else None
+    verb = (mrow.get("verb") if mrow else None) or ""
 
     diag_code = task.get("reason_noa_code") or 999
     diag_name = task.get("reason_noa_name") or task.get("reason") or "כללי"
@@ -313,18 +353,39 @@ def _enqueue_noa_outbox(cur, farm_id: str, task: dict[str, Any]) -> None:
     except ValueError:
         return
 
+    review_issues = []
+    if not noa_drug_code:
+        review_issues.append("חסר קוד תרופה 877 (DrugCodeMap)")
+    elif confidence in ("low", "medium"):
+        review_issues.append(f"מיפוי {confidence} דורש אימות")
+    if not noa_treat_code:
+        review_issues.append(f"שיטת מתן '{method or 'ריקה'}' ללא קוד 910")
+
+    status = "needs_review" if review_issues else "pending"
     queue_line = None
-    if noa_drug_code:
-        queue_line = f"{cow};{ddmmyy};{diag_code}@{noa_treat_code}@{noa_drug_code};{verb}"
+    if noa_drug_code and noa_treat_code:
+        dose_txt = str(task.get("dose") or "").strip()
+        start_d = _d10(task.get("start_date")) or tdate
+        end_d = _d10(task.get("end_date")) or tdate
+        try:
+            n_days = max(1, (dt.date.fromisoformat(end_d) - dt.date.fromisoformat(start_d)).days + 1)
+        except ValueError:
+            n_days = 1
+        tail = "חזרה אחת" if n_days == 1 else f"{n_days} חזרות"
+        v_txt = verb or "הזרקה"
+        body = f"{v_txt} {dose_txt}" if dose_txt and v_txt not in dose_txt else (dose_txt or v_txt)
+        remark = f"{body}, {tail}"
+        hx = remark.encode("cp1255", "replace").hex().upper()
+        queue_line = f"{cow};{ddmmyy};{diag_code}@{noa_treat_code}@{noa_drug_code};hx:{hx}"
 
     cur.execute(
         """
         INSERT INTO noa_treatment_outbox (
             farm_id, task_id, cow_number, treatment_date, app_drug,
             noa_drug_code, noa_drug_name, noa_diag_code, noa_diag_name,
-            noa_treat_code, verb, dose, times_per_day, queue_line, status
+            noa_treat_code, verb, dose, times_per_day, repeat_days, queue_line, status, error_message
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'pending')
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (farm_id, cow_number, treatment_date, app_drug) DO UPDATE SET
             task_id = EXCLUDED.task_id,
             noa_drug_code = COALESCE(EXCLUDED.noa_drug_code, noa_treatment_outbox.noa_drug_code),
@@ -335,7 +396,10 @@ def _enqueue_noa_outbox(cur, farm_id: str, task: dict[str, Any]) -> None:
             verb = EXCLUDED.verb,
             dose = EXCLUDED.dose,
             times_per_day = EXCLUDED.times_per_day,
-            queue_line = COALESCE(EXCLUDED.queue_line, noa_treatment_outbox.queue_line),
+            repeat_days = EXCLUDED.repeat_days,
+            queue_line = EXCLUDED.queue_line,
+            status = EXCLUDED.status,
+            error_message = EXCLUDED.error_message,
             updated_at = NOW()
         """,
         (
@@ -349,10 +413,13 @@ def _enqueue_noa_outbox(cur, farm_id: str, task: dict[str, Any]) -> None:
             diag_code,
             diag_name,
             noa_treat_code,
-            verb,
+            verb or None,
             task.get("dose"),
             task.get("times_per_day") or "1",
+            1,
             queue_line,
+            status,
+            "; ".join(review_issues) if review_issues else None,
         ),
     )
 

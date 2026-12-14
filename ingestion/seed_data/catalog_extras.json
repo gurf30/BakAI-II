@@ -1,0 +1,104 @@
+{
+ "_note": "תרופות שאינן בגיליון 'תרופות' באקסל אבל חייבות להופיע באפליקציות. extract_catalogs.py ממזג אותן אחרי האקסל, ולכן הן שורדות כל סנכרון. הוספת רשומה כאן = הופעה באפליקציית ההזרקות ובאפליקציית הווטרינר.",
+ "drugs": [
+  {
+   "name": "PG",
+   "dose": "2CC",
+   "default_injections": "1",
+   "per_day": "1",
+   "milk_discard_days": "0",
+   "allowed_pregnant": "לא",
+   "method": "הזרקה לשריר",
+   "info_url": "https://brouwland.com/28487-extra_large/propylene-glycol-for-025200-5kg.jpg",
+   "_image_note": "תמונה מהאקסל, גיליון תרופות, שורה 'Propylene glycol' (הוראת בעלים 23/11/2026)"
+  },
+  {
+   "name": "Nafpenzal DC",
+   "dose": "טיובה אחת",
+   "default_injections": 1,
+   "per_day": 1,
+   "milk_discard_days": "",
+   "allowed_pregnant": "",
+   "method": "יבוש",
+   "info_url": "",
+   "_note": "תרופת יבוש (הוראת בעלים 25/11/2026): מנה יחידה בסיום התחלובה/תחילת היובש, אינה בסל ההזרקות היומי"
+  },
+  {
+   "name": "PGF-VAX",
+   "dose": "",
+   "default_injections": "",
+   "per_day": "",
+   "milk_discard_days": "",
+   "allowed_pregnant": "",
+   "method": "",
+   "info_url": "",
+   "_note": "שם תרופה שמופיע בנועה ואינו בגיליון 'תרופות' באקסל; אין נתוני מינון ידועים (25/11/2026)"
+  },
+  {
+   "name": "Gentagect 10%",
+   "dose": "",
+   "default_injections": "",
+   "per_day": "",
+   "milk_discard_days": "",
+   "allowed_pregnant": "",
+   "method": "",
+   "info_url": "",
+   "_note": "שם תרופה שמופיע בנועה ואינו בגיליון 'תרופות' באקסל; אין נתוני מינון ידועים (25/11/2026)"
+  },
+  {
+   "name": "Calci-Cal 500",
+   "dose": "",
+   "default_injections": "",
+   "per_day": "",
+   "milk_discard_days": "",
+   "allowed_pregnant": "",
+   "method": "",
+   "info_url": "",
+   "_note": "שם תרופה שמופיע בנועה ואינו בגיליון 'תרופות' באקסל; אין נתוני מינון ידועים (25/11/2026)"
+  },
+  {
+   "name": "Propylene glycol 5L",
+   "dose": "",
+   "default_injections": "",
+   "per_day": "",
+   "milk_discard_days": "",
+   "allowed_pregnant": "",
+   "method": "",
+   "info_url": "",
+   "_note": "שם תרופה שמופיע בנועה ואינו בגיליון 'תרופות' באקסל; אין נתוני מינון ידועים (25/11/2026)"
+  },
+  {
+   "name": "Rotagal 90",
+   "dose": "",
+   "default_injections": "",
+   "per_day": "",
+   "milk_discard_days": "",
+   "allowed_pregnant": "",
+   "method": "",
+   "info_url": "",
+   "_note": "שם תרופה שמופיע בנועה ואינו בגיליון 'תרופות' באקסל; אין נתוני מינון ידועים (25/11/2026)"
+  },
+  {
+   "name": "Flunixin meglumine 10",
+   "dose": "",
+   "default_injections": "",
+   "per_day": "",
+   "milk_discard_days": "",
+   "allowed_pregnant": "",
+   "method": "",
+   "info_url": "",
+   "_note": "שם תרופה שמופיע בנועה ואינו בגיליון 'תרופות' באקסל; אין נתוני מינון ידועים (25/11/2026)"
+  },
+  {
+   "name": "Aquamectin 500",
+   "dose": "",
+   "default_injections": "",
+   "per_day": "",
+   "milk_discard_days": "",
+   "allowed_pregnant": "",
+   "method": "",
+   "info_url": "",
+   "_note": "שם תרופה שמופיע בנועה ואינו בגיליון 'תרופות' באקסל; אין נתוני מינון ידועים (25/11/2026)"
+  }
+ ]
+}

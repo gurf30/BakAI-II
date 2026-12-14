@@ -571,7 +571,7 @@ CREATE TABLE IF NOT EXISTS noa_treatment_outbox (
     times_per_day TEXT,
     repeat_days INTEGER DEFAULT 1,
     queue_line TEXT,
-    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'verified', 'skipped', 'failed')),
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'needs_review', 'sent', 'verified', 'skipped', 'failed')),
     error_message TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
