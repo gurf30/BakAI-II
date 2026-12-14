@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BakAI-II | מערכת שידוכים וניהול פרים</title>
+  <link rel="icon" type="image/png" href="/app/mating/icon.png" />
+  <link rel="apple-touch-icon" href="/app/mating/icon.png" />
+  <link rel="manifest" href="/app/mating/manifest.json" />
+  <script src="/static/bakai_cowcard_modal.js" defer></script>
+  <style>
+    :root {
+      --bg: #f4f7f5; --surface: #fff; --brand: #004d40; --brand2: #0b7a63; --mint: #10b981;
+      --border: #dfe6e3; --text: #0f1b18; --muted: #5b6d67;
+      --danger-bg: #fef2f2; --danger-border: #fca5a5; --danger-text: #b91c1c;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); color: var(--text); }
+    .topbar {
+      background: linear-gradient(135deg, #064e3b, #0f766e); color: #fff; padding: 10px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 30; flex-wrap: wrap;
+    }
+    .brand-row { display: flex; align-items: center; gap: 10px; }
+    .brand-row img { width: 36px; height: 36px; border-radius: 10px; background: #fff; padding: 2px; object-fit: cover; }
+    .pill-tag { background: rgba(255,255,255,0.18); color: #d1fae5; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; }
+    .btn { border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 7px 12px; border-radius: 8px; font-weight: 700; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+    .btn-mint { background: var(--mint); color: #fff; border-color: var(--mint); }
+    .btn-brand { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .btn-ghost { background: rgba(255,255,255,0.16); color: #fff; border-color: rgba(255,255,255,0.3); }
+    .wrap { max-width: 1280px; margin: 0 auto; padding: 14px 16px 60px; }
+    .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+    .stat-box { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; text-align: center; }
+    .stat-box .n { font-size: 22px; font-weight: 800; color: var(--brand); }
+    .stat-box .l { font-size: 12px; color: var(--muted); font-weight: 700; }
+    .tabs-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .tab-btn { border: 1px solid var(--border); background: #fff; color: var(--text); padding: 8px 14px; border-radius: 10px; font-weight: 800; font-size: 13px; cursor: pointer; }
+    .tab-btn.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; text-align: right; vertical-align: top; }
+    th { background: #f8fafc; font-weight: 800; color: var(--brand); cursor: pointer; white-space: nowrap; }
+    .bull-pill { display: inline-block; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 7px; padding: 3px 7px; margin: 2px; font-size: 11px; font-weight: 700; color: #065f46; }
+    .bull-pill.fert { background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }
+    .beef-pill { display: inline-block; background: #fef2f2; border: 1px solid #fca5a5; color: #b91c1c; border-radius: 7px; padding: 3px 8px; font-size: 11px; font-weight: 800; }
+    input[type=text], input[type=number], select { border: 1px solid #cbd5e1; border-radius: 8px; padding: 7px 10px; font-size: 13px; background: #fff; }
+    .gate-box { max-width: 360px; margin: 45px auto; background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 22px; text-align: center; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand-row">
+      <img src="/app/mating/icon.png" alt="BakAI-II Mating" />
+      <div>
+        <div style="font-weight:800;font-size:15px;">BakAI-II | מערכת שידוכים וניהול פרים</div>
+        <div style="font-size:11px;color:#d1fae5;">3 פרים משיאון + 3 פרים מפריון לכל נקבה · שמירה במסד העדר</div>
+      </div>
+      <span class="pill-tag" dir="ltr">BakAI-II</span>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button class="btn btn-mint" onclick="recalculateAll()">⚡ חשב שידוכים מחדש לעדר</button>
+      <a class="btn btn-ghost" href="/app/insem/">🧬 אפליקציית מזריע</a>
+      <a class="btn btn-ghost" href="/">🏠 פורטל</a>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <div id="gateView" class="gate-box" style="display:none;">
+      <img src="/app/mating/icon.png" alt="BakAI-II" style="width:68px;height:68px;border-radius:16px;margin-bottom:10px;" />
+      <h3 style="margin:0 0 8px;">כניסה למערכת שידוכים · BakAI-II</h3>
+      <p style="font-size:13px;color:var(--muted);margin:0 0 12px;">הזן קוד מנהל רפת / מנהל על</p>
+      <input id="codeInput" type="password" inputmode="numeric" placeholder="קוד גישה..." style="width:100%;text-align:center;font-size:16px;font-weight:700;margin-bottom:10px;" onkeydown="if(event.key==='Enter') submitCode()" />
+      <button class="btn btn-mint" style="width:100%;justify-content:center;" onclick="submitCode()">כניסה</button>
+      <div id="gateErr" style="color:var(--danger-text);font-size:12px;font-weight:700;margin-top:8px;"></div>
+    </div>
+
+    <div id="mainView" style="display:none;">
+      <div class="stats-row" id="statsRow"></div>
+
+      <div class="tabs-bar">
+        <button class="tab-btn active" data-t="recs" onclick="setTab('recs')">📋 לוח שידוכים (3 שיאון + 3 פריון)</button>
+        <button class="tab-btn" data-t="bulls" onclick="setTab('bulls')">🐂 לוחות פרים ועדכון נתונים</button>
+        <button class="tab-btn" data-t="criteria" onclick="setTab('criteria')">⚙️ קריטריונים וכללי שידוך</button>
+        <button class="tab-btn" data-t="pair" onclick="setTab('pair')">🧬 מחשבון שארות וציוות ידני</button>
+      </div>
+
+      <div id="tab-recs" class="card">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+          <input id="recSearch" type="text" placeholder="חפש פרה / קבוצה..." oninput="renderRecs()" style="width:200px;" />
+          <label style="font-size:13px;font-weight:700;"><input type="checkbox" id="beefOnlyChk" onchange="renderRecs()" /> הצג רק פרות עם התראת פר בשר</label>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>פרה</th>
+                <th>קבוצה</th>
+                <th>תח'</th>
+                <th>מ"י פרה</th>
+                <th>חמ"מ פרה</th>
+                <th>שיאון (Top 3)</th>
+                <th>פריון (Top 3)</th>
+                <th>הערה / פר בשר</th>
+              </tr>
+            </thead>
+            <tbody id="recsTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-bulls" style="display:none;">
+        <div class="card grid-2">
+          <div>
+            <h4 style="margin:0 0 8px;color:var(--brand);">עדכון לוח שיאון חי</h4>
+            <p style="font-size:12px;color:var(--muted);margin:0 0 8px;">מושך ישירות מהשרת החי של שיאון (`akol.co.il/SionFin/Bulls/Read`) ומחשב שידוכים מחדש.</p>
+            <button class="btn btn-mint" onclick="syncSion()">🔄 משוך לוח שיאון חי</button>
+          </div>
+          <div>
+            <h4 style="margin:0 0 8px;color:var(--brand);">עדכון לוח פריון (קישור שיתוף או קובץ HTML)</h4>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+              <input id="prionUrlInput" type="text" placeholder="קישור שיתוף פריון (OneDrive Share URL)..." style="flex:1;" />
+              <button class="btn btn-brand" onclick="syncPrionUrl()">משוך מקישור</button>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <input id="prionHtmlFile" type="file" accept=".html,.htm" />
+              <button class="btn" onclick="uploadPrionHtml()">העלה HTML</button>
+            </div>
+          </div>
+          <div>
+            <h4 style="margin:0 0 8px;color:var(--brand);">קליטת אומדני הורשה מנעה (Excel)</h4>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span style="font-size:12px;font-weight:700;min-width:90px;">עבור פרים:</span>
+                <input id="noaBullsXlsx" type="file" accept=".xlsx" />
+                <button class="btn" onclick="uploadEstimates('bulls')">העלה</button>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span style="font-size:12px;font-weight:700;min-width:90px;">עבור פרות:</span>
+                <input id="noaCowsXlsx" type="file" accept=".xlsx" />
+                <button class="btn" onclick="uploadEstimates('cows')">העלה</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <select id="bullCompFilter" onchange="loadBulls()">
+              <option value="all">כל החברות</option>
+              <option value="שיאון">שיאון בלבד</option>
+              <option value="פריון">פריון בלבד</option>
+              <option value="בשר">פרי בשר</option>
+            </select>
+            <label style="font-size:13px;font-weight:700;"><input type="checkbox" id="onBoardOnlyChk" checked onchange="loadBulls()" /> פרים בלוח פעיל בלבד</label>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>קוד פר</th><th>שם פר</th><th>חברה</th><th>בלוח</th><th>במלאי</th><th>ממוינת</th>
+                  <th>מ"י</th><th>חמ"מ</th><th>חלב ק"ג</th><th>%ש+%ח</th><th>מחיר (₪)</th>
+                </tr>
+              </thead>
+              <tbody id="bullsTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-criteria" class="card" style="display:none;">
+        <h3 style="margin-top:0;color:var(--brand);">קריטריונים לקביעת שידוכים וסינון פר בשר</h3>
+        <div class="grid-2" id="criteriaForm"></div>
+        <div style="margin-top:14px;">
+          <button class="btn btn-mint" onclick="saveCriteria()">💾 שמור קריטריונים וחשב מחדש לכל העדר</button>
+        </div>
+      </div>
+
+      <div id="tab-pair" class="card" style="display:none;">
+        <h3 style="margin-top:0;color:var(--brand);">בדיקת ציוות ידני (שארות + תחזית עובר + עמידה בקריטריונים)</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input id="chkCow" type="text" placeholder="מספר פרה (למשל 155)" />
+          <input id="chkBull" type="text" placeholder="קוד או שם פר (למשל 6141)" />
+          <button class="btn btn-brand" onclick="runPairCheck()">בדוק ציוות</button>
+        </div>
+        <div id="pairCheckRes" style="margin-top:12px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const QS = new URLSearchParams(window.location.search);
+    const FARM_ID = QS.get('farm') || localStorage.getItem('bakai_active_farm') || '0320013';
+    let RECS = [];
+    let BULLS = [];
+    let CRITERIA = {};
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    async function api(url, opts) {
+      const res = await fetch(url, { credentials: 'same-origin', ...(opts || {}) });
+      if (res.status === 401) { showGate(); throw new Error('נדרש קוד גישה'); }
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.detail || `Error ${res.status}`);
+      return d;
+    }
+
+    function showGate() { document.getElementById('gateView').style.display = 'block'; document.getElementById('mainView').style.display = 'none'; }
+    function showMain() { document.getElementById('gateView').style.display = 'none'; document.getElementById('mainView').style.display = 'block'; }
+
+    async function submitCode() {
+      const code = document.getElementById('codeInput').value.trim();
+      try {
+        await api('/api/auth/login', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ code, farm_id: FARM_ID }) });
+        await initApp();
+      } catch (e) { document.getElementById('gateErr').textContent = e.message; }
+    }
+
+    function setTab(t) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.t === t));
+      ['recs', 'bulls', 'criteria', 'pair'].forEach(k => {
+        document.getElementById('tab-' + k).style.display = (k === t) ? 'block' : 'none';
+      });
+    }
+
+    async function loadRecs() {
+      const d = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/mating/recommendations`);
+      RECS = d.recommendations || [];
+      renderStats();
+      renderRecs();
+    }
+
+    function renderStats() {
+      const tot = RECS.length;
+      const s3 = RECS.filter(r => (r.sion_bulls || []).length >= 1).length;
+      const f3 = RECS.filter(r => (r.fertility_bulls || []).length >= 1).length;
+      const beef = RECS.filter(r => r.beef_recommended).length;
+      document.getElementById('statsRow').innerHTML = `
+        <div class="stat-box"><div class="n">${tot}</div><div class="l">נקבות משודכות</div></div>
+        <div class="stat-box"><div class="n" style="color:#065f46;">${s3}</div><div class="l">עם המלצות שיאון</div></div>
+        <div class="stat-box"><div class="n" style="color:#1e40af;">${f3}</div><div class="l">עם המלצות פריון</div></div>
+        <div class="stat-box"><div class="n" style="color:#b91c1c;">${beef}</div><div class="l">התראת פר בשר</div></div>
+      `;
+    }
+
+    function renderRecs() {
+      const q = (document.getElementById('recSearch').value || '').trim().toLowerCase();
+      const bo = document.getElementById('beefOnlyChk').checked;
+      const list = RECS.filter(r => {
+        if (bo && !r.beef_recommended) return false;
+        if (!q) return true;
+        return String(r.farm_tag).toLowerCase().includes(q) || String(r.group_num || '').toLowerCase().includes(q);
+      });
+      const tbody = document.getElementById('recsTbody');
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);">אין שידוכים מחושבים. לחץ למעלה על "⚡ חשב שידוכים מחדש לעדר".</td></tr>';
+        return;
+      }
+      const fmtList = (arr, cls) => (arr && arr.length)
+        ? arr.map((b, i) => `<span class="bull-pill ${cls}">#${i+1} ${esc(b.bull_name)} (${esc(b.bull_id)}) · מ"י ${b.bull_pi ?? '—'} · שארות ${b.inbreeding_pct}%</span>`).join('')
+        : '<span class="beef-pill">פר בשר</span>';
+      tbody.innerHTML = list.map(r => `
+        <tr>
+          <td><button class="btn" style="padding:3px 9px;font-weight:800;color:var(--brand);" onclick="window.openBakAICowCard && window.openBakAICowCard('${esc(r.farm_tag)}', {farmId:'${esc(FARM_ID)}', mode:'insem'})">${esc(r.farm_tag)}</button></td>
+          <td>${esc(r.group_num || '—')}</td>
+          <td>${esc(r.lactation ?? '—')}</td>
+          <td>${r.cow_pi ?? '—'}</td>
+          <td>${r.cow_ecm_bv ?? '—'}</td>
+          <td>${fmtList(r.sion_bulls, '')}</td>
+          <td>${fmtList(r.fertility_bulls, 'fert')}</td>
+          <td style="font-size:11px;color:#b91c1c;">${(r.beef_reasons || []).map(x => esc(x)).join('<br>')}</td>
+        </tr>`).join('');
+    }
+
+    async function loadBulls() {
+      const comp = document.getElementById('bullCompFilter').value;
+      const ob = document.getElementById('onBoardOnlyChk').checked;
+      const d = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/mating/bulls?company=${encodeURIComponent(comp)}&on_board_only=${ob}`);
+      BULLS = d.bulls || [];
+      document.getElementById('bullsTbody').innerHTML = BULLS.map(b => {
+        const sp = (b.fat_pct_bv != null && b.protein_pct_bv != null) ? (b.fat_pct_bv + b.protein_pct_bv).toFixed(2) : '—';
+        return `
+          <tr>
+            <td><strong>${esc(b.bull_id)}</strong></td>
+            <td>${esc(b.bull_name)}</td>
+            <td>${esc(b.company)}</td>
+            <td><input type="checkbox" ${b.on_board ? 'checked' : ''} onchange="toggleBull('${esc(b.bull_id)}', {on_board:this.checked})" /></td>
+            <td><input type="checkbox" ${b.in_stock ? 'checked' : ''} onchange="toggleBull('${esc(b.bull_id)}', {in_stock:this.checked})" /></td>
+            <td>${b.is_sexed ? '✓' : '—'}</td>
+            <td>${b.pi_score ?? '—'}</td>
+            <td>${b.ecm_bv ?? '—'}</td>
+            <td>${b.milk_bv ?? '—'}</td>
+            <td>${sp}</td>
+            <td>${b.price != null ? b.price + '₪' : '—'}</td>
+          </tr>`;
+      }).join('');
+    }
+
+    async function toggleBull(bid, patch) {
+      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/mating/bulls/${encodeURIComponent(bid)}`, {
+        method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(patch),
+      });
+    }
+
+    async function loadCriteria() {
+      const d = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/mating/criteria`);
+      CRITERIA = d.criteria || {};
+      if (d.perion_board_url) document.getElementById('prionUrlInput').value = d.perion_board_url;
+      const fields = [
+        ['sum_pct_min', 'סכום % שומן + % חלבון מינ׳ (פר)'],
+        ['pi_min', 'מקדם יצור מינימום לפר (PI)'],
+        ['forecast_pi_min', 'תחזית מקדם יצור עובר מינ׳'],
+        ['forecast_solids_min', 'תחזית ק"ג חמ"מ עובר מינ׳'],
+        ['inbreeding_max', 'מקסימום אחוז שארות (%)'],
+        ['cheap_pool_insem_threshold', 'סף מספר הזרעה לפר זול (>=)'],
+        ['cheap_pool_price_limit', 'תקרת מחיר לפר זול בפריון (₪)'],
+        ['min_bull_ecm', 'מינימום חמ"מ פר (אופציונלי)'],
+        ['min_fertility', 'מינימום פוריות בנות (אופציונלי)'],
+        ['max_scs', 'מקסימום רת"ס SCS (אופציונלי)'],
+        ['min_calving_ease', 'מינימום נוחות המלטה (אופציונלי)'],
+      ];
+      document.getElementById('criteriaForm').innerHTML = fields.map(([k, lbl]) => `
+        <div style="display:flex;flex-direction:column;gap:4px;">
+          <label style="font-size:12px;font-weight:800;">${esc(lbl)}</label>
+          <input type="number" step="0.01" data-ck="${esc(k)}" value="${CRITERIA[k] ?? ''}" placeholder="אופציונלי..." />
+        </div>`).join('');
+    }
+
+    async function saveCriteria() {
+      const next = { ...CRITERIA };
+      document.querySelectorAll('[data-ck]').forEach(inp => {
+        const v = inp.value.trim();
+        next[inp.dataset.ck] = v === '' ? null : Number(v);
+      });
+      const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/mating/criteria`, {
+        method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ criteria: next, recalculate_now: true }),
+      });
+      await loadRecs();
+      alert('הקריטריונים נשמרו והשידוכים חושבו מחדש: ' + JSON.stringify(res.recomputed));
+    }
+
+    async function recalculateAll() {
+      const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/mating/recalculate`, { method: 'POST' });
+      await loadRecs();
+      alert('חושבו שידוכים מחדש לכל העדר: ' + JSON.stringify(res.stats));
+    }
+
+    async function syncSion() {
+      const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/mating/sync-sion`, { method: 'POST' });
+      await Promise.all([loadBulls(), loadRecs()]);
+      alert(`לוח שיאון עודכן (${res.synced_count} פרים) והשידוכים חושבו מחדש!`);
+    }
+
+    async function syncPrionUrl() {
+      const fd = new FormData();
+      fd.append('share_url', document.getElementById('prionUrlInput').value.trim());
+      const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/mating/sync-prion`, { method: 'POST', body: fd });
+      await Promise.all([loadBulls(), loadRecs()]);
+      alert(`לוח פריון עודכן (${res.synced_count} פרים)!`);
+    }
+
+    async function uploadPrionHtml() {
+      const f = document.getElementById('prionHtmlFile').files[0];
+      if (!f) { alert('בחר קובץ HTML'); return; }
+      const fd = new FormData();
+      fd.append('board_file', f);
+      const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/mating/sync-prion`, { method: 'POST', body: fd });
+      await Promise.all([loadBulls(), loadRecs()]);
+      alert(`לוח פריון הועלה (${res.synced_count} פרים)!`);
+    }
+
+    async function uploadEstimates(kind) {
+      const f = document.getElementById(kind === 'bulls' ? 'noaBullsXlsx' : 'noaCowsXlsx').files[0];
+      if (!f) { alert('בחר קובץ אקסל'); return; }
+      const fd = new FormData();
+      fd.append('kind', kind);
+      fd.append('excel_file', f);
+      const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/mating/upload-estimates`, { method: 'POST', body: fd });
+      await Promise.all([loadBulls(), loadRecs()]);
+      alert(`נקלטו ${res.rows_imported} רשומות (${kind}) וחושבו שידוכים מחדש!`);
+    }
+
+    async function runPairCheck() {
+      const cow = document.getElementById('chkCow').value.trim();
+      const bull = document.getElementById('chkBull').value.trim();
+      if (!cow || !bull) return;
+      const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/mating/pair-check?cow=${encodeURIComponent(cow)}&bull=${encodeURIComponent(bull)}`);
+      const p = res.pairing;
+      document.getElementById('pairCheckRes').innerHTML = `
+        <div class="card" style="border-color:${p.passed ? '#10b981' : '#fca5a5'};background:${p.passed ? '#ecfdf5' : '#fef2f2'};">
+          <div style="font-weight:800;font-size:15px;">${p.passed ? '✓ עומד בכל הקריטריונים' : '⚠️ אינו עומד בקריטריונים — מומלץ פר בשר'}</div>
+          <div>פר: <strong>${esc(p.bull_name)} (${esc(p.bull_id)})</strong> · חברה: ${esc(p.company)}</div>
+          <div>שארות צפויה: <strong>${p.inbreeding_pct}%</strong> | מ"י עובר: <strong>${p.forecast_pi ?? '—'}</strong> | חמ"מ עובר: <strong>${p.forecast_ecm ?? '—'}</strong></div>
+          ${p.fail_reasons.length ? `<div style="color:#b91c1c;margin-top:6px;">סיבות אי התאמה: ${p.fail_reasons.map(x => esc(x)).join(' · ')}</div>` : ''}
+        </div>`;
+    }
+
+    async function initApp() {
+      const st = await api('/api/auth/status');
+      if (!st.authenticated) { showGate(); return; }
+      showMain();
+      await Promise.all([loadRecs(), loadBulls(), loadCriteria()]);
+    }
+
+    initApp().catch(() => showGate());
+  </script>
+</body>
+</html>

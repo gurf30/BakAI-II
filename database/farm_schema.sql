@@ -597,3 +597,279 @@ CREATE TABLE IF NOT EXISTS cow_work_claims (
     UNIQUE (farm_id, app_key, work_date, cow_number)
 );
 
+-- ============================================================
+-- Vet Visit App
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS vet_visits (
+    visit_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    visit_date DATE NOT NULL,
+    vet_name TEXT,
+    status VARCHAR(24) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed', 'archived')),
+    notes TEXT,
+    created_by TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (farm_id, visit_date)
+);
+
+CREATE TABLE IF NOT EXISTS vet_voice_recordings (
+    recording_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    visit_date DATE NOT NULL,
+    cow_number VARCHAR(32) NOT NULL,
+    mime_type TEXT NOT NULL DEFAULT 'audio/webm',
+    audio_bytes BYTEA NOT NULL,
+    duration_sec NUMERIC(7,2),
+    transcript TEXT,
+    extracted_json JSONB DEFAULT '{}'::jsonb,
+    ai_model TEXT,
+    created_by TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_vet_recordings_cow
+    ON vet_voice_recordings (farm_id, cow_number, visit_date DESC, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS vet_visit_cows (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    visit_id UUID REFERENCES vet_visits(visit_id) ON DELETE CASCADE,
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    visit_date DATE NOT NULL,
+    cow_number VARCHAR(32) NOT NULL,
+    group_num TEXT,
+    reason TEXT,
+    visit_type TEXT,
+    cow_status TEXT,
+    diagnoses_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    treatments_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    expected_codes_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    vet_bcs NUMERIC(4,2),
+    vet_notes TEXT,
+    raw_transcript TEXT,
+    smart_brief TEXT,
+    primary_recording_id UUID REFERENCES vet_voice_recordings(recording_id) ON DELETE SET NULL,
+    status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'completed', 'cancelled')),
+    examined_by TEXT,
+    examined_at TIMESTAMPTZ,
+    external_key TEXT,
+    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (farm_id, visit_date, cow_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_vet_visit_cows_date
+    ON vet_visit_cows (farm_id, visit_date DESC, cow_number) WHERE is_deleted = FALSE;
+
+CREATE TABLE IF NOT EXISTS noa_vet_outbox (
+    outbox_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    cow_visit_id UUID REFERENCES vet_visit_cows(id) ON DELETE CASCADE,
+    cow_number VARCHAR(32) NOT NULL,
+    visit_date DATE NOT NULL,
+    event_kind VARCHAR(32) NOT NULL DEFAULT 'vet_exam',
+    diag_name TEXT,
+    noa_diag_code INTEGER,
+    treat_name TEXT,
+    noa_treat_code INTEGER,
+    drug_name TEXT,
+    noa_drug_code TEXT,
+    vet_bcs NUMERIC(4,2),
+    notes TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'needs_review', 'sent', 'verified', 'failed', 'skipped')),
+    error_message TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================
+-- Mating Engine & Inseminator App (3 Sion + 3 Fertility Split)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS bull_catalog (
+    bull_pk UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    bull_id VARCHAR(32) NOT NULL,
+    bull_name TEXT NOT NULL,
+    company VARCHAR(24) NOT NULL DEFAULT 'שיאון',
+    is_dairy BOOLEAN NOT NULL DEFAULT TRUE,
+    is_beef BOOLEAN NOT NULL DEFAULT FALSE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    on_board BOOLEAN NOT NULL DEFAULT TRUE,
+    is_sexed BOOLEAN NOT NULL DEFAULT FALSE,
+    sire_id TEXT,
+    sire_name TEXT,
+    mgs_id TEXT,
+    mgs_name TEXT,
+    milk_bv NUMERIC(8,2),
+    fat_bv NUMERIC(8,2),
+    fat_pct_bv NUMERIC(6,3),
+    protein_bv NUMERIC(8,2),
+    protein_pct_bv NUMERIC(6,3),
+    ecm_bv NUMERIC(8,2),
+    pi_score NUMERIC(8,2),
+    fertility_index NUMERIC(6,2),
+    scs_score NUMERIC(6,2),
+    calving_ease NUMERIC(6,2),
+    in_stock BOOLEAN NOT NULL DEFAULT TRUE,
+    source TEXT,
+    raw_payload JSONB DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (farm_id, bull_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_bull_catalog_company
+    ON bull_catalog (farm_id, company, is_active, on_board);
+
+CREATE TABLE IF NOT EXISTS cow_pedigree_merits (
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    farm_tag VARCHAR(20) NOT NULL,
+    gov_id TEXT,
+    cow_name TEXT,
+    group_num TEXT,
+    lactation INTEGER,
+    age_months NUMERIC(6,2),
+    is_heifer BOOLEAN NOT NULL DEFAULT FALSE,
+    dam_gov_id TEXT,
+    sire_id TEXT,
+    sire_name TEXT,
+    mgs_id TEXT,
+    mgs_name TEXT,
+    mmgs_id TEXT,
+    mmgs_name TEXT,
+    milk_bv NUMERIC(8,2),
+    fat_bv NUMERIC(8,2),
+    protein_bv NUMERIC(8,2),
+    ecm_bv NUMERIC(8,2),
+    pi_score NUMERIC(8,2),
+    calving_ease NUMERIC(6,2),
+    proven_305_milk NUMERIC(8,2),
+    proven_305_ecm NUMERIC(8,2),
+    source TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (farm_id, farm_tag)
+);
+
+CREATE TABLE IF NOT EXISTS mating_criteria (
+    farm_id VARCHAR(20) PRIMARY KEY DEFAULT '0320013',
+    criteria_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    perion_board_url TEXT,
+    sion_board_url TEXT DEFAULT 'https://akol.co.il/SionFin/Bulls/Read',
+    updated_by TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS mating_recommendations (
+    rec_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    farm_tag VARCHAR(20) NOT NULL,
+    gov_id TEXT,
+    cow_name TEXT,
+    group_num TEXT,
+    lactation INTEGER,
+    cow_pi NUMERIC(8,2),
+    cow_milk_bv NUMERIC(8,2),
+    cow_ecm_bv NUMERIC(8,2),
+    sion_bulls JSONB NOT NULL DEFAULT '[]'::jsonb,
+    fertility_bulls JSONB NOT NULL DEFAULT '[]'::jsonb,
+    beef_recommended BOOLEAN NOT NULL DEFAULT FALSE,
+    beef_reasons JSONB NOT NULL DEFAULT '[]'::jsonb,
+    best_sion_bull_id TEXT,
+    best_sion_bull_name TEXT,
+    best_fertility_bull_id TEXT,
+    best_fertility_bull_name TEXT,
+    engine_version TEXT DEFAULT 'bakai2-mating-v1',
+    computed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (farm_id, farm_tag)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mating_recs_farm_tag
+    ON mating_recommendations (farm_id, farm_tag);
+
+CREATE TABLE IF NOT EXISTS insem_candidates (
+    candidate_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    work_date DATE NOT NULL,
+    cow_number VARCHAR(32) NOT NULL,
+    group_num TEXT,
+    lactation INTEGER,
+    insem_count INTEGER,
+    days_in_milk INTEGER,
+    gynec_status TEXT,
+    source VARCHAR(32) NOT NULL DEFAULT 'manual',
+    heat_onset TEXT,
+    insem_window TEXT,
+    conception_chance TEXT,
+    is_heifer BOOLEAN NOT NULL DEFAULT FALSE,
+    status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'completed', 'skipped', 'cancelled')),
+    insem_company VARCHAR(24),
+    chosen_bull_id TEXT,
+    chosen_bull_name TEXT,
+    is_beef BOOLEAN NOT NULL DEFAULT FALSE,
+    recorded_by TEXT,
+    recorded_at TIMESTAMPTZ,
+    notes TEXT,
+    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (farm_id, work_date, cow_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_insem_candidates_date
+    ON insem_candidates (farm_id, work_date DESC, cow_number) WHERE is_deleted = FALSE;
+
+CREATE TABLE IF NOT EXISTS insem_executions (
+    exec_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    candidate_id UUID REFERENCES insem_candidates(candidate_id) ON DELETE SET NULL,
+    work_date DATE NOT NULL,
+    insem_time TIME,
+    cow_number VARCHAR(32) NOT NULL,
+    company VARCHAR(24) NOT NULL,
+    bull_id VARCHAR(32) NOT NULL,
+    bull_name TEXT NOT NULL,
+    is_beef BOOLEAN NOT NULL DEFAULT FALSE,
+    is_sexed BOOLEAN NOT NULL DEFAULT FALSE,
+    inseminator_name TEXT,
+    embryo_ecm_bv NUMERIC(8,2),
+    inbreeding_pct NUMERIC(6,3),
+    criteria_passed BOOLEAN NOT NULL DEFAULT TRUE,
+    criteria_note TEXT,
+    notes TEXT,
+    created_by TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_insem_exec_cow
+    ON insem_executions (farm_id, cow_number, work_date DESC);
+
+CREATE TABLE IF NOT EXISTS noa_insem_outbox (
+    outbox_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    exec_id UUID REFERENCES insem_executions(exec_id) ON DELETE CASCADE,
+    cow_number VARCHAR(32) NOT NULL,
+    work_date DATE NOT NULL,
+    company VARCHAR(24),
+    bull_id VARCHAR(32) NOT NULL,
+    bull_name TEXT,
+    inseminator_name TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'needs_review', 'sent', 'verified', 'failed', 'skipped')),
+    error_message TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS worker_app_profiles (
+    profile_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    worker_name TEXT NOT NULL,
+    role_type VARCHAR(32) NOT NULL DEFAULT 'inseminator',
+    company VARCHAR(24),
+    code_hint VARCHAR(16),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (farm_id, worker_name, role_type)
+);
+

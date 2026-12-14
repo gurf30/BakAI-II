@@ -1009,7 +1009,7 @@
     <span data-i18n="tab_milk">תנובה ובדיקות חלב</span>
   </button>
   <button class="app-tab" data-app="vet" onclick="selectAppTab('vet')">
-    <img src="/brand/app-icons/final_vet_v4_1024.png" alt="ביקור וטרינר">
+    <img src="/app/vet/icon.png" alt="ביקור וטרינר">
     <span data-i18n="tab_vet">ביקור וטרינר</span>
   </button>
   <button class="app-tab" data-app="injections" onclick="selectAppTab('injections')">
@@ -1021,11 +1021,15 @@
     <span data-i18n="tab_hoof">טילוף ומעקב</span>
   </button>
   <button class="app-tab" data-app="mating" onclick="selectAppTab('mating')">
-    <img src="/brand/app-icons/final_mating_v5_1024.png" alt="שידוכים והזרעות">
-    <span data-i18n="tab_mating">שידוכים והזרעות</span>
+    <img src="/app/mating/icon.png" alt="מערכת שידוכים">
+    <span data-i18n="tab_mating">מערכת שידוכים</span>
+  </button>
+  <button class="app-tab" data-app="insem" onclick="selectAppTab('insem')">
+    <img src="/app/insem/icon.png" alt="מזריע שטח">
+    <span data-i18n="tab_insem">מזריע (שטח)</span>
   </button>
   <button class="app-tab" data-app="cowcard" onclick="selectAppTab('cowcard')">
-    <img src="/brand/app-icons/final_cowcard_v4_1024.png" alt="כרטיס פרה">
+    <img src="/app/cowcard/icon.png" alt="כרטיס פרה">
     <span data-i18n="tab_cowcard">כרטיס פרה</span>
   </button>
 </nav>
@@ -3330,20 +3334,20 @@ function selectAppTab(tab) {
     setQuickFilter('milking');
     document.getElementById('animalsSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } else if (tab === 'vet') {
-    window.open(drillUrl('vet_visits'), '_blank', 'noopener');
+    window.location.href = `/app/vet/?farm=${encodeURIComponent(FARM_ID)}`;
   } else if (tab === 'injections') {
     window.location.href = `/app/treatments/?farm=${encodeURIComponent(FARM_ID)}`;
   } else if (tab === 'hoof') {
     window.open(drillUrl('cattleeye_lameness'), '_blank', 'noopener');
   } else if (tab === 'mating') {
-    openAiDrawer();
-    askStarter('הצג סיכום הזרעות, שידוכים ומועמדות להזרעה בעדר');
+    window.location.href = `/app/mating/?farm=${encodeURIComponent(FARM_ID)}`;
+  } else if (tab === 'insem') {
+    window.location.href = `/app/insem/?farm=${encodeURIComponent(FARM_ID)}`;
   } else if (tab === 'cowcard') {
     const inp = document.getElementById('animalSearch');
-    if (inp) {
-      inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      inp.focus();
-    }
+    const q = inp && inp.value ? inp.value.trim() : '';
+    const url = `/app/cowcard/?farm=${encodeURIComponent(FARM_ID)}${q ? '&cow=' + encodeURIComponent(q) : ''}`;
+    window.open(url, '_blank', 'noopener');
   }
 }
 

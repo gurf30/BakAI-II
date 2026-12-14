@@ -1,0 +1,19 @@
+[
+  {
+    "farm_id": "320013",
+    "sum_pct_min": 0.4,
+    "pi_min": 2100.0,
+    "forecast_pi_min": 1400.0,
+    "forecast_solids_min": 900.0,
+    "inbreeding_max": 10.0,
+    "cheap_pool_insem_threshold": 3.0,
+    "cheap_pool_price_limit": 50.0,
+    "proven_305d_kg": 13000.0,
+    "pi_fat_factor": 2.0,
+    "pi_milk_factor": -1.0,
+    "id": "6b027f430715d9f1b3a3129a",
+    "created_date": "2026-11-22T05:36:03.275000",
+    "updated_date": "2026-11-22T05:36:03.275000",
+    "is_sample": false
+  }
+]

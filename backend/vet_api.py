@@ -1,0 +1,949 @@
+"""BakAI-II Vet Visit API (Neon PostgreSQL Single Source of Truth).
+
+Implements all mobile + desktop Vet Visit endpoints:
+- Live visits & cow queues merged with events_ledger + cow_work_claims locking
+- Smart Vet Brief builder (lactation, DIM, days post-insem/preg, relevant diagnoses)
+- Expected clinical findings & diagnosis suggestions by visit reason
+- Single vet notes field with raw audio backup in PostgreSQL BYTEA + Gemini clinical parsing
+- Direct write-through to events_ledger, treatment_tasks (Treatments app), and noa_vet_outbox
+"""
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import json
+import os
+import re
+import uuid
+from typing import Any
+from urllib.parse import urlunparse
+from zoneinfo import ZoneInfo
+
+import httpx
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import Response
+from psycopg2.extras import Json, RealDictCursor
+from pydantic import BaseModel
+
+from backend.auth import require_farm_access, resolve_farm_db_conn
+
+try:
+    IL_TZ = ZoneInfo("Asia/Jerusalem")
+except Exception:
+    IL_TZ = dt.timezone(dt.timedelta(hours=2))
+
+router = APIRouter(prefix="/api/farms/{farm_id}/vet", tags=["vet"])
+
+REASON_EXPECTED_DIAGNOSES: list[tuple[tuple[str, ...], list[str]]] = [
+    (("אחרי המלט", "לאחר המלט", "חלב טרי", "מליטה"), [
+        "קטוזיס", "דלקת רחם", "מצב אברי מין", "שלייה עצורה", "קדחת חלב", "תקינה לאחר המלטה",
+    ]),
+    (("בדיקת הריון", "הריון"), [
+        "הריון חיובי", "ריקה / לא הרה", "ספק הריון", "ציסטה בשחלה", "ספיגה / הפלה",
+    ]),
+    (("אי דרישה", "לא דורש", "חוסר דרישה", "אנאסטרוס"), [
+        "גופיף צהוב", "זקיק / מוכנה לדרישה", "ציסטה בשחלה", "שחלות לא פעילות", "דלקת רחם",
+    ]),
+    (("צליעה", "טלף", "רגל"), [
+        "דרמטיטיס דיגיטלי (DD)", "כיב סוליה", "הפרדת קו לבן", "רקבון טלף", "דלקת מפרק",
+    ]),
+    (("עטין", "סומט", "ד.עטין"), [
+        "דלקת עטין קלינית", "תת-קלינית / סומטיים", "בדיקת תרבית", "יבוש רבע",
+    ]),
+    (('צ.ג', 'צ"ג', "ציון גופני", "שיא חלב"), [
+        "צ.ג. תקין", "צ.ג. נמוך / רזה", "צ.ג. עודף / שמן",
+    ]),
+    (("יבוש", "יובש", "לפני יובש"), [
+        "אישור יובש", "בדיקת עטין ליובש", "הריון מאושר ליובש",
+    ]),
+]
+
+
+def _today_il() -> dt.date:
+    return dt.datetime.now(IL_TZ).date()
+
+
+def _parse_date(s: str | None) -> dt.date:
+    if not s:
+        return _today_il()
+    try:
+        return dt.date.fromisoformat(str(s).strip()[:10])
+    except ValueError:
+        return _today_il()
+
+
+def _bump_version(cur, farm_id: str, app_key: str = "vet") -> int:
+    cur.execute(
+        """
+        INSERT INTO app_state_versions (farm_id, app_key, version, updated_at)
+        VALUES (%s, %s, 1, NOW())
+        ON CONFLICT (farm_id, app_key) DO UPDATE SET
+            version = app_state_versions.version + 1,
+            updated_at = NOW()
+        RETURNING version
+        """,
+        (farm_id, app_key),
+    )
+    row = cur.fetchone()
+    return int(row["version"]) if row else 1
+
+
+def _is_bcs_reason(reason: str | None) -> bool:
+    r = (reason or "").replace('"', "").replace("״", "").replace("׳", "").strip()
+    return any(tok in r for tok in ("צ.ג", "צג", "ציון גופני"))
+
+
+def _expected_for_reason(reason: str | None) -> list[str]:
+    r = (reason or "").strip()
+    out: list[str] = []
+    for keys, items in REASON_EXPECTED_DIAGNOSES:
+        if any(k in r for k in keys):
+            for it in items:
+                if it not in out:
+                    out.append(it)
+    return out
+
+
+def _clean_text(v: Any) -> str:
+    return " ".join(str(v or "").split()).strip()
+
+
+def _build_cow_clinical_context(cur, cow_tags: list[str]) -> dict[str, dict[str, Any]]:
+    """Build Smart Vet Brief (lactation, DIM, days insem/pregnant, relevant diagnoses) for multiple cows cleanly."""
+    if not cow_tags:
+        return {}
+    clean_tags = list({str(t).strip() for t in cow_tags if str(t).strip()})
+    ctx: dict[str, dict[str, Any]] = {t: {"lactation": None, "dim": None, "days_insem": None, "days_preg": None, "gyn": None, "group": None, "recent_events": []} for t in clean_tags}
+
+    # Latest Afimilk metrics or HERD_SNAPSHOT for repro/lactation/DIM
+    cur.execute("""
+        SELECT DISTINCT ON (m.farm_tag)
+            m.farm_tag, m.group_no, m.lactation, m.days_in_milk, m.days_after_insem,
+            m.gynecological_status, m.insem_count, m.daily_yield
+        FROM afimilk_daily_metrics m
+        WHERE m.farm_tag = ANY(%s)
+        ORDER BY m.farm_tag, m.report_date DESC, m.report_at DESC;
+    """, (clean_tags,))
+    for r in cur.fetchall():
+        c = ctx[r["farm_tag"]]
+        c["group"] = r.get("group_no")
+        c["lactation"] = r.get("lactation")
+        c["dim"] = r.get("days_in_milk")
+        c["days_insem"] = r.get("days_after_insem")
+        c["gyn"] = r.get("gynecological_status")
+        c["insem_count"] = r.get("insem_count")
+        c["daily_yield"] = float(r["daily_yield"]) if r.get("daily_yield") is not None else None
+
+    cur.execute("""
+        SELECT DISTINCT ON (a.farm_tag)
+            a.farm_tag,
+            a.current_group,
+            NULLIF(e.payload->>'lactation', '')::int AS lact,
+            NULLIF(e.payload->>'days_in_milk', '')::int AS dim,
+            NULLIF(e.payload->>'days_pregnant', '')::int AS dpreg,
+            NULLIF(e.payload->>'days_after_insem', '')::int AS dinsem,
+            e.payload->>'gynecological_status' AS gyn
+        FROM animals a
+        LEFT JOIN events_ledger e
+          ON e.animal_uuid = a.animal_uuid AND e.event_category = 'HERD_SNAPSHOT'
+        WHERE a.farm_tag = ANY(%s)
+        ORDER BY a.farm_tag, e.event_date DESC NULLS LAST;
+    """, (clean_tags,))
+    for r in cur.fetchall():
+        c = ctx[r["farm_tag"]]
+        if not c.get("group"):
+            c["group"] = r.get("current_group")
+        if c.get("lactation") is None:
+            c["lactation"] = r.get("lact")
+        if c.get("dim") is None:
+            c["dim"] = r.get("dim")
+        if c.get("days_insem") is None:
+            c["days_insem"] = r.get("dinsem")
+        if r.get("dpreg") is not None:
+            c["days_preg"] = r.get("dpreg")
+        if not c.get("gyn"):
+            c["gyn"] = r.get("gyn")
+
+    # Recent relevant clinical / reproductive events (last 90 days, excluding operational HERD_SNAPSHOT noise)
+    cur.execute("""
+        SELECT a.farm_tag, e.event_category, (e.event_date AT TIME ZONE 'Asia/Jerusalem')::date AS ev_date, e.payload
+        FROM events_ledger e
+        JOIN animals a ON a.animal_uuid = e.animal_uuid
+        WHERE a.farm_tag = ANY(%s)
+          AND e.event_category IN ('DIAG_TREAT', 'CALVING', 'ABORTION', 'PREG_CHECK', 'AFIMILK_DISTRESS', 'DRY_OFF')
+          AND e.event_date >= NOW() - INTERVAL '120 days'
+        ORDER BY e.event_date DESC
+        LIMIT 800;
+    """, (clean_tags,))
+    for r in cur.fetchall():
+        tag = r["farm_tag"]
+        evs = ctx[tag]["recent_events"]
+        if len(evs) >= 4:
+            continue
+        p = r.get("payload") or {}
+        f = p.get("fields") if isinstance(p.get("fields"), dict) else p
+        diag = _clean_text(f.get("אבחנה") or f.get("תאור הארוע") or f.get("alert_code") or "")
+        treat = _clean_text(f.get("טיפול") or "")
+        drug = _clean_text(f.get("תרופה") or "")
+        lbl = diag or r["event_category"]
+        if treat and treat != "כללי" and treat not in lbl:
+            lbl += f" · {treat}"
+        if drug and drug != "כללי" and drug not in lbl:
+            lbl += f" ({drug})"
+        entry = f"{r['ev_date']}: {lbl}"
+        if entry not in evs:
+            evs.append(entry)
+
+    # Format final Smart Brief for Vet
+    for tag, c in ctx.items():
+        parts = []
+        if c.get("lactation") is not None:
+            parts.append(f"תחלובה {c['lactation']}")
+        else:
+            parts.append("תחלובה —")
+        if c.get("dim") is not None:
+            parts.append(f"{c['dim']} ימים מהמלטה")
+        if c.get("days_preg") and int(c["days_preg"]) > 0:
+            parts.append(f"{c['days_preg']} ימים בהריון")
+        elif c.get("days_insem") and int(c["days_insem"]) > 0:
+            parts.append(f"{c['days_insem']} ימים מהזרעה")
+        elif c.get("gyn"):
+            parts.append(f"סטטוס: {c['gyn']}")
+        if c.get("daily_yield") is not None:
+            parts.append(f"חלב {c['daily_yield']:.1f} ק\"ג")
+
+        brief = " | ".join(parts)
+        if c["recent_events"]:
+            brief += f" · רקע קליני אחרון: {'; '.join(c['recent_events'][:3])}"
+        else:
+            brief += " · ללא אבחנות חריגות ב־120 הימים האחרונים"
+        c["smart_brief"] = brief
+
+    return ctx
+
+
+@router.get("/state-version")
+def vet_state_version(farm_id: str, request: Request):
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT version, updated_at FROM app_state_versions WHERE farm_id=%s AND app_key='vet';", (farm_id,))
+            row = cur.fetchone()
+            return {
+                "farm_id": farm_id,
+                "version": int(row["version"]) if row else 1,
+                "updated_at": row["updated_at"].isoformat() if row and row.get("updated_at") else None,
+            }
+    finally:
+        conn.close()
+
+
+@router.get("/catalogs")
+def vet_catalogs(farm_id: str, request: Request):
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT item_code, item_name, row_data
+                FROM farm_reference_rows
+                WHERE table_key = 'diagnoses' AND is_active = TRUE
+                ORDER BY item_name;
+            """)
+            diagnoses = [
+                {"code": r["item_code"], "name": r["item_name"], "topic": (r["row_data"] or {}).get("נושא")}
+                for r in cur.fetchall() if r.get("item_name")
+            ]
+            cur.execute("""
+                SELECT item_code, item_name, row_data
+                FROM farm_reference_rows
+                WHERE table_key = 'medical_treatments' AND is_active = TRUE
+                ORDER BY item_name;
+            """)
+            treatments = [{"code": r["item_code"], "name": r["item_name"]} for r in cur.fetchall() if r.get("item_name")]
+
+            cur.execute("""
+                SELECT name,
+                       dose AS default_dose,
+                       per_day AS times_per_day,
+                       default_injections AS default_days,
+                       allowed_pregnant,
+                       noa_code AS noa_drug_code,
+                       noa_name AS noa_drug_name
+                FROM drug_catalog
+                WHERE farm_id = %s AND is_active = TRUE
+                ORDER BY name;
+            """, (farm_id,))
+            drugs = [dict(r) for r in cur.fetchall()]
+
+            cur.execute("""
+                SELECT item_code, item_name
+                FROM farm_reference_rows
+                WHERE table_key = 'vet_call_reasons' AND is_active = TRUE
+                ORDER BY item_name;
+            """)
+            reasons = [{"code": r["item_code"], "name": r["item_name"]} for r in cur.fetchall() if r.get("item_name")]
+
+            return {
+                "diagnoses": diagnoses,
+                "treatments": treatments,
+                "drugs": drugs,
+                "reasons": reasons,
+            }
+    finally:
+        conn.close()
+
+
+@router.get("/visits")
+def list_vet_visits(farm_id: str, request: Request):
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT
+                    v.visit_id::text AS visit_id,
+                    v.visit_date,
+                    v.vet_name,
+                    v.status,
+                    COUNT(c.id) FILTER (WHERE COALESCE(c.is_deleted, FALSE) = FALSE) AS total_cows,
+                    COUNT(c.id) FILTER (WHERE COALESCE(c.is_deleted, FALSE) = FALSE AND c.status = 'completed') AS completed_cows,
+                    COUNT(c.id) FILTER (WHERE COALESCE(c.is_deleted, FALSE) = FALSE AND c.status IN ('pending', 'in_progress')) AS pending_cows
+                FROM vet_visits v
+                LEFT JOIN vet_visit_cows c ON c.visit_id = v.visit_id
+                WHERE v.farm_id = %s
+                GROUP BY v.visit_id
+                ORDER BY v.visit_date DESC
+                LIMIT 30;
+            """, (farm_id,))
+            visits = []
+            for r in cur.fetchall():
+                d = dict(r)
+                d["visit_date"] = d["visit_date"].isoformat() if d.get("visit_date") else None
+                visits.append(d)
+            return {"farm_id": farm_id, "visits": visits, "today": _today_il().isoformat()}
+    finally:
+        conn.close()
+
+
+class CreateVisitBody(BaseModel):
+    visit_date: str | None = None
+    vet_name: str | None = None
+
+
+@router.post("/visits")
+def create_or_open_visit(farm_id: str, body: CreateVisitBody, request: Request):
+    sess = require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(body.visit_date)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO vet_visits (farm_id, visit_date, vet_name, status, created_by)
+                VALUES (%s, %s, NULLIF(%s,''), 'active', %s)
+                ON CONFLICT (farm_id, visit_date) DO UPDATE SET
+                    vet_name = COALESCE(NULLIF(EXCLUDED.vet_name,''), vet_visits.vet_name),
+                    updated_at = NOW()
+                RETURNING visit_id::text AS visit_id, visit_date, vet_name, status;
+            """, (farm_id, vdate, _clean_text(body.vet_name), sess.get("label") or "vet_app"))
+            v = dict(cur.fetchone())
+            v["visit_date"] = v["visit_date"].isoformat()
+            _bump_version(cur, farm_id, "vet")
+        conn.commit()
+        return v
+    finally:
+        conn.close()
+
+
+@router.get("/visits/{visit_date}/cows")
+def list_visit_cows(farm_id: str, visit_date: str, request: Request):
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    vdate = _parse_date(visit_date)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT
+                    vc.id::text AS id,
+                    vc.visit_id::text AS visit_id,
+                    vc.visit_date,
+                    vc.cow_number,
+                    vc.group_num,
+                    vc.reason,
+                    vc.visit_type,
+                    vc.diagnoses_json,
+                    vc.treatments_json,
+                    vc.expected_codes_json,
+                    vc.vet_bcs,
+                    vc.vet_notes,
+                    vc.raw_transcript,
+                    vc.smart_brief,
+                    vc.primary_recording_id::text AS primary_recording_id,
+                    vc.status,
+                    vc.examined_by,
+                    vc.examined_at,
+                    cl.claimed_by,
+                    cl.device_id AS claim_device_id,
+                    cl.expires_at AS claim_expires_at
+                FROM vet_visit_cows vc
+                LEFT JOIN cow_work_claims cl
+                  ON cl.farm_id = vc.farm_id
+                 AND cl.app_key = 'vet'
+                 AND cl.work_date = vc.visit_date
+                 AND cl.cow_number = vc.cow_number
+                 AND cl.expires_at > NOW()
+                WHERE vc.farm_id = %s
+                  AND vc.visit_date = %s
+                  AND COALESCE(vc.is_deleted, FALSE) = FALSE
+                ORDER BY
+                    CASE vc.status WHEN 'in_progress' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END,
+                    CASE WHEN vc.cow_number ~ '^[0-9]+$' THEN vc.cow_number::bigint ELSE 999999 END,
+                    vc.cow_number;
+            """, (farm_id, vdate))
+            rows = [dict(r) for r in cur.fetchall()]
+            ctx_map = _build_cow_clinical_context(cur, [r["cow_number"] for r in rows])
+
+            out = []
+            for r in rows:
+                cctx = ctx_map.get(r["cow_number"], {})
+                r["visit_date"] = r["visit_date"].isoformat()
+                r["vet_bcs"] = float(r["vet_bcs"]) if r.get("vet_bcs") is not None else None
+                r["examined_at"] = r["examined_at"].isoformat() if r.get("examined_at") else None
+                r["claim_expires_at"] = r["claim_expires_at"].isoformat() if r.get("claim_expires_at") else None
+                r["group_num"] = r.get("group_num") or cctx.get("group")
+                r["lactation"] = cctx.get("lactation")
+                r["dim"] = cctx.get("dim")
+                r["days_insem"] = cctx.get("days_insem")
+                r["days_preg"] = cctx.get("days_preg")
+                r["smart_brief"] = cctx.get("smart_brief") or r.get("smart_brief") or ""
+                r["is_bcs_reason"] = _is_bcs_reason(r.get("reason"))
+                r["expected_diagnoses"] = _expected_for_reason(r.get("reason"))
+                r["recording_url"] = f"/api/farms/{farm_id}/vet/recordings/{r['primary_recording_id']}" if r.get("primary_recording_id") else None
+                out.append(r)
+
+            cur.execute("SELECT version FROM app_state_versions WHERE farm_id=%s AND app_key='vet';", (farm_id,))
+            ver_row = cur.fetchone()
+            return {
+                "farm_id": farm_id,
+                "visit_date": vdate.isoformat(),
+                "version": int(ver_row["version"]) if ver_row else 1,
+                "cows": out,
+            }
+    finally:
+        conn.close()
+
+
+class AddVetCowBody(BaseModel):
+    visit_date: str | None = None
+    cow_number: str
+    reason: str = "בדיקה כללית"
+    vet_notes: str | None = None
+
+
+@router.post("/cows")
+def add_vet_cow(farm_id: str, body: AddVetCowBody, request: Request):
+    sess = require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(body.visit_date)
+    cow = _clean_text(body.cow_number)
+    if not cow:
+        raise HTTPException(status_code=400, detail="נא להזין מספר פרה")
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO vet_visits (farm_id, visit_date, status, created_by)
+                VALUES (%s, %s, 'active', %s)
+                ON CONFLICT (farm_id, visit_date) DO UPDATE SET updated_at = NOW()
+                RETURNING visit_id::text;
+            """, (farm_id, vdate, sess.get("label") or "vet_app"))
+            vid = cur.fetchone()["visit_id"]
+            cur.execute("SELECT current_group FROM animals WHERE farm_tag=%s ORDER BY updated_at DESC LIMIT 1;", (cow,))
+            ar = cur.fetchone()
+            grp = ar["current_group"] if ar else None
+            cur.execute("""
+                INSERT INTO vet_visit_cows (
+                    visit_id, farm_id, visit_date, cow_number, group_num, reason, visit_type, vet_notes, status
+                ) VALUES (%s, %s, %s, %s, %s, %s, 'ידני', NULLIF(%s,''), 'pending')
+                ON CONFLICT (farm_id, visit_date, cow_number) DO UPDATE SET
+                    reason = EXCLUDED.reason,
+                    is_deleted = FALSE,
+                    updated_at = NOW()
+                RETURNING id::text AS id;
+            """, (vid, farm_id, vdate, cow, grp, _clean_text(body.reason) or "בדיקה כללית", _clean_text(body.vet_notes)))
+            cid = cur.fetchone()["id"]
+            ver = _bump_version(cur, farm_id, "vet")
+        conn.commit()
+        return {"id": cid, "cow_number": cow, "visit_date": vdate.isoformat(), "version": ver}
+    finally:
+        conn.close()
+
+
+class ClaimCowBody(BaseModel):
+    visit_date: str | None = None
+    device_id: str | None = None
+    worker_name: str | None = None
+    force: bool = False
+
+
+@router.post("/cows/{cow_number}/claim")
+def claim_vet_cow(farm_id: str, cow_number: str, body: ClaimCowBody, request: Request):
+    sess = require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(body.visit_date)
+    cow = _clean_text(cow_number)
+    actor = _clean_text(body.worker_name) or sess.get("label") or "עובד"
+    dev = _clean_text(body.device_id) or actor
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM cow_work_claims WHERE expires_at <= NOW();")
+            cur.execute("""
+                SELECT claimed_by, device_id, expires_at
+                FROM cow_work_claims
+                WHERE farm_id=%s AND app_key='vet' AND work_date=%s AND cow_number=%s;
+            """, (farm_id, vdate, cow))
+            existing = cur.fetchone()
+            if existing and existing["device_id"] != dev and not body.force:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"הפרה {cow} תפוסה כרגע על ידי {existing['claimed_by']}",
+                )
+            cur.execute("""
+                INSERT INTO cow_work_claims (farm_id, app_key, work_date, cow_number, claimed_by, device_id, claimed_at, expires_at)
+                VALUES (%s, 'vet', %s, %s, %s, %s, NOW(), NOW() + INTERVAL '30 minutes')
+                ON CONFLICT (farm_id, app_key, work_date, cow_number) DO UPDATE SET
+                    claimed_by = EXCLUDED.claimed_by,
+                    device_id = EXCLUDED.device_id,
+                    claimed_at = NOW(),
+                    expires_at = NOW() + INTERVAL '30 minutes';
+            """, (farm_id, vdate, cow, actor, dev))
+            cur.execute("""
+                UPDATE vet_visit_cows
+                SET status = CASE WHEN status = 'pending' THEN 'in_progress' ELSE status END,
+                    updated_at = NOW()
+                WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;
+            """, (farm_id, vdate, cow))
+            ver = _bump_version(cur, farm_id, "vet")
+        conn.commit()
+        return {"ok": True, "cow_number": cow, "claimed_by": actor, "version": ver}
+    finally:
+        conn.close()
+
+
+@router.post("/cows/{cow_number}/release")
+def release_vet_cow(farm_id: str, cow_number: str, body: ClaimCowBody, request: Request):
+    require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(body.visit_date)
+    cow = _clean_text(cow_number)
+    dev = _clean_text(body.device_id)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            if dev and not body.force:
+                cur.execute("""
+                    DELETE FROM cow_work_claims
+                    WHERE farm_id=%s AND app_key='vet' AND work_date=%s AND cow_number=%s AND device_id=%s;
+                """, (farm_id, vdate, cow, dev))
+            else:
+                cur.execute("""
+                    DELETE FROM cow_work_claims
+                    WHERE farm_id=%s AND app_key='vet' AND work_date=%s AND cow_number=%s;
+                """, (farm_id, vdate, cow))
+            cur.execute("""
+                UPDATE vet_visit_cows
+                SET status = CASE WHEN status = 'in_progress' THEN 'pending' ELSE status END,
+                    updated_at = NOW()
+                WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;
+            """, (farm_id, vdate, cow))
+            ver = _bump_version(cur, farm_id, "vet")
+        conn.commit()
+        return {"ok": True, "version": ver}
+    finally:
+        conn.close()
+
+
+def _parse_json_block(text: str) -> dict[str, Any]:
+    s = (text or "").strip()
+    m = re.search(r"\{.*\}", s, re.DOTALL)
+    if not m:
+        return {}
+    try:
+        obj = json.loads(m.group(0))
+        return obj if isinstance(obj, dict) else {}
+    except Exception:
+        return {}
+
+
+def _gemini_vet_parse(
+    audio_b64: str | None,
+    mime_type: str | None,
+    notes_text: str | None,
+    cow_number: str,
+    reason: str,
+    known_diags: list[str],
+    known_treats: list[str],
+    known_drugs: list[str],
+) -> tuple[dict[str, Any], str | None, str | None]:
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return {}, None, "GEMINI_API_KEY missing"
+
+    prompt = f"""אתה עוזר וטרינרי מומחה לרפת חלב בישראל (BakAI-II).
+התפקיד שלך:
+1. אם יש הקלטת אודיו — תמלל אותה במדויק בעברית וטרינרית (סימנים קליניים, רחם, שחלות, קטוזיס, עטין, צליעה, זמנים, מינונים, שמות תרופות וכו').
+2. אם יש גם או רק טקסט הערות — נתח אותו יחד עם התמלול.
+3. חלץ אבחנות וטיפולים/תרופות מובנים למבנה JSON בלבד (ללא מלל מחוץ ל-JSON).
+
+פרה: {cow_number} | סיבת זימון: {reason}
+טקסט הערות קיים: {notes_text or '(אין)'}
+אבחנות מוכרות במשק (בחר הקרובה ביותר במידת האפשר): {', '.join(known_diags[:60])}
+טיפולים מוכרים: {', '.join(known_treats[:40])}
+תרופות מוכרות בקטלוג: {', '.join(known_drugs[:60])}
+
+החזר JSON בדיוק במבנה הבא:
+{{
+  "transcript": "תמלול נקי של הדיבור בעברית (או הטקסט המנותח)",
+  "clean_notes": "סיכום קליני מסודר לשדה הערות וטרינר",
+  "diagnoses": ["אבחנה 1", "אבחנה 2"],
+  "treatments": [
+    {{"treatment": "שם הטיפול (למשל הזרקה לשריר / ניקוי רחם)", "drug": "שם תרופה מהקטלוג או ריק", "dose": "מינון אם צוין", "days": 1, "times_per_day": 1}}
+  ],
+  "vet_bcs": null
+}}
+חוקים חשובים:
+- תמיד החזר רשימות (יכול להיות ריק אם אין ממצא).
+- אל תמציא תרופות או אבחנות שלא נאמרו.
+- אם נאמר "נקי" / "הריון חיובי" / "ריקה" / "קטוזיס +1/+2", כתוב כאבחנה ברורה."""
+
+    parts: list[dict[str, Any]] = []
+    if audio_b64:
+        parts.append({"inlineData": {"mimeType": mime_type or "audio/webm", "data": audio_b64}})
+    parts.append({"text": prompt})
+
+    headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+    payload = {
+        "contents": [{"role": "user", "parts": parts}],
+        "generationConfig": {"temperature": 0.1},
+    }
+    models = [
+        "models/gemini-2.5-flash",
+        "models/gemini-2.0-flash",
+        "models/gemini-flash-latest",
+    ]
+    last_err = ""
+    for mpath in models:
+        url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/{mpath}:generateContent", "", "", ""))
+        try:
+            r = httpx.post(url, headers=headers, json=payload, timeout=45)
+            if r.status_code == 200:
+                data = r.json()
+                txt = "".join(p.get("text", "") for p in data["candidates"][0]["content"].get("parts", []))
+                parsed = _parse_json_block(txt)
+                return parsed, mpath, None
+            last_err = f"HTTP {r.status_code}: {r.text[:160]}"
+        except Exception as exc:
+            last_err = str(exc)
+    return {}, None, last_err
+
+
+class VoiceAnalyzeBody(BaseModel):
+    visit_date: str | None = None
+    cow_number: str
+    reason: str | None = None
+    notes_text: str | None = None
+    audio_base64: str | None = None
+    mime_type: str | None = "audio/webm"
+    duration_sec: float | None = None
+
+
+@router.post("/voice-analyze")
+def voice_analyze_vet(farm_id: str, body: VoiceAnalyzeBody, request: Request):
+    """Save audio backup FIRST, then run Gemini transcription & structured extraction."""
+    sess = require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(body.visit_date)
+    cow = _clean_text(body.cow_number)
+    if not cow:
+        raise HTTPException(status_code=400, detail="cow_number required")
+
+    conn = resolve_farm_db_conn(farm_id)
+    recording_id = None
+    try:
+        with conn.cursor() as cur:
+            raw_bytes = b""
+            b64_clean = None
+            if body.audio_base64:
+                b64_clean = body.audio_base64.split(",", 1)[-1].strip()
+                try:
+                    raw_bytes = base64.b64decode(b64_clean)
+                except Exception:
+                    raise HTTPException(status_code=400, detail="Invalid audio_base64 payload")
+                cur.execute("""
+                    INSERT INTO vet_voice_recordings (
+                        farm_id, visit_date, cow_number, mime_type, audio_bytes, duration_sec, created_by
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    RETURNING recording_id::text;
+                """, (
+                    farm_id, vdate, cow,
+                    _clean_text(body.mime_type) or "audio/webm",
+                    raw_bytes,
+                    body.duration_sec,
+                    sess.get("label") or "vet_app",
+                ))
+                recording_id = cur.fetchone()["recording_id"]
+                cur.execute("""
+                    UPDATE vet_visit_cows
+                    SET primary_recording_id = COALESCE(%s::uuid, primary_recording_id),
+                        updated_at = NOW()
+                    WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;
+                """, (recording_id, farm_id, vdate, cow))
+                conn.commit()
+
+            # Load reference names so Gemini aligns cleanly with farm catalog
+            cur.execute("SELECT item_name FROM farm_reference_rows WHERE table_key='diagnoses' AND is_active=TRUE LIMIT 100;")
+            known_diags = [r["item_name"] for r in cur.fetchall() if r.get("item_name")]
+            cur.execute("SELECT item_name FROM farm_reference_rows WHERE table_key='medical_treatments' AND is_active=TRUE LIMIT 60;")
+            known_treats = [r["item_name"] for r in cur.fetchall() if r.get("item_name")]
+            cur.execute("SELECT name FROM drug_catalog WHERE farm_id=%s AND is_active=TRUE LIMIT 80;", (farm_id,))
+            known_drugs = [r["name"] for r in cur.fetchall() if r.get("name")]
+
+            parsed, used_model, ai_err = _gemini_vet_parse(
+                b64_clean, body.mime_type, body.notes_text, cow, body.reason or "",
+                known_diags, known_treats, known_drugs,
+            )
+
+            transcript = _clean_text(parsed.get("transcript") or "")
+            clean_notes = _clean_text(parsed.get("clean_notes") or transcript or body.notes_text or "")
+            diags = [str(x).strip() for x in (parsed.get("diagnoses") or []) if str(x).strip()]
+            treats = []
+            for t in (parsed.get("treatments") or []):
+                if isinstance(t, dict) and (t.get("treatment") or t.get("drug")):
+                    treats.append({
+                        "treatment": _clean_text(t.get("treatment") or "טיפול"),
+                        "drug": _clean_text(t.get("drug") or ""),
+                        "dose": _clean_text(t.get("dose") or ""),
+                        "days": int(t.get("days") or 1),
+                        "times_per_day": str(t.get("times_per_day") or "1"),
+                    })
+
+            if recording_id:
+                cur.execute("""
+                    UPDATE vet_voice_recordings
+                    SET transcript = COALESCE(NULLIF(%s,''), transcript),
+                        extracted_json = %s,
+                        ai_model = %s
+                    WHERE recording_id = %s::uuid;
+                """, (transcript, Json({"diagnoses": diags, "treatments": treats, "clean_notes": clean_notes, "error": ai_err}), used_model, recording_id))
+
+            cur.execute("""
+                UPDATE vet_visit_cows
+                SET raw_transcript = COALESCE(NULLIF(%s,''), raw_transcript),
+                    vet_notes = COALESCE(NULLIF(%s,''), vet_notes),
+                    updated_at = NOW()
+                WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;
+            """, (transcript, clean_notes, farm_id, vdate, cow))
+            conn.commit()
+
+            return {
+                "ok": True,
+                "recording_id": recording_id,
+                "recording_url": f"/api/farms/{farm_id}/vet/recordings/{recording_id}" if recording_id else None,
+                "ai_ok": ai_err is None,
+                "ai_error": ai_err,
+                "ai_model": used_model,
+                "transcript": transcript,
+                "clean_notes": clean_notes,
+                "diagnoses": diags,
+                "treatments": treats,
+                "vet_bcs": parsed.get("vet_bcs"),
+            }
+    finally:
+        conn.close()
+
+
+@router.get("/recordings/{recording_id}")
+def stream_vet_recording(farm_id: str, recording_id: str, request: Request):
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT mime_type, audio_bytes
+                FROM vet_voice_recordings
+                WHERE recording_id=%s::uuid AND farm_id=%s;
+            """, (recording_id, farm_id))
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="הקלטה לא נמצאה")
+            return Response(content=bytes(row["audio_bytes"]), media_type=row["mime_type"] or "audio/webm")
+    finally:
+        conn.close()
+
+
+class SaveExamBody(BaseModel):
+    visit_date: str | None = None
+    diagnoses: list[str] = []
+    treatments: list[dict[str, Any]] = []
+    vet_bcs: float | None = None
+    vet_notes: str | None = None
+    mark_completed: bool = True
+    device_id: str | None = None
+    worker_name: str | None = None
+    queue_injections: bool = True
+
+
+@router.post("/cows/{cow_number}/save-exam")
+def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Request):
+    sess = require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(body.visit_date)
+    cow = _clean_text(cow_number)
+    actor = _clean_text(body.worker_name) or sess.get("label") or "וטרינר"
+
+    diags = [_clean_text(d) for d in body.diagnoses if _clean_text(d)]
+    treats = []
+    for t in body.treatments:
+        if not isinstance(t, dict):
+            continue
+        t_name = _clean_text(t.get("treatment"))
+        d_name = _clean_text(t.get("drug"))
+        if t_name or d_name:
+            treats.append({
+                "treatment": t_name or ("טיפול תרופתי" if d_name else ""),
+                "drug": d_name,
+                "dose": _clean_text(t.get("dose")),
+                "days": max(1, min(30, int(t.get("days") or 1))),
+                "times_per_day": _clean_text(t.get("times_per_day")) or "1",
+            })
+
+    bcs_val = body.vet_bcs
+    if bcs_val is not None:
+        if bcs_val < 1.0 or bcs_val > 5.0:
+            raise HTTPException(status_code=400, detail="צ.ג. וטרינר חייב להיות בין 1.0 ל־5.0")
+
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT id::text AS id, reason, group_num
+                FROM vet_visit_cows
+                WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;
+            """, (farm_id, vdate, cow))
+            vrow = cur.fetchone()
+            if not vrow:
+                raise HTTPException(status_code=404, detail="רשומת פרה בביקור לא נמצאה")
+
+            new_status = "completed" if body.mark_completed else "in_progress"
+            cur.execute("""
+                UPDATE vet_visit_cows
+                SET diagnoses_json = %s,
+                    treatments_json = %s,
+                    vet_bcs = %s,
+                    vet_notes = NULLIF(%s,''),
+                    status = %s,
+                    examined_by = %s,
+                    examined_at = CASE WHEN %s THEN NOW() ELSE examined_at END,
+                    updated_at = NOW()
+                WHERE id = %s::uuid
+                RETURNING id::text;
+            """, (
+                Json(diags), Json(treats), bcs_val, _clean_text(body.vet_notes),
+                new_status, actor, body.mark_completed, vrow["id"],
+            ))
+
+            # Resolve animal_uuid for events_ledger
+            cur.execute("SELECT animal_uuid FROM animals WHERE farm_tag=%s ORDER BY updated_at DESC LIMIT 1;", (cow,))
+            ar = cur.fetchone()
+            animal_uuid = ar["animal_uuid"] if ar else None
+
+            if body.mark_completed and animal_uuid:
+                now_ts = dt.datetime.now(dt.timezone.utc)
+                ev_payload = {
+                    "event_type": "אבחנות וטיפולים",
+                    "fields": {
+                        "תאריך אירוע": vdate.isoformat(),
+                        "זיהוי בן בקר": cow,
+                        "סיבת זימון": vrow.get("reason") or "",
+                        "אבחנה": ", ".join(diags) if diags else "נבדקה",
+                        "טיפול": ", ".join(t["treatment"] for t in treats) if treats else "כללי",
+                        "תרופה": ", ".join(t["drug"] for t in treats if t.get("drug")) or "כללי",
+                        "מצב גופני": f"{bcs_val:.2f}" if bcs_val is not None else "",
+                        "רופא": actor,
+                        "הערות": _clean_text(body.vet_notes),
+                    },
+                    "source_app": "BakAI-II Vet",
+                }
+                cur.execute("""
+                    INSERT INTO events_ledger (animal_uuid, event_category, event_date, source_system, payload)
+                    VALUES (%s, 'DIAG_TREAT', %s, 'APP_VET', %s)
+                    ON CONFLICT (animal_uuid, event_category, event_date, source_system) DO UPDATE SET
+                        payload = EXCLUDED.payload;
+                """, (animal_uuid, now_ts, Json(ev_payload)))
+
+            # Write-through treatments with drugs straight to treatment_tasks (Treatments app!)
+            queued_tasks = 0
+            if body.mark_completed and body.queue_injections:
+                for idx, t in enumerate(treats):
+                    drug = t.get("drug") or ""
+                    if not drug:
+                        continue
+                    cur.execute(
+                        "SELECT dose AS default_dose, per_day AS times_per_day, source_flags->>'image_url' AS image_url FROM drug_catalog WHERE farm_id=%s AND UPPER(name)=UPPER(%s) LIMIT 1;",
+                        (farm_id, drug),
+                    )
+                    dc = cur.fetchone() or {}
+                    dose = t.get("dose") or dc.get("default_dose") or ""
+                    tpd = t.get("times_per_day") or dc.get("times_per_day") or "1"
+                    days = int(t.get("days") or 1)
+                    for d_off in range(days):
+                        inj_date = vdate + dt.timedelta(days=d_off)
+                        ext_key = f"vet:{farm_id}:{vrow['id']}:{idx}:{d_off}"
+                        cur.execute("""
+                            INSERT INTO treatment_tasks (
+                                farm_id, injection_date, section, cow_number, drug, treatment_type,
+                                dose, times_per_day, start_date, end_date, done, source, reason,
+                                image_url, notes, external_key, created_by
+                            ) VALUES (
+                                %s, %s, 'treatment', %s, %s, %s,
+                                NULLIF(%s,''), NULLIF(%s,''), %s, %s, FALSE, 'vet_visit', %s,
+                                %s, %s, %s, %s
+                            )
+                            ON CONFLICT (farm_id, external_key) DO UPDATE SET
+                                drug = EXCLUDED.drug,
+                                dose = EXCLUDED.dose,
+                                reason = EXCLUDED.reason,
+                                updated_at = NOW();
+                        """, (
+                            farm_id, inj_date, cow, drug, t.get("treatment") or "טיפול וטרינרי",
+                            dose, tpd, vdate, vdate + dt.timedelta(days=days - 1),
+                            ", ".join(diags) or vrow.get("reason") or "ביקור וטרינר",
+                            dc.get("image_url"), _clean_text(body.vet_notes) or None,
+                            ext_key, actor,
+                        ))
+                        queued_tasks += 1
+                if queued_tasks:
+                    _bump_version(cur, farm_id, "treatments")
+
+            # Queue noa_vet_outbox
+            if body.mark_completed:
+                cur.execute("""
+                    INSERT INTO noa_vet_outbox (
+                        farm_id, cow_visit_id, cow_number, visit_date, event_kind,
+                        diag_name, treat_name, drug_name, vet_bcs, notes, status
+                    ) VALUES (%s, %s::uuid, %s, %s, 'vet_exam', %s, %s, %s, %s, %s, 'pending');
+                """, (
+                    farm_id, vrow["id"], cow, vdate,
+                    ", ".join(diags) or None,
+                    ", ".join(t["treatment"] for t in treats) or None,
+                    ", ".join(t["drug"] for t in treats if t.get("drug")) or None,
+                    bcs_val, _clean_text(body.vet_notes) or None,
+                ))
+                # Release active vet claim cleanly on completion
+                cur.execute("""
+                    DELETE FROM cow_work_claims
+                    WHERE farm_id=%s AND app_key='vet' AND work_date=%s AND cow_number=%s;
+                """, (farm_id, vdate, cow))
+
+            ver = _bump_version(cur, farm_id, "vet")
+        conn.commit()
+        return {"ok": True, "cow_number": cow, "status": new_status, "queued_tasks": queued_tasks, "version": ver}
+    finally:
+        conn.close()

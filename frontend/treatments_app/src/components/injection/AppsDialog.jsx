@@ -1,6 +1,6 @@
 import React from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Syringe, Stethoscope, PawPrint, Milk, Dna, LayoutGrid } from "lucide-react";
+import { Syringe, Stethoscope, PawPrint, Milk, Dna, LayoutGrid, IdCard } from "lucide-react";
 import { FARM_APPS } from "@/lib/farmApps";
 import { useLang } from "@/lib/LanguageContext";
 import { useAccessGate } from "@/lib/AccessGateContext";
@@ -13,6 +13,7 @@ const ICONS = {
   milk: Milk,
   dna: Dna,
   "layout-grid": LayoutGrid,
+  "id-card": IdCard,
 };
 
 export default function AppsDialog({ open, onOpenChange }) {

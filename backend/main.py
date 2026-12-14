@@ -14,6 +14,9 @@ from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 from backend.treatments_api import router as treatments_router
+from backend.vet_api import router as vet_router
+from backend.mating_api import router as mating_router
+from backend.insem_api import router as insem_router
 
 from backend.ai_agent import (
     MEMORY_DAYS,
@@ -83,6 +86,9 @@ logger.propagate = False
 
 app = FastAPI(title="BakAI 2 Core API", version="0.1.0")
 app.include_router(treatments_router)
+app.include_router(vet_router)
+app.include_router(mating_router)
+app.include_router(insem_router)
 
 
 def get_db_conn(farm_id: str):
@@ -582,7 +588,7 @@ def list_farm_animals(
     search: str | None = None,
     herd_status: str = "ACTIVE",
 ):
-    require_farm_access(request, farm_id, allow_viewer=True)
+    require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
     conn = get_db_conn(farm_id)
     try:
         cur = conn.cursor()
@@ -921,7 +927,7 @@ def _classify_cow_event_groups(category: str | None, payload: dict | None) -> li
 
 @app.get("/api/farms/{farm_id}/animals/{farm_tag}")
 def get_animal_card(farm_id: str, farm_tag: str, request: Request):
-    require_farm_access(request, farm_id, allow_viewer=True)
+    require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
     conn = get_db_conn(farm_id)
     try:
         cur = conn.cursor()
@@ -1940,7 +1946,7 @@ def get_cattleeye_lameness_queue(farm_id: str, request: Request):
 
 @app.get("/api/farms/{farm_id}/animals/{farm_tag}/cattleeye-video")
 def get_cattleeye_cow_video(farm_id: str, farm_tag: str, request: Request):
-    require_farm_access(request, farm_id, allow_viewer=True)
+    require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
     try:
         from edge_agent.cattleeye_fetcher import get_cow_video_url
         data = get_cow_video_url(farm_tag.strip())
@@ -2827,6 +2833,139 @@ def serve_logo_64():
 def serve_logo_512():
     p = Path("frontend/brand/logos/bakai2_logo_512.png")
     return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_512.png"), media_type="image/png")
+
+
+@app.get("/static/bakai_cowcard_modal.js")
+def serve_cowcard_modal_js():
+    return FileResponse("frontend/bakai_cowcard_modal.js", media_type="application/javascript; charset=utf-8")
+
+
+@app.get("/app/cowcard")
+@app.get("/app/cowcard/")
+def serve_cowcard_app():
+    return FileResponse("frontend/cowcard.html")
+
+
+@app.get("/app/cowcard/icon.png")
+def serve_cowcard_icon():
+    p = Path("frontend/brand/logos/bakai2_cowcard_icon.png")
+    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai2_logo_512.png"), media_type="image/png")
+
+
+@app.get("/app/cowcard/manifest.json")
+def cowcard_pwa_manifest():
+    return JSONResponse({
+        "name": "BakAI-II | כרטיס פרה רשמי",
+        "short_name": "BakAI-II פרה",
+        "start_url": "/app/cowcard/",
+        "scope": "/app/cowcard/",
+        "display": "standalone",
+        "background_color": "#f4faf8",
+        "theme_color": "#064e3b",
+        "dir": "rtl",
+        "lang": "he",
+        "icons": [
+            {"src": "/app/cowcard/icon.png", "sizes": "512x512", "type": "image/png"},
+            {"src": "/logo-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "/logo-512.png", "sizes": "512x512", "type": "image/png"},
+        ],
+    })
+
+
+@app.get("/app/vet/icon.png")
+def serve_vet_icon():
+    p = Path("frontend/brand/logos/bakai2_vet_icon.png")
+    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai2_logo_512.png"), media_type="image/png")
+
+
+@app.get("/app/mating/icon.png")
+def serve_mating_icon():
+    p = Path("frontend/brand/logos/bakai2_mating_icon.png")
+    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai2_logo_512.png"), media_type="image/png")
+
+
+@app.get("/app/insem/icon.png")
+def serve_insem_icon():
+    p = Path("frontend/brand/logos/bakai2_insem_icon.png")
+    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai2_logo_512.png"), media_type="image/png")
+
+
+@app.get("/app/vet")
+@app.get("/app/vet/")
+def serve_vet_app():
+    return FileResponse("frontend/vet.html")
+
+
+@app.get("/app/vet/manifest.json")
+def vet_pwa_manifest():
+    return JSONResponse({
+        "name": "BakAI-II | ביקור וטרינר",
+        "short_name": "BakAI-II וטרינר",
+        "start_url": "/app/vet/",
+        "scope": "/app/vet/",
+        "display": "standalone",
+        "background_color": "#f4f7f5",
+        "theme_color": "#064e3b",
+        "dir": "rtl",
+        "lang": "he",
+        "icons": [
+            {"src": "/app/vet/icon.png", "sizes": "512x512", "type": "image/png"},
+            {"src": "/logo-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "/logo-512.png", "sizes": "512x512", "type": "image/png"},
+        ],
+    })
+
+
+@app.get("/app/mating")
+@app.get("/app/mating/")
+def serve_mating_app():
+    return FileResponse("frontend/mating.html")
+
+
+@app.get("/app/mating/manifest.json")
+def mating_pwa_manifest():
+    return JSONResponse({
+        "name": "BakAI-II | מערכת שידוכים",
+        "short_name": "BakAI-II שידוכים",
+        "start_url": "/app/mating/",
+        "scope": "/app/mating/",
+        "display": "standalone",
+        "background_color": "#f4f7f5",
+        "theme_color": "#064e3b",
+        "dir": "rtl",
+        "lang": "he",
+        "icons": [
+            {"src": "/app/mating/icon.png", "sizes": "512x512", "type": "image/png"},
+            {"src": "/logo-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "/logo-512.png", "sizes": "512x512", "type": "image/png"},
+        ],
+    })
+
+
+@app.get("/app/insem")
+@app.get("/app/insem/")
+def serve_insem_app():
+    return FileResponse("frontend/insem.html")
+
+
+@app.get("/app/insem/manifest.json")
+def insem_pwa_manifest():
+    return JSONResponse({
+        "name": "BakAI-II | מזריע שטח",
+        "short_name": "BakAI-II מזריע",
+        "start_url": "/app/insem/",
+        "scope": "/app/insem/",
+        "display": "standalone",
+        "background_color": "#f4f7f5",
+        "theme_color": "#064e3b",
+        "dir": "rtl",
+        "lang": "he",
+        "icons": [
+            {"src": "/app/insem/icon.png", "sizes": "512x512", "type": "image/png"},
+            {"src": "/logo-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "/logo-512.png", "sizes": "512x512", "type": "image/png"},
+        ],
+    })
 
 
 @app.get("/app/treatments/manifest.json")
