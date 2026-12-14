@@ -2511,17 +2511,91 @@ def drilldown_report_view(
                     ],
                 })
                 cur.execute("""
-                    SELECT farm_tag, report_date, gynecological_status, insem_window, conception_chance, activity_dev_1, activity_dev_2
-                    FROM afimilk_ready_for_insem
-                    ORDER BY report_date DESC, last_seen_at DESC
-                    LIMIT 60
+                    WITH ready AS (
+                        SELECT animal_uuid, farm_tag, report_date, last_seen_at,
+                               gynecological_status, insem_window, conception_chance, activity_dev_1, activity_dev_2
+                        FROM afimilk_ready_for_insem
+                        ORDER BY report_date DESC, last_seen_at DESC
+                        LIMIT 60
+                    )
+                    SELECT
+                        r.*,
+                        ins.insem_date,
+                        ins.bull_id,
+                        COALESCE(
+                            NULLIF(ins.bull_name, ''),
+                            NULLIF(bgm.bull_name, ''),
+                            NULLIF(rb.bull_name, '')
+                        ) AS bull_name,
+                        COALESCE(NULLIF(ins.bull_breed, ''), NULLIF(bgm.breed, ''), '') AS bull_breed
+                    FROM ready r
+                    LEFT JOIN LATERAL (
+                        SELECT
+                            e.event_date::date AS insem_date,
+                            COALESCE(e.payload->'fields'->>'מספר פר', e.payload->>'מספר פר', '') AS bull_id,
+                            COALESCE(e.payload->'fields'->>'שם פר', e.payload->>'שם פר', '') AS bull_name,
+                            COALESCE(e.payload->'fields'->>'גזע', e.payload->>'גזע', '') AS bull_breed
+                        FROM v_canonical_events e
+                        JOIN animals a ON a.animal_uuid = e.animal_uuid
+                        WHERE e.event_category IN ('INSEM', 'INSEMINATION')
+                          AND (
+                              (r.animal_uuid IS NOT NULL AND e.animal_uuid = r.animal_uuid)
+                              OR a.farm_tag = r.farm_tag
+                          )
+                          AND e.event_date::date BETWEEN r.report_date AND (r.report_date + INTERVAL '2 days')
+                        ORDER BY
+                            e.event_date::date ASC,
+                            (COALESCE(NULLIF(e.payload->'fields'->>'שם פר', ''), NULLIF(e.payload->'fields'->>'מספר פר', '')) IS NOT NULL) DESC,
+                            e.event_date DESC
+                        LIMIT 1
+                    ) ins ON TRUE
+                    LEFT JOIN bull_genetic_merits bgm
+                      ON NULLIF(ins.bull_id, '') IS NOT NULL AND bgm.bull_id = ins.bull_id
+                    LEFT JOIN LATERAL (
+                        SELECT row_data->>'שם פר' AS bull_name
+                        FROM farm_reference_rows
+                        WHERE table_key = 'bulls' AND NULLIF(ins.bull_id, '') IS NOT NULL
+                          AND row_data->>'זיהוי פר' = ins.bull_id
+                        LIMIT 1
+                    ) rb ON TRUE
+                    ORDER BY r.report_date DESC, r.last_seen_at DESC
                 """)
                 hist = cur.fetchall()
+
+                def _fmt_ready_insem_status(h: dict) -> str:
+                    if not h.get("insem_date"):
+                        return "לא"
+                    return f"כן ({h['insem_date']})"
+
+                def _fmt_ready_bull(h: dict) -> str:
+                    if not h.get("insem_date"):
+                        return "—"
+                    bn = (h.get("bull_name") or "").strip()
+                    bid = (h.get("bull_id") or "").strip()
+                    br = (h.get("bull_breed") or "").strip()
+                    if bn and bid:
+                        return f"{bn} (#{bid})" + (f" · {br}" if br else "")
+                    if bn:
+                        return bn
+                    if bid:
+                        return f"פר #{bid}"
+                    return "ללא שם פר"
+
                 sections.append({
                     "heading": "היסטוריית פרות דורשות (60 אחרונות)",
-                    "headers": ["#", "תאריך", "פרה", "מצב", "חלון הזרעה", "סיכוי", "חריגת פ.ז. 1/2"],
+                    "headers": ["#", "תאריך", "פרה", "מצב", "חלון הזרעה", "סיכוי", "חריגת פ.ז. 1/2", "בוצעה הזרעה", "שם הפר המזריע"],
                     "rows": [
-                        [str(idx), str(h["report_date"]), f"#{h['farm_tag']}", h["gynecological_status"] or "—", h["insem_window"] or "—", h["conception_chance"] or "—", f"{h['activity_dev_1'] or '—'} / {h['activity_dev_2'] or '—'}"]
+                        [
+                            str(idx),
+                            str(h["report_date"]),
+                            f"#{h['farm_tag']}",
+                            h["gynecological_status"] or "—",
+                            h["insem_window"] or "—",
+                            h["conception_chance"] or "—",
+                            f"{h['activity_dev_1'] or '—'} / {h['activity_dev_2'] or '—'}",
+                            _fmt_ready_insem_status(h),
+                            _fmt_ready_bull(h),
+                        ]
                         for idx, h in enumerate(hist, start=1)
                     ],
                 })
