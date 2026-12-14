@@ -1550,6 +1550,16 @@ def _compute_cattleeye_analytics(
             or (trend_3d is not None and trend_3d >= 5)
         )
         bcs_low = latest_bcs is not None and latest_bcs < 2.0
+        is_improving = bool(
+            (trend_3d is not None and trend_3d <= -3.0)
+            or (rise_4d is not None and rise_4d <= -4.0)
+            or (recently_trimmed and latest_mob is not None and latest_mob < 70 and (trend_3d is None or trend_3d <= 0))
+        )
+        history_series = [
+            {"date": str(d["date"]), "mobility": d["mobility"], "bcs": d["bcs"]}
+            for d in days[-60:]
+            if d["mobility"] is not None or d["bcs"] is not None
+        ]
 
         rec = {
             "farm_tag": entry["farm_tag"],
@@ -1566,6 +1576,8 @@ def _compute_cattleeye_analytics(
             "last_trim_date": str(trim_info["trim_date"]) if trim_info else None,
             "days_since_trim": days_since_trim,
             "recently_trimmed": recently_trimmed,
+            "is_improving": is_improving,
+            "history": history_series,
         }
         all_latest.append(rec)
 
@@ -1656,7 +1668,70 @@ def _compute_cattleeye_analytics(
     pct_ge_75 = round(100.0 * sum(1 for r in mob_rows if r["mobility_score"] >= 75) / len(mob_rows), 1) if mob_rows else 0.0
     pct_bcs_lt_2 = round(100.0 * sum(1 for r in bcs_rows if r["bcs_low"]) / len(bcs_rows), 1) if bcs_rows else 0.0
 
-    all_latest_sorted = sorted(all_latest, key=lambda x: (x["mobility_score"] or -1, x["rise_4d"] or -999), reverse=True)
+    urgent_set = {c["farm_tag"] for c in urgent_queue}
+    medium_set = {c["farm_tag"] for c in medium_queue}
+    vet_by_tag = {v["farm_tag"]: v for v in vet_watch}
+
+    for r in all_latest:
+        tag = r["farm_tag"]
+        mob = r["mobility_score"]
+        r4 = r.get("rise_4d") or 0
+        if tag in urgent_set:
+            u_score = min(100, max(70, int(round((mob if mob is not None else 75) + max(0.0, r4) * 0.5))))
+            u_label = "דחוף"
+            sev_color = "#dc2626"
+            needs_trim = True
+            is_urgent = True
+            is_healthy = False
+        elif tag in medium_set:
+            u_score = min(69, max(40, int(round((mob if mob is not None else 50) * 0.72 + max(0.0, r4) * 0.4))))
+            u_label = "לטילוף"
+            sev_color = "#d97706"
+            needs_trim = True
+            is_urgent = False
+            is_healthy = False
+        else:
+            # Non-urgent cows explicitly receive urgency_score = 0 ("לא דחוף")
+            u_score = 0
+            u_label = "לא דחוף"
+            needs_trim = False
+            is_urgent = False
+            if r.get("is_improving"):
+                sev_color = "#0284c7"
+                is_healthy = bool(mob is None or mob < 40)
+            elif mob is not None and mob >= 40:
+                sev_color = "#d97706"
+                is_healthy = False
+            else:
+                sev_color = "#059669"
+                is_healthy = True
+
+        r["urgency_score"] = u_score
+        r["urgency_label"] = u_label
+        r["is_urgent"] = is_urgent
+        r["needs_trim"] = needs_trim
+        r["is_healthy"] = is_healthy
+        r["severity_color"] = sev_color
+        if tag in vet_by_tag:
+            r["vet_watch_reason"] = vet_by_tag[tag]["reason"]
+        if not r.get("priority_reason"):
+            if r.get("recently_trimmed"):
+                r["priority_reason"] = f"טופלה ב-{r['last_trim_date']} (לפני {r['days_since_trim']} י׳)"
+            elif r.get("is_improving"):
+                d_txt = f"{r['trend_3d']}" if r.get("trend_3d") is not None else f"{r['rise_4d']}"
+                r["priority_reason"] = f"בשיפור ({d_txt} נק׳)"
+            elif is_healthy:
+                r["priority_reason"] = "בריאה · תקין"
+            else:
+                r["priority_reason"] = f"ניידות {mob} · לא דחוף"
+
+    all_latest_sorted = sorted(
+        all_latest,
+        key=lambda x: (x["urgency_score"], x["mobility_score"] if x["mobility_score"] is not None else -1, x["rise_4d"] if x["rise_4d"] is not None else -999),
+        reverse=True,
+    )
+    healthy_count = sum(1 for r in all_latest_sorted if r["is_healthy"])
+    improving_count = sum(1 for r in all_latest_sorted if r["is_improving"])
     return {
         "as_of_date": str(as_of),
         "total_observations": total_obs,
@@ -1666,8 +1741,12 @@ def _compute_cattleeye_analytics(
             "pct_bcs_lt_2": pct_bcs_lt_2,
             "urgent_count": len(urgent_queue),
             "medium_count": len(medium_queue),
+            "trim_total_count": len(urgent_queue) + len(medium_queue),
             "vet_watch_count": len(vet_watch),
             "report_urgent_count": sum(1 for r in all_latest if r["report_urgent"]),
+            "healthy_count": healthy_count,
+            "improving_count": improving_count,
+            "all_count": len(all_latest_sorted),
         },
         "urgent_queue": urgent_queue,
         "medium_queue": medium_queue,
@@ -2234,33 +2313,36 @@ def drilldown_report_view(
             st = ce["stats"]
             title = "דוח CattleEye — צליעות, טילוף ומצב גופני (BCS)"
             subtitle = f"תאריך מדידה אחרון: {ce.get('as_of_date') or '—'} | {ce['distinct_cows']} פרות נמדדו ({ce['total_observations']} תצפיות)"
-            summary = "ספי התור: עד 10 חמורות (≥70) + עד 5 עלייה חדה (4 ימים), סינון פרות שטופלו/טולפו ב-10 הימים האחרונים בנעה, וניטור כרוני לרופא."
+            summary = "טבלה מאוחדת עם סינון פרות דחופות / צריכות טילוף / בשיפור / בריאות, דירוג דחיפות (0 = לא דחוף), גרף מגמה לחיץ וקישור לווידאו האחרון."
             kpis = [
-                {"label": "תור דחוף", "value": str(st["urgent_count"])},
-                {"label": "תור בינוני", "value": str(st["medium_count"])},
+                {"label": "סה״כ פרות", "value": str(st.get("all_count", 0))},
+                {"label": "פרות דחופות", "value": str(st["urgent_count"])},
+                {"label": "צריכות טילוף", "value": str(st.get("trim_total_count", st["urgent_count"] + st["medium_count"]))},
+                {"label": "בשיפור", "value": str(st.get("improving_count", 0))},
+                {"label": "בריאות (דחיפות 0)", "value": str(st.get("healthy_count", 0))},
                 {"label": "מעקב וטרינר", "value": str(st["vet_watch_count"])},
                 {"label": "ציון ≥75 (%)", "value": f"{st['pct_ge_75']}%"},
                 {"label": "BCS < 2.0 (%)", "value": f"{st['pct_bcs_lt_2']}%"},
             ]
-            combined_q = ce["urgent_queue"] + ce["medium_queue"]
             sections.append({
-                "heading": f"תור טילוף מומלץ ({len(combined_q)} פרות)",
+                "heading": f"כל הפרות — CattleEye ({len(ce['all_latest'])} פרות)",
                 "kpis": kpis,
-                "headers": ["#", "פרה", "קב.", "עדיפות", "ניידות", "עלייה 4י׳", "מגמה 3י׳", "BCS", "תאריך מדידה", "סיבה"],
+                "headers": ["#", "דחיפות", "פרה", "קב.", "סטטוס", "ניידות", "עלייה 4י׳", "מגמה 3י׳", "BCS", "תאריך מדידה", "סיבה / הערה"],
                 "rows": [
                     [
                         str(idx),
+                        f"{r['urgency_score']} ({r['urgency_label']})",
                         f"#{r['farm_tag']}",
                         r["current_group"],
-                        r.get("priority", "—"),
+                        "בשיפור" if r.get("is_improving") else ("בריאה" if r.get("is_healthy") else r.get("urgency_label", "—")),
                         str(r["mobility_score"]) if r["mobility_score"] is not None else "—",
                         (f"+{r['rise_4d']}" if (r.get("rise_4d") or 0) > 0 else str(r["rise_4d"])) if r.get("rise_4d") is not None else "—",
                         str(r["trend_3d"]) if r.get("trend_3d") is not None else "—",
-                        str(r["bcs"]) if r.get("bcs") is not None else "—",
+                        str(r["bcs"]) if r["bcs"] is not None else "—",
                         r["observed_date"],
                         r.get("priority_reason", "—"),
                     ]
-                    for idx, r in enumerate(combined_q, start=1)
+                    for idx, r in enumerate(ce["all_latest"], start=1)
                 ],
             })
             if ce["vet_watch"]:
@@ -2281,15 +2363,16 @@ def drilldown_report_view(
                         for idx, v in enumerate(ce["vet_watch"], start=1)
                     ],
                 })
-            if ce["excluded_recent_trims"]:
-                sections.append({
-                    "heading": f"פרות שסוננו מתור הטילוף (טופלו ב-10 הימים האחרונים בנעה: {len(ce['excluded_recent_trims'])})",
-                    "headers": ["#", "פרה", "קב.", "ניידות", "תאריך טיפול", "סיבת סינון"],
-                    "rows": [
-                        [str(idx), f"#{x['farm_tag']}", x["current_group"], str(x["mobility_score"]), x["last_trim_date"] or "—", x["reason"]]
-                        for idx, x in enumerate(ce["excluded_recent_trims"], start=1)
-                    ],
-                })
+            report_rec = save_report(farm_id=farm_id, title=title, subtitle=subtitle, summary=summary, sections=sections)
+            from backend.reports import render_cattleeye_report_html
+            return HTMLResponse(content=render_cattleeye_report_html(
+                farm_id=farm_id,
+                report_id=report_rec["report_id"],
+                title=title,
+                subtitle=subtitle,
+                summary=summary,
+                ce_data=ce,
+            ))
         elif m in ("afimilk_ready_insem", "afimilk_health_anomalies", "afimilk_distress"):
             alerts_data = get_afimilk_live_alerts(farm_id, request)
             feeds = alerts_data["feeds"]
