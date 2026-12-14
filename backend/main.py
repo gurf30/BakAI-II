@@ -1423,9 +1423,22 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
             else:
                 stale_warning = "אזהרה: לא נמצא תאריך עדכון או אימות לפרה זו במערכת"
 
+        genetics_mating = None
+        try:
+            from backend.mating_engine import build_cow_genetics_mating
+            snap = cow_dict.get("snapshot") or {}
+            insem_cnt = snap.get("last_insemination_no")
+            genetics_mating = build_cow_genetics_mating(
+                cur, farm_id, str(cow_dict.get("farm_tag") or farm_tag),
+                int(insem_cnt) if insem_cnt is not None else None,
+            )
+        except Exception:
+            genetics_mating = None
+
         card_resp = {
             "farm_id": farm_id,
             "cow": cow_dict,
+            "genetics_mating": genetics_mating,
             "recent_events": history,
             "afimilk_metrics": afimilk_metrics,
             "rumination_history": rumination_history,

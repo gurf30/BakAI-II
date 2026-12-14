@@ -85,8 +85,9 @@
 
   <div class="mode-bar" id="modeBar">
     <button class="milk-tab-btn" data-mode="full" onclick="setMode('full')">כרטיס מלא</button>
+    <button class="milk-tab-btn" data-mode="mating" onclick="setMode('mating')">מצב שידוכים וגנטיקה</button>
     <button class="milk-tab-btn" data-mode="vet" onclick="setMode('vet')">מצב וטרינר</button>
-    <button class="milk-tab-btn" data-mode="insem" onclick="setMode('insem')">מצב מזריע ושידוכים</button>
+    <button class="milk-tab-btn" data-mode="insem" onclick="setMode('insem')">מצב מזריע</button>
     <button class="milk-tab-btn" data-mode="treatments" onclick="setMode('treatments')">מצב טיפולים והזרקות</button>
   </div>
 
@@ -295,12 +296,21 @@
           ${recentDx.length ? `<div style="font-size:12px;margin-top:4px;">אירועי בריאות אחרונים: ${recentDx.map(e => `${e.date}: ${formatEventDetails(e)}`).join(' | ')}</div>` : ''}
         </div>`;
       }
+      if (MODE === 'mating') {
+        return renderGeneticsMatingSection(data, true);
+      }
       if (MODE === 'insem') {
+        const gm = data.genetics_mating || {};
+        const rec = gm.current_recommendation || {};
+        const sTop = (rec.sion_bulls || []).map((b,i) => `<span class="badge badge-mint" style="margin:2px;">שיאון #${i+1}: ${esc(b.bull_name)} (${esc(b.bull_id)}) · חמ"מ ${Math.round(b.forecast_ecm||0)} · שארות ${b.inbreeding_pct}%</span>`).join('');
+        const pTop = (rec.fertility_bulls || []).map((b,i) => `<span class="badge badge-blue" style="margin:2px;">פריון #${i+1}: ${esc(b.bull_name)} (${esc(b.bull_id)}) · חמ"מ ${Math.round(b.forecast_ecm||0)} · שארות ${b.inbreeding_pct}%</span>`).join('');
         return `<div class="focus-card">
           <strong>🧬 מיקוד הזרעה ורבייה:</strong>
           תחלובה <b>${esc(s.lactation ?? '—')}</b> · ימים מהמלטה <b>${esc(s.days_in_milk ?? '—')}</b> ·
           הזרעות בתחלובה: <b>${esc(s.last_insemination_no ?? '0')}</b> · ימים מהזרעה קודמת: <b>${esc(s.days_since_insemination ?? '—')}</b> ·
           ${c.marked_for_exit ? '<span class="badge badge-warn">מסומנת ליציאה</span>' : ''}
+          ${(sTop || pTop) ? `<div style="margin-top:6px;">${sTop}${pTop}</div>` : ''}
+          ${rec.beef_recommended ? `<div style="margin-top:4px;"><span class="badge badge-danger">🥩 התראת פר בשר</span></div>` : ''}
         </div>`;
       }
       if (MODE === 'treatments') {
@@ -333,6 +343,7 @@
           ${freshness.is_stale && freshness.warning ? `<span class="badge badge-danger">⚠️ ${esc(freshness.warning)}</span>` : ''}
         </div>
         ${renderModeBanner(data)}
+        ${MODE !== 'mating' && data.genetics_mating ? `<div style="margin:8px 0;"><button class="btn" onclick="setMode('mating')">🧬 פתח ניתוח גנטיקה ומצבי שידוכים מורחבים ←</button></div>` : ''}
         <div class="cow-stats-grid">
           <div class="stat-tile"><div class="lbl">מספר ממשלתי</div><div class="val">${esc(c.gov_id || '—')}</div></div>
           <div class="stat-tile"><div class="lbl">תחלובה / ימי חליבה</div><div class="val">${esc(s.lactation ?? '—')} / ${esc(s.days_in_milk ?? '—')}</div></div>
@@ -408,6 +419,91 @@
         <text x="${padL}" y="${H-5}" font-size="10" fill="#64748b">${esc(pts[0].milk_date)}</text>
         <text x="${W-padR}" y="${H-5}" text-anchor="end" font-size="10" fill="#64748b">${esc(pts[pts.length-1].milk_date)}</text>
       </svg>`;
+    }
+
+    let CUR_MATING_VIEW = 'recommended';
+
+    function renderGeneticsMatingSection(data) {
+      const gm = data.genetics_mating;
+      if (!gm) {
+        return `<div class="focus-card"><strong>🧬 מצב שידוכים וגנטיקה:</strong> לא נמצאו נתוני ייחוס/אומדני הורשה לפרה זו במסד.</div>`;
+      }
+      const ped = gm.pedigree || {}, mer = gm.merits || {}, cr = gm.criteria || {}, rec = gm.current_recommendation || {};
+      const modes = gm.mating_modes || {};
+      const fVal = (v, d=0) => (v === null || v === undefined ? '—' : Number(v).toFixed(d));
+
+      const modeButtons = [
+        ['recommended', '⭐ המלצות נבחרות (3 שיאון + 3 פריון)'],
+        ['sion_premium', `שיאון · פרימיום (הז' 1-3) (${(modes.sion_premium||[]).length})`],
+        ['sion_cheap', `שיאון · ישראלי/זול (הז' 4+) (${(modes.sion_cheap||[]).length})`],
+        ['prion_premium', `פריון · פרימיום (הז' 1-3) (${(modes.prion_premium||[]).length})`],
+        ['prion_cheap', `פריון · זול (הז' 4+) (${(modes.prion_cheap||[]).length})`],
+        ['sexed', `זרמה ממוינת (${(modes.sexed||[]).length})`],
+        ['beef', `פר בשר (${(modes.beef||[]).length})`],
+      ];
+
+      let rows = [];
+      if (CUR_MATING_VIEW === 'recommended') {
+        const sb = rec.sion_bulls || [], pb = rec.fertility_bulls || [];
+        sb.forEach((b,i) => rows.push({ ...b, slot: `שיאון #${i+1}` }));
+        if (sb.length < 3) rows.push({ bull_id:'66667', bull_name:'פר בשר (שיאון)', company:'שיאון', slot:`שיאון #${sb.length+1}`, passed:false, fail_reasons:(rec.beef_reasons||[]).filter(x=>String(x).includes('שיאון')) });
+        pb.forEach((b,i) => rows.push({ ...b, slot: `פריון #${i+1}` }));
+        if (pb.length < 3) rows.push({ bull_id:'66667', bull_name:'פר בשר (פריון)', company:'פריון', slot:`פריון #${pb.length+1}`, passed:false, fail_reasons:(rec.beef_reasons||[]).filter(x=>String(x).includes('פריון')) });
+      } else {
+        rows = (modes[CUR_MATING_VIEW] || []).map((b, i) => ({ ...b, slot: `${b.company || ''} #${i+1}` }));
+      }
+
+      const tableHtml = rows.length ? `
+        <div style="overflow-x:auto;margin-top:8px;">
+          <table style="font-size:12px;">
+            <thead><tr>
+              <th>מצב/עדיפות</th><th>פר</th><th>קוד</th><th>חברה/מחיר</th><th>ממוינת</th>
+              <th>אב / אב-אם</th><th>%ש+%ח</th><th>מ"י פר</th><th>חמ"מ פר</th><th>חלב BV</th>
+              <th>פוריות</th><th>רת"ס</th><th>נ.המלטה</th>
+              <th>מ"י עובר</th><th>חמ"מ עובר</th><th>שארות %</th><th>קריטריונים / סיבה</th>
+            </tr></thead>
+            <tbody>
+              ${rows.map(b => `<tr>
+                <td><strong>${esc(b.slot)}</strong></td>
+                <td><strong>${esc(b.bull_name)}</strong></td>
+                <td>${esc(b.bull_id)}</td>
+                <td>${esc(b.company||'—')}${b.price != null ? ' · ' + b.price + '₪' : ''}</td>
+                <td>${b.is_sexed ? '✓' : '—'}</td>
+                <td style="font-size:11px;">${esc(b.sire_name||'—')} / ${esc(b.mgs_name||'—')}</td>
+                <td>${b.sum_pct != null ? fVal(b.sum_pct, 2) : '—'}</td>
+                <td>${fVal(b.bull_pi, 0)}</td>
+                <td>${fVal(b.bull_ecm, 0)}</td>
+                <td>${fVal(b.bull_milk, 0)}</td>
+                <td>${b.fertility_index != null ? fVal(b.fertility_index, 2) : '—'}</td>
+                <td>${b.scs_score != null ? fVal(b.scs_score, 2) : '—'}</td>
+                <td>${b.calving_ease != null ? fVal(b.calving_ease, 1) : '—'}</td>
+                <td><strong>${fVal(b.forecast_pi, 0)}</strong></td>
+                <td><strong>${fVal(b.forecast_ecm, 0)}</strong></td>
+                <td>${b.inbreeding_pct != null ? fVal(b.inbreeding_pct, 1) + '%' : '—'}</td>
+                <td style="font-size:11px;">${b.passed ? '<span class="badge badge-mint">✓ עומד</span>' : `<span class="badge badge-danger">${esc((b.fail_reasons||[]).join('; ') || 'פר בשר')}</span>`}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>` : '<div class="empty-state" style="padding:12px;">אין פרים במצב זה.</div>';
+
+      return `
+        <div class="focus-card" style="background:linear-gradient(135deg,#f0fdfa 0%,#eff6ff 100%);border-color:#99f6e4;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+            <strong style="font-size:15px;color:#064e3b;">🧬 מצב שידוכים וגנטיקה מורחב · פרה ${esc(gm.farm_tag)}</strong>
+            <span class="badge badge-blue">פול נוכחי: ${Number(gm.insem_count||0) >= Number(cr.cheap_pool_insem_threshold||3) ? 'זול (הז\' 4+)' : 'פרימיום (הז\' 1-3)'}</span>
+          </div>
+          <div class="cow-stats-grid" style="margin:6px 0;">
+            <div class="stat-tile"><div class="lbl">ייחוס: אב / אב-אם / אם</div><div class="val" style="font-size:12px;">${esc(ped.sire_name||'—')} / ${esc(ped.mgs_name||'—')} / ${esc(ped.dam_gov_id||'—')}</div></div>
+            <div class="stat-tile"><div class="lbl">מקדם ייצור פרה (PI)</div><div class="val">${fVal(mer.pi_score, 0)}</div></div>
+            <div class="stat-tile"><div class="lbl">ק"ג חמ"מ BV פרה</div><div class="val">${fVal(mer.ecm_bv, 0)}</div></div>
+            <div class="stat-tile"><div class="lbl">חלב / שומן / חלבון BV</div><div class="val" style="font-size:13px;">${fVal(mer.milk_bv,0)} / ${fVal(mer.fat_bv,1)} / ${fVal(mer.protein_bv,1)}</div></div>
+            <div class="stat-tile"><div class="lbl">קריטריוני סף עדר</div><div class="val" style="font-size:11px;">מ"י עובר ≥ ${cr.forecast_pi_min??1400} | חמ"מ ≥ ${cr.forecast_solids_min??900} | שארות ≤ ${cr.inbreeding_max??10}%</div></div>
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;">
+            ${modeButtons.map(([mk, ml]) => `<button type="button" class="milk-tab-btn ${CUR_MATING_VIEW===mk?'active':''}" onclick="CUR_MATING_VIEW='${mk}';renderCard(CUR_DATA)">${esc(ml)}</button>`).join('')}
+          </div>
+          ${tableHtml}
+        </div>`;
     }
 
     function filterEvents(grp) {

@@ -746,3 +746,116 @@ def import_noa_excel_bytes(conn, farm_id: str, kind: str, content: bytes) -> dic
 
     conn.commit()
     return {"kind": kind, "rows_imported": updated}
+
+
+def build_cow_genetics_mating(cur, farm_id: str, farm_tag: str, insem_count: int | None = None) -> dict[str, Any]:
+    """Return full genetics, pedigree, criteria, saved 3+3 recommendations, and ALL mating modes with extended params."""
+    tag = str(farm_tag).strip()
+    criteria, _, _ = load_farm_criteria(cur, farm_id)
+
+    cur.execute("SELECT * FROM cow_pedigree_merits WHERE farm_id=%s AND farm_tag=%s;", (farm_id, tag))
+    cpm = cur.fetchone()
+    cow_m = dict(cpm) if cpm else {"farm_tag": tag}
+
+    cur.execute("SELECT * FROM mating_recommendations WHERE farm_id=%s AND farm_tag=%s;", (farm_id, tag))
+    rec_row = cur.fetchone()
+    rec = dict(rec_row) if rec_row else None
+    if rec and rec.get("computed_at"):
+        rec["computed_at"] = rec["computed_at"].isoformat()
+
+    cur.execute("SELECT bull_id, bull_name, company, is_dairy, is_beef, is_active, on_board, is_sexed, sire_id, sire_name, mgs_id, mgs_name, milk_bv, fat_bv, fat_pct_bv, protein_bv, protein_pct_bv, ecm_bv, pi_score, fertility_index, scs_score, calving_ease, in_stock, raw_payload FROM bull_catalog WHERE farm_id=%s;", (farm_id,))
+    all_bulls = [dict(r) for r in cur.fetchall()]
+    cur.execute("SELECT farm_tag, gov_id, dam_gov_id, sire_id, sire_name, mgs_id, mgs_name FROM cow_pedigree_merits WHERE farm_id=%s;", (farm_id,))
+    all_cows = [dict(r) for r in cur.fetchall()]
+
+    ped = PedigreeEngine(all_bulls, all_cows)
+    board_bulls = [
+        b for b in all_bulls
+        if b.get("is_active") and b.get("on_board") and b.get("in_stock", True)
+        and not b.get("is_beef") and str(b.get("bull_id")) != "66667"
+    ]
+    beef_bulls = [b for b in all_bulls if b.get("is_active") and (b.get("is_beef") or str(b.get("bull_id")) == "66667")]
+
+    def _ext_eval(b: dict[str, Any]) -> dict[str, Any]:
+        f_pct = ped.pair_pct(tag, str(b["bull_id"]), b.get("bull_name"))
+        ev = evaluate_pairing(cow_m, b, criteria, f_pct)
+        rp = b.get("raw_payload") or {}
+        ev.update({
+            "sire_name": b.get("sire_name"),
+            "mgs_name": b.get("mgs_name"),
+            "fat_pct_bv": _numf(b.get("fat_pct_bv")),
+            "protein_pct_bv": _numf(b.get("protein_pct_bv")),
+            "fat_bv": _numf(b.get("fat_bv")),
+            "protein_bv": _numf(b.get("protein_bv")),
+            "fertility_index": _numf(b.get("fertility_index")),
+            "scs_score": _numf(b.get("scs_score")),
+            "calving_ease": _numf(b.get("calving_ease")),
+            "naab": rp.get("naab"),
+            "tpi": rp.get("tpi"),
+            "nm_usd": rp.get("nm_usd"),
+            "sion_pool": rp.get("sion_pool"),
+        })
+        return ev
+
+    evaluated_board = [_ext_eval(b) for b in board_bulls]
+    evaluated_board.sort(key=lambda x: (0 if x["passed"] else 1, -(x["bull_pi"] if x["bull_pi"] is not None else -1e9), x["inbreeding_pct"]))
+
+    sion_all = [x for x in evaluated_board if x["company"] == "שיאון"]
+    prion_all = [x for x in evaluated_board if x["company"] == "פריון"]
+    sion_cheap = [x for x in sion_all if x.get("sion_pool") == "cheap" or x.get("pool") == "cheap"]
+    prion_cheap_limit = float(criteria.get("cheap_pool_price_limit") or 50.0)
+    prion_cheap = [x for x in prion_all if x.get("price") is not None and float(x["price"]) < prion_cheap_limit]
+    sexed_all = [x for x in evaluated_board if x.get("is_sexed")]
+
+    beef_list = [
+        {
+            "bull_id": str(bb["bull_id"]),
+            "bull_name": str(bb["bull_name"]),
+            "company": "בשר",
+            "is_beef": True,
+            "sire_name": bb.get("sire_name"),
+            "passed": True,
+            "fail_reasons": [],
+        }
+        for bb in beef_bulls[:10]
+    ]
+
+    for k in ("milk_bv", "fat_bv", "protein_bv", "ecm_bv", "pi_score", "calving_ease", "proven_305_milk", "proven_305_ecm"):
+        if cow_m.get(k) is not None:
+            cow_m[k] = float(cow_m[k])
+
+    return {
+        "farm_tag": tag,
+        "insem_count": insem_count,
+        "pedigree": {
+            "gov_id": cow_m.get("gov_id"),
+            "dam_gov_id": cow_m.get("dam_gov_id"),
+            "sire_id": cow_m.get("sire_id"),
+            "sire_name": cow_m.get("sire_name"),
+            "mgs_id": cow_m.get("mgs_id"),
+            "mgs_name": cow_m.get("mgs_name"),
+            "is_heifer": bool(cow_m.get("is_heifer")),
+            "lactation": cow_m.get("lactation"),
+        },
+        "merits": {
+            "milk_bv": cow_m.get("milk_bv"),
+            "fat_bv": cow_m.get("fat_bv"),
+            "protein_bv": cow_m.get("protein_bv"),
+            "ecm_bv": cow_m.get("ecm_bv"),
+            "pi_score": cow_m.get("pi_score"),
+            "calving_ease": cow_m.get("calving_ease"),
+            "proven_305_milk": cow_m.get("proven_305_milk"),
+            "proven_305_ecm": cow_m.get("proven_305_ecm"),
+            "source": cow_m.get("source"),
+        },
+        "criteria": criteria,
+        "current_recommendation": rec,
+        "mating_modes": {
+            "sion_premium": sion_all,
+            "sion_cheap": sion_cheap,
+            "prion_premium": prion_all,
+            "prion_cheap": prion_cheap,
+            "sexed": sexed_all,
+            "beef": beef_list,
+        },
+    }
