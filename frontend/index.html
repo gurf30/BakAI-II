@@ -563,6 +563,62 @@
   .drawer-body {
     flex: 1;
     overflow-y: auto;
+  }
+  .ev-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 27, 24, 0.55);
+    z-index: 120;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .ev-modal-backdrop.open { display: flex; }
+  .ev-modal-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    max-width: 680px;
+    width: 100%;
+    max-height: 86vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+    overflow: hidden;
+  }
+  .ev-modal-hdr {
+    padding: 14px 18px;
+    background: linear-gradient(135deg, #eef4f1 0%, #e3efe9 100%);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .ev-modal-body {
+    padding: 16px 18px;
+    overflow-y: auto;
+  }
+  .ev-more-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--brand);
+    font-weight: 700;
+    font-size: 11.5px;
+    text-decoration: underline;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    padding: 0;
+    font-family: inherit;
+  }
+  .ev-more-link:hover { color: var(--brand-2); }
+  .event-item.clickable-ev { cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+  .event-item.clickable-ev:hover { border-color: var(--brand); background: #f2f8f5; }
+    flex: 1;
+    overflow-y: auto;
     padding: 18px 20px;
     display: flex;
     flex-direction: column;
@@ -737,7 +793,63 @@
     .container { padding: 12px; gap: 14px; }
     .drawer { width: 100vw; height: 100dvh; max-height: 100dvh; border-right: none; }
     .drawer-header { padding: 12px 14px; }
-    .drawer-body { padding: 12px 14px; }
+    .drawer-body {
+    flex: 1;
+    overflow-y: auto;
+  }
+  .ev-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 27, 24, 0.55);
+    z-index: 120;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .ev-modal-backdrop.open { display: flex; }
+  .ev-modal-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    max-width: 680px;
+    width: 100%;
+    max-height: 86vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+    overflow: hidden;
+  }
+  .ev-modal-hdr {
+    padding: 14px 18px;
+    background: linear-gradient(135deg, #eef4f1 0%, #e3efe9 100%);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .ev-modal-body {
+    padding: 16px 18px;
+    overflow-y: auto;
+  }
+  .ev-more-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--brand);
+    font-weight: 700;
+    font-size: 11.5px;
+    text-decoration: underline;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    padding: 0;
+    font-family: inherit;
+  }
+  .ev-more-link:hover { color: var(--brand-2); }
+  .event-item.clickable-ev { cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+  .event-item.clickable-ev:hover { border-color: var(--brand); background: #f2f8f5; } padding: 12px 14px; }
     .chat-input-bar { padding: 10px 12px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
     .btn { min-height: 40px; }
   }
@@ -1137,6 +1249,20 @@
     <div class="empty-state">בחר פרה להצגת פרטים.</div>
   </div>
 </aside>
+
+<!-- Floating Event Full Details Modal -->
+<div class="ev-modal-backdrop" id="eventDetailModal" onclick="if(event.target===this) closeEventDetailModal()">
+  <div class="ev-modal-card" role="dialog" aria-modal="true">
+    <div class="ev-modal-hdr">
+      <div>
+        <h3 id="evModalTitle" style="margin:0; font-size:17px; color:var(--brand);">פרטי אירוע מלאים</h3>
+        <div id="evModalSub" style="font-size:12px; color:var(--muted); margin-top:2px;"></div>
+      </div>
+      <button class="btn" style="padding:5px 11px;" onclick="closeEventDetailModal()">סגור ✕</button>
+    </div>
+    <div class="ev-modal-body" id="evModalBody"></div>
+  </div>
+</div>
 
 <!-- AI Assistant Drawer -->
 <aside class="drawer" id="aiDrawer" aria-hidden="true">
@@ -1852,6 +1978,99 @@ async function loadAnimals() {
   }
 }
 
+function cleanEvVal(v) {
+  if (v === null || v === undefined) return '';
+  let s = String(v).trim();
+  if (!s) return '';
+  const mDate = s.match(/^(\d{4})-(\d{2})-(\d{2}) 00:00:00$/);
+  if (mDate) return `${mDate[3]}/${mDate[2]}/${mDate[1]}`;
+  const mTime = s.match(/^1899-12-31 (\d{2}:\d{2})(?::\d{2})?$/);
+  if (mTime) return mTime[1];
+  return s;
+}
+
+function getEventAllFieldEntries(ev) {
+  const p = ev.payload || {};
+  const f = (p.fields && typeof p.fields === 'object') ? p.fields : p;
+  const skip = new Set(['#', 'סמן', 'fields', 'event_type']);
+  const out = [];
+  const seenKeys = new Set();
+
+  if (ev.insem_meta) {
+    const im = ev.insem_meta;
+    if (im.bull_name || im.bull_id) {
+      out.push(['שם הפר', `${im.bull_name || '—'}${im.bull_id ? ' (#' + im.bull_id + ')' : ''}${im.breed ? ' · ' + im.breed : ''}`]);
+      seenKeys.add('שם פר');
+    }
+    if (im.embryo_ecm_label) {
+      out.push(['חמ"מ עובר צפוי', im.embryo_ecm_label]);
+      seenKeys.add('חמ"מ עובר צפוי');
+    }
+    if (im.bull_ecm_bv !== null && im.bull_ecm_bv !== undefined) {
+      out.push(['מדד חמ"מ פר', `${im.bull_ecm_bv} ק"ג (${im.bull_ecm_source || 'לוח פרים'})`]);
+      seenKeys.add('מדד חמ"מ פר');
+    }
+  }
+
+  for (const [k, rawV] of Object.entries(f || {})) {
+    if (skip.has(k) || seenKeys.has(k)) continue;
+    const cv = cleanEvVal(rawV);
+    if (!cv) continue;
+    seenKeys.add(k);
+    out.push([k, cv]);
+  }
+  if (p.event_type && !seenKeys.has('סוג ארוע')) {
+    out.push(['סוג אירוע', cleanEvVal(p.event_type)]);
+  }
+  if (ev.numeric_value !== null && ev.numeric_value !== undefined && !out.length) {
+    out.push(['ערך מספרי', String(ev.numeric_value)]);
+  }
+  return out;
+}
+
+function hasExtraEventDetails(ev, summaryHtml) {
+  const entries = getEventAllFieldEntries(ev);
+  if (!entries.length) return false;
+  const tmp = document.createElement('div');
+  tmp.innerHTML = summaryHtml || '';
+  const summaryPlain = (tmp.textContent || '').trim();
+  const skipKeys = new Set(['זהוי בן-בקר', 'זיהוי בן-בקר', 'זיהוי בן בקר', 'תאריך', 'תאריך הזרעה', 'תאריך אירוע', 'תאריך המלטה', 'תאריך יציאה', 'תאריך ייבוש', 'תאריך הפלה', 'תח']);
+  for (const [k, v] of entries) {
+    if (skipKeys.has(k)) continue;
+    if (!summaryPlain.includes(v)) return true;
+  }
+  return false;
+}
+
+function openEventDetailModal(evt, evIndex) {
+  if (evt) { evt.preventDefault(); evt.stopPropagation(); }
+  const ev = (window.__currentCowEvents || [])[evIndex];
+  if (!ev) return false;
+  const catLbl = CATEGORY_LABELS[ev.event_category] || ev.event_category;
+  document.getElementById('evModalTitle').textContent = `${catLbl} · ${ev.date || ''}`;
+  document.getElementById('evModalSub').textContent = `מקור: ${ev.source_system || '—'}${ev.numeric_value !== null && ev.numeric_value !== undefined ? ' · ערך: ' + ev.numeric_value : ''}`;
+  const entries = getEventAllFieldEntries(ev);
+  const body = document.getElementById('evModalBody');
+  if (!entries.length) {
+    body.innerHTML = '<div class="empty-state">אין שדות נוספים לאירוע זה.</div>';
+  } else {
+    body.innerHTML = `
+      <table>
+        <thead><tr><th style="width:36%;">שדה</th><th>ערך מתועד</th></tr></thead>
+        <tbody>
+          ${entries.map(([k, v]) => `<tr><td><b>${esc(k)}</b></td><td class="wrap">${esc(v)}</td></tr>`).join('')}
+        </tbody>
+      </table>
+    `;
+  }
+  document.getElementById('eventDetailModal').classList.add('open');
+  return false;
+}
+
+function closeEventDetailModal() {
+  document.getElementById('eventDetailModal')?.classList.remove('open');
+}
+
 function formatEventDetails(ev) {
   const p = ev.payload || {};
   const f = p.fields || p;
@@ -1862,13 +2081,29 @@ function formatEventDetails(ev) {
   if (ev.event_category === 'HERD_SNAPSHOT') {
     return `מצבת עדר: קבוצה ${esc(p.group_name || '—')} | תחלובה ${esc(p.lactation ?? '—')} | חלב אחרון ${fmtNum(p.last_daily_milk, 1)} ל'`;
   }
+  if (ev.event_category === 'INSEM' || ev.event_category === 'INSEMINATION') {
+    const im = ev.insem_meta || {};
+    const bullName = im.bull_name || cleanEvVal(f['שם פר']) || '—';
+    const bullId = im.bull_id || cleanEvVal(f['מספר פר']);
+    const breed = im.breed || cleanEvVal(f['גזע']);
+    const insemNo = cleanEvVal(f['מס הזר']);
+    const insemitor = cleanEvVal(f['שם מזריע']);
+    const parts = [];
+    if (insemNo) parts.push(`הזרעה #${esc(insemNo)}`);
+    parts.push(`פר: <strong>${esc(bullName)}</strong>${bullId ? ` (#${esc(bullId)})` : ''}${breed ? ` (${esc(breed)})` : ''}`);
+    if (im.embryo_ecm_label) {
+      parts.push(`חמ"מ עובר צפוי: <strong style="color:#8b4513;">${esc(im.embryo_ecm_label)}</strong>`);
+    }
+    if (insemitor) parts.push(`מזריע: ${esc(insemitor)}`);
+    return parts.join(' · ');
+  }
   if (ev.event_category === 'DIAG_TREAT') {
     const parts = [];
-    if (f['אבחנה']) parts.push(`אבחנה: ${esc(f['אבחנה'])}`);
-    if (f['טיפול']) parts.push(`טיפול: ${esc(f['טיפול'])}`);
-    if (f['תרופה']) parts.push(`תרופה: ${esc(f['תרופה'])}`);
-    if (f['רופא']) parts.push(`רופא: ${esc(f['רופא'])}`);
-    if (f['תאור הארוע']) parts.push(esc(f['תאור הארוע']));
+    if (f['אבחנה']) parts.push(`אבחנה: ${esc(cleanEvVal(f['אבחנה']))}`);
+    if (f['טיפול']) parts.push(`טיפול: ${esc(cleanEvVal(f['טיפול']))}`);
+    if (f['תרופה']) parts.push(`תרופה: ${esc(cleanEvVal(f['תרופה']))}`);
+    if (f['רופא']) parts.push(`רופא: ${esc(cleanEvVal(f['רופא']))}`);
+    if (f['תאור הארוע']) parts.push(esc(cleanEvVal(f['תאור הארוע'])));
     return parts.join(' · ') || esc(p.event_type || 'טיפול');
   }
   if (ev.event_category === 'VET_VISIT') {
@@ -1885,9 +2120,9 @@ function formatEventDetails(ev) {
     if (f['אירועי בריאות אחרונים']) parts.push(`בריאות: ${esc(f['אירועי בריאות אחרונים'])}`);
     return parts.join(' · ') || 'התראת מצוקה באפיפארם';
   }
-  if (f['תאור הארוע']) return esc(f['תאור הארוע']);
-  const entries = Object.entries(f).filter(([k, v]) => v && k !== '#').slice(0, 5);
-  return entries.map(([k, v]) => `${esc(k)}: ${esc(v)}`).join(' · ') || esc(ev.event_category);
+  if (f['תאור הארוע']) return esc(cleanEvVal(f['תאור הארוע']));
+  const entries = Object.entries(f).filter(([k, v]) => v && k !== '#' && k !== 'סמן').slice(0, 5);
+  return entries.map(([k, v]) => `${esc(k)}: ${esc(cleanEvVal(v))}`).join(' · ') || esc(ev.event_category);
 }
 
 const CATEGORY_LABELS = {
@@ -2625,18 +2860,25 @@ function filterCowEvents(groupKey) {
       ? '<span class="badge badge-mint" style="font-size:11px;">גניקולוגי</span>'
       : '<span class="badge badge-blue" style="font-size:11px;">בריאות</span>'
   ).join(' ');
-  box.innerHTML = filtered.map(ev => `
-    <div class="event-item">
-      <div class="event-top">
-        <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center;">
-          <span class="badge badge-neutral">${esc(CATEGORY_LABELS[ev.event_category] || ev.event_category)}</span>
-          ${grpBadges(ev.event_groups || ['health'])}
+  box.innerHTML = filtered.map(ev => {
+    const globalIdx = list.indexOf(ev);
+    const summaryHtml = formatEventDetails(ev);
+    const hasMore = hasExtraEventDetails(ev, summaryHtml);
+    const totalCount = getEventAllFieldEntries(ev).length;
+    return `
+      <div class="event-item${hasMore ? ' clickable-ev' : ''}" ${hasMore ? `onclick="openEventDetailModal(event, ${globalIdx})"` : ''}>
+        <div class="event-top">
+          <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center;">
+            <span class="badge badge-neutral">${esc(CATEGORY_LABELS[ev.event_category] || ev.event_category)}</span>
+            ${grpBadges(ev.event_groups || ['health'])}
+            ${hasMore ? `<button type="button" class="ev-more-link" onclick="return openEventDetailModal(event, ${globalIdx})">🔍 כל הפרטים (${totalCount})</button>` : ''}
+          </div>
+          <span style="font-size:12px; color:var(--muted);">${esc(ev.date)} · ${esc(ev.source_system)}</span>
         </div>
-        <span style="font-size:12px; color:var(--muted);">${esc(ev.date)} · ${esc(ev.source_system)}</span>
+        <div class="event-desc">${summaryHtml}</div>
       </div>
-      <div class="event-desc">${formatEventDetails(ev)}</div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 }
 
 const botMessagesCache = [];

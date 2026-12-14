@@ -394,3 +394,20 @@ SELECT
     d.source_priority
 FROM deduped d
 WHERE d.dup_rn = 1;
+
+ALTER TABLE animals ADD COLUMN IF NOT EXISTS genetic_ecm_bv DECIMAL(8,2);
+
+CREATE TABLE IF NOT EXISTS bull_genetic_merits (
+    bull_id VARCHAR(30) PRIMARY KEY,
+    bull_name TEXT,
+    breed VARCHAR(40),
+    ecm_bv DECIMAL(8,2),
+    ecm_pd20 DECIMAL(8,2),
+    milk_kg DECIMAL(8,2),
+    fat_kg DECIMAL(8,2),
+    protein_kg DECIMAL(8,2),
+    ati DECIMAL(8,2),
+    source_name TEXT,
+    proof_date DATE,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);

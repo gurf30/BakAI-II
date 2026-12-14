@@ -912,6 +912,7 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
                 a.birth_date,
                 a.sex,
                 a.breed,
+                a.genetic_ecm_bv,
                 cms.herd_status,
                 cms.current_group,
                 cms.last_milk_date,
@@ -971,6 +972,106 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
             seen_ev_sigs.add(sig)
             d["event_groups"] = _classify_cow_event_groups(d.get("event_category"), p)
             history.append(d)
+
+        # Merge/dedup same-date INSEM rows where one export omitted bull details and enrich with bull name & expected embryo ECM
+        insem_events = [ev for ev in history if ev.get("event_category") in ("INSEM", "INSEMINATION")]
+        if insem_events:
+            # Drop blank-bull INSEM duplicates on the same date + insem_no when a richer INSEM row exists
+            rich_insem_keys: set[tuple] = set()
+            for ev in insem_events:
+                f = (ev.get("payload") or {}).get("fields") or ev.get("payload") or {}
+                b_name = str(f.get("שם פר") or "").strip()
+                b_id = str(f.get("מספר פר") or "").strip()
+                insem_no = str(f.get("מס הזר") or "").strip()
+                if b_name or b_id:
+                    rich_insem_keys.add((str(ev.get("date")), insem_no))
+                    rich_insem_keys.add((str(ev.get("date")), "*"))
+
+            filtered_history = []
+            for ev in history:
+                if ev.get("event_category") in ("INSEM", "INSEMINATION"):
+                    f = (ev.get("payload") or {}).get("fields") or ev.get("payload") or {}
+                    b_name = str(f.get("שם פר") or "").strip()
+                    b_id = str(f.get("מספר פר") or "").strip()
+                    insem_no = str(f.get("מס הזר") or "").strip()
+                    dt_str = str(ev.get("date"))
+                    if not (b_name or b_id) and ((dt_str, insem_no) in rich_insem_keys or (dt_str, "*") in rich_insem_keys):
+                        continue
+                filtered_history.append(ev)
+            history = filtered_history
+
+            bull_ids = {
+                str(((ev.get("payload") or {}).get("fields") or ev.get("payload") or {}).get("מספר פר") or "").strip()
+                for ev in history
+                if ev.get("event_category") in ("INSEM", "INSEMINATION")
+            }
+            bull_ids.discard("")
+            merit_map: dict[str, dict] = {}
+            ref_bull_map: dict[str, dict] = {}
+            if bull_ids:
+                cur.execute(
+                    """
+                    SELECT bull_id, bull_name, breed, ecm_bv, ecm_pd20, source_name, proof_date
+                    FROM bull_genetic_merits
+                    WHERE bull_id = ANY(%s)
+                    """,
+                    (list(bull_ids),),
+                )
+                for bm in cur.fetchall():
+                    merit_map[str(bm["bull_id"]).strip()] = dict(bm)
+                cur.execute(
+                    """
+                    SELECT
+                        COALESCE(row_data->>'זיהוי פר', '') AS bull_id,
+                        row_data->>'שם פר' AS bull_name,
+                        row_data->>'גזע הפר' AS breed
+                    FROM farm_reference_rows
+                    WHERE table_key = 'bulls' AND COALESCE(row_data->>'זיהוי פר', '') = ANY(%s)
+                    """,
+                    (list(bull_ids),),
+                )
+                for rb in cur.fetchall():
+                    ref_bull_map[str(rb["bull_id"]).strip()] = dict(rb)
+
+            dam_bv = float(cow_dict["genetic_ecm_bv"]) if cow_dict.get("genetic_ecm_bv") is not None else None
+            beef_breeds = ("בלגי", "שרולה", "לימוזין", "אנגוס", "ווגיו", "סימנטל", "בשר")
+            for ev in history:
+                if ev.get("event_category") not in ("INSEM", "INSEMINATION"):
+                    continue
+                p = ev.get("payload") or {}
+                f = p.get("fields") if isinstance(p.get("fields"), dict) else p
+                b_id = str(f.get("מספר פר") or "").strip()
+                bm = merit_map.get(b_id) or {}
+                rb = ref_bull_map.get(b_id) or {}
+                b_name = str(f.get("שם פר") or "").strip() or str(bm.get("bull_name") or "").strip() or str(rb.get("bull_name") or "").strip()
+                breed = str(f.get("גזע") or "").strip() or str(bm.get("breed") or "").strip() or str(rb.get("breed") or "").strip()
+                bull_ecm = float(bm["ecm_bv"]) if bm.get("ecm_bv") is not None else None
+                is_beef = any(bk in breed for bk in beef_breeds)
+                expected_ecm = None
+                sire_half = None
+                if is_beef:
+                    embryo_label = f"פר בשר ({breed or 'בשר'}) — ללא חמ\"מ חלב"
+                elif bull_ecm is not None and dam_bv is not None:
+                    expected_ecm = round((dam_bv + bull_ecm) / 2.0, 1)
+                    embryo_label = f"{expected_ecm:.0f} ק\"ג (ממוצע אם {dam_bv:.0f} + פר {bull_ecm:.0f})"
+                elif bull_ecm is not None:
+                    sire_half = round(bull_ecm / 2.0, 1)
+                    embryo_label = f"+{sire_half:.0f} ק\"ג תרומת פר (מדד פר {bull_ecm:.0f} · חסר אומדן הורשה לפרה)"
+                else:
+                    embryo_label = "מדד פר טרם נטען מלוח פרים"
+
+                ev["insem_meta"] = {
+                    "bull_id": b_id or None,
+                    "bull_name": b_name or None,
+                    "breed": breed or None,
+                    "bull_ecm_bv": bull_ecm,
+                    "bull_ecm_source": bm.get("source_name"),
+                    "dam_genetic_ecm_bv": dam_bv,
+                    "expected_embryo_ecm": expected_ecm,
+                    "sire_ecm_contribution": sire_half,
+                    "is_beef_bull": is_beef,
+                    "embryo_ecm_label": embryo_label,
+                }
 
         cur.execute("""
             SELECT
@@ -2068,7 +2169,9 @@ def drilldown_report_view(
                         animal_uuid,
                         NULLIF(payload->>'lactation', '')::int AS lactation,
                         NULLIF(payload->>'days_in_milk', '')::int AS days_in_milk,
-                        NULLIF(payload->>'days_pregnant', '')::int AS days_pregnant
+                        NULLIF(payload->>'days_pregnant', '')::int AS days_pregnant,
+                        NULLIF(payload->>'days_since_insemination', '')::int AS days_since_insemination,
+                        NULLIF(payload->>'last_insemination_no', '')::int AS last_insemination_no
                     FROM events_ledger
                     WHERE event_category = 'HERD_SNAPSHOT'
                     ORDER BY animal_uuid, event_date DESC
@@ -2080,7 +2183,9 @@ def drilldown_report_view(
                     COALESCE(cms.current_group, '—') AS current_group,
                     COALESCE(ls.lactation::text, '—') AS lactation,
                     COALESCE(ls.days_in_milk::text, '—') AS days_in_milk,
-                    COALESCE(ls.days_pregnant::text, '—') AS days_pregnant,
+                    COALESCE(ls.days_pregnant, 0) AS days_pregnant,
+                    COALESCE(ls.days_since_insemination, 0) AS days_since_insemination,
+                    COALESCE(ls.last_insemination_no, 0) AS last_insemination_no,
                     ROUND(cms.weekly_ecm, 1) AS weekly_ecm,
                     ROUND(cms.last_daily_yield, 1) AS last_daily_yield,
                     cms.last_milk_date,
@@ -2117,10 +2222,19 @@ def drilldown_report_view(
             if avg_ecm is not None:
                 kpis.append({"label": "ממוצע חמ\"מ שבועי", "value": f"{avg_ecm} ק\"ג"})
                 kpis.append({"label": "סה\"כ חמ\"מ שבועי", "value": f"{tot_ecm} ק\"ג"})
+            def _fmt_repro_cell(r: dict) -> str:
+                dp = int(r.get("days_pregnant") or 0)
+                di = int(r.get("days_since_insemination") or 0)
+                if dp > 0:
+                    return f"{dp} י׳ (הריון)"
+                if di > 0:
+                    return f"{di} י׳ (מהזרעה)"
+                return "0"
+
             sections.append({
                 "heading": "טבלת פירוט מלאה",
                 "kpis": kpis,
-                "headers": ["#", "פרה", "ממשלתי", "קב.", "תח.", "ימים בתח.", "חמ\"מ שבוע", "חלב אחרון", "סטטוס"],
+                "headers": ["#", "פרה", "ממשלתי", "קב.", "תח.", "ימים בתח.", "ימים מהז׳/הריון", "חמ\"מ שבוע", "חלב אחרון", "סטטוס"],
                 "rows": [
                     [
                         str(idx),
@@ -2129,6 +2243,7 @@ def drilldown_report_view(
                         r["current_group"],
                         r["lactation"],
                         r["days_in_milk"],
+                        _fmt_repro_cell(r),
                         str(r["weekly_ecm"]) if r["weekly_ecm"] is not None else "—",
                         str(r["last_daily_yield"]) if r["last_daily_yield"] is not None else "—",
                         "מסומנת ליציאה" if r["marked_for_exit"] else (r["review_reason"] if r["needs_review"] else ("יצאה" if r["herd_status"] == "EXITED" else "פעילה")),

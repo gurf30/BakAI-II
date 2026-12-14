@@ -295,6 +295,15 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
             <div style="color:#3c4f49;">בחר מספר פרה מהדוח.</div>
           </div>
         </aside>
+        <div class="no-print" id="repEvModal" onclick="if(event.target===this) this.style.display='none'" style="display:none; position:fixed; inset:0; background:rgba(15,27,24,0.55); z-index:120; align-items:center; justify-content:center; padding:16px;">
+          <div style="background:#fff; border:1px solid #dfe6e3; border-radius:14px; max-width:620px; width:100%; max-height:85vh; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 20px 50px rgba(0,0,0,0.25);">
+            <div style="padding:12px 16px; background:linear-gradient(135deg,#eef4f1 0%,#e3efe9 100%); border-bottom:1px solid #dfe6e3; display:flex; justify-content:space-between; align-items:center;">
+              <strong id="repEvModalTitle" style="color:#004d40; font-size:16px;">פרטי אירוע</strong>
+              <button class="btn" style="padding:4px 10px;" onclick="document.getElementById('repEvModal').style.display='none'">סגור ✕</button>
+            </div>
+            <div id="repEvModalBody" style="padding:14px 16px; overflow-y:auto;"></div>
+          </div>
+        </div>
         <script>
         const REPORT_FARM_ID = {json.dumps(farm_id)};
         function escHtml(v) {{
@@ -377,6 +386,49 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
           }}
           return false;
         }}
+        function cleanRepEvVal(v) {{
+          if (v === null || v === undefined) return '';
+          let s = String(v).trim();
+          const md = s.match(/^(\\d{{4}})-(\\d{{2}})-(\\d{{2}}) 00:00:00$/);
+          if (md) return `${{md[3]}}/${{md[2]}}/${{md[1]}}`;
+          const mt = s.match(/^1899-12-31 (\\d{{2}}:\\d{{2}})(?::\\d{{2}})?$/);
+          if (mt) return mt[1];
+          return s;
+        }}
+        function openRepEventModal(evt, idx) {{
+          if (evt) {{ evt.preventDefault(); evt.stopPropagation(); }}
+          const ev = (window.__repCowEvents || [])[idx];
+          if (!ev) return false;
+          const p = ev.payload || {{}};
+          const f = (p.fields && typeof p.fields === 'object') ? p.fields : p;
+          const skip = new Set(['#', 'סמן', 'fields', 'event_type']);
+          const entries = [];
+          const seen = new Set();
+          if (ev.insem_meta) {{
+            const im = ev.insem_meta;
+            if (im.bull_name || im.bull_id) {{
+              entries.push(['שם הפר', `${{im.bull_name || '—'}}${{im.bull_id ? ' (#' + im.bull_id + ')' : ''}}${{im.breed ? ' · ' + im.breed : ''}}`]);
+              seen.add('שם פר');
+            }}
+            if (im.embryo_ecm_label) {{
+              entries.push(['חמ"מ עובר צפוי', im.embryo_ecm_label]);
+              seen.add('חמ"מ עובר צפוי');
+            }}
+          }}
+          for (const [k, v] of Object.entries(f || {{}})) {{
+            if (skip.has(k) || seen.has(k)) continue;
+            const cv = cleanRepEvVal(v);
+            if (!cv) continue;
+            seen.add(k);
+            entries.push([k, cv]);
+          }}
+          document.getElementById('repEvModalTitle').textContent = `${{ev.event_category}} · ${{ev.date}}`;
+          document.getElementById('repEvModalBody').innerHTML = entries.length
+            ? `<table><thead><tr><th>שדה</th><th>ערך</th></tr></thead><tbody>${{entries.map(([k,v]) => `<tr><td><b>${{escHtml(k)}}</b></td><td>${{escHtml(v)}}</td></tr>`).join('')}}</tbody></table>`
+            : '<div>אין פרטים נוספים.</div>';
+          document.getElementById('repEvModal').style.display = 'flex';
+          return false;
+        }}
         function filterRepCowEvents(grp) {{
           const list = window.__repCowEvents || [];
           document.querySelectorAll('#repEvTabs button[data-rep-grp]').forEach(b => {{
@@ -386,10 +438,21 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
           const host = document.getElementById('repCowEventsList');
           if (!host) return;
           host.innerHTML = filtered.slice(0, 30).map(ev => {{
+            const idx = list.indexOf(ev);
             const f = (ev.payload && ev.payload.fields) || ev.payload || {{}};
-            const det = [f['אבחנה'], f['טיפול'], f['תרופה'], f['תאור הארוע']].filter(Boolean).join(' · ') || ev.event_category;
+            let det = '';
+            if (ev.event_category === 'INSEM' || ev.event_category === 'INSEMINATION') {{
+              const im = ev.insem_meta || {{}};
+              const bn = im.bull_name || cleanRepEvVal(f['שם פר']) || '—';
+              const bid = im.bull_id || cleanRepEvVal(f['מספר פר']);
+              det = `פר: <b>${{escHtml(bn)}}</b>${{bid ? ' (#' + escHtml(bid) + ')' : ''}}${{im.embryo_ecm_label ? ' · חמ"מ עובר צפוי: <b style="color:#8b4513;">' + escHtml(im.embryo_ecm_label) + '</b>' : ''}}`;
+            }} else {{
+              det = escHtml([f['אבחנה'], f['טיפול'], f['תרופה'], f['תאור הארוע']].filter(Boolean).map(cleanRepEvVal).join(' · ') || ev.event_category);
+            }}
+            const extraCount = Object.entries(f).filter(([k,v]) => v && k !== '#' && k !== 'סמן').length;
+            const hasMore = extraCount > 3;
             const gtags = (ev.event_groups || ['health']).map(g => g === 'gynecology' ? 'גניקולוגי' : 'בריאות').join(' · ');
-            return `<div style="border:1px solid #dfe6e3; border-radius:8px; padding:7px 10px; background:#fbfdfc; font-size:12px;"><div><b>${{escHtml(ev.date)}}</b> · ${{escHtml(ev.event_category)}} <span style="color:#0b7a63; font-size:11px;">(${{escHtml(gtags)}})</span></div><div style="color:#3c4f49;">${{escHtml(det)}}</div></div>`;
+            return `<div onclick="${{hasMore ? `openRepEventModal(event, ${{idx}})` : ''}}" style="border:1px solid #dfe6e3; border-radius:8px; padding:7px 10px; background:#fbfdfc; font-size:12px; ${{hasMore ? 'cursor:pointer;' : ''}}"><div><b>${{escHtml(ev.date)}}</b> · ${{escHtml(ev.event_category)}} <span style="color:#0b7a63; font-size:11px;">(${{escHtml(gtags)}})</span> ${{hasMore ? `<a href="#" onclick="return openRepEventModal(event, ${{idx}})" style="color:#004d40; font-weight:700; margin-right:6px;">🔍 כל הפרטים (${{extraCount}})</a>` : ''}}</div><div style="color:#3c4f49;">${{det}}</div></div>`;
           }}).join('') || '<div style="color:#3c4f49;">אין אירועים בקטגוריה זו.</div>';
         }}
         function parseRepCellVal(td) {{
