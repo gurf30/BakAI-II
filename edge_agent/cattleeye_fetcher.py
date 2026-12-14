@@ -38,7 +38,7 @@ DEFAULT_EXPORT_DIR = Path(r"C:\BakAI2_Data\exports\cattleeye")
 def _load_farm_identity(config_path: Path = DEFAULT_CONFIG_PATH) -> dict:
     if config_path.exists():
         try:
-            return json.loads(config_path.read_text(encoding="utf-8"))
+            return json.loads(config_path.read_text(encoding="utf-8-sig"))
         except Exception:
             return {}
     return {}

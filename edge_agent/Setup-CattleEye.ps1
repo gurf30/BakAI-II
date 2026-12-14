@@ -1,0 +1,195 @@
+﻿param(
+    [string]$RepoRoot = "",
+    [string]$ConfigPath = "C:\BakAI2_Data\config\farm_identity.json",
+    [string]$PythonExe = "",
+    [switch]$SkipSync
+)
+
+$ErrorActionPreference = "Stop"
+
+if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
+    $RepoRoot = Split-Path -Parent $PSScriptRoot
+}
+$RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
+$EnvPath = Join-Path $RepoRoot ".env.local"
+$FetcherScript = Join-Path $RepoRoot "edge_agent\cattleeye_fetcher.py"
+$EdgeScript = Join-Path $RepoRoot "edge_agent\bakai_edge_agent.py"
+$TaskSetupScript = Join-Path $RepoRoot "edge_agent\setup_scheduled_tasks.ps1"
+
+if ([string]::IsNullOrWhiteSpace($PythonExe)) {
+    $pyCmd = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $pyCmd) { throw "Python executable not found in PATH. Pass -PythonExe explicitly." }
+    $PythonExe = $pyCmd.Source
+}
+
+function Format-EnvValue([string]$Val) {
+    if ($Val -notmatch "'") {
+        return "'$Val'"
+    }
+    $escaped = $Val.Replace('\', '\\').Replace('"', '\"')
+    return "`"$escaped`""
+}
+
+function Get-EnvValue([string]$Path, [string]$Key) {
+    if (-not (Test-Path -LiteralPath $Path)) { return "" }
+    foreach ($line in (Get-Content -LiteralPath $Path -Encoding UTF8)) {
+        if ($line -match ("^" + [regex]::Escape($Key) + "=(.*)$")) {
+            $raw = $Matches[1].Trim()
+            if (($raw.StartsWith("'") -and $raw.EndsWith("'")) -or ($raw.StartsWith('"') -and $raw.EndsWith('"'))) {
+                if ($raw.Length -ge 2) { return $raw.Substring(1, $raw.Length - 2) }
+            }
+            return $raw
+        }
+    }
+    return ""
+}
+
+function Set-EnvKey([string]$Path, [string]$Key, [string]$Val) {
+    $lines = New-Object System.Collections.Generic.List[string]
+    if (Test-Path -LiteralPath $Path) {
+        foreach ($l in (Get-Content -LiteralPath $Path -Encoding UTF8)) {
+            $lines.Add($l)
+        }
+    }
+    $newLine = "$Key=$(Format-EnvValue $Val)"
+    $pattern = "^" + [regex]::Escape($Key) + "="
+    $replaced = $false
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match $pattern) {
+            $lines[$i] = $newLine
+            $replaced = $true
+        }
+    }
+    if (-not $replaced) {
+        $lines.Add($newLine)
+    }
+    [System.IO.File]::WriteAllLines($Path, $lines, [System.Text.UTF8Encoding]::new($false))
+}
+
+function Remove-EnvKey([string]$Path, [string]$Key) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $pattern = "^" + [regex]::Escape($Key) + "="
+    $kept = @(Get-Content -LiteralPath $Path -Encoding UTF8 | Where-Object { $_ -notmatch $pattern })
+    [System.IO.File]::WriteAllLines($Path, $kept, [System.Text.UTF8Encoding]::new($false))
+}
+
+function Read-PlainSecret([string]$PromptText) {
+    $sec = Read-Host -Prompt $PromptText -AsSecureString
+    $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+    try {
+        return [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+    } finally {
+        if ($bstr -ne [IntPtr]::Zero) {
+            [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+        }
+    }
+}
+
+Write-Host "===============================================" -ForegroundColor Cyan
+Write-Host "  BakAI-II - CattleEye Interactive Setup" -ForegroundColor Cyan
+Write-Host "===============================================" -ForegroundColor Cyan
+Write-Host "Env file   : $EnvPath"
+Write-Host "ConfigPath : $ConfigPath"
+Write-Host ""
+
+$existingUser = Get-EnvValue $EnvPath "CATTLEEYE_USER"
+$existingPass = Get-EnvValue $EnvPath "CATTLEEYE_PASSWORD"
+
+if ($existingUser) {
+    $inUser = Read-Host "CattleEye Username / Email [Enter to keep '$existingUser']"
+    $ceUser = if ([string]::IsNullOrWhiteSpace($inUser)) { $existingUser } else { $inUser.Trim() }
+} else {
+    do {
+        $ceUser = (Read-Host "CattleEye Username / Email").Trim()
+    } while ([string]::IsNullOrWhiteSpace($ceUser))
+}
+
+if ($existingPass) {
+    $inPass = Read-PlainSecret "CattleEye Password [Enter to keep existing password]"
+    $cePass = if ([string]::IsNullOrEmpty($inPass)) { $existingPass } else { $inPass }
+} else {
+    do {
+        $cePass = Read-PlainSecret "CattleEye Password"
+    } while ([string]::IsNullOrEmpty($cePass))
+}
+
+Set-EnvKey $EnvPath "CATTLEEYE_USER" $ceUser
+Set-EnvKey $EnvPath "CATTLEEYE_PASSWORD" $cePass
+Remove-EnvKey $EnvPath "CATTLEEYE_REFRESH_TOKEN"
+Write-Host "[SAVED] CATTLEEYE_USER and CATTLEEYE_PASSWORD saved to .env.local" -ForegroundColor Green
+
+Write-Host ""
+Write-Host "Verifying login and discovering active CattleEye farms..." -ForegroundColor Yellow
+$listOut = & $PythonExe $FetcherScript --list-farms --config $ConfigPath 2>&1
+if ($LASTEXITCODE -ne 0) {
+    $listOut | ForEach-Object { Write-Host $_ -ForegroundColor Red }
+    throw "CattleEye authentication failed. Verify your username/password and run Setup-CattleEye.ps1 again."
+}
+
+$farms = @()
+foreach ($line in $listOut) {
+    Write-Host "  $line"
+    if ($line -match "FARM id=(\S+)\s+name=(.+?)\s+orgId=") {
+        $farms += [PSCustomObject]@{
+            Id = $Matches[1].Trim()
+            Name = $Matches[2].Trim()
+        }
+    }
+}
+if ($farms.Count -eq 0) {
+    throw "No active CattleEye farms found on this account."
+}
+
+$selectedFarm = $null
+if ($farms.Count -eq 1) {
+    $selectedFarm = $farms[0]
+    Write-Host "[AUTO] Single active farm detected: $($selectedFarm.Id) ($($selectedFarm.Name))" -ForegroundColor Green
+} else {
+    Write-Host ""
+    Write-Host "Multiple CattleEye farms found on this account:" -ForegroundColor Cyan
+    for ($i = 0; $i -lt $farms.Count; $i++) {
+        Write-Host ("  [{0}] {1} ({2})" -f ($i + 1), $farms[$i].Id, $farms[$i].Name)
+    }
+    $choiceIdx = -1
+    while ($choiceIdx -lt 0 -or $choiceIdx -ge $farms.Count) {
+        $rawPick = Read-Host "Select farm number [1-$($farms.Count)]"
+        $num = 0
+        if ([int]::TryParse($rawPick, [ref]$num) -and $num -ge 1 -and $num -le $farms.Count) {
+            $choiceIdx = $num - 1
+        }
+    }
+    $selectedFarm = $farms[$choiceIdx]
+}
+
+Set-EnvKey $EnvPath "CATTLEEYE_FARM" $selectedFarm.Id
+if (Test-Path -LiteralPath $ConfigPath) {
+    try {
+        $ident = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $ident | Add-Member -NotePropertyName "cattleeye_farm_id" -NotePropertyValue $selectedFarm.Id -Force
+        ($ident | ConvertTo-Json -Depth 4) | ForEach-Object { [System.IO.File]::WriteAllText($ConfigPath, $_ + "`n", [System.Text.UTF8Encoding]::new($false)) }
+        Write-Host "[SAVED] cattleeye_farm_id='$($selectedFarm.Id)' updated in $ConfigPath" -ForegroundColor Green
+    } catch {
+        Write-Host "[WARN] Could not update $ConfigPath ($($_.Exception.Message))" -ForegroundColor Yellow
+    }
+}
+
+$existingTask = Get-ScheduledTask -TaskName "BakAI2-CattleEyeSync" -ErrorAction SilentlyContinue
+if (-not $existingTask -and (Test-Path -LiteralPath $TaskSetupScript)) {
+    Write-Host ""
+    Write-Host "Registering BakAI2-CattleEyeSync scheduled task..." -ForegroundColor Yellow
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $TaskSetupScript -RepoRoot $RepoRoot -ConfigPath $ConfigPath -PythonExe $PythonExe
+}
+
+if (-not $SkipSync) {
+    Write-Host ""
+    $ans = Read-Host "Run initial 90-day CattleEye sync + upload to Neon now? [Y/n]"
+    if ([string]::IsNullOrWhiteSpace($ans) -or $ans.Trim().ToLower() -in @("y", "yes")) {
+        Write-Host "Downloading last 90 days from CattleEye (may take ~15-60s)..." -ForegroundColor Yellow
+        & $PythonExe $FetcherScript --auto-sync --config $ConfigPath
+        if ($LASTEXITCODE -ne 0) { throw "CattleEye download failed." }
+        Write-Host "Uploading CSV via BakAI-II Edge Agent..." -ForegroundColor Yellow
+        & $PythonExe $EdgeScript
+        if ($LASTEXITCODE -ne 0) { throw "Edge agent upload failed." }
+        Write-Host "[DONE] CattleEye is connected, synced, and scheduled (08:15 & 19:15 daily)!" -ForegroundColor Green
+    }
+}
