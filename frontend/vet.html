@@ -197,7 +197,10 @@
     }
 
     async function api(url, opts) {
-      const res = await fetch(url, { credentials: 'same-origin', ...(opts || {}) });
+      const tok = localStorage.getItem('bakai_session_token');
+      const headers = new Headers((opts && opts.headers) || {});
+      if (tok && !headers.has('Authorization')) headers.set('Authorization', 'Bearer ' + tok);
+      const res = await fetch(url, { credentials: 'same-origin', ...(opts || {}), headers });
       if (res.status === 401) {
         showGate();
         throw new Error('נדרש קוד גישה');
@@ -222,11 +225,12 @@
       err.textContent = '';
       if (!code) { err.textContent = 'נא להזין קוד'; return; }
       try {
-        await api('/api/auth/login', {
+        const res = await api('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ code, farm_id: FARM_ID }),
         });
+        if (res && res.session_token) localStorage.setItem('bakai_session_token', res.session_token);
         await initApp();
       } catch (e) {
         err.textContent = e.message;
@@ -731,8 +735,8 @@
     }
 
     async function initApp() {
-      const status = await api('/api/auth/status');
-      if (!status.authenticated) { showGate(); return; }
+      const me = await api('/api/auth/me');
+      if (!me || !me.user) { showGate(); return; }
       showMain();
       await Promise.all([loadCatalogs(), loadVisits()]);
       await loadCows();

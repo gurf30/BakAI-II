@@ -175,6 +175,15 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
     }
 
 
+@app.get("/api/auth/status")
+def auth_status(request: Request):
+    try:
+        user = get_current_user(request)
+        return {"authenticated": True, "user": user}
+    except HTTPException:
+        return {"authenticated": False, "user": None}
+
+
 @app.post("/api/auth/logout")
 def auth_logout(response: Response):
     response.delete_cookie(COOKIE_NAME, path="/")
@@ -207,6 +216,15 @@ def auth_me(request: Request, response: Response):
         "default_farm_id": default_farm_id,
         "session_token": token,
     }
+
+
+@app.get("/api/auth/status")
+def auth_status(request: Request):
+    try:
+        user = get_current_user(request)
+        return {"authenticated": True, "user": user}
+    except HTTPException:
+        return {"authenticated": False, "user": None}
 
 
 @app.get("/api/admin/farms")
