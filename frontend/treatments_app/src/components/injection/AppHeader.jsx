@@ -48,9 +48,9 @@ export default function AppHeader() {
           <Image
             src={BAKAI_LOGO_192}
             fittingType="fill"
-            alt=""
-            className="shrink-0 rounded-full"
-            style={{ width: 36, height: 36 }}
+            alt="BakAI-II"
+            className="shrink-0 rounded-full bg-white p-0.5"
+            style={{ width: 38, height: 38 }}
           />
           <h1
             dir={isRtlLang(lang) ? "rtl" : "ltr"}
@@ -59,6 +59,13 @@ export default function AppHeader() {
           >
             {T.appTitle[lang] || T.appTitle.he}
           </h1>
+          <span
+            dir="ltr"
+            className="shrink-0 text-[0.5625rem] font-bold leading-none rounded px-1.5 py-0.5"
+            style={{ color: "#d1fae5", backgroundColor: "rgba(255,255,255,0.18)" }}
+          >
+            BakAI-II
+          </span>
           <span
             dir="ltr"
             className="shrink-0 text-[0.5625rem] font-bold leading-none rounded px-1 py-0.5"

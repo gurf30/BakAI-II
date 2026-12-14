@@ -2811,10 +2811,42 @@ def serve_logo():
     return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_official.png"), media_type="image/png")
 
 
+@app.get("/logo-192.png")
+def serve_logo_192():
+    p = Path("frontend/brand/logos/bakai2_logo_192.png")
+    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_192.png"), media_type="image/png")
+
+
+@app.get("/logo-64.png")
+def serve_logo_64():
+    p = Path("frontend/brand/logos/bakai2_logo_64.png")
+    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_64.png"), media_type="image/png")
+
+
 @app.get("/logo-512.png")
 def serve_logo_512():
     p = Path("frontend/brand/logos/bakai2_logo_512.png")
     return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_512.png"), media_type="image/png")
+
+
+@app.get("/app/treatments/manifest.json")
+def treatments_pwa_manifest():
+    return JSONResponse({
+        "name": "BakAI-II | טיפולים והזרקות",
+        "short_name": "BakAI-II טיפולים",
+        "start_url": "/app/treatments/",
+        "scope": "/app/treatments/",
+        "display": "standalone",
+        "background_color": "#f8fafc",
+        "theme_color": "#064e3b",
+        "dir": "rtl",
+        "lang": "he",
+        "icons": [
+            {"src": "/app/treatments/bakai-injections-icon.png", "sizes": "512x512", "type": "image/png"},
+            {"src": "/logo-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "/logo-512.png", "sizes": "512x512", "type": "image/png"},
+        ],
+    })
 
 
 @app.get("/logo-192.png")

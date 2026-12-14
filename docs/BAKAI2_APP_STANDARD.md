@@ -20,4 +20,8 @@
 
 5. **שמירה על ממשק המשתמש (`UI`) ועל הרב-רפתיות:**
    - שימור מסכי העבודה, הסינונים והזרימות הנוחות מהאפליקציה המיובאת.
-   - אימות ותחום נתונים דרך המערכת הקיימת (`farm_id`, `require_farm_access`, `super_admin` / `farm_admin` / `farm_viewer_ai`).
+   - אימות ותחום נתונים דרך המערכת הקיימת (`farm_id`, `require_farm_access`, `super_admin` / `farm_admin` / `farm_worker` / `farm_viewer_ai`).
+
+6. **מיתוג ולוגו BakAI-II מחייב בכל אפליקציה:**
+   - כל אפליקציה חדשה או מוסבת חייבת להשתמש בלוגו הרשמי של **BakAI-II** (`/logo-192.png` ו־`/logo-512.png`, מהקבצים `frontend/brand/logos/bakai2_logo_*.png`), ולא בלוגו BakAI-1 הישן.
+   - אייקון האפליקציה (Favicon, Apple Touch Icon, `manifest.json` וכותרת `AppHeader`) חייב לשלב בבירור את סממן **`BakAI-II`** / **`II`** לצד סמל הייעוד של האפליקציה.
