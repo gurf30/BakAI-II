@@ -1,0 +1,87 @@
+/* BakAI-II G-Standard Floating Bottom Corner Buttons (תקן בקאי)
+ * - Home FAB: bottom-right (52x52), gray/disabled when at app Home, emerald (#10b981) everywhere else.
+ * - "+" FAB: bottom-left (52x52), emerald (#10b981), triggers context-aware primary creation action.
+ */
+(function () {
+  let _cfg = {};
+
+  function ensureStyles() {
+    if (document.getElementById('bakaiFabStyle')) return;
+    const st = document.createElement('style');
+    st.id = 'bakaiFabStyle';
+    st.textContent = `
+      .bakai-fab {
+        position: fixed; bottom: 16px; z-index: 48;
+        width: 52px; height: 52px; border-radius: 50%; border: none;
+        display: flex; align-items: center; justify-content: center;
+        box-shadow: 0 6px 18px rgba(0,0,0,0.22); transition: transform 0.12s, background-color 0.15s;
+        color: #ffffff; cursor: pointer;
+      }
+      .bakai-fab:active:not(:disabled) { transform: scale(0.93); }
+      .bakai-fab-home { right: 16px; background: #10b981; }
+      .bakai-fab-home.is-home { background: #cbd5e1; cursor: default; box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
+      .bakai-fab-add { left: 16px; background: #10b981; }
+      @media print { .bakai-fab { display: none !important; } }
+    `;
+    document.head.appendChild(st);
+  }
+
+  function renderButtons() {
+    ensureStyles();
+    let homeBtn = document.getElementById('bakaiFabHomeBtn');
+    let addBtn = document.getElementById('bakaiFabAddBtn');
+
+    if (_cfg.hideHome) {
+      if (homeBtn) homeBtn.style.display = 'none';
+    } else {
+      if (!homeBtn) {
+        homeBtn = document.createElement('button');
+        homeBtn.id = 'bakaiFabHomeBtn';
+        homeBtn.type = 'button';
+        homeBtn.className = 'bakai-fab bakai-fab-home no-print';
+        homeBtn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V10"/></svg>';
+        homeBtn.addEventListener('click', function () {
+          if (_cfg.isHome) return;
+          if (typeof _cfg.onHome === 'function') _cfg.onHome();
+        });
+        document.body.appendChild(homeBtn);
+      }
+      homeBtn.style.display = 'flex';
+      const atHome = !!_cfg.isHome;
+      homeBtn.disabled = atHome;
+      homeBtn.classList.toggle('is-home', atHome);
+      homeBtn.title = _cfg.homeTitle || 'חזרה למסך הבית של האפליקציה';
+      homeBtn.setAttribute('aria-label', homeBtn.title);
+    }
+
+    if (_cfg.hideAdd) {
+      if (addBtn) addBtn.style.display = 'none';
+    } else {
+      if (!addBtn) {
+        addBtn = document.createElement('button');
+        addBtn.id = 'bakaiFabAddBtn';
+        addBtn.type = 'button';
+        addBtn.className = 'bakai-fab bakai-fab-add no-print';
+        addBtn.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>';
+        addBtn.addEventListener('click', function () {
+          if (typeof _cfg.onAdd === 'function') _cfg.onAdd();
+        });
+        document.body.appendChild(addBtn);
+      }
+      addBtn.style.display = 'flex';
+      addBtn.title = _cfg.addTitle || 'הוסף';
+      addBtn.setAttribute('aria-label', addBtn.title);
+    }
+  }
+
+  window.initBakaiFabs = function (cfg) {
+    _cfg = { ..._cfg, ...(cfg || {}) };
+    if (document.body) renderButtons();
+    else document.addEventListener('DOMContentLoaded', renderButtons);
+  };
+
+  window.updateBakaiFabsState = function (patch) {
+    _cfg = { ..._cfg, ...(patch || {}) };
+    renderButtons();
+  };
+})();

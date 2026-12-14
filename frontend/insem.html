@@ -8,6 +8,7 @@
   <link rel="apple-touch-icon" href="/app/insem/icon.png" />
   <link rel="manifest" href="/app/insem/manifest.json" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
+  <script src="/static/bakai_app_fabs.js" defer></script>
   <style>
     :root {
       --bg: #f4f7f5; --surface: #fff; --brand: #004d40; --brand2: #0b7a63; --mint: #10b981;
@@ -162,6 +163,7 @@
       updateCompanyUI();
       ACTIVE_COW = null;
       renderExecPanel();
+      updateInsemFabs();
       await loadCandidates();
     }
 
@@ -169,6 +171,7 @@
       WORK_DATE = d;
       ACTIVE_COW = null;
       renderExecPanel();
+      updateInsemFabs();
       await loadCandidates();
     }
 
@@ -249,6 +252,7 @@
       }
       ACTIVE_COW = CANDIDATES.find(x => x.cow_number === cowNum) || null;
       renderExecPanel();
+      updateInsemFabs();
       await loadCandidates();
       document.getElementById('activeExecBox').scrollIntoView({ behavior: 'smooth' });
     }
@@ -335,6 +339,7 @@
       if (!keepOpen) {
         ACTIVE_COW = null;
         renderExecPanel();
+        updateInsemFabs();
       }
       await loadCandidates();
       alert(`ההזרעה נשמרה (${res.bull_name}) וסומנה לשליחה לנעה!`);
@@ -348,6 +353,7 @@
       });
       ACTIVE_COW = null;
       renderExecPanel();
+      updateInsemFabs();
       await loadCandidates();
     }
 
@@ -374,6 +380,24 @@
       ).join('');
       updateCompanyUI();
       await loadCandidates();
+      if (window.initBakaiFabs) {
+        window.initBakaiFabs({
+          isHome: !ACTIVE_COW,
+          homeTitle: 'חזרה לרשימת המועמדות להזרעה',
+          addTitle: 'הוסף פרה להזרעה',
+          onHome: async () => { ACTIVE_COW = null; renderExecPanel(); window.scrollTo({top:0,behavior:'smooth'}); updateInsemFabs(); },
+          onAdd: () => {
+            const inp = document.getElementById('addCowInput');
+            if (inp && inp.value.trim()) { addCow(); return; }
+            const c = prompt('הזן מספר פרה להוספה לרשימת ההזרעות:');
+            if (c && c.trim() && inp) { inp.value = c.trim(); addCow(); }
+          },
+        });
+      }
+    }
+
+    function updateInsemFabs() {
+      if (window.updateBakaiFabsState) window.updateBakaiFabsState({ isHome: !ACTIVE_COW });
     }
 
     setInterval(async () => {

@@ -7,6 +7,7 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" type="image/png" href="/logo-512.png">
 <link rel="apple-touch-icon" href="/logo-512.png">
+<script src="/static/bakai_app_fabs.js" defer></script>
 <meta name="theme-color" content="#004D40">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -3461,6 +3462,20 @@ async function initApp() {
 }
 
 initApp();
+if (window.initBakaiFabs) {
+  window.initBakaiFabs({
+    isHome: true,
+    homeTitle: 'חזרה לראש הפורטל',
+    addTitle: 'פתח שיחת BakAI / פעולה חדשה',
+    onHome: () => { goHome(); },
+    onAdd: () => { openAiDrawer(); },
+  });
+}
+window.addEventListener('scroll', () => {
+  if (window.updateBakaiFabsState) {
+    window.updateBakaiFabsState({ isHome: window.scrollY < 80 });
+  }
+}, { passive: true });
 </script>
 </body>
 </html>

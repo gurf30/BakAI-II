@@ -6,6 +6,7 @@
   <title>BakAI-II | טבלאות להזנה ידנית בנעה (NOA Outbox)</title>
   <link rel="icon" type="image/png" href="/logo-192.png" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
+  <script src="/static/bakai_app_fabs.js" defer></script>
   <style>
     :root {
       --bg: #f4f7f5; --surface: #fff; --brand: #004d40; --brand2: #0b7a63; --mint: #10b981;
@@ -140,6 +141,7 @@
     function setQueue(q) {
       ACTIVE_Q = q;
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.q === q));
+      if (window.updateBakaiFabsState) window.updateBakaiFabsState({ isHome: q === 'treatments' });
       renderTable();
     }
 
@@ -267,6 +269,19 @@
       if (!me || !me.user) { showGate(); return; }
       showMain();
       await loadQueues();
+      if (window.initBakaiFabs) {
+        window.initBakaiFabs({
+          isHome: true,
+          homeTitle: 'חזרה לתור ההזנה הראשי',
+          addTitle: 'רענן / הזן אירוע חדש',
+          onHome: () => { document.getElementById('statusFilter').value = 'pending'; setQueue('treatments'); },
+          onAdd: () => {
+            if (ACTIVE_Q === 'vet') window.location.href = '/app/vet/';
+            else if (ACTIVE_Q === 'insem') window.location.href = '/app/insem/';
+            else window.location.href = '/app/treatments/';
+          },
+        });
+      }
     }
 
     initApp().catch(() => showGate());

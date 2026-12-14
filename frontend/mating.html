@@ -8,6 +8,7 @@
   <link rel="apple-touch-icon" href="/app/mating/icon.png" />
   <link rel="manifest" href="/app/mating/manifest.json" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
+  <script src="/static/bakai_app_fabs.js" defer></script>
   <style>
     :root {
       --bg: #f4f7f5; --surface: #fff; --brand: #004d40; --brand2: #0b7a63; --mint: #10b981;
@@ -228,6 +229,9 @@
       ['recs', 'bulls', 'criteria', 'pair'].forEach(k => {
         document.getElementById('tab-' + k).style.display = (k === t) ? 'block' : 'none';
       });
+      if (window.updateBakaiFabsState) {
+        window.updateBakaiFabsState({ isHome: t === 'recs' });
+      }
     }
 
     async function loadRecs() {
@@ -407,6 +411,15 @@
       if (!me || !me.user) { showGate(); return; }
       showMain();
       await Promise.all([loadRecs(), loadBulls(), loadCriteria()]);
+      if (window.initBakaiFabs) {
+        window.initBakaiFabs({
+          isHome: true,
+          homeTitle: 'חזרה ללוח השידוכים הראשי',
+          addTitle: 'ציוות ידני / הוספת שידוך',
+          onHome: () => { setTab('recs'); window.scrollTo({top:0,behavior:'smooth'}); },
+          onAdd: () => { setTab('pair'); document.getElementById('chkCow')?.focus(); },
+        });
+      }
     }
 
     initApp().catch(() => showGate());

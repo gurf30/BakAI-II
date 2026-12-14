@@ -8,6 +8,7 @@
   <link rel="apple-touch-icon" href="/app/vet/icon.png" />
   <link rel="manifest" href="/app/vet/manifest.json" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
+  <script src="/static/bakai_app_fabs.js" defer></script>
   <style>
     :root {
       --bg: #f6faf8; --surface: #ffffff; --primary: #047857; --primary-dark: #004d40;
@@ -550,7 +551,10 @@
             <button class="btn btn-mint" onclick="openNewVisitModal()">+ פתח ביקור חדש</button>
           </div>`}
 
-        ${renderFollowupsBlock(null)}
+        <button type="button" class="card" style="width:100%;display:flex;justify-content:space-between;align-items:center;cursor:pointer;border:1px solid var(--border);text-align:right;" onclick="switchHomeTab('followups')">
+          <span style="font-weight:900;color:var(--primary-dark);font-size:15px;">🔁 פרות לזימון חוזר (${pendFollow})</span>
+          <span style="font-weight:800;color:var(--primary);">פתח טבלת פרות לזימון חוזר ←</span>
+        </button>
 
         <div class="card">
           <h3 class="sec-hdr">ביקורים שבוצעו (10+ ביקורים קודמים מהמסד)</h3>
@@ -967,6 +971,20 @@
 
     function render() {
       renderStageTabs();
+      if (window.updateBakaiFabsState) {
+        const atHome = (ROUTE.view === 'home');
+        const inVisit = (ROUTE.view === 'visit');
+        window.updateBakaiFabsState({
+          isHome: atHome,
+          homeTitle: 'חזרה לדף הראשי של ביקור וטרינר',
+          addTitle: inVisit ? 'הוסף פרה לביקור' : 'פתח ביקור חדש',
+          onHome: () => { ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' }; ACTIVE_EXAM = null; render(); },
+          onAdd: () => {
+            if (ROUTE.view === 'visit') document.getElementById('addCowModal').classList.add('open');
+            else openNewVisitModal();
+          },
+        });
+      }
       const box = document.getElementById('appContent');
       if (ROUTE.view === 'visit') { box.innerHTML = renderVisitPage(); return; }
       if (ROUTE.view === 'done') {
@@ -1009,6 +1027,18 @@
       cacheWrite('catalogs', cats);
       applyCatalogDatalists(cats);
       render();
+      if (window.initBakaiFabs) {
+        window.initBakaiFabs({
+          isHome: ROUTE.view === 'home',
+          homeTitle: 'חזרה לדף הראשי של ביקור וטרינר',
+          addTitle: ROUTE.view === 'visit' ? 'הוסף פרה לביקור' : 'פתח ביקור חדש',
+          onHome: () => { ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' }; ACTIVE_EXAM = null; render(); },
+          onAdd: () => {
+            if (ROUTE.view === 'visit') document.getElementById('addCowModal').classList.add('open');
+            else openNewVisitModal();
+          },
+        });
+      }
       warmupHomeVisits(); // Pre-warm active + recent 4 visits in background immediately!
     }
 

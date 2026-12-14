@@ -7,6 +7,7 @@
   <link rel="icon" type="image/png" href="/app/cowcard/icon.png" />
   <link rel="apple-touch-icon" href="/app/cowcard/icon.png" />
   <link rel="manifest" href="/app/cowcard/manifest.json" />
+  <script src="/static/bakai_app_fabs.js" defer></script>
   <style>
     :root {
       --bg: #f4f7f5; --surface: #fff; --brand: #004d40; --brand2: #0b7a63; --mint: #10b981;
@@ -437,6 +438,18 @@
           }).catch(() => {});
         }
         if (CUR_COW) loadCow(CUR_COW);
+        if (!EMBED && window.initBakaiFabs) {
+          window.initBakaiFabs({
+            isHome: !CUR_COW,
+            homeTitle: 'חזרה לפתיחת כרטיס פרה / פורטל',
+            addTitle: 'הצג פרה חדשה',
+            onHome: () => { window.location.href = '/?farm=' + encodeURIComponent(FARM_ID); },
+            onAdd: () => {
+              const v = prompt('הזן מספר פרה לצפייה:');
+              if (v && v.trim()) { CUR_COW = v.trim(); loadCow(CUR_COW); window.updateBakaiFabsState({ isHome: false }); }
+            },
+          });
+        }
       } catch {}
     }
     init();
