@@ -811,9 +811,25 @@ CREATE TABLE IF NOT EXISTS mating_recommendations (
 CREATE INDEX IF NOT EXISTS idx_mating_recs_farm_tag
     ON mating_recommendations (farm_id, farm_tag);
 
+CREATE TABLE IF NOT EXISTS insem_visits (
+    visit_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    visit_date DATE NOT NULL,
+    company VARCHAR(24) NOT NULL DEFAULT 'שיאון',
+    inseminator_name TEXT,
+    status VARCHAR(24) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed')),
+    message_text TEXT,
+    message_sent_at TIMESTAMPTZ,
+    created_by TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (farm_id, visit_date)
+);
+
 CREATE TABLE IF NOT EXISTS insem_candidates (
     candidate_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    visit_id UUID REFERENCES insem_visits(visit_id) ON DELETE SET NULL,
     work_date DATE NOT NULL,
     cow_number VARCHAR(32) NOT NULL,
     group_num TEXT,
@@ -826,11 +842,19 @@ CREATE TABLE IF NOT EXISTS insem_candidates (
     insem_window TEXT,
     conception_chance TEXT,
     is_heifer BOOLEAN NOT NULL DEFAULT FALSE,
+    in_visit BOOLEAN NOT NULL DEFAULT FALSE,
+    caught BOOLEAN NOT NULL DEFAULT FALSE,
+    caught_by TEXT,
+    caught_at TIMESTAMPTZ,
     status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'completed', 'skipped', 'cancelled')),
     insem_company VARCHAR(24),
     chosen_bull_id TEXT,
     chosen_bull_name TEXT,
+    manual_bull_id TEXT,
+    manual_bull_name TEXT,
     is_beef BOOLEAN NOT NULL DEFAULT FALSE,
+    submission_reason TEXT,
+    not_insem_reason TEXT,
     recorded_by TEXT,
     recorded_at TIMESTAMPTZ,
     notes TEXT,
@@ -838,6 +862,18 @@ CREATE TABLE IF NOT EXISTS insem_candidates (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (farm_id, work_date, cow_number)
+);
+
+CREATE TABLE IF NOT EXISTS insem_catch_extras (
+    extra_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    work_date DATE NOT NULL,
+    cow_number VARCHAR(32) NOT NULL,
+    reason_short TEXT NOT NULL,
+    reason_full TEXT,
+    reason_code TEXT,
+    worker_name TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_insem_candidates_date
