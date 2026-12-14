@@ -63,6 +63,7 @@
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;">
       <button class="btn btn-mint" onclick="loadQueues()">🔄 רענן תורים</button>
+      <button class="btn btn-ghost" onclick="reconcileWeek()">🔍 סרוק שבוע אחרון מול נעה</button>
       <a class="btn btn-ghost" href="/app/treatments/manage">💉 הזרקות</a>
       <a class="btn btn-ghost" href="/app/vet/">🩺 וטרינר</a>
       <a class="btn btn-ghost" href="/app/insem/">🧬 מזריע</a>
@@ -81,7 +82,7 @@
 
     <div id="mainView" style="display:none;">
       <div class="notice">
-        מצב ביניים ידני: כל אירוע חדש שנרשם באפליקציות <strong>טיפולים והזרקות</strong>, <strong>ביקור וטרינר</strong> ו<strong>מזריע</strong> מתווסף אוטומטית לטבלאות כאן. לאחר הזנה בתוכנת נעה לחץ <strong>"✓ הוזן בנעה"</strong>.
+        מצב ביניים ידני (כולל סריקה אוטומטית של השבוע האחרון): כל אירוע מ־<strong>טיפולים והזרקות</strong>, <strong>ביקור וטרינר</strong> ו<strong>מזריע</strong> מה־7 ימים האחרונים שעדיין לא נקלט בדוח נעה מופיע כאן אוטומטית. לאחר הזנה בתוכנת נעה לחץ <strong>"✓ הוזן בנעה"</strong>.
       </div>
 
       <div class="stats-row" id="statsRow"></div>
@@ -252,6 +253,16 @@
             <td style="white-space:nowrap;">${actionBtns(qSingular, r)}</td>
           </tr>`).join('')}</tbody>`;
       }
+    }
+
+    async function reconcileWeek() {
+      const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/reconcile?days=7`, { method: 'POST' });
+      const rec = res.reconciled_last_7_days || {};
+      const tot = (rec.treatments || 0) + (rec.vet || 0) + (rec.insem || 0);
+      await loadQueues();
+      alert(tot > 0
+        ? `נמצאו ונוספו ${tot} רשומות שטרם דווחו לנעה מהשבוע האחרון (טיפולים: ${rec.treatments || 0}, וטרינר: ${rec.vet || 0}, הזרעות: ${rec.insem || 0}).`
+        : 'הסריקה הושלמה: כל שאר האירועים מהשבוע האחרון כבר מדווחים בנעה או מופיעים בתור.');
     }
 
     async function setStatus(queue, outboxId, status) {

@@ -2,23 +2,36 @@
 
 Provides clean structured tables for human operators to manually enter records
 into NOA until automated NOA writeback robots are enabled, tracking status cleanly
-across Treatments, Vet Visits, and Inseminations.
+across Treatments, Vet Visits, and Inseminations, and automatically reconciling
+the last 7 days of app records against NOA events_ledger so nothing unreported is missed.
 """
 from __future__ import annotations
 
 import csv
+import datetime as dt
 import io
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
 from backend.auth import require_farm_access, resolve_farm_db_conn
+from backend.treatments_api import _enqueue_noa_outbox
+
+try:
+    IL_TZ = ZoneInfo("Asia/Jerusalem")
+except Exception:
+    IL_TZ = dt.timezone(dt.timedelta(hours=2))
 
 router = APIRouter(prefix="/api/farms/{farm_id}/noa-outbox", tags=["noa-outbox"])
 
 ALLOWED_STATUSES = ("pending", "needs_review", "sent", "verified", "skipped", "failed")
+
+
+def _today_il() -> dt.date:
+    return dt.datetime.now(IL_TZ).date()
 
 
 def _d10(v: Any) -> str | None:
@@ -31,6 +44,199 @@ def _iso(v: Any) -> str | None:
     if v is None:
         return None
     return v.isoformat() if hasattr(v, "isoformat") else str(v)
+
+
+def _drug_matches_noa(app_drug: str, noa_drug_name: str | None, fields: dict[str, Any]) -> bool:
+    hay = " ".join([
+        str(fields.get("תרופה") or ""),
+        str(fields.get("טיפול") or ""),
+        str(fields.get("אבחנה") or ""),
+        str(fields.get("תאור הארוע") or ""),
+    ]).lower()
+    if not hay.strip():
+        return False
+    d_up = app_drug.upper()
+    if noa_drug_name:
+        tok = noa_drug_name.split()[0].lower()
+        if len(tok) >= 3 and tok in hay:
+            return True
+    # Common transliteration/prefix hints between app drug names and NOA Hebrew catalog
+    hints = {
+        "MARBOCYL": ("מרבוסיל", "marbocyl"),
+        "TERREXINE": ("טרקסין", "terrexine"),
+        "KETOPROSOL": ("קטופרוסול", "ketoprosol"),
+        "PROPYLENE": ("פרופילן", "propylene"),
+        "PENICILLIN": ("פניצילין", "penicillin"),
+        "AMOX": ("אמוקסי", "amox"),
+        "METRICURE": ("מטריקור", "metricure"),
+        "EXCENEL": ("אקסנל", "excenel"),
+        "RIMADYL": ("רימדיל", "rimadyl"),
+        "FLUNIXIN": ("פלוניקסין", "flunixin"),
+    }
+    for key, alts in hints.items():
+        if key in d_up and any(a in hay for a in alts):
+            return True
+    return False
+
+
+def _reconcile_recent_unreported(cur, farm_id: str, days: int = 7) -> dict[str, int]:
+    """Scan last `days` of Treatments, Vet, and Insem records; queue anything not yet in NOA events_ledger."""
+    today = _today_il()
+    since = today - dt.timedelta(days=days)
+    added = {"treatments": 0, "vet": 0, "insem": 0}
+
+    # --- 1. Treatments: group manual/vet/calf courses from last 7 days ---
+    cur.execute("""
+        SELECT t.*, dc.noa_name AS catalog_noa_name
+        FROM treatment_tasks t
+        LEFT JOIN LATERAL (
+            SELECT noa_name FROM drug_catalog
+            WHERE farm_id = t.farm_id
+              AND (UPPER(name) = UPPER(t.drug) OR UPPER(t.drug) LIKE UPPER(name) || '-%%')
+            ORDER BY LENGTH(name) DESC LIMIT 1
+        ) dc ON TRUE
+        WHERE t.farm_id = %s
+          AND COALESCE(t.is_deleted, FALSE) = FALSE
+          AND t.section = 'treatment'
+          AND t.source IN ('manual', 'vet', 'calf')
+          AND COALESCE(t.start_date, t.injection_date) BETWEEN %s AND %s
+        ORDER BY COALESCE(t.start_date, t.injection_date) ASC, t.injection_date ASC;
+    """, (farm_id, since, today))
+    tasks = [dict(r) for r in cur.fetchall()]
+
+    courses: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for t in tasks:
+        cow = str(t["cow_number"]).strip()
+        sdate = _d10(t.get("start_date") or t.get("injection_date")) or ""
+        drug = str(t.get("drug") or "").strip()
+        k = (cow, sdate, drug.upper())
+        if k not in courses:
+            rep = dict(t)
+            rep["injection_date"] = t.get("start_date") or t.get("injection_date")
+            courses[k] = rep
+
+    if courses:
+        cur.execute("""
+            SELECT a.farm_tag, e.event_date::date AS d, e.payload
+            FROM events_ledger e
+            JOIN animals a ON a.animal_uuid = e.animal_uuid
+            WHERE e.event_category IN ('DIAG_TREAT', 'VET_VISIT_DETAIL')
+              AND e.event_date::date >= %s;
+        """, (since - dt.timedelta(days=1),))
+        noa_diag_by_cow: dict[str, list[tuple[dt.date, dict[str, Any]]]] = {}
+        for r in cur.fetchall():
+            noa_diag_by_cow.setdefault(str(r["farm_tag"]).strip(), []).append(
+                (r["d"], (r.get("payload") or {}).get("fields") or {})
+            )
+
+        cur.execute("""
+            SELECT cow_number, treatment_date::text AS td, app_drug
+            FROM noa_treatment_outbox
+            WHERE farm_id = %s AND treatment_date >= %s;
+        """, (farm_id, since - dt.timedelta(days=1)))
+        existing_outbox = {
+            (str(r["cow_number"]).strip(), str(r["td"])[:10], str(r["app_drug"]).strip().upper())
+            for r in cur.fetchall()
+        }
+
+        for (cow, sdate, dup), task in courses.items():
+            if (cow, sdate, dup) in existing_outbox:
+                continue
+            s_dt = dt.date.fromisoformat(sdate)
+            end_dt = task.get("end_date") or s_dt
+            if isinstance(end_dt, str):
+                end_dt = dt.date.fromisoformat(end_dt[:10])
+            already_in_noa = any(
+                (s_dt - dt.timedelta(days=1)) <= d <= (end_dt + dt.timedelta(days=1))
+                and _drug_matches_noa(dup, task.get("catalog_noa_name"), flds)
+                for d, flds in noa_diag_by_cow.get(cow, [])
+            )
+            if not already_in_noa:
+                _enqueue_noa_outbox(cur, farm_id, task)
+                added["treatments"] += 1
+
+    # --- 2. Vet Visit: completed or app-documented cows from last 7 days missing in events_ledger ---
+    cur.execute("""
+        SELECT vc.id::text AS cow_visit_id, vc.cow_number, v.visit_date,
+               vc.diagnoses_json, vc.treatments_json, vc.vet_bcs, vc.vet_notes
+        FROM vet_visit_cows vc
+        JOIN vet_visits v ON v.visit_id = vc.visit_id
+        WHERE vc.farm_id = %s
+          AND v.visit_date BETWEEN %s AND %s
+          AND COALESCE(vc.is_deleted, FALSE) = FALSE
+          AND (vc.status = 'completed' OR vc.added_in_app = TRUE
+               OR jsonb_array_length(vc.diagnoses_json) > 0
+               OR jsonb_array_length(vc.treatments_json) > 0
+               OR vc.vet_bcs IS NOT NULL)
+          AND NOT EXISTS (
+              SELECT 1 FROM noa_vet_outbox o
+              WHERE o.farm_id = vc.farm_id AND o.cow_visit_id = vc.id
+          );
+    """, (farm_id, since, today))
+    vet_candidates = [dict(r) for r in cur.fetchall()]
+    for vc in vet_candidates:
+        cur.execute("""
+            SELECT 1 FROM events_ledger e
+            JOIN animals a ON a.animal_uuid = e.animal_uuid
+            WHERE a.farm_tag = %s
+              AND e.event_date::date = %s
+              AND e.event_category IN ('DIAG_TREAT', 'VET_VISIT_DETAIL')
+            LIMIT 1;
+        """, (vc["cow_number"], vc["visit_date"]))
+        if cur.fetchone():
+            continue
+        diags = vc.get("diagnoses_json") or []
+        treats = vc.get("treatments_json") or []
+        diag_name = ", ".join(str(x) for x in diags if x) or None
+        first_t = treats[0] if treats and isinstance(treats[0], dict) else {}
+        cur.execute("""
+            INSERT INTO noa_vet_outbox (
+                farm_id, cow_visit_id, cow_number, visit_date, event_kind,
+                diag_name, treat_name, drug_name, vet_bcs, notes, status
+            ) VALUES (%s, %s::uuid, %s, %s, 'vet_exam', %s, %s, %s, %s, %s, 'pending');
+        """, (
+            farm_id, vc["cow_visit_id"], vc["cow_number"], vc["visit_date"],
+            diag_name, first_t.get("treatment"), first_t.get("drug"),
+            vc.get("vet_bcs"), vc.get("vet_notes"),
+        ))
+        added["vet"] += 1
+
+    # --- 3. Inseminations: executions from last 7 days missing in events_ledger/outbox ---
+    cur.execute("""
+        SELECT ex.exec_id::text AS exec_id, ex.cow_number, ex.work_date, ex.company,
+               ex.bull_id, ex.bull_name, ex.inseminator_name
+        FROM insem_executions ex
+        WHERE ex.farm_id = %s
+          AND ex.work_date BETWEEN %s AND %s
+          AND NOT EXISTS (
+              SELECT 1 FROM noa_insem_outbox o
+              WHERE o.farm_id = ex.farm_id AND o.exec_id = ex.exec_id
+          );
+    """, (farm_id, since, today))
+    for ex in cur.fetchall():
+        cur.execute("""
+            SELECT 1 FROM events_ledger e
+            JOIN animals a ON a.animal_uuid = e.animal_uuid
+            WHERE a.farm_tag = %s
+              AND e.event_date::date = %s
+              AND e.event_category = 'INSEM'
+              AND e.source_system = 'NOA_EVENTS'
+              AND (e.payload->'fields'->>'מספר פר' = %s OR e.payload->'fields'->>'שם פר' = %s)
+            LIMIT 1;
+        """, (ex["cow_number"], ex["work_date"], str(ex["bull_id"]), str(ex["bull_name"])))
+        if cur.fetchone():
+            continue
+        cur.execute("""
+            INSERT INTO noa_insem_outbox (
+                farm_id, exec_id, cow_number, work_date, company, bull_id, bull_name, inseminator_name, status
+            ) VALUES (%s, %s::uuid, %s, %s, %s, %s, %s, %s, 'pending');
+        """, (
+            farm_id, ex["exec_id"], ex["cow_number"], ex["work_date"],
+            ex["company"], ex["bull_id"], ex["bull_name"], ex["inseminator_name"],
+        ))
+        added["insem"] += 1
+
+    return added
 
 
 def _fetch_all_queues(cur, farm_id: str) -> dict[str, Any]:
@@ -58,7 +264,7 @@ def _fetch_all_queues(cur, farm_id: str) -> dict[str, Any]:
         d["updated_at"] = _iso(d.get("updated_at"))
         treatments.append(d)
 
-    # 2. Vet Visit Outbox (enrich with exact NOA diagnosis/treatment/drug codes if missing)
+    # 2. Vet Visit Outbox
     cur.execute("""
         SELECT o.outbox_id::text AS outbox_id, o.cow_number, o.visit_date, o.event_kind,
                o.diag_name, o.noa_diag_code, o.treat_name, o.noa_treat_code,
@@ -125,7 +331,27 @@ def get_all_outbox_queues(farm_id: str, request: Request):
     conn = resolve_farm_db_conn(farm_id)
     try:
         cur = conn.cursor()
-        return _fetch_all_queues(cur, farm_id)
+        reconciled = _reconcile_recent_unreported(cur, farm_id, days=7)
+        if any(reconciled.values()):
+            conn.commit()
+        res = _fetch_all_queues(cur, farm_id)
+        res["reconciled_last_7_days"] = reconciled
+        return res
+    finally:
+        conn.close()
+
+
+@router.post("/reconcile")
+def reconcile_recent_queues(farm_id: str, request: Request, days: int = 7):
+    require_farm_access(request, farm_id, allow_worker=True)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        reconciled = _reconcile_recent_unreported(cur, farm_id, days=max(1, min(days, 30)))
+        conn.commit()
+        res = _fetch_all_queues(cur, farm_id)
+        res["reconciled_last_7_days"] = reconciled
+        return res
     finally:
         conn.close()
 
@@ -193,7 +419,7 @@ def export_outbox_csv(farm_id: str, queue: str, request: Request, status_filter:
             rows = [r for r in rows if r.get("status") in ("pending", "needs_review")]
 
         buf = io.StringIO()
-        buf.write("\ufeff")  # UTF-8 BOM for Excel Hebrew compatibility
+        buf.write("\ufeff")
         writer = csv.writer(buf)
         if queue == "vet":
             writer.writerow(["תאריך ביקור", "פרה", "סיבת זימון", "אבחנה", "קוד אבחנה נעה", "טיפול", "קוד טיפול נעה", "תרופה", "קוד תרופה נעה", "צ.ג.", "הערות", "סטטוס"])

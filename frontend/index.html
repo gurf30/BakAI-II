@@ -995,7 +995,7 @@
     <select id="farmSwitcher" class="farm-select" style="display:none;" onchange="switchFarm(this.value)"></select>
     <span class="badge badge-neutral" id="roleBadge" style="display:none;"></span>
     <button class="btn" id="adminBtn" style="display:none;" onclick="openAdminDrawer()">ניהול קודים ורפתות</button>
-    <a class="btn" href="/app/noa-outbox/" style="text-decoration:none;background:#fffbeb;border-color:#fde68a;color:#92400e;">📋 הזנה לנעה</a>
+    <a class="btn" id="homeNoaOutboxBtn" href="/app/noa-outbox/" style="text-decoration:none;background:#fffbeb;border-color:#fde68a;color:#92400e;">📋 הזנה לנעה</a>
     <button class="btn" onclick="loadDashboard()">רענן נתונים</button>
     <button class="btn btn-primary" onclick="openAiDrawer()">שאל את BakAI (AI)</button>
     <button class="btn" id="logoutBtn" style="display:none;" onclick="logoutUser()">התנתק</button>
@@ -1609,6 +1609,11 @@ async function loadDashboard() {
     renderDailyTasks(tasksData);
     if (alertsData) renderAfimilkAlerts(alertsData);
     await loadAnimals();
+    fetchJson(`/api/farms/${FARM_ID}/noa-outbox/queues`).then((qd) => {
+      const n = Number(qd?.counts?.total_pending || 0);
+      const b = document.getElementById('homeNoaOutboxBtn');
+      if (b) b.textContent = n > 0 ? `📋 הזנה לנעה (${n})` : '📋 הזנה לנעה';
+    }).catch(() => {});
   } catch (err) {
     document.getElementById('dataFreshnessLine').textContent = 'שגיאה בטעינת נתונים: ' + err.message;
   }

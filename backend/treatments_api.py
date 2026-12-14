@@ -317,12 +317,14 @@ def _enqueue_noa_outbox(cur, farm_id: str, task: dict[str, Any]) -> None:
                 if not best or len(mkey) > len(re.sub(r"[^A-Za-z]", "", best["app_drug"] or "")):
                     best = m
         if best and best.get("noa_code") is not None:
-            noa_drug_code = str(best["noa_code"]).strip()
-            noa_drug_name = best.get("noa_name") or noa_drug_name
-            confidence = best.get("confidence") or "high"
+            mapped_code = str(best["noa_code"]).strip()
+            if mapped_code != "0" or not noa_drug_code:
+                noa_drug_code = mapped_code
+                noa_drug_name = best.get("noa_name") or noa_drug_name
+                confidence = best.get("confidence") or "high"
 
     # Skip D_SKIP (DOCTOR = 0, doctor/inseminator summons, not a medicine)
-    if noa_drug_code == "0":
+    if noa_drug_code == "0" and ("DOCTOR" in drug.upper() or "DOCTOR" in str(noa_drug_name or "").upper()):
         cur.execute(
             """
             INSERT INTO noa_treatment_outbox (
@@ -365,16 +367,17 @@ def _enqueue_noa_outbox(cur, farm_id: str, task: dict[str, Any]) -> None:
     if not noa_treat_code:
         review_issues.append(f"שיטת מתן '{method or 'ריקה'}' ללא קוד 910")
 
+    start_d = _d10(task.get("start_date")) or tdate
+    end_d = _d10(task.get("end_date")) or tdate
+    try:
+        n_days = max(1, (dt.date.fromisoformat(end_d) - dt.date.fromisoformat(start_d)).days + 1)
+    except ValueError:
+        n_days = 1
+
     status = "needs_review" if review_issues else "pending"
     queue_line = None
     if noa_drug_code and noa_treat_code:
         dose_txt = str(task.get("dose") or "").strip()
-        start_d = _d10(task.get("start_date")) or tdate
-        end_d = _d10(task.get("end_date")) or tdate
-        try:
-            n_days = max(1, (dt.date.fromisoformat(end_d) - dt.date.fromisoformat(start_d)).days + 1)
-        except ValueError:
-            n_days = 1
         tail = "חזרה אחת" if n_days == 1 else f"{n_days} חזרות"
         v_txt = verb or "הזרקה"
         body = f"{v_txt} {dose_txt}" if dose_txt and v_txt not in dose_txt else (dose_txt or v_txt)
@@ -420,7 +423,7 @@ def _enqueue_noa_outbox(cur, farm_id: str, task: dict[str, Any]) -> None:
             verb or None,
             task.get("dose"),
             task.get("times_per_day") or "1",
-            1,
+            n_days,
             queue_line,
             status,
             "; ".join(review_issues) if review_issues else None,
