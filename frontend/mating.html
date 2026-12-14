@@ -486,10 +486,15 @@
     }
 
     async function initApp() {
-      const me = await api('/api/auth/me');
+      const ck = `bakai_mating_recs_${FARM_ID}`;
+      try {
+        const cr = JSON.parse(localStorage.getItem(ck) || 'null');
+        if (cr && Array.isArray(cr)) { RECS = cr; showMain(); if (typeof renderStats === 'function') renderStats(); if (typeof renderRecs === 'function') renderRecs(); }
+      } catch {}
+      const [me] = await Promise.all([api('/api/auth/me'), loadRecs(), loadBulls(), loadCriteria()]);
       if (!me || !me.user) { showGate(); return; }
       showMain();
-      await Promise.all([loadRecs(), loadBulls(), loadCriteria()]);
+      try { localStorage.setItem(ck, JSON.stringify(RECS)); } catch {}
       if (window.initBakaiFabs) {
         window.initBakaiFabs({
           isHome: true,

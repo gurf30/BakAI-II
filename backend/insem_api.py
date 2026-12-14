@@ -64,6 +64,8 @@ _SCHEMA_READY = False
 _SCHEMA_LOCK = threading.Lock()
 _HIST_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _HIST_LOCK = threading.Lock()
+_INSEM_CACHE: dict[tuple[str, str], tuple[float, Any]] = {}
+_INSEM_CACHE_LOCK = threading.Lock()
 
 
 def _ensure_insem_schema(conn) -> None:
@@ -135,6 +137,9 @@ def _clean(v: Any) -> str:
 def _bump(cur, farm_id: str) -> int:
     with _HIST_LOCK:
         _HIST_CACHE.pop(farm_id, None)
+    with _INSEM_CACHE_LOCK:
+        for k in [k for k in _INSEM_CACHE if k[0] == farm_id]:
+            _INSEM_CACHE.pop(k, None)
     cur.execute("""
         INSERT INTO app_state_versions (farm_id, app_key, version, updated_at)
         VALUES (%s, 'insem', 1, NOW())
@@ -504,6 +509,13 @@ def insem_context(farm_id: str, request: Request):
             except Exception:
                 locked_company = None
 
+        with _INSEM_CACHE_LOCK:
+            hit = _INSEM_CACHE.get((farm_id, "ctx"))
+            if hit and (time.monotonic() - hit[0]) < 60.0:
+                base_ctx = dict(hit[1])
+                base_ctx["locked_company"] = locked_company
+                return base_ctx
+
         cur.execute("""
             SELECT DISTINCT payload->'fields'->>'שם מזריע' AS nm
             FROM events_ledger
@@ -556,10 +568,10 @@ def insem_context(farm_id: str, request: Request):
         if today_str not in dates:
             dates.insert(0, today_str)
 
-        return {
+        base_ctx = {
             "farm_id": farm_id,
             "companies": list(COMPANIES),
-            "locked_company": locked_company,
+            "locked_company": None,
             "inseminators": ref_insem,
             "insem_codes": insem_codes,
             "beef_bulls": beef_bulls,
@@ -569,6 +581,11 @@ def insem_context(farm_id: str, request: Request):
             "submission_reasons": SUBMISSION_REASONS,
             "not_insem_reasons": NOT_INSEM_REASONS,
         }
+        with _INSEM_CACHE_LOCK:
+            _INSEM_CACHE[(farm_id, "ctx")] = (time.monotonic(), base_ctx)
+        res = dict(base_ctx)
+        res["locked_company"] = locked_company
+        return res
     finally:
         conn.close()
 
@@ -584,6 +601,11 @@ def insem_overview(
     require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
     comp = _normalize_company(company) or "שיאון"
     wdate = _parse_date(work_date)
+    ov_key = f"ov:{wdate.isoformat()}:{comp}"
+    with _INSEM_CACHE_LOCK:
+        hit = _INSEM_CACHE.get((farm_id, ov_key))
+        if hit and (time.monotonic() - hit[0]) < 15.0:
+            return hit[1]
 
     conn = resolve_farm_db_conn(farm_id)
     try:
@@ -639,7 +661,7 @@ def insem_overview(
             for x in cur.fetchall()
         ]
 
-        return {
+        res_obj = {
             "farm_id": farm_id,
             "work_date": wdate.isoformat(),
             "company": comp,
@@ -649,6 +671,9 @@ def insem_overview(
             "company_bulls": company_bulls,
             "catch_extras": catch_extras,
         }
+        with _INSEM_CACHE_LOCK:
+            _INSEM_CACHE[(farm_id, ov_key)] = (time.monotonic(), res_obj)
+        return res_obj
     finally:
         conn.close()
 
@@ -663,6 +688,11 @@ def list_insem_candidates(
     require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
     comp = _normalize_company(company) or "שיאון"
     wdate = _parse_date(work_date)
+    ov_key = f"ov:{wdate.isoformat()}:{comp}"
+    with _INSEM_CACHE_LOCK:
+        hit = _INSEM_CACHE.get((farm_id, ov_key))
+        if hit and (time.monotonic() - hit[0]) < 15.0:
+            return hit[1]
 
     conn = resolve_farm_db_conn(farm_id)
     try:

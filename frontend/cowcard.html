@@ -528,14 +528,15 @@
     async function init() {
       document.querySelectorAll('#modeBar button[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === MODE));
       try {
-        await fetchJson('/api/auth/me');
+        if (CUR_COW) loadCow(CUR_COW);
+        const mePromise = fetchJson('/api/auth/me');
         if (!EMBED) {
           fetchJson(`/api/farms/${FARM_ID}/animals?herd_status=ACTIVE&limit=400`).then(d => {
             const list = d.animals || [];
             document.getElementById('herdCowsList').innerHTML = list.map(a => `<option value="${esc(a.farm_tag)}">${esc(a.current_group || '')}</option>`).join('');
           }).catch(() => {});
         }
-        if (CUR_COW) loadCow(CUR_COW);
+        await mePromise;
         if (!EMBED && window.initBakaiFabs) {
           window.initBakaiFabs({
             isHome: !CUR_COW,

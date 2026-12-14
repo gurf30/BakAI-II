@@ -152,6 +152,10 @@
 
     async function loadQueues() {
       DATA = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/queues`);
+      try { localStorage.setItem(`bakai_noa_${FARM_ID}`, JSON.stringify(DATA)); } catch {}
+      paintOutbox();
+    }
+    function paintOutbox() {
       const c = DATA.counts || {};
       document.getElementById('cntT').textContent = c.treatments_pending || 0;
       document.getElementById('cntV').textContent = c.vet_pending || 0;
@@ -280,10 +284,13 @@
     }
 
     async function initApp() {
-      const me = await api('/api/auth/me');
+      try {
+        const cd = JSON.parse(localStorage.getItem(`bakai_noa_${FARM_ID}`) || 'null');
+        if (cd && cd.counts) { DATA = cd; showMain(); paintOutbox(); }
+      } catch {}
+      const [me] = await Promise.all([api('/api/auth/me'), loadQueues()]);
       if (!me || !me.user) { showGate(); return; }
       showMain();
-      await loadQueues();
       if (window.initBakaiFabs) {
         window.initBakaiFabs({
           isHome: true,

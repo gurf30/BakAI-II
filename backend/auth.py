@@ -11,6 +11,7 @@ import time
 from typing import Any
 
 import psycopg2
+from psycopg2 import pool as pg_pool
 from dotenv import load_dotenv
 from fastapi import HTTPException, Request
 from psycopg2.extras import RealDictCursor
@@ -26,6 +27,11 @@ SAFE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 _AUTH_SCHEMA_READY = False
 _USER_ACTIVE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _USER_CACHE_LOCK = threading.Lock()
+_FARM_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_FARM_CACHE_LOCK = threading.Lock()
+_POOLS: dict[str, pg_pool.ThreadedConnectionPool] = {}
+_POOL_LOCK = threading.Lock()
+_CONN_LAST_USED: dict[int, float] = {}
 
 
 def invalidate_auth_cache(code_id: str | None = None) -> None:
@@ -53,8 +59,117 @@ def get_auth_secret() -> bytes:
     return hashlib.sha256(f"bakai-auth::{seed}".encode("utf-8")).digest()
 
 
+class _PooledConn:
+    """Proxy around a psycopg2 pooled connection so conn.close() returns it cleanly to the pool."""
+
+    def __init__(self, pool_obj: pg_pool.ThreadedConnectionPool, raw_conn: Any):
+        self._pool = pool_obj
+        self._conn = raw_conn
+        self._returned = False
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._conn, name)
+
+    def cursor(self, *args: Any, **kwargs: Any) -> Any:
+        return self._conn.cursor(*args, **kwargs)
+
+    def commit(self) -> Any:
+        return self._conn.commit()
+
+    def rollback(self) -> Any:
+        return self._conn.rollback()
+
+    def close(self) -> None:
+        if self._returned:
+            return
+        self._returned = True
+        try:
+            if not self._conn.closed:
+                try:
+                    if not self._conn.autocommit:
+                        self._conn.rollback()
+                except Exception:
+                    pass
+                _CONN_LAST_USED[id(self._conn)] = time.monotonic()
+                self._pool.putconn(self._conn)
+            else:
+                _CONN_LAST_USED.pop(id(self._conn), None)
+                self._pool.putconn(self._conn, close=True)
+        except Exception:
+            try:
+                _CONN_LAST_USED.pop(id(self._conn), None)
+                self._pool.putconn(self._conn, close=True)
+            except Exception:
+                pass
+
+    def __enter__(self) -> "_PooledConn":
+        return self
+
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+        if exc_type is not None:
+            try:
+                if not self._conn.closed and not self._conn.autocommit:
+                    self._conn.rollback()
+            except Exception:
+                pass
+        else:
+            try:
+                if not self._conn.closed and not self._conn.autocommit:
+                    self._conn.commit()
+            except Exception:
+                pass
+
+
+def _get_pool(dsn: str) -> pg_pool.ThreadedConnectionPool:
+    with _POOL_LOCK:
+        p = _POOLS.get(dsn)
+        if p is None:
+            p = pg_pool.ThreadedConnectionPool(
+                minconn=1,
+                maxconn=20,
+                dsn=dsn,
+                cursor_factory=RealDictCursor,
+                connect_timeout=10,
+                keepalives=1,
+                keepalives_idle=25,
+                keepalives_interval=10,
+                keepalives_count=5,
+            )
+            _POOLS[dsn] = p
+        return p
+
+
+def _borrow_conn(dsn: str) -> _PooledConn:
+    pool_obj = _get_pool(dsn)
+    for _ in range(3):
+        raw = pool_obj.getconn()
+        if raw.closed:
+            try:
+                pool_obj.putconn(raw, close=True)
+            except Exception:
+                pass
+            continue
+        last_used = _CONN_LAST_USED.get(id(raw), 0.0)
+        if last_used and (time.monotonic() - last_used) > 45.0:
+            try:
+                with raw.cursor() as cur:
+                    cur.execute("SELECT 1")
+                raw.rollback()
+            except Exception:
+                try:
+                    _CONN_LAST_USED.pop(id(raw), None)
+                    pool_obj.putconn(raw, close=True)
+                except Exception:
+                    pass
+                continue
+        _CONN_LAST_USED[id(raw)] = time.monotonic()
+        return _PooledConn(pool_obj, raw)
+    raw = psycopg2.connect(dsn, cursor_factory=RealDictCursor)
+    return _PooledConn(pool_obj, raw)
+
+
 def get_core_conn():
-    return psycopg2.connect(_default_db_url(), cursor_factory=RealDictCursor)
+    return _borrow_conn(_default_db_url())
 
 
 def ensure_auth_schema(conn=None) -> None:
@@ -298,7 +413,36 @@ def get_current_user(request: Request) -> dict[str, Any]:
         conn.close()
 
 
+def _get_farm_meta(farm_id: str) -> dict[str, Any] | None:
+    now_m = time.monotonic()
+    with _FARM_CACHE_LOCK:
+        hit = _FARM_CACHE.get(farm_id)
+        if hit and (now_m - hit[0]) < 60.0:
+            return dict(hit[1])
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT farm_id, farm_name, db_env_var, is_active FROM farms WHERE farm_id = %s",
+                (farm_id,),
+            )
+            farm = cur.fetchone()
+            if not farm:
+                return None
+            fd = dict(farm)
+            with _FARM_CACHE_LOCK:
+                _FARM_CACHE[farm_id] = (time.monotonic(), fd)
+            return dict(fd)
+    finally:
+        conn.close()
+
+
 def get_accessible_farms(user: dict[str, Any]) -> list[dict[str, Any]]:
+    if user["role"] != "super_admin" and user.get("farm_id"):
+        fm = _get_farm_meta(str(user["farm_id"]))
+        if fm and fm.get("is_active"):
+            return [{"farm_id": fm["farm_id"], "farm_name": fm["farm_name"]}]
     conn = get_core_conn()
     try:
         ensure_auth_schema(conn)
@@ -335,32 +479,15 @@ def require_farm_access(
 
 
 def resolve_farm_db_conn(farm_id: str):
-    """Verify farm exists and return a psycopg2 RealDictCursor connection for that farm."""
-    core = get_core_conn()
-    try:
-        ensure_auth_schema(core)
-        with core.cursor() as cur:
-            cur.execute(
-                "SELECT farm_id, farm_name, db_env_var, is_active FROM farms WHERE farm_id = %s",
-                (farm_id,),
-            )
-            farm = cur.fetchone()
-            if not farm or not farm["is_active"]:
-                raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
-            env_key = (farm.get("db_env_var") or "").strip()
-            target_url = os.getenv(env_key, "").strip() if env_key else _default_db_url()
-            if not target_url:
-                raise HTTPException(status_code=500, detail=f"Database env '{env_key}' is not configured")
-            if target_url == _default_db_url():
-                return core
-            core.close()
-            return psycopg2.connect(target_url, cursor_factory=RealDictCursor)
-    except Exception:
-        try:
-            core.close()
-        except Exception:
-            pass
-        raise
+    """Verify farm exists and return a pooled psycopg2 RealDictCursor connection for that farm."""
+    farm = _get_farm_meta(farm_id)
+    if not farm or not farm["is_active"]:
+        raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
+    env_key = (farm.get("db_env_var") or "").strip()
+    target_url = os.getenv(env_key, "").strip() if env_key else _default_db_url()
+    if not target_url:
+        raise HTTPException(status_code=500, detail=f"Database env '{env_key}' is not configured")
+    return _borrow_conn(target_url)
 
 
 def is_trusted_local_or_agent_request(

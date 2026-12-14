@@ -320,6 +320,7 @@
 
     async function openVisit(visitDate, visitTab = 'roster') {
       ROUTE = { view: 'visit', visitDate, visitTab };
+      saveVetRoute();
       ACTIVE_EXAM = null;
       const cached = VISIT_CACHE[visitDate] || cacheRead('visit_' + visitDate);
       if (cached && Array.isArray(cached.cows)) {
@@ -401,15 +402,21 @@
       }
     }
 
+    function saveVetRoute() {
+      try { sessionStorage.setItem(`bakai_vet_route_${FARM_ID}`, JSON.stringify(ROUTE)); } catch {}
+    }
+
     function switchHomeTab(k) {
       if (k === 'noa') { window.location.href = '/app/noa-outbox/?farm=' + encodeURIComponent(FARM_ID); return; }
       ROUTE = { view: k, visitDate: null, visitTab: 'roster' };
+      saveVetRoute();
       render();
     }
 
     function switchVisitTab(k) {
-      if (k === 'home') { ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' }; ACTIVE_EXAM = null; render(); return; }
+      if (k === 'home') { ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' }; ACTIVE_EXAM = null; saveVetRoute(); render(); return; }
       ROUTE.visitTab = k;
+      saveVetRoute();
       render();
     }
 
@@ -1014,42 +1021,53 @@
     }
 
     async function initApp() {
+      try {
+        const sr = JSON.parse(sessionStorage.getItem(`bakai_vet_route_${FARM_ID}`) || 'null');
+        if (sr && sr.view) ROUTE = sr;
+      } catch {}
       const cachedOv = cacheRead('overview');
       const cachedCats = cacheRead('catalogs');
       if (cachedOv) {
         OVERVIEW = cachedOv;
         if (cachedCats) applyCatalogDatalists(cachedCats);
+        if (ROUTE.view === 'visit' && ROUTE.visitDate) {
+          const cv = VISIT_CACHE[ROUTE.visitDate] || cacheRead('visit_' + ROUTE.visitDate);
+          if (cv && Array.isArray(cv.cows)) { VISIT_DATA = cv; VISIT_CACHE[ROUTE.visitDate] = cv; }
+        }
         showApp();
-        render(); // Paint immediately from local cache if previously authenticated!
+        render(); // Paint immediately from local cache (< 10ms) with zero refresh blanking!
       }
-      const me = await api('/api/auth/me');
-      if (!me || !me.user) { showGate(); return; }
-      showApp();
-      const [cats] = await Promise.all([
+      const [me, cats] = await Promise.all([
+        api('/api/auth/me'),
         api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/catalogs`),
         loadOverview(),
       ]);
+      if (!me || !me.user) { showGate(); return; }
+      showApp();
       cacheWrite('catalogs', cats);
       applyCatalogDatalists(cats);
+      if (ROUTE.view === 'visit' && ROUTE.visitDate) {
+        await loadVisitCows(ROUTE.visitDate);
+      }
       render();
       if (window.initBakaiFabs) {
         window.initBakaiFabs({
           isHome: ROUTE.view === 'home',
           homeTitle: 'חזרה לדף הראשי של ביקור וטרינר',
           addTitle: ROUTE.view === 'visit' ? 'הוסף פרה לביקור' : 'פתח ביקור חדש',
-          onHome: () => { ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' }; ACTIVE_EXAM = null; render(); },
+          onHome: () => { ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' }; ACTIVE_EXAM = null; saveVetRoute(); render(); },
           onAdd: () => {
             if (ROUTE.view === 'visit') document.getElementById('addCowModal').classList.add('open');
             else openNewVisitModal();
           },
         });
       }
-      warmupHomeVisits(); // Pre-warm active + recent 4 visits in background immediately!
+      warmupHomeVisits();
     }
 
-    // Real-time 2.5s sync across phones/tablets when inside a visit
+    // Real-time 6s sync across phones/tablets when inside a visit
     setInterval(async () => {
-      if (document.getElementById('appContent').style.display !== 'block' || ROUTE.view !== 'visit' || !ROUTE.visitDate) return;
+      if (document.hidden || document.getElementById('appContent').style.display !== 'block' || ROUTE.view !== 'visit' || !ROUTE.visitDate) return;
       try {
         const sv = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/state-version`);
         if (sv.version && sv.version !== VISIT_DATA.version) {
@@ -1057,7 +1075,7 @@
           if (!ACTIVE_EXAM) render();
         }
       } catch {}
-    }, 2500);
+    }, 6000);
 
     initApp().catch(() => showGate());
   </script>

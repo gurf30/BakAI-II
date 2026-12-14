@@ -10,6 +10,7 @@ from urllib.parse import quote
 import psycopg2
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel
@@ -87,6 +88,7 @@ logger.setLevel(logging.INFO)
 logger.propagate = False
 
 app = FastAPI(title="BakAI 2 Core API", version="0.1.0")
+app.add_middleware(GZipMiddleware, minimum_size=800)
 app.include_router(treatments_router)
 app.include_router(vet_router)
 app.include_router(mating_router)
@@ -2833,11 +2835,39 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """self.addEventListener('install', (e) => { self.skipWaiting(); });
-self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v1';
+self.addEventListener('install', (e) => { self.skipWaiting(); });
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
+  );
+});
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET') return;
-  e.respondWith(fetch(e.request));
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
+    return; // Never cache live Neon API data
+  }
+  const isShell = req.mode === 'navigate' ||
+    url.pathname.startsWith('/static/') ||
+    url.pathname.startsWith('/app/treatments/assets/') ||
+    url.pathname.endsWith('.png') ||
+    url.pathname.endsWith('.js');
+  if (!isShell) return;
+  e.respondWith(
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(req).then((cached) => {
+        const net = fetch(req).then((res) => {
+          if (res && res.ok) cache.put(req, res.clone());
+          return res;
+        }).catch(() => cached);
+        return cached || net;
+      })
+    )
+  );
 });
 """
 

@@ -10,6 +10,8 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import io
+import threading
+import time
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -28,6 +30,8 @@ except Exception:
 router = APIRouter(prefix="/api/farms/{farm_id}/noa-outbox", tags=["noa-outbox"])
 
 ALLOWED_STATUSES = ("pending", "needs_review", "sent", "verified", "skipped", "failed")
+_LAST_RECONCILE: dict[str, float] = {}
+_RECONCILE_LOCK = threading.Lock()
 
 
 def _today_il() -> dt.date:
@@ -331,9 +335,18 @@ def get_all_outbox_queues(farm_id: str, request: Request):
     conn = resolve_farm_db_conn(farm_id)
     try:
         cur = conn.cursor()
-        reconciled = _reconcile_recent_unreported(cur, farm_id, days=7)
-        if any(reconciled.values()):
-            conn.commit()
+        reconciled = {"treatments": 0, "vet": 0, "insem": 0}
+        now_m = time.monotonic()
+        should_reconcile = False
+        with _RECONCILE_LOCK:
+            last_t = _LAST_RECONCILE.get(farm_id, 0.0)
+            if (now_m - last_t) > 30.0:
+                _LAST_RECONCILE[farm_id] = now_m
+                should_reconcile = True
+        if should_reconcile:
+            reconciled = _reconcile_recent_unreported(cur, farm_id, days=7)
+            if any(reconciled.values()):
+                conn.commit()
         res = _fetch_all_queues(cur, farm_id)
         res["reconciled_last_7_days"] = reconciled
         return res

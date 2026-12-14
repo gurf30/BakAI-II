@@ -1599,16 +1599,26 @@ async function switchFarm(newFarmId) {
 }
 
 async function loadDashboard() {
+  const ck = `bakai_portal_${FARM_ID}`;
+  try {
+    const cached = JSON.parse(localStorage.getItem(ck) || 'null');
+    if (cached && cached.summaryData) {
+      renderSummary(cached.summaryData);
+      if (cached.tasksData) renderDailyTasks(cached.tasksData);
+      if (cached.alertsData) renderAfimilkAlerts(cached.alertsData);
+    }
+  } catch {}
   try {
     const [summaryData, tasksData, alertsData] = await Promise.all([
       fetchJson(`/api/farms/${FARM_ID}/herd/summary`),
       fetchJson(`/api/farms/${FARM_ID}/daily-tasks?days=7`),
       fetchJson(`/api/farms/${FARM_ID}/afimilk-alerts`).catch(() => null),
+      loadAnimals().catch(() => null),
     ]);
+    try { localStorage.setItem(ck, JSON.stringify({ summaryData, tasksData, alertsData })); } catch {}
     renderSummary(summaryData);
     renderDailyTasks(tasksData);
     if (alertsData) renderAfimilkAlerts(alertsData);
-    await loadAnimals();
     fetchJson(`/api/farms/${FARM_ID}/noa-outbox/queues`).then((qd) => {
       const n = Number(qd?.counts?.total_pending || 0);
       const b = document.getElementById('homeNoaOutboxBtn');

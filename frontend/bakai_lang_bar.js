@@ -274,7 +274,7 @@
 
     const cur = getLang();
     updateButtons(cur);
-    translateDom(cur);
+    if (cur !== 'he') translateDom(cur);
 
     if (!_observer) {
       let timer = null;
