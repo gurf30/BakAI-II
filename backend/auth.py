@@ -6,6 +6,7 @@ import hmac
 import json
 import os
 import secrets
+import threading
 import time
 from typing import Any
 
@@ -23,6 +24,16 @@ ALLOWED_ROLES = ("super_admin", "farm_admin", "farm_worker", "farm_viewer_ai")
 SAFE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 
 _AUTH_SCHEMA_READY = False
+_USER_ACTIVE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_USER_CACHE_LOCK = threading.Lock()
+
+
+def invalidate_auth_cache(code_id: str | None = None) -> None:
+    with _USER_CACHE_LOCK:
+        if code_id:
+            _USER_ACTIVE_CACHE.pop(str(code_id), None)
+        else:
+            _USER_ACTIVE_CACHE.clear()
 
 
 def _default_db_url() -> str:
@@ -251,6 +262,13 @@ def get_current_user(request: Request) -> dict[str, Any]:
     if not payload:
         raise HTTPException(status_code=401, detail="Authentication required")
 
+    cid = str(payload["cid"])
+    now_m = time.monotonic()
+    with _USER_CACHE_LOCK:
+        hit = _USER_ACTIVE_CACHE.get(cid)
+        if hit and (now_m - hit[0]) < 15.0:
+            return dict(hit[1])
+
     conn = get_core_conn()
     try:
         ensure_auth_schema(conn)
@@ -261,7 +279,7 @@ def get_current_user(request: Request) -> dict[str, Any]:
                 FROM access_codes
                 WHERE code_id = %s::uuid
                 """,
-                (payload["cid"],),
+                (cid,),
             )
             row = cur.fetchone()
             if not row or not row["is_active"]:
@@ -270,7 +288,12 @@ def get_current_user(request: Request) -> dict[str, Any]:
                 cur.execute("SELECT NOW() > %s AS expired", (row["expires_at"],))
                 if cur.fetchone()["expired"]:
                     raise HTTPException(status_code=401, detail="Access code expired")
-            return dict(row)
+            user_dict = dict(row)
+            with _USER_CACHE_LOCK:
+                if len(_USER_ACTIVE_CACHE) > 200:
+                    _USER_ACTIVE_CACHE.clear()
+                _USER_ACTIVE_CACHE[cid] = (time.monotonic(), user_dict)
+            return user_dict
     finally:
         conn.close()
 

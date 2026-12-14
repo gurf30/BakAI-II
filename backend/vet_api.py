@@ -14,6 +14,8 @@ import datetime as dt
 import json
 import os
 import re
+import threading
+import time
 import uuid
 from typing import Any
 from urllib.parse import urlunparse
@@ -59,6 +61,30 @@ REASON_EXPECTED_DIAGNOSES: list[tuple[tuple[str, ...], list[str]]] = [
 ]
 
 
+_VET_CACHE: dict[tuple[str, str], tuple[float, Any]] = {}
+_VET_CACHE_LOCK = threading.Lock()
+
+
+def _cache_get(farm_id: str, key: str, ttl_sec: float = 25.0) -> Any | None:
+    now = time.monotonic()
+    with _VET_CACHE_LOCK:
+        hit = _VET_CACHE.get((farm_id, key))
+        if hit and (now - hit[0]) < ttl_sec:
+            return hit[1]
+    return None
+
+
+def _cache_set(farm_id: str, key: str, val: Any) -> None:
+    with _VET_CACHE_LOCK:
+        _VET_CACHE[(farm_id, key)] = (time.monotonic(), val)
+
+
+def _invalidate_vet_cache(farm_id: str) -> None:
+    with _VET_CACHE_LOCK:
+        for k in [k for k in _VET_CACHE if k[0] == farm_id]:
+            _VET_CACHE.pop(k, None)
+
+
 def _today_il() -> dt.date:
     return dt.datetime.now(IL_TZ).date()
 
@@ -73,6 +99,8 @@ def _parse_date(s: str | None) -> dt.date:
 
 
 def _bump_version(cur, farm_id: str, app_key: str = "vet") -> int:
+    if app_key == "vet":
+        _invalidate_vet_cache(farm_id)
     cur.execute(
         """
         INSERT INTO app_state_versions (farm_id, app_key, version, updated_at)
@@ -145,7 +173,9 @@ def _build_cow_clinical_context(cur, cow_tags: list[str]) -> dict[str, dict[str,
             e.payload->>'gynecological_status' AS gyn
         FROM animals a
         LEFT JOIN events_ledger e
-          ON e.animal_uuid = a.animal_uuid AND e.event_category = 'HERD_SNAPSHOT'
+          ON e.animal_uuid = a.animal_uuid
+         AND e.event_category = 'HERD_SNAPSHOT'
+         AND e.event_date >= NOW() - INTERVAL '14 days'
         WHERE a.farm_tag = ANY(%s)
         ORDER BY a.farm_tag, e.event_date DESC NULLS LAST;
     """, (clean_tags,))
@@ -242,6 +272,9 @@ def vet_state_version(farm_id: str, request: Request):
 @router.get("/catalogs")
 def vet_catalogs(farm_id: str, request: Request):
     require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    cached = _cache_get(farm_id, "catalogs", ttl_sec=300.0)
+    if cached is not None:
+        return cached
     conn = resolve_farm_db_conn(farm_id)
     try:
         with conn.cursor() as cur:
@@ -285,12 +318,14 @@ def vet_catalogs(farm_id: str, request: Request):
             """)
             reasons = [{"code": r["item_code"], "name": r["item_name"]} for r in cur.fetchall() if r.get("item_name")]
 
-            return {
+            res_obj = {
                 "diagnoses": diagnoses,
                 "treatments": treatments,
                 "drugs": drugs,
                 "reasons": reasons,
             }
+            _cache_set(farm_id, "catalogs", res_obj)
+            return res_obj
     finally:
         conn.close()
 
@@ -299,6 +334,9 @@ def vet_catalogs(farm_id: str, request: Request):
 def vet_home_overview(farm_id: str, request: Request):
     """Home overview: separates active/new visits from pending repeat-followup summons and 10+ historical completed visits."""
     require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    cached = _cache_get(farm_id, "overview", ttl_sec=20.0)
+    if cached is not None:
+        return cached
     conn = resolve_farm_db_conn(farm_id)
     try:
         with conn.cursor() as cur:
@@ -376,7 +414,7 @@ def vet_home_overview(farm_id: str, request: Request):
                         "source": fk,
                     })
 
-            return {
+            res_ov = {
                 "farm_id": farm_id,
                 "today": _today_il().isoformat(),
                 "active_visit": active_visit,
@@ -385,6 +423,8 @@ def vet_home_overview(farm_id: str, request: Request):
                 "followups": followups,
                 "distress": distress,
             }
+            _cache_set(farm_id, "overview", res_ov)
+            return res_ov
     finally:
         conn.close()
 
@@ -454,6 +494,10 @@ def create_or_open_visit(farm_id: str, body: CreateVisitBody, request: Request):
 def list_visit_cows(farm_id: str, visit_date: str, request: Request):
     require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
     vdate = _parse_date(visit_date)
+    cache_key = f"visit_cows:{vdate.isoformat()}"
+    cached = _cache_get(farm_id, cache_key, ttl_sec=20.0)
+    if cached is not None:
+        return cached
     conn = resolve_farm_db_conn(farm_id)
     try:
         with conn.cursor() as cur:
@@ -528,7 +572,7 @@ def list_visit_cows(farm_id: str, visit_date: str, request: Request):
             vmeta = cur.fetchone() or {}
             cur.execute("SELECT version FROM app_state_versions WHERE farm_id=%s AND app_key='vet';", (farm_id,))
             ver_row = cur.fetchone()
-            return {
+            res_vc = {
                 "farm_id": farm_id,
                 "visit_date": vdate.isoformat(),
                 "visit_status": vmeta.get("status") or "active",
@@ -536,6 +580,8 @@ def list_visit_cows(farm_id: str, visit_date: str, request: Request):
                 "version": int(ver_row["version"]) if ver_row else 1,
                 "cows": out,
             }
+            _cache_set(farm_id, f"visit_cows:{vdate.isoformat()}", res_vc)
+            return res_vc
     finally:
         conn.close()
 

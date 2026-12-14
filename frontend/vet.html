@@ -203,12 +203,21 @@
     let CATALOGS = { diagnoses: [], treatments: [], drugs: [], reasons: [] };
     let ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' }; // home | done | followups | distress | rules | visit
     let VISIT_DATA = { visit_date: '', visit_status: 'active', cows: [], version: 0 };
+    let VISIT_CACHE = {}; // visit_date -> full cows payload (instant switch + prefetch!)
     let EXPANDED_PAST = {}; // visit_date -> array of cows
+    let PREFETCH_STATUS = ''; // live indicator badge while warming cache
     let TABLE_SORT = { key: 'group', dir: 'asc' };
     let ROSTER_FILTER = { source: 'all', done: 'all', search: '' };
     let CATCH_FILTER = 'all';
     let ACTIVE_EXAM = null;
     let mediaRecorder = null, audioChunks = [], recTimer = null, recSeconds = 0;
+
+    function cacheRead(k) {
+      try { const s = localStorage.getItem(`bakai_vet_${FARM_ID}_${k}`); return s ? JSON.parse(s) : null; } catch { return null; }
+    }
+    function cacheWrite(k, v) {
+      try { localStorage.setItem(`bakai_vet_${FARM_ID}_${k}`, JSON.stringify(v)); } catch {}
+    }
 
     function esc(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
     function fmtD(iso) { if (!iso) return '—'; const p = String(iso).slice(0,10).split('-'); return p.length===3 ? `${p[2]}/${p[1]}/${p[0]}` : iso; }
@@ -261,17 +270,67 @@
 
     async function loadOverview() {
       OVERVIEW = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/overview`);
+      cacheWrite('overview', OVERVIEW);
+    }
+
+    async function prefetchVisitSilent(vdate) {
+      if (!vdate || VISIT_CACHE[vdate]) return;
+      try {
+        const d = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/visits/${encodeURIComponent(vdate)}/cows`);
+        VISIT_CACHE[vdate] = d;
+        cacheWrite('visit_' + vdate, d);
+      } catch {}
+    }
+
+    async function warmupHomeVisits() {
+      const targets = [];
+      if (OVERVIEW.active_visit) targets.push(OVERVIEW.active_visit.visit_date);
+      (OVERVIEW.past_visits || []).slice(0, 4).forEach(v => targets.push(v.visit_date));
+      for (const vd of targets) {
+        await prefetchVisitSilent(vd);
+      }
+    }
+
+    async function warmupVisitCowCards(cows) {
+      const list = (cows || []).slice(0, 35);
+      if (!list.length) return;
+      let done = 0;
+      PREFETCH_STATUS = `ממלא מטמון פרות (0/${list.length})...`;
+      if (ROUTE.view === 'visit') renderStageTabs();
+      const batchSize = 4;
+      for (let i = 0; i < list.length; i += batchSize) {
+        if (ROUTE.view !== 'visit') break;
+        const batch = list.slice(i, i + batchSize);
+        await Promise.all(batch.map(async (c) => {
+          try {
+            const card = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/animals/${encodeURIComponent(c.cow_number)}`);
+            try { sessionStorage.setItem(`bakai_cowcard_cache_${FARM_ID}_${c.cow_number}`, JSON.stringify(card)); } catch {}
+          } catch {}
+        }));
+        done += batch.length;
+        PREFETCH_STATUS = done >= list.length ? `✓ מטמון מוכן (${list.length} פרות)` : `ממלא מטמון (${done}/${list.length})...`;
+        if (ROUTE.view === 'visit') renderStageTabs();
+      }
     }
 
     async function openVisit(visitDate, visitTab = 'roster') {
       ROUTE = { view: 'visit', visitDate, visitTab };
       ACTIVE_EXAM = null;
+      const cached = VISIT_CACHE[visitDate] || cacheRead('visit_' + visitDate);
+      if (cached && Array.isArray(cached.cows)) {
+        VISIT_DATA = cached;
+        render(); // Instant paint (< 10ms) from cache!
+      }
       await loadVisitCows(visitDate);
       render();
+      warmupVisitCowCards(VISIT_DATA.cows);
     }
 
     async function loadVisitCows(visitDate) {
-      VISIT_DATA = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/visits/${encodeURIComponent(visitDate)}/cows`);
+      const d = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/visits/${encodeURIComponent(visitDate)}/cows`);
+      VISIT_DATA = d;
+      VISIT_CACHE[visitDate] = d;
+      cacheWrite('visit_' + visitDate, d);
     }
 
     async function createNewVisit() {
@@ -306,31 +365,34 @@
 
     function renderStageTabs() {
       const bar = document.getElementById('stageTabsBar');
+      const titleEl = document.querySelector('.app-title');
       if (ROUTE.view === 'visit') {
         const vd = ROUTE.visitDate;
         const vt = ROUTE.visitTab;
+        if (titleEl) titleEl.textContent = `ביקור וטרינר · ${fmtD(vd)}`;
         const pendFollow = (OVERVIEW.followups || []).filter(f => f.status === 'pending').length;
         const tabs = [
-          ['home', '🏠 ראשי', null],
           ['roster', '📋 רשימת פרות לביקור', null],
-          ['followups', `✨ המלצות / חוזר (${pendFollow})`, null],
+          ['followups', `✨ זימון חוזר / המלצות (${pendFollow})`, null],
           ['catching', 'קשירת פרות', '/app/vet/icon.png'],
           ['walk', '📝 דף להליכה עם הרופא', null],
           ['summary', '☑️ סיכום הביקור', null],
           ['distress', `⚠️ מצוקה (${(OVERVIEW.distress||[]).length})`, null],
         ];
-        bar.innerHTML = tabs.map(([k, lbl, img]) => `
-          <button type="button" class="stage-tab ${vt === k ? 'active' : ''}" onclick="switchVisitTab('${k}')">
-            ${img ? `<img src="${img}" alt="">` : ''}${esc(lbl)}
-          </button>`).join('');
+        bar.innerHTML = `<button type="button" class="stage-tab" style="background:#fff;border:1px solid var(--border);color:var(--primary-dark);" onclick="switchVisitTab('home')">→ לכל הביקורים</button>`
+          + tabs.map(([k, lbl, img]) => `
+            <button type="button" class="stage-tab ${vt === k ? 'active' : ''}" onclick="switchVisitTab('${k}')">
+              ${img ? `<img src="${img}" alt="">` : ''}${esc(lbl)}
+            </button>`).join('')
+          + (PREFETCH_STATUS ? `<span style="align-self:center;font-size:11px;font-weight:700;color:var(--primary-dark);padding:0 8px;white-space:nowrap;">${esc(PREFETCH_STATUS)}</span>` : '');
       } else {
+        if (titleEl) titleEl.textContent = 'ביקור וטרינר';
         const pendFollow = (OVERVIEW.followups || []).filter(f => f.status === 'pending').length;
         const homeTabs = [
-          ['home', '🏠 דף ראשי'],
+          ['home', '🏠 ראשי'],
           ['done', `🕒 ביקורים שהסתיימו (${(OVERVIEW.past_visits||[]).length})`],
           ['followups', `🔁 זימון חוזר (${pendFollow})`],
           ['distress', `⚠️ פרות במצוקה (${(OVERVIEW.distress||[]).length})`],
-          ['noa', '📋 הזנה לנעה'],
         ];
         bar.innerHTML = homeTabs.map(([k, lbl]) => `
           <button type="button" class="stage-tab ${ROUTE.view === k ? 'active' : ''}" onclick="switchHomeTab('${k}')">${esc(lbl)}</button>`).join('');
@@ -355,7 +417,14 @@
         render();
         return;
       }
+      const cached = VISIT_CACHE[vdate] || cacheRead('visit_' + vdate);
+      if (cached && cached.cows) {
+        EXPANDED_PAST[vdate] = cached.cows;
+        render();
+      }
       const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/visits/${encodeURIComponent(vdate)}/cows`);
+      VISIT_CACHE[vdate] = res;
+      cacheWrite('visit_' + vdate, res);
       EXPANDED_PAST[vdate] = res.cows || [];
       render();
     }
@@ -414,27 +483,36 @@
       const target = targetVisitDate || (OVERVIEW.active_visit ? OVERVIEW.active_visit.visit_date : null);
       const pending = list.filter(f => f.status === 'pending');
       if (!pending.length) {
-        return `<div class="card"><h3 class="sec-hdr">🔁 פרות לזימון חוזר / המלצות להוספה</h3><p style="color:var(--muted);margin:6px 0 0;">אין כרגע פרות ממתינות בזימון חוזר.</p></div>`;
+        return `<div class="card"><h3 class="sec-hdr">🔁 פרות לזימון חוזר</h3><p style="color:var(--muted);margin:6px 0 0;">אין כרגע פרות ממתינות בזימון חוזר.</p></div>`;
       }
       return `
         <div class="card">
           <h3 class="sec-hdr">🔁 פרות לזימון חוזר (${pending.length})</h3>
-          <p class="sec-sub">פרות שזומנו למעקב חוזר מנעה. ${activeExists ? `ניתן להוסיף ישירות לביקור ${fmtD(target)}.` : '<strong style="color:#b45309;">כרגע אין ביקור פעיל/חדש — פתח ביקור חדש למעלה (או ייבא ביקור מנעה) כדי להוסיף פרות אלו.</strong>'}</p>
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            ${pending.map(f => `
-              <div style="border:1px solid var(--border);border-radius:10px;padding:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:#fcfdfd;">
-                <div>
-                  <button class="cow-link" onclick="openCowCard('${esc(f.cow_number)}')">פרה ${esc(f.cow_number)}</button>
-                  <span class="grp-pill">${esc(f.group_num || '—')}</span>
-                  <span class="src-badge app">זימון ל־${fmtD(f.target_date)}</span>
-                  <span style="font-weight:700;margin-right:6px;">סיבה: ${esc(f.reason)}</span>
-                  <div style="font-size:12px;color:var(--muted);margin-top:3px;">${esc(f.smart_brief || '')}</div>
-                </div>
-                <div style="display:flex;gap:6px;">
-                  <button class="btn btn-mint" ${activeExists ? '' : 'disabled title="פתח ביקור חדש תחילה"'} onclick="addFollowupToActive('${f.summon_id}','${esc(target || '')}')">+ הוסף לביקור ${activeExists ? fmtD(target) : ''}</button>
-                  <button class="btn" onclick="dismissFollowup('${f.summon_id}')">דחה</button>
-                </div>
-              </div>`).join('')}
+          <p class="sec-sub">פרות שזומנו למעקב חוזר מנעה. ${activeExists ? `ניתן לצרף לביקור ${fmtD(target)}.` : '<strong style="color:#b45309;">כרגע אין ביקור פעיל/חדש — פתח ביקור חדש למעלה (או ייבא ביקור מנעה) כדי לצרף פרות אלו.</strong>'}</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr>
+                <th>סידורי</th><th>פרה</th><th>קבוצה</th><th>סיבת זימון</th><th>תאריך זימון</th><th>תחלובה</th><th>בתחלובה</th><th>פעולה</th>
+              </tr></thead>
+              <tbody>
+                ${pending.map((f, idx) => `
+                  <tr>
+                    <td style="color:var(--muted);">${idx + 1}</td>
+                    <td><button class="cow-link" onclick="openCowCard('${esc(f.cow_number)}')">${esc(f.cow_number)}</button></td>
+                    <td><span class="grp-pill">${esc(f.group_num || '—')}</span></td>
+                    <td>${esc(f.reason || '—')}</td>
+                    <td><span class="src-badge app">${fmtD(f.target_date)}</span></td>
+                    <td>${f.lactation ?? '—'}</td>
+                    <td>${f.dim ?? '—'}</td>
+                    <td style="white-space:nowrap;">
+                      ${activeExists
+                        ? `<button class="btn btn-mint" style="padding:4px 10px;font-size:12px;" onclick="addFollowupToActive('${f.summon_id}','${esc(target || '')}')">+ הוסף לביקור</button>`
+                        : `<span style="font-size:11px;color:#b45309;font-weight:700;">נדרש ביקור פתוח</span>`}
+                      <button class="btn" style="padding:4px 8px;font-size:12px;" onclick="dismissFollowup('${f.summon_id}')">דחה</button>
+                    </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
           </div>
         </div>`;
     }
@@ -904,7 +982,23 @@
       box.innerHTML = renderHome();
     }
 
+    function applyCatalogDatalists(cats) {
+      CATALOGS = cats || CATALOGS;
+      document.getElementById('diagCatalogList').innerHTML = (CATALOGS.diagnoses||[]).map(d=>`<option value="${esc(d.name)}">`).join('');
+      document.getElementById('treatCatalogList').innerHTML = (CATALOGS.treatments||[]).map(t=>`<option value="${esc(t.name)}">`).join('');
+      document.getElementById('drugCatalogList').innerHTML = (CATALOGS.drugs||[]).map(d=>`<option value="${esc(d.name)}">`).join('');
+      document.getElementById('reasonsCatalogList').innerHTML = (CATALOGS.reasons||[]).map(r=>`<option value="${esc(r.name)}">`).join('');
+    }
+
     async function initApp() {
+      const cachedOv = cacheRead('overview');
+      const cachedCats = cacheRead('catalogs');
+      if (cachedOv) {
+        OVERVIEW = cachedOv;
+        if (cachedCats) applyCatalogDatalists(cachedCats);
+        showApp();
+        render(); // Paint immediately from local cache if previously authenticated!
+      }
       const me = await api('/api/auth/me');
       if (!me || !me.user) { showGate(); return; }
       showApp();
@@ -912,12 +1006,10 @@
         api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/catalogs`),
         loadOverview(),
       ]);
-      CATALOGS = cats;
-      document.getElementById('diagCatalogList').innerHTML = (cats.diagnoses||[]).map(d=>`<option value="${esc(d.name)}">`).join('');
-      document.getElementById('treatCatalogList').innerHTML = (cats.treatments||[]).map(t=>`<option value="${esc(t.name)}">`).join('');
-      document.getElementById('drugCatalogList').innerHTML = (cats.drugs||[]).map(d=>`<option value="${esc(d.name)}">`).join('');
-      document.getElementById('reasonsCatalogList').innerHTML = (cats.reasons||[]).map(r=>`<option value="${esc(r.name)}">`).join('');
+      cacheWrite('catalogs', cats);
+      applyCatalogDatalists(cats);
       render();
+      warmupHomeVisits(); // Pre-warm active + recent 4 visits in background immediately!
     }
 
     // Real-time 2.5s sync across phones/tablets when inside a visit

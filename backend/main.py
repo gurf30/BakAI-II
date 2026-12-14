@@ -2,6 +2,7 @@ import hashlib
 import logging
 import os
 import threading
+import time
 from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -945,9 +946,19 @@ def _classify_cow_event_groups(category: str | None, payload: dict | None) -> li
     return groups or ["health"]
 
 
+_ANIMAL_CARD_CACHE: dict[tuple[str, str], tuple[float, dict]] = {}
+_ANIMAL_CARD_LOCK = threading.Lock()
+
+
 @app.get("/api/farms/{farm_id}/animals/{farm_tag}")
 def get_animal_card(farm_id: str, farm_tag: str, request: Request):
     require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
+    ck = (farm_id, str(farm_tag).strip())
+    now_m = time.monotonic()
+    with _ANIMAL_CARD_LOCK:
+        hit = _ANIMAL_CARD_CACHE.get(ck)
+        if hit and (now_m - hit[0]) < 30.0:
+            return hit[1]
     conn = get_db_conn(farm_id)
     try:
         cur = conn.cursor()
@@ -1412,7 +1423,7 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
             else:
                 stale_warning = "אזהרה: לא נמצא תאריך עדכון או אימות לפרה זו במערכת"
 
-        return {
+        card_resp = {
             "farm_id": farm_id,
             "cow": cow_dict,
             "recent_events": history,
@@ -1432,6 +1443,11 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
                 "warning": stale_warning,
             },
         }
+        with _ANIMAL_CARD_LOCK:
+            if len(_ANIMAL_CARD_CACHE) > 400:
+                _ANIMAL_CARD_CACHE.clear()
+            _ANIMAL_CARD_CACHE[ck] = (time.monotonic(), card_resp)
+        return card_resp
     finally:
         conn.close()
 

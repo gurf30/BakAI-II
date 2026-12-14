@@ -202,7 +202,24 @@
 
     async function loadCow(cowTag) {
       const host = document.getElementById('mainWrap');
-      host.innerHTML = '<div class="empty-state">טוען כרטיס פרה רשמי מ-Neon...</div>';
+      const cacheKey = `bakai_cowcard_cache_${FARM_ID}_${cowTag}`;
+      let paintedCached = false;
+      try {
+        const rawCached = sessionStorage.getItem(cacheKey);
+        if (rawCached) {
+          const cachedObj = JSON.parse(rawCached);
+          if (cachedObj && cachedObj.cow) {
+            cachedObj._treatments = cachedObj._treatments || [];
+            CUR_DATA = cachedObj;
+            document.getElementById('cardTitle').textContent = `BakAI-II | כרטיס פרה #${cowTag}`;
+            document.getElementById('cowInput').value = cowTag;
+            document.getElementById('speakBtn').style.display = 'inline-block';
+            renderCard(cachedObj);
+            paintedCached = true;
+          }
+        }
+      } catch {}
+      if (!paintedCached) host.innerHTML = '<div class="empty-state">טוען כרטיס פרה רשמי מ-Neon...</div>';
       try {
         const [data, txData] = await Promise.all([
           fetchJson(`/api/farms/${FARM_ID}/animals/${encodeURIComponent(cowTag)}`),
@@ -215,12 +232,13 @@
         ]);
         data._treatments = Array.isArray(txData) ? txData : [];
         CUR_DATA = data;
+        try { sessionStorage.setItem(cacheKey, JSON.stringify(data)); } catch {}
         document.getElementById('cardTitle').textContent = `BakAI-II | כרטיס פרה #${cowTag}`;
         document.getElementById('cowInput').value = cowTag;
         document.getElementById('speakBtn').style.display = 'inline-block';
         renderCard(data);
       } catch (err) {
-        if (!String(err.message).includes('קוד')) {
+        if (!paintedCached && !String(err.message).includes('קוד')) {
           host.innerHTML = `<div class="empty-state">שגיאה: ${esc(err.message)}</div>`;
         }
       }
