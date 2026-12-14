@@ -31,7 +31,35 @@ VIDEO_ENDPOINT = "https://api.cattleeye.app/media/video"
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ENV_LOCAL = REPO_ROOT / ".env.local"
+DEFAULT_CONFIG_PATH = Path(r"C:\BakAI2_Data\config\farm_identity.json")
 DEFAULT_EXPORT_DIR = Path(r"C:\BakAI2_Data\exports\cattleeye")
+
+
+def _load_farm_identity(config_path: Path = DEFAULT_CONFIG_PATH) -> dict:
+    if config_path.exists():
+        try:
+            return json.loads(config_path.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+    return {}
+
+
+def _resolve_export_dir(config_path: Path = DEFAULT_CONFIG_PATH, explicit_dir: Path | None = None) -> Path:
+    if explicit_dir is not None:
+        return explicit_dir
+    ident = _load_farm_identity(config_path)
+    if ident.get("cattleeye_export_dir"):
+        return Path(ident["cattleeye_export_dir"])
+    if ident.get("noa_export_dir"):
+        return Path(ident["noa_export_dir"]).parent / "cattleeye"
+    return DEFAULT_EXPORT_DIR
+
+
+def _has_credentials() -> bool:
+    _load_env()
+    if os.getenv("CATTLEEYE_REFRESH_TOKEN", "").strip():
+        return True
+    return bool(os.getenv("CATTLEEYE_USER", "").strip() and os.getenv("CATTLEEYE_PASSWORD", "").strip())
 
 
 def _load_env() -> None:
@@ -148,31 +176,48 @@ def _gql(token: str, query: str, variables: dict | None = None, *, insights: boo
     return data["data"]
 
 
-def resolve_farm(token: str, desired_farm_id: str | None = None) -> dict:
-    desired = (desired_farm_id or os.getenv("CATTLEEYE_FARM", "galonfarm")).strip()
+def list_active_farms(token: str) -> list[dict]:
     nodes = _gql(
         token,
         """query DefaultFarm { farms(first: 20) { nodes { id orgId name edge timezone decommissioned } } }""",
     )["farms"]["nodes"]
-    active = [n for n in nodes if not n.get("decommissioned")]
-    for n in active:
-        if desired and str(n.get("id", "")).lower() == desired.lower():
-            return n
-    if desired:
-        raise RuntimeError(f"Active CattleEye farm '{desired}' not found in {[n.get('id') for n in nodes]}")
+    return [n for n in nodes if not n.get("decommissioned")]
+
+
+def resolve_farm(token: str, desired_farm_id: str | None = None, config_path: Path = DEFAULT_CONFIG_PATH) -> dict:
+    ident = _load_farm_identity(config_path)
+    desired = (
+        desired_farm_id
+        or os.getenv("CATTLEEYE_FARM", "")
+        or str(ident.get("cattleeye_farm_id") or "")
+    ).strip()
+    active = list_active_farms(token)
     if not active:
-        raise RuntimeError("No active CattleEye farms found")
-    return active[0]
+        raise RuntimeError("No active CattleEye farms found for this account")
+    if desired:
+        for n in active:
+            if str(n.get("id", "")).lower() == desired.lower() or str(n.get("name", "")).lower() == desired.lower():
+                return n
+        available = [f"{n.get('id')} ({n.get('name')})" for n in active]
+        raise RuntimeError(f"Active CattleEye farm '{desired}' not found in {available}")
+    if len(active) == 1:
+        return active[0]
+    available = [f"{n.get('id')} ({n.get('name')})" for n in active]
+    raise RuntimeError(
+        f"Multiple CattleEye farms exist; set CATTLEEYE_FARM in .env.local or cattleeye_farm_id in farm_identity.json. Available: {available}"
+    )
 
 
 def export_score_history_csv(
     from_date: date,
     to_date: date,
-    out_dir: Path = DEFAULT_EXPORT_DIR,
+    out_dir: Path | None = None,
     farm_id: str | None = None,
+    config_path: Path = DEFAULT_CONFIG_PATH,
 ) -> Path:
     token = get_access_token()
-    farm = resolve_farm(token, farm_id)
+    farm = resolve_farm(token, farm_id, config_path=config_path)
+    resolved_dir = _resolve_export_dir(config_path=config_path, explicit_dir=out_dir)
     frm = from_date.isoformat()
     to = to_date.isoformat()
     res = _gql(
@@ -215,9 +260,9 @@ def export_score_history_csv(
         raise RuntimeError(f"CattleEye export timed out (last status={last_status})")
 
     csv_bytes = httpx.get(signed_url, timeout=60.0).content
-    out_dir.mkdir(parents=True, exist_ok=True)
+    resolved_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out_path = out_dir / f"cattleeye_score_history_{frm}_{to}_{ts}.csv"
+    out_path = resolved_dir / f"cattleeye_score_history_{frm}_{to}_{ts}.csv"
     out_path.write_bytes(csv_bytes)
     return out_path
 
@@ -238,19 +283,81 @@ def get_cow_video_url(cow_id: str, farm_id: str | None = None) -> dict:
     return {"farm": farm["id"], "cow_id": str(cow_id).strip(), "video_url": data["videoUrl"]}
 
 
+def _write_log(log_file: Path | None, message: str) -> None:
+    line = f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {message}"
+    print(line)
+    if log_file is not None:
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        with log_file.open("a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Fetch CattleEye score-history CSV via GraphQL.")
     parser.add_argument("--days", type=int, default=30, help="Trailing days when --from/--to omitted")
     parser.add_argument("--from-date", dest="from_date", help="YYYY-MM-DD")
     parser.add_argument("--to-date", dest="to_date", help="YYYY-MM-DD")
-    parser.add_argument("--farm", default=None, help="Explicit CattleEye farm id (default: galonfarm)")
-    parser.add_argument("--out-dir", type=Path, default=DEFAULT_EXPORT_DIR)
+    parser.add_argument("--farm", default=None, help="Explicit CattleEye farm id or name")
+    parser.add_argument("--out-dir", type=Path, default=None)
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
+    parser.add_argument("--list-farms", action="store_true", help="List active CattleEye farms for current credentials")
+    parser.add_argument("--if-configured", action="store_true", help="Exit 0 cleanly when credentials are not set")
+    parser.add_argument("--auto-sync", action="store_true", help="Use 90d initial backfill on first sync, then 14d rolling sync")
+    parser.add_argument("--log-file", type=Path, default=None)
     args = parser.parse_args()
 
-    to_dt = date.fromisoformat(args.to_date) if args.to_date else date.today()
-    from_dt = date.fromisoformat(args.from_date) if args.from_date else (to_dt - timedelta(days=args.days))
-    path = export_score_history_csv(from_dt, to_dt, out_dir=args.out_dir, farm_id=args.farm)
-    print(f"Downloaded CattleEye CSV -> {path}")
+    try:
+        if args.if_configured and not _has_credentials():
+            _write_log(args.log_file, "[SKIP] CattleEye credentials not configured in .env.local")
+            return
+
+        if args.list_farms:
+            token = get_access_token()
+            farms = list_active_farms(token)
+            for f in farms:
+                _write_log(args.log_file, f"FARM id={f.get('id')} name={f.get('name')} orgId={f.get('orgId')} tz={f.get('timezone')}")
+            return
+
+        sync_state_path = args.config.parent / "cattleeye_sync_state.json"
+        days = args.days
+        if args.auto_sync and not args.from_date:
+            state = {}
+            if sync_state_path.exists():
+                try:
+                    state = json.loads(sync_state_path.read_text(encoding="utf-8"))
+                except Exception:
+                    state = {}
+            days = 14 if state.get("initial_backfill_done") else 90
+
+        to_dt = date.fromisoformat(args.to_date) if args.to_date else date.today()
+        from_dt = date.fromisoformat(args.from_date) if args.from_date else (to_dt - timedelta(days=days))
+        path = export_score_history_csv(
+            from_dt,
+            to_dt,
+            out_dir=args.out_dir,
+            farm_id=args.farm,
+            config_path=args.config,
+        )
+        if args.auto_sync:
+            sync_state_path.parent.mkdir(parents=True, exist_ok=True)
+            sync_state_path.write_text(
+                json.dumps(
+                    {
+                        "initial_backfill_done": True,
+                        "last_sync_at": datetime.now().isoformat(),
+                        "last_from": from_dt.isoformat(),
+                        "last_to": to_dt.isoformat(),
+                        "last_file": path.name,
+                    },
+                    indent=2,
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+        _write_log(args.log_file, f"Downloaded CattleEye CSV -> {path}")
+    except Exception as exc:
+        _write_log(args.log_file, f"ERROR: {exc}")
+        raise
 
 
 if __name__ == "__main__":

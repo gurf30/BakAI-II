@@ -17,9 +17,10 @@ $EdgeTaskName = "BakAI2-EdgeAgent"
 $BackendTaskName = "BakAI2-Backend"
 $VetWatchTaskName = "BakAI2-VetVisitWatch"
 $MilkReviewTaskName = "BakAI2-MilkReviewSync"
+$CattleEyeTaskName = "BakAI2-CattleEyeSync"
 
 if ($Unregister) {
-    foreach ($name in @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName)) {
+    foreach ($name in @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName)) {
         $existing = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
         if ($existing) {
             Unregister-ScheduledTask -TaskName $name -Confirm:$false
@@ -41,6 +42,7 @@ $HerdAllScript = Join-Path $RepoRoot "edge_agent\robot_runner\Bakai2_HerdDataAll
 $VetSyncScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-VetVisitSync.ps1"
 $MilkReviewSyncScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-MilkReviewSync.ps1"
 $EdgeScript = Join-Path $RepoRoot "edge_agent\bakai_edge_agent.py"
+$CattleEyeScript = Join-Path $RepoRoot "edge_agent\cattleeye_fetcher.py"
 $BackendScript = Join-Path $RepoRoot "backend\run_backend_silent.py"
 
 if (-not (Test-Path -LiteralPath $DailyScript)) {
@@ -57,6 +59,9 @@ if (-not (Test-Path -LiteralPath $MilkReviewSyncScript)) {
 }
 if (-not (Test-Path -LiteralPath $EdgeScript)) {
     throw "Missing edge agent script: $EdgeScript"
+}
+if (-not (Test-Path -LiteralPath $CattleEyeScript)) {
+    throw "Missing CattleEye fetcher script: $CattleEyeScript"
 }
 if (-not (Test-Path -LiteralPath $BackendScript)) {
     throw "Missing silent backend launcher: $BackendScript"
@@ -252,11 +257,36 @@ Register-ScheduledTask `
     -Description "BakAI-II daily rolling check & export for new W234 milk reviews (outside 06:00 and :25-:35)" `
     -Force | Out-Null
 
+# 7. CattleEye Mobility & BCS Cloud Sync (08:15 and 19:15 daily via pythonw.exe; cleanly skips if farm has no CattleEye creds)
+$CattleEyeLog = Join-Path $LogDir "cattleeye_sync.log"
+$CattleEyeAction = New-ScheduledTaskAction `
+    -Execute $PythonWExe `
+    -Argument "`"$CattleEyeScript`" --if-configured --auto-sync --config `"$ConfigPath`" --log-file `"$CattleEyeLog`"" `
+    -WorkingDirectory $RepoRoot
+
+$ceTriggerMorning = New-ScheduledTaskTrigger -Daily -At "08:15"
+$ceTriggerEvening = New-ScheduledTaskTrigger -Daily -At "19:15"
+$CattleEyeSettings = New-ScheduledTaskSettingsSet `
+    -AllowStartIfOnBatteries `
+    -DontStopIfGoingOnBatteries `
+    -StartWhenAvailable `
+    -ExecutionTimeLimit (New-TimeSpan -Minutes 20) `
+    -MultipleInstances IgnoreNew
+
+Register-ScheduledTask `
+    -TaskName $CattleEyeTaskName `
+    -Action $CattleEyeAction `
+    -Trigger @($ceTriggerMorning, $ceTriggerEvening) `
+    -Principal $Principal `
+    -Settings $CattleEyeSettings `
+    -Description "BakAI-II automated CattleEye mobility/BCS sync (08:15 & 19:15, skips cleanly if unconfigured)" `
+    -Force | Out-Null
+
 # Ensure persistent backend task is running right after registration
 Start-ScheduledTask -TaskName $BackendTaskName -ErrorAction SilentlyContinue
 
 Write-Host "=== BakAI-II Scheduled Tasks Configured ==="
-Get-ScheduledTask -TaskName $DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName | ForEach-Object {
+Get-ScheduledTask -TaskName $DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName | ForEach-Object {
     $info = Get-ScheduledTaskInfo -TaskName $_.TaskName
     Write-Host ("Task: {0} | State: {1} | NextRunTime: {2}" -f $_.TaskName, $_.State, $info.NextRunTime)
 }
