@@ -38,9 +38,12 @@
     .tab-btn.active { background: var(--brand); color: #fff; border-color: var(--brand); }
     .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
     .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; text-align: right; vertical-align: top; }
-    th { background: #f8fafc; font-weight: 800; color: var(--brand); cursor: pointer; white-space: nowrap; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 5px 6px; border-bottom: 1px solid #e2e8f0; text-align: right; vertical-align: middle; }
+    th { background: #f8fafc; font-weight: 800; color: var(--brand); cursor: pointer; white-space: normal; line-height: 1.25; }
+    tr.cow-band-even td { background: #ffffff; }
+    tr.cow-band-odd td { background: #f8fafc; }
+    tr.cow-first td { border-top: 2px solid #cbd5e1; }
     .bull-pill { display: inline-block; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 7px; padding: 3px 7px; margin: 2px; font-size: 11px; font-weight: 700; color: #065f46; }
     .bull-pill.fert { background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }
     .beef-pill { display: inline-block; background: #fef2f2; border: 1px solid #fca5a5; color: #b91c1c; border-radius: 7px; padding: 3px 8px; font-size: 11px; font-weight: 800; }
@@ -92,18 +95,23 @@
           <input id="recSearch" type="text" placeholder="חפש פרה / קבוצה..." oninput="renderRecs()" style="width:200px;" />
           <label style="font-size:13px;font-weight:700;"><input type="checkbox" id="beefOnlyChk" onchange="renderRecs()" /> הצג רק פרות עם התראת פר בשר</label>
         </div>
-        <div class="table-wrap">
+        <div class="table-wrap" style="max-height:74vh;overflow:auto;">
           <table>
-            <thead>
+            <thead style="position:sticky;top:0;z-index:5;">
               <tr>
-                <th>פרה</th>
-                <th>קבוצה</th>
-                <th>תח'</th>
-                <th>מ"י פרה</th>
-                <th>חמ"מ פרה</th>
-                <th>שיאון (Top 3)</th>
-                <th>פריון (Top 3)</th>
-                <th>הערה / פר בשר</th>
+                <th style="width:58px;" onclick="toggleRecSort('farm_tag')">פרה ↕</th>
+                <th style="width:68px;" onclick="toggleRecSort('group_num')">קב. ↕</th>
+                <th style="width:44px;" onclick="toggleRecSort('lactation')">תח. ↕</th>
+                <th style="width:56px;" onclick="toggleRecSort('cow_pi')">מ"י פרה ↕</th>
+                <th style="width:58px;" onclick="toggleRecSort('cow_ecm_bv')">חמ"מ פרה ↕</th>
+                <th style="width:56px;">חברה</th>
+                <th style="width:42px;">דירוג</th>
+                <th style="min-width:110px;">פר מומלץ</th>
+                <th style="width:56px;">מ"י פר</th>
+                <th style="width:58px;">מ"י עובר</th>
+                <th style="width:62px;">חמ"מ עובר</th>
+                <th style="width:54px;">שארות %</th>
+                <th style="min-width:115px;">הערה / זרמה</th>
               </tr>
             </thead>
             <tbody id="recsTbody"></tbody>
@@ -254,33 +262,102 @@
       `;
     }
 
+    let REC_SORT = { key: 'farm_tag', dir: 'asc' };
+
+    function toggleRecSort(k) {
+      REC_SORT = REC_SORT.key === k ? { key: k, dir: REC_SORT.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: 'asc' };
+      renderRecs();
+    }
+
     function renderRecs() {
       const q = (document.getElementById('recSearch').value || '').trim().toLowerCase();
       const bo = document.getElementById('beefOnlyChk').checked;
-      const list = RECS.filter(r => {
+      let list = RECS.filter(r => {
         if (bo && !r.beef_recommended) return false;
         if (!q) return true;
         return String(r.farm_tag).toLowerCase().includes(q) || String(r.group_num || '').toLowerCase().includes(q);
       });
+      const sk = REC_SORT.key;
+      const sd = REC_SORT.dir === 'asc' ? 1 : -1;
+      list = [...list].sort((a, b) => {
+        if (sk === 'group_num') return sd * String(a.group_num || 'תתת').localeCompare(String(b.group_num || 'תתת'), 'he');
+        const na = a[sk] == null ? Infinity : Number(a[sk]);
+        const nb = b[sk] == null ? Infinity : Number(b[sk]);
+        return sd * (na - nb);
+      });
+
       const tbody = document.getElementById('recsTbody');
       if (!list.length) {
-        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);">אין שידוכים מחושבים. לחץ למעלה על "⚡ חשב שידוכים מחדש לעדר".</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="13" style="text-align:center;color:var(--muted);">אין שידוכים מחושבים. לחץ למעלה על "⚡ חשב שידוכים מחדש לעדר".</td></tr>';
         return;
       }
-      const fmtList = (arr, cls) => (arr && arr.length)
-        ? arr.map((b, i) => `<span class="bull-pill ${cls}">#${i+1} ${esc(b.bull_name)} (${esc(b.bull_id)}) · מ"י ${b.bull_pi ?? '—'} · שארות ${b.inbreeding_pct}%</span>`).join('')
-        : '<span class="beef-pill">פר בשר</span>';
-      tbody.innerHTML = list.map(r => `
-        <tr>
-          <td><button class="btn" style="padding:3px 9px;font-weight:800;color:var(--brand);" onclick="window.openBakAICowCard && window.openBakAICowCard('${esc(r.farm_tag)}', {farmId:'${esc(FARM_ID)}', mode:'insem'})">${esc(r.farm_tag)}</button></td>
-          <td>${esc(r.group_num || '—')}</td>
-          <td>${esc(r.lactation ?? '—')}</td>
-          <td>${r.cow_pi ?? '—'}</td>
-          <td>${r.cow_ecm_bv ?? '—'}</td>
-          <td>${fmtList(r.sion_bulls, '')}</td>
-          <td>${fmtList(r.fertility_bulls, 'fert')}</td>
-          <td style="font-size:11px;color:#b91c1c;">${(r.beef_reasons || []).map(x => esc(x)).join('<br>')}</td>
-        </tr>`).join('');
+
+      const fmtVal = (v) => (v === null || v === undefined ? '—' : Math.round(Number(v)));
+      const outRows = [];
+      list.forEach((r, cowIdx) => {
+        const bandCls = cowIdx % 2 === 0 ? 'cow-band-even' : 'cow-band-odd';
+        const cowRows = [];
+        const reasonMap = {};
+        (r.beef_reasons || []).forEach(txt => {
+          if (String(txt).includes('שיאון')) reasonMap['שיאון'] = txt;
+          if (String(txt).includes('פריון')) reasonMap['פריון'] = txt;
+        });
+
+        [
+          ['שיאון', r.sion_bulls || [], ''],
+          ['פריון', r.fertility_bulls || [], 'fert'],
+        ].forEach(([comp, arr, pillCls]) => {
+          const slice = arr.slice(0, 3);
+          slice.forEach((b, idx) => {
+            cowRows.push({
+              comp,
+              rank: `#${idx + 1}`,
+              isBeef: false,
+              bullHtml: `<span class="bull-pill ${pillCls}">${esc(b.bull_name)} (${esc(b.bull_id)})</span>`,
+              bullPi: fmtVal(b.bull_pi),
+              fcPi: fmtVal(b.forecast_pi),
+              fcEcm: fmtVal(b.forecast_ecm),
+              inb: b.inbreeding_pct != null ? `${Number(b.inbreeding_pct).toFixed(1)}%` : '—',
+              note: b.is_sexed ? 'ממוינת ✓' : 'רגילה',
+            });
+          });
+          // If fewer than 3 qualifying dairy bulls exist for this company, emit a Beef Bull row right next!
+          if (slice.length < 3) {
+            cowRows.push({
+              comp,
+              rank: `#${slice.length + 1}`,
+              isBeef: true,
+              bullHtml: '<span class="beef-pill">🥩 פר בשר</span>',
+              bullPi: '—',
+              fcPi: '—',
+              fcEcm: '—',
+              inb: '—',
+              note: reasonMap[comp] ? esc(reasonMap[comp]) : `אין די פרים עומדים בקריטריונים (${slice.length}/3)`,
+            });
+          }
+        });
+
+        cowRows.forEach((cr, rIdx) => {
+          const isFirst = rIdx === 0;
+          outRows.push(`
+            <tr class="${bandCls} ${isFirst ? 'cow-first' : ''}">
+              <td>${isFirst ? `<button class="btn" style="padding:2px 7px;font-weight:800;color:var(--brand);" onclick="window.openBakAICowCard && window.openBakAICowCard('${esc(r.farm_tag)}', {farmId:'${esc(FARM_ID)}', mode:'insem'})">${esc(r.farm_tag)}</button>` : `<span style="color:#94a3b8;font-size:11px;">${esc(r.farm_tag)}</span>`}</td>
+              <td>${isFirst ? esc(r.group_num || '—') : ''}</td>
+              <td>${isFirst ? esc(r.lactation ?? '—') : ''}</td>
+              <td>${isFirst ? fmtVal(r.cow_pi) : ''}</td>
+              <td>${isFirst ? fmtVal(r.cow_ecm_bv) : ''}</td>
+              <td><strong>${cr.comp}</strong></td>
+              <td>${cr.rank}</td>
+              <td>${cr.bullHtml}</td>
+              <td>${cr.bullPi}</td>
+              <td><strong>${cr.fcPi}</strong></td>
+              <td><strong>${cr.fcEcm}</strong></td>
+              <td>${cr.inb}</td>
+              <td style="font-size:11px;${cr.isBeef ? 'color:#b91c1c;font-weight:700;' : 'color:#475569;'}">${cr.note}</td>
+            </tr>`);
+        });
+      });
+      tbody.innerHTML = outRows.join('');
     }
 
     async function loadBulls() {
