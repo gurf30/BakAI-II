@@ -276,47 +276,50 @@ def evaluate_pairing(
     sum_min = _numf(criteria.get("sum_pct_min"))
     if sum_min is not None:
         if sum_pct is None or sum_pct < sum_min:
-            fails.append(f"סכום שומן+חלבון {sum_pct if sum_pct is not None else 'חסר'} < {sum_min}")
+            val_txt = f"{sum_pct:.2f}" if sum_pct is not None else "חסר"
+            fails.append(f"ש+ח {val_txt}<{sum_min:.2f}")
 
     # 2. Bull PI threshold
     pi_min = _numf(criteria.get("pi_min"))
     if pi_min is not None and b_pi is not None and b_pi <= pi_min:
-        fails.append(f"מקדם יצור פר {round(b_pi)} ≤ {round(pi_min)}")
+        fails.append(f"מ\"י פר {round(b_pi)}≤{round(pi_min)}")
 
     # 3. Embryo Forecast PI
     f_pi_min = _numf(criteria.get("forecast_pi_min"))
     if f_pi_min is not None and forecast_pi is not None and forecast_pi < f_pi_min:
-        fails.append(f"תחזית מקדם יצור עובר {round(forecast_pi)} < {round(f_pi_min)}")
+        fails.append(f"מ\"י עובר {round(forecast_pi)}<{round(f_pi_min)}")
 
     # 4. Embryo Forecast Solids (ECM)
     f_sol_min = _numf(criteria.get("forecast_solids_min"))
     if f_sol_min is not None and forecast_ecm is not None and forecast_ecm < f_sol_min:
-        fails.append(f"תחזית חמ\"מ עובר {round(forecast_ecm)} < {round(f_sol_min)}")
+        fails.append(f"חמ\"מ עובר {round(forecast_ecm)}<{round(f_sol_min)}")
 
     # 5. Inbreeding max
     inb_max = _numf(criteria.get("inbreeding_max"))
     if inb_max is not None and inbreeding_pct > inb_max:
-        fails.append(f"שארות {inbreeding_pct:.1f}% > {inb_max:.1f}%")
+        fails.append(f"שאר. {inbreeding_pct:.1f}%>{inb_max:.1f}%")
 
     # Optional extensible genetic criteria
     min_b_ecm = _numf(criteria.get("min_bull_ecm"))
     if min_b_ecm is not None and (b_ecm is None or b_ecm < min_b_ecm):
-        fails.append(f"חמ\"מ פר {b_ecm} < {min_b_ecm}")
+        val_txt = f"{round(b_ecm)}" if b_ecm is not None else "חסר"
+        fails.append(f"חמ\"מ פר {val_txt}<{round(min_b_ecm)}")
 
     min_fert = _numf(criteria.get("min_fertility"))
     b_fert = _numf(bull.get("fertility_index"))
     if min_fert is not None and (b_fert is None or b_fert < min_fert):
-        fails.append(f"פוריות {b_fert} < {min_fert}")
+        val_txt = f"{b_fert:.1f}" if b_fert is not None else "חסר"
+        fails.append(f"פור׳ {val_txt}<{min_fert:.1f}")
 
     max_scs = _numf(criteria.get("max_scs"))
     b_scs = _numf(bull.get("scs_score"))
     if max_scs is not None and b_scs is not None and b_scs > max_scs:
-        fails.append(f"רת\"ס {b_scs} > {max_scs}")
+        fails.append(f"רת\"ס {b_scs:.2f}>{max_scs:.2f}")
 
     min_ce = _numf(criteria.get("min_calving_ease"))
     b_ce = _numf(bull.get("calving_ease"))
     if min_ce is not None and b_ce is not None and b_ce < min_ce:
-        fails.append(f"נוחות המלטה {b_ce} < {min_ce}")
+        fails.append(f"המל׳ {b_ce:.1f}<{min_ce:.1f}")
 
     rp = bull.get("raw_payload") or {}
     return {
@@ -374,7 +377,7 @@ def recompute_all_matings(conn, farm_id: str) -> dict[str, Any]:
         SELECT cpm.farm_tag, cpm.gov_id, COALESCE(cpm.group_num, a.current_group) AS group_num,
                cpm.lactation, cpm.is_heifer, cpm.dam_gov_id, cpm.sire_id, cpm.sire_name,
                cpm.mgs_id, cpm.mgs_name, cpm.milk_bv, cpm.ecm_bv, cpm.pi_score,
-               COALESCE(latest_afi.insem_count, 0) AS insem_count
+               COALESCE(latest_afi.insem_count, latest_snap.last_insemination_no, 0) AS insem_count
         FROM cow_pedigree_merits cpm
         LEFT JOIN animals a ON a.farm_tag = cpm.farm_tag AND a.herd_status = 'ACTIVE'
         LEFT JOIN LATERAL (
@@ -384,6 +387,13 @@ def recompute_all_matings(conn, farm_id: str) -> dict[str, Any]:
             ORDER BY m.report_date DESC, m.report_at DESC
             LIMIT 1
         ) latest_afi ON TRUE
+        LEFT JOIN LATERAL (
+            SELECT NULLIF(e.payload->>'last_insemination_no', '')::int AS last_insemination_no
+            FROM events_ledger e
+            WHERE e.animal_uuid = a.animal_uuid AND e.event_category = 'HERD_SNAPSHOT'
+            ORDER BY e.event_date DESC
+            LIMIT 1
+        ) latest_snap ON TRUE
         WHERE cpm.farm_id = %s
           AND (a.animal_uuid IS NOT NULL OR cpm.source = 'noa_cows_est');
     """, (farm_id,))
@@ -427,13 +437,13 @@ def recompute_all_matings(conn, farm_id: str) -> dict[str, Any]:
                 return top3, []
             reasons = []
             if not tier_bulls:
-                reasons.append(f"{comp}: אין פרים מתאימים במאגר להזרעה #{insem_cnt + 1} (נדרש פר זול / בשר)")
+                reasons.append(f"{comp}: אין פרים מתאימים במאגר להז׳ #{insem_cnt + 1} (זול/בשר)")
             else:
                 sample_fails = []
                 for e in evaluated[:3]:
                     if e["fail_reasons"]:
                         sample_fails.append(f"{e['bull_name']}: {', '.join(e['fail_reasons'][:2])}")
-                reasons.append(f"{comp}: אף פר לא עמד בקריטריונים ({'; '.join(sample_fails)})")
+                reasons.append(f"{comp}: פסולי סף ({' · '.join(sample_fails)})")
             return [], reasons
 
         top_sion, sion_notes = top_3_for_company(sion_bulls, "שיאון")

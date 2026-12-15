@@ -103,10 +103,12 @@
             <thead style="position:sticky;top:0;z-index:5;">
               <tr>
                 <th style="width:58px;" onclick="toggleRecSort('farm_tag')">פרה ↕</th>
-                <th style="width:68px;" onclick="toggleRecSort('group_num')">קב. ↕</th>
-                <th style="width:44px;" onclick="toggleRecSort('lactation')">תח. ↕</th>
-                <th style="width:56px;" onclick="toggleRecSort('cow_pi')">מ"י פרה ↕</th>
-                <th style="width:58px;" onclick="toggleRecSort('cow_ecm_bv')">חמ"מ פרה ↕</th>
+                <th style="width:64px;" onclick="toggleRecSort('group_num')">קב. ↕</th>
+                <th style="width:42px;" onclick="toggleRecSort('lactation')">תח. ↕</th>
+                <th style="width:40px;" onclick="toggleRecSort('insem_no')" title="מספר הזרעה">הז. ↕</th>
+                <th style="width:74px;" onclick="toggleRecSort('days_pregnant')" title="מצב הריון">הריון ↕</th>
+                <th style="width:54px;" onclick="toggleRecSort('cow_pi')">מ"י פרה ↕</th>
+                <th style="width:56px;" onclick="toggleRecSort('cow_ecm_bv')">חמ"מ פרה ↕</th>
                 <th style="width:56px;">חברה</th>
                 <th style="width:42px;">דירוג</th>
                 <th style="min-width:110px;">פר מומלץ</th>
@@ -291,9 +293,35 @@
 
       const tbody = document.getElementById('recsTbody');
       if (!list.length) {
-        tbody.innerHTML = '<tr><td colspan="13" style="text-align:center;color:var(--muted);">אין שידוכים מחושבים. לחץ למעלה על "⚡ חשב שידוכים מחדש לעדר".</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="15" style="text-align:center;color:var(--muted);">אין שידוכים מחושבים. לחץ למעלה על "⚡ חשב שידוכים מחדש לעדר".</td></tr>';
         return;
       }
+
+      const compactReason = (comp, txt) => {
+        if (!txt) return '';
+        let s = String(txt)
+          .replace(new RegExp('^' + comp + ':\\s*'), '')
+          .replace(/אף פר לא עמד בקריטריונים/g, 'פסולי סף')
+          .replace(/סכום שומן\+חלבון/g, 'ש+ח')
+          .replace(/תחזית מקדם יצור עובר/g, 'מ"י עובר')
+          .replace(/תחזית חמ"מ עובר/g, 'חמ"מ עובר')
+          .replace(/מקדם יצור פר/g, 'מ"י פר')
+          .replace(/אין פרים מתאימים במאגר להזרעה\s*/g, 'אין במאגר להז׳ ')
+          .replace(/\(נדרש פר זול \/ בשר\)/g, '(זול/בשר)')
+          .replace(/(\d+\.\d{2})\d{4,}/g, (_, n) => Number(n).toFixed(2))
+          .replace(/;\s*/g, ' · ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        return s;
+      };
+
+      const renderReproBadge = (r) => {
+        const dp = Number(r.days_pregnant || 0);
+        if (dp > 0) {
+          return `<span style="background:#d1fae5;color:#065f46;border:1px solid #a7f3d0;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap;">הרה ${dp}י׳</span>`;
+        }
+        return `<span style="color:#475569;font-size:11px;white-space:nowrap;">${esc(r.repro_status || '—')}</span>`;
+      };
 
       const fmtVal = (v) => (v === null || v === undefined ? '—' : Math.round(Number(v)));
       const outRows = [];
@@ -335,7 +363,7 @@
               fcPi: '—',
               fcEcm: '—',
               inb: '—',
-              note: reasonMap[comp] ? esc(reasonMap[comp]) : `אין די פרים עומדים בקריטריונים (${slice.length}/3)`,
+              note: reasonMap[comp] ? esc(compactReason(comp, reasonMap[comp])) : `אין די פרים (${slice.length}/3)`,
             });
           }
         });
@@ -347,6 +375,8 @@
               <td>${isFirst ? `<button class="btn" style="padding:2px 7px;font-weight:800;color:var(--brand);" onclick="window.openBakAICowCard && window.openBakAICowCard('${esc(r.farm_tag)}', {farmId:'${esc(FARM_ID)}', mode:'mating'})">${esc(r.farm_tag)}</button>` : `<span style="color:#94a3b8;font-size:11px;">${esc(r.farm_tag)}</span>`}</td>
               <td>${isFirst ? esc(r.group_num || '—') : ''}</td>
               <td>${isFirst ? esc(r.lactation ?? '—') : ''}</td>
+              <td>${isFirst ? esc(r.insem_no ?? 0) : ''}</td>
+              <td>${isFirst ? renderReproBadge(r) : ''}</td>
               <td>${isFirst ? fmtVal(r.cow_pi) : ''}</td>
               <td>${isFirst ? fmtVal(r.cow_ecm_bv) : ''}</td>
               <td><strong>${cr.comp}</strong></td>

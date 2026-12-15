@@ -51,10 +51,33 @@ def list_mating_recommendations(
                    r.best_sion_bull_id, r.best_sion_bull_name,
                    r.best_fertility_bull_id, r.best_fertility_bull_name,
                    r.computed_at,
-                   cpm.sire_name, cpm.mgs_name, cpm.dam_gov_id
+                   cpm.sire_name, cpm.mgs_name, cpm.dam_gov_id,
+                   COALESCE(ls.last_insemination_no, la.insem_count, 0) AS insem_no,
+                   COALESCE(ls.days_pregnant, 0) AS days_pregnant,
+                   COALESCE(ls.days_since_insemination, 0) AS days_since_insemination,
+                   la.gynecological_status
             FROM mating_recommendations r
             LEFT JOIN cow_pedigree_merits cpm
               ON cpm.farm_id = r.farm_id AND cpm.farm_tag = r.farm_tag
+            LEFT JOIN animals a
+              ON a.farm_tag = r.farm_tag AND a.herd_status = 'ACTIVE'
+            LEFT JOIN LATERAL (
+                SELECT
+                    NULLIF(e.payload->>'last_insemination_no', '')::int AS last_insemination_no,
+                    NULLIF(e.payload->>'days_pregnant', '')::int AS days_pregnant,
+                    NULLIF(e.payload->>'days_since_insemination', '')::int AS days_since_insemination
+                FROM events_ledger e
+                WHERE e.animal_uuid = a.animal_uuid AND e.event_category = 'HERD_SNAPSHOT'
+                ORDER BY e.event_date DESC
+                LIMIT 1
+            ) ls ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT m.insem_count, m.gynecological_status
+                FROM afimilk_daily_metrics m
+                WHERE m.farm_tag = r.farm_tag
+                ORDER BY m.report_date DESC, m.report_at DESC
+                LIMIT 1
+            ) la ON TRUE
             WHERE r.farm_id = %s
             ORDER BY CASE WHEN r.farm_tag ~ '^[0-9]+$' THEN r.farm_tag::bigint ELSE 999999 END, r.farm_tag;
         """, (farm_id,))
@@ -65,6 +88,29 @@ def list_mating_recommendations(
             for nf in ("cow_pi", "cow_milk_bv", "cow_ecm_bv"):
                 if d.get(nf) is not None:
                     d[nf] = float(d[nf])
+            dp = int(d.get("days_pregnant") or 0)
+            di = int(d.get("days_since_insemination") or 0)
+            ins = int(d.get("insem_no") or 0)
+            gyn = str(d.get("gynecological_status") or "").strip()
+            d["insem_no"] = ins
+            d["days_pregnant"] = dp
+            d["days_since_insemination"] = di
+            if dp > 0:
+                d["repro_status"] = f"הרה {dp}י׳"
+            elif gyn:
+                short_gyn = (
+                    gyn.replace("לאחר המלטה", "א. המל׳")
+                    .replace("אחר המלטה", "א. המל׳")
+                    .replace("אבחון הריון", "הרה")
+                    .replace("בהמתנה להזרעה", "פתוחה")
+                )
+                d["repro_status"] = f"{short_gyn} ({di}י׳)" if (di > 0 and "הוז" in short_gyn) else short_gyn
+            elif di > 0:
+                d["repro_status"] = f"הוז׳ ({di}י׳)"
+            elif ins == 0:
+                d["repro_status"] = "פתוחה"
+            else:
+                d["repro_status"] = "—"
             if beef_only and not d.get("beef_recommended"):
                 continue
             if search:
