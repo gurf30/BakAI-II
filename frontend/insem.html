@@ -88,6 +88,7 @@
     .modal-bg.open { display: flex; }
     .modal-box { background: #fff; border-radius: 14px; max-width: 480px; width: 100%; padding: 16px; max-height: 88vh; overflow: auto; }
     .print-frame { width: 100%; height: 68vh; min-height: 460px; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
+    .insem-toast { position: fixed; bottom: 78px; left: 50%; transform: translateX(-50%); background: #0f1b18; color: #fff; padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,0.22); z-index: 95; display: none; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; }
     @media print {
       .no-print, .sticky-header { display: none !important; }
       body { background: #fff; }
@@ -181,6 +182,7 @@
       </div>
     </div>
   </div>
+  <div id="insemToast" class="insem-toast no-print"></div>
 
   <script>
     const QS = new URLSearchParams(window.location.search);
@@ -212,6 +214,16 @@
     let MSG_DIRTY = false;
     let PRINT_HTML = '';
     let STATE_VER = 0;
+
+    let _toastTimer = null;
+    function showToast(msg, duration = 2200) {
+      const el = document.getElementById('insemToast');
+      if (!el) return;
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(_toastTimer);
+      _toastTimer = setTimeout(() => { el.style.display = 'none'; }, duration);
+    }
 
     function esc(s) {
       return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -966,12 +978,16 @@
     }
 
     async function toggleCatch(cowNum, caught) {
+      const target = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
+      if (target) {
+        target.caught = !!caught;
+        renderVisit();
+      }
       await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/catch`, {
         method: 'POST', headers: {'Content-Type':'application/json'},
         body: JSON.stringify({ work_date: WORK_DATE, caught }),
       });
-      await loadOverview();
-      renderVisit();
+      loadOverview(true).then(() => renderVisit()).catch(() => {});
     }
 
     async function addCatchExtra() {
@@ -1014,25 +1030,33 @@
 
       const matchingIns = (CTX.inseminators || []).filter(i => i.company === COMPANY);
       const savedIns = localStorage.getItem('bakai_last_ins_' + COMPANY) || '';
+      const savedInsNum = localStorage.getItem('bakai_last_ins_num_' + COMPANY) || '';
       const insOpts = `<option value="">בחר מזריע (${esc(COMPANY)})...</option>`
-        + matchingIns.map(i => `<option value="${esc(i.name)}" ${i.name === savedIns ? 'selected' : ''}>${esc(i.name)}</option>`).join('');
+        + matchingIns.map(i => {
+          const lbl = i.code ? `${i.code} · ${i.name}` : i.name;
+          return `<option value="${esc(i.name)}" ${i.name === savedIns ? 'selected' : ''}>${esc(lbl)}</option>`;
+        }).join('');
 
       const rowsHtml = ordered.length ? ordered.flatMap(c => {
         const ep = c.effective_primary || {};
         const lockedOther = c.claimed_by && c.claim_device_id !== DEVICE_ID;
         const isOpen = ACTIVE_WORK_COW === c.cow_number;
+        const isDone = c.status === 'completed';
         const execToday = (c.executions_today || []).map(ex =>
           `<div style="font-size:11px;color:#065f46;font-weight:700;">✓ הוזרעה ע"י ${esc(ex.inseminator_name)}: ${esc(ex.bull_name)} (${esc(ex.bull_id)})</div>`
         ).join('');
 
-        const statusBadge = c.status === 'completed'
+        const statusBadge = isDone
           ? `<span class="pill-status active">✓ הוזרעה</span>`
           : (c.status === 'skipped'
               ? `<span class="pill-status warn">לא הוזרעה (${esc(c.not_insem_reason || '')})</span>`
               : (c.caught ? `<span class="pill-status active">נתפסה ✓</span>` : `<span class="pill-status">ממתינה</span>`));
 
         const mainTr = `
-          <tr class="${c.status==='completed'?'row-done':''}">
+          <tr class="${isDone?'row-done':''}">
+            <td style="text-align:center;">
+              <input type="checkbox" title="סימון מהיר: הזרעה בוצעה" style="width:22px;height:22px;accent-color:#10b981;cursor:pointer;" ${isDone ? 'checked' : ''} onchange="toggleQuickDone('${esc(c.cow_number)}', this.checked, this)" />
+            </td>
             <td style="white-space:nowrap;">
               <button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}', 'insem')">${esc(c.cow_number)}</button>
               ${c.marked_for_exit ? `<span class="pill-status beef">יציאה</span>` : ''}
@@ -1047,20 +1071,22 @@
             <td>${statusBadge}</td>
             <td>
               <button class="btn ${isOpen ? 'btn-dark' : 'btn-mint'}" style="padding:5px 10px;font-size:12px;" onclick="claimAndOpenWork('${esc(c.cow_number)}')">
-                ${isOpen ? 'סגור' : (c.status === 'completed' ? '+ ערוך / פרה' : 'הזן הזרעה')}
+                ${isOpen ? 'סגור' : (isDone ? '+ פר נוסף' : 'הזן הזרעה')}
               </button>
             </td>
           </tr>
         `;
         if (!isOpen) return [mainTr];
-        return [mainTr, `<tr><td colspan="6" style="padding:6px;">${renderExecDrawerHtml(c)}</td></tr>`];
-      }).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:16px;">אין פרות בביקור. הוסף מ"מועמדות" או לחץ ➕.</td></tr>`;
+        return [mainTr, `<tr><td colspan="7" style="padding:6px;">${renderExecDrawerHtml(c)}</td></tr>`];
+      }).join('') : `<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:16px;">אין פרות בביקור. הוסף מ"מועמדות" או לחץ ➕.</td></tr>`;
 
       return `
         <div class="card">
           <div class="toolbar">
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <select id="insemNameSel" style="min-width:170px;" onchange="localStorage.setItem('bakai_last_ins_' + COMPANY, this.value)">${insOpts}</select>
+              <input id="insemNumInp" type="text" inputmode="numeric" placeholder="מס׳ מזריע..." style="width:105px;" value="${esc(savedInsNum)}" oninput="onInsemNumInput(this.value)" />
+              <select id="insemNameSel" style="min-width:170px;" onchange="onInsemNameChange(this.value)">${insOpts}</select>
+              <span id="insemResolvedPill" style="font-size:11.5px;font-weight:700;color:#065f46;${savedIns ? '' : 'display:none;'}">${savedIns ? '✓ ' + esc(savedIns) : ''}</span>
               <button class="chip-btn ${WORK_SORT==='group'?'active':''}" onclick="WORK_SORT='group';localStorage.setItem('insem_sort','group');renderVisit()">מיון לפי קבוצה</button>
               <button class="chip-btn ${WORK_SORT==='cow'?'active':''}" onclick="WORK_SORT='cow';localStorage.setItem('insem_sort','cow');renderVisit()">מיון לפי פרה</button>
             </div>
@@ -1074,13 +1100,139 @@
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>פרה</th><th>קבוצה</th><th>תח./הז.</th><th>פר מומלץ / ביצוע</th><th>סטטוס</th><th>פעולה</th></tr>
+                <tr><th style="width:48px;text-align:center;">בוצעה</th><th>פרה</th><th>קבוצה</th><th>תח./הז.</th><th>פר מומלץ / ביצוע</th><th>סטטוס</th><th>פעולה</th></tr>
               </thead>
               <tbody>${rowsHtml}</tbody>
             </table>
           </div>
         </div>
       `;
+    }
+
+    function _findInseminatorByNum(rawNum) {
+      const val = String(rawNum || '').trim();
+      if (!val) return null;
+      const norm = (x) => String(x || '').replace(/^0+/, '') || String(x || '');
+      const allIns = CTX.inseminators || [];
+      return allIns.find(i => i.code && (String(i.code) === val || norm(i.code) === norm(val))) || null;
+    }
+
+    function onInsemNumInput(rawVal) {
+      const val = String(rawVal || '').trim();
+      localStorage.setItem('bakai_last_ins_num_' + COMPANY, val);
+      const sel = document.getElementById('insemNameSel');
+      const pill = document.getElementById('insemResolvedPill');
+      if (!val) {
+        if (pill) { pill.style.display = sel?.value ? 'inline' : 'none'; pill.textContent = sel?.value ? ('✓ ' + sel.value) : ''; }
+        return;
+      }
+      const match = _findInseminatorByNum(val);
+      if (match) {
+        localStorage.setItem('bakai_last_ins_' + COMPANY, match.name);
+        if (sel) {
+          if (!Array.from(sel.options).some(o => o.value === match.name)) {
+            const opt = document.createElement('option');
+            opt.value = match.name;
+            opt.textContent = match.code ? `${match.code} · ${match.name}` : match.name;
+            sel.appendChild(opt);
+          }
+          sel.value = match.name;
+        }
+        if (pill) { pill.style.display = 'inline'; pill.style.color = '#065f46'; pill.textContent = `✓ ${match.name}`; }
+      } else {
+        const fallbackName = `מזריע #${val}`;
+        localStorage.setItem('bakai_last_ins_' + COMPANY, fallbackName);
+        if (sel) sel.value = '';
+        if (pill) { pill.style.display = 'inline'; pill.style.color = '#92400e'; pill.textContent = `✓ ${fallbackName}`; }
+      }
+    }
+
+    function onInsemNameChange(nameVal) {
+      localStorage.setItem('bakai_last_ins_' + COMPANY, nameVal || '');
+      const numInp = document.getElementById('insemNumInp');
+      const pill = document.getElementById('insemResolvedPill');
+      const match = (CTX.inseminators || []).find(i => i.name === nameVal);
+      if (match && match.code) {
+        if (numInp) numInp.value = match.code;
+        localStorage.setItem('bakai_last_ins_num_' + COMPANY, match.code);
+      } else if (numInp && !nameVal) {
+        numInp.value = '';
+        localStorage.setItem('bakai_last_ins_num_' + COMPANY, '');
+      }
+      if (pill) {
+        pill.style.display = nameVal ? 'inline' : 'none';
+        pill.style.color = '#065f46';
+        pill.textContent = nameVal ? `✓ ${nameVal}` : '';
+      }
+    }
+
+    function getActiveInsemNameAndCode() {
+      const selName = (document.getElementById('insemNameSel')?.value || '').trim();
+      const numVal = (document.getElementById('insemNumInp')?.value || '').trim();
+      const savedName = (localStorage.getItem('bakai_last_ins_' + COMPANY) || '').trim();
+      const match = numVal ? _findInseminatorByNum(numVal) : null;
+      const insemName = selName || (match ? match.name : '') || (numVal ? `מזריע #${numVal}` : '') || savedName;
+      const insemCode = (document.getElementById('insemCodeSel')?.value || '').trim() || numVal;
+      return { insemName, insemCode };
+    }
+
+    async function toggleQuickDone(cowNum, checked, chkEl) {
+      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
+      if (!c) return;
+      if (checked) {
+        const { insemName, insemCode } = getActiveInsemNameAndCode();
+        if (!insemName) {
+          if (chkEl) chkEl.checked = false;
+          showToast('נא להזין מס׳ מזריע או לבחור מזריע למעלה');
+          document.getElementById('insemNumInp')?.focus();
+          return;
+        }
+        const ep = c.effective_primary || {};
+        const bid = ep.bull_id || '66667';
+        const bname = ep.bull_name || 'פר בשר';
+        const isBeef = !!(ep.is_beef) || bid === '66667' || !!c.offer_beef;
+        const isSexed = !!ep.is_sexed;
+
+        // Instant optimistic UI update
+        c.status = 'completed';
+        c.caught = true;
+        c.in_visit = true;
+        c.executions_today = [...(c.executions_today || []), { bull_id: bid, bull_name: bname, inseminator_name: insemName, is_beef: isBeef }];
+        renderVisit();
+        showToast(`✓ פרה ${cowNum} — הוזרעה (${bname})`);
+
+        try {
+          await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/record`, {
+            method: 'POST', headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({
+              work_date: WORK_DATE, company: COMPANY, bull_id: bid, bull_name: bname,
+              is_beef: isBeef, is_sexed: isSexed, inseminator_name: insemName,
+              insem_code: insemCode, submission_reason: c.submission_reason || '',
+            }),
+          });
+          loadOverview(true).then(() => renderVisit()).catch(() => {});
+        } catch (e) {
+          await loadOverview(true);
+          renderVisit();
+          alert(e.message);
+        }
+      } else {
+        c.status = 'pending';
+        c.executions_today = [];
+        renderVisit();
+        showToast(`בוטל סימון ביצוע לפרה ${cowNum}`);
+        try {
+          await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/undo`, {
+            method: 'POST', headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({ work_date: WORK_DATE }),
+          });
+          loadOverview(true).then(() => renderVisit()).catch(() => {});
+        } catch (e) {
+          await loadOverview(true);
+          renderVisit();
+          alert(e.message);
+        }
+      }
     }
 
     function renderExecDrawerHtml(c) {
@@ -1119,10 +1271,11 @@
           </div>
 
           <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:9px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;">
-            <select id="manualBullSel" style="flex:1.6;min-width:160px;" onchange="onManualBullSelect()">${manualOpts}</select>
-            <input id="customBullIdInp" type="text" inputmode="numeric" placeholder="או הזן מספר פר שאינו ברשימה..." style="flex:1.4;min-width:170px;" oninput="onCustomBullInput('${esc(c.cow_number)}')" onkeydown="if(event.key==='Enter'){event.preventDefault();submitManualBull('${esc(c.cow_number)}');}" />
-            <select id="sibaSel" style="flex:1;min-width:115px;">${sibaOpts}</select>
-            <select id="insemCodeSel" style="flex:1;min-width:125px;">${codeOpts}</select>
+            <select id="manualBullSel" style="flex:1.4;min-width:155px;" onchange="onManualBullSelect()">${manualOpts}</select>
+            <input id="customBullIdInp" type="text" inputmode="numeric" placeholder="מספר פר..." style="width:115px;" oninput="onCustomBullInput('${esc(c.cow_number)}')" onkeydown="if(event.key==='Enter'){event.preventDefault();submitManualBull('${esc(c.cow_number)}');}" />
+            <input id="customBullNameOut" type="text" placeholder="שם הפר (יושלם אוטומטית)" style="flex:1.2;min-width:140px;background:#f1f5f9;" />
+            <select id="sibaSel" style="flex:1;min-width:110px;">${sibaOpts}</select>
+            <select id="insemCodeSel" style="flex:1;min-width:120px;">${codeOpts}</select>
             <label style="font-size:12px;font-weight:700;"><input type="checkbox" id="sexedChk" /> ממוינת</label>
             <label style="font-size:12px;font-weight:700;"><input type="checkbox" id="secondBullChk" /> הזרעה שנייה</label>
             <button type="button" class="btn btn-primary" onclick="submitManualBull('${esc(c.cow_number)}')">דווח פר ידני</button>
@@ -1143,7 +1296,10 @@
         await releaseWorkCow(cowNum);
         return;
       }
-      const insName = document.getElementById('insemNameSel')?.value || COMPANY;
+      ACTIVE_WORK_COW = cowNum;
+      renderVisit();
+      const { insemName } = getActiveInsemNameAndCode();
+      const insName = insemName || COMPANY;
       try {
         await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/claim`, {
           method: 'POST', headers: {'Content-Type':'application/json'},
@@ -1151,45 +1307,52 @@
         });
       } catch (e) {
         if (e.message.includes('נתפסה')) {
-          if (!confirm(`${e.message}\n\nהאם לקחת את הפרה בכל זאת?`)) return;
+          if (!confirm(`${e.message}\n\nהאם לקחת את הפרה בכל זאת?`)) {
+            ACTIVE_WORK_COW = null;
+            renderVisit();
+            return;
+          }
           await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/claim`, {
             method: 'POST', headers: {'Content-Type':'application/json'},
             body: JSON.stringify({ work_date: WORK_DATE, device_id: DEVICE_ID, force: true, worker_name: insName }),
           });
-        } else { alert(e.message); return; }
+        } else { showToast(e.message); return; }
       }
-      ACTIVE_WORK_COW = cowNum;
-      await loadOverview();
-      renderVisit();
     }
 
     async function releaseWorkCow(cowNum) {
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/release`, {
+      if (ACTIVE_WORK_COW === cowNum) {
+        ACTIVE_WORK_COW = null;
+        renderVisit();
+      }
+      api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/release`, {
         method: 'POST', headers: {'Content-Type':'application/json'},
         body: JSON.stringify({ work_date: WORK_DATE, device_id: DEVICE_ID }),
-      });
-      if (ACTIVE_WORK_COW === cowNum) ACTIVE_WORK_COW = null;
-      await loadOverview();
-      renderVisit();
+      }).catch(() => {});
     }
 
     let _bullLookupTimer = null;
     function onManualBullSelect() {
       const sel = document.getElementById('manualBullSel');
       const ci = document.getElementById('customBullIdInp');
+      const co = document.getElementById('customBullNameOut');
       const hint = document.getElementById('customBullHint');
-      if (sel && sel.value && ci) {
-        ci.value = '';
+      if (sel && sel.value) {
+        const b = (OVERVIEW.company_bulls || []).find(x => String(x.bull_id) === sel.value);
+        if (ci) ci.value = sel.value;
+        if (co) co.value = b ? b.bull_name : '';
         if (hint) { hint.style.display = 'none'; hint.textContent = ''; }
       }
     }
 
     function onCustomBullInput(cowNum) {
       const ci = document.getElementById('customBullIdInp');
+      const co = document.getElementById('customBullNameOut');
       const sel = document.getElementById('manualBullSel');
       const hint = document.getElementById('customBullHint');
       const val = (ci ? ci.value : '').trim();
       if (!val) {
+        if (co) co.value = '';
         if (hint) { hint.style.display = 'none'; hint.textContent = ''; }
         return;
       }
@@ -1197,93 +1360,125 @@
       const norm = (x) => String(x || '').replace(/^0+/, '') || String(x || '');
       const allKnown = [...(OVERVIEW.company_bulls || []), ...(CTX.beef_bulls || [])];
       const hit = allKnown.find(x => String(x.bull_id) === val || norm(x.bull_id) === norm(val));
-      if (hit && hint) {
-        hint.style.display = 'block';
-        hint.style.color = '#065f46';
-        hint.textContent = `✓ זוהה מהרשימה: ${hit.bull_name} (${hit.bull_id})`;
+      if (hit) {
+        if (co) co.value = hit.bull_name;
+        if (hint) {
+          hint.style.display = 'block';
+          hint.style.color = '#065f46';
+          hint.textContent = `✓ זוהה: ${hit.bull_name} (${hit.bull_id})`;
+        }
         return;
       }
+      if (co) co.value = '';
       if (hint) {
         hint.style.display = 'block';
         hint.style.color = '#0369a1';
-        hint.textContent = `פר מס׳ ${val} — יירשם לפי מספר פר (בודק בקטלוג...)`;
+        hint.textContent = `בודק מס׳ פר ${val}...`;
       }
       clearTimeout(_bullLookupTimer);
       _bullLookupTimer = setTimeout(async () => {
         try {
           const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/bulls/lookup?bull_id=${encodeURIComponent(val)}&cow=${encodeURIComponent(cowNum || '')}`);
           if ((document.getElementById('customBullIdInp')?.value || '').trim() !== val) return;
-          if (!hint) return;
+          const coLive = document.getElementById('customBullNameOut');
           if (res.found) {
+            if (coLive) coLive.value = res.bull_name || val;
             const inbTxt = res.inbreeding_pct != null ? ` · שארות ${res.inbreeding_pct}%` : '';
-            hint.style.color = '#065f46';
-            hint.textContent = `✓ זוהה בקטלוג: ${res.bull_name} (${res.bull_id})${res.company ? ' · ' + res.company : ''}${inbTxt}`;
+            if (hint) {
+              hint.style.color = '#065f46';
+              hint.textContent = `✓ זוהה: ${res.bull_name} (${res.bull_id})${res.company ? ' · ' + res.company : ''}${inbTxt}`;
+            }
           } else {
-            hint.style.color = '#92400e';
-            hint.textContent = `פר שאינו ברשימה (#${val}) — יישמר ויועבר להזנה לנעה לפי מספר פר`;
+            if (hint) {
+              hint.style.color = '#92400e';
+              hint.textContent = `פר שאינו ברשימה (#${val}) — יישמר לפי מספר פר`;
+            }
           }
         } catch {}
-      }, 250);
+      }, 180);
     }
 
     async function submitManualBull(cowNum) {
       const ci = document.getElementById('customBullIdInp');
+      const co = document.getElementById('customBullNameOut');
       const customId = (ci ? ci.value : '').trim();
       const sel = document.getElementById('manualBullSel');
       const bid = customId || (sel ? sel.value : '').trim();
       if (!bid) {
-        alert('נא לבחור פר מהרשימה או להזין מספר פר.');
+        showToast('נא לבחור פר או להזין מספר פר');
         if (ci) ci.focus();
         return;
       }
       const norm = (x) => String(x || '').replace(/^0+/, '') || String(x || '');
       const allKnown = [...(OVERVIEW.company_bulls || []), ...(CTX.beef_bulls || [])];
       const b = allKnown.find(x => String(x.bull_id) === bid || norm(x.bull_id) === norm(bid));
+      const typedName = (co ? co.value : '').trim();
+      const bname = (b ? b.bull_name : '') || typedName;
       const isBeef = !!(b && b.is_beef) || bid === '66667';
-      await submitInsem(cowNum, bid, b ? b.bull_name : '', isBeef, !!document.getElementById('sexedChk')?.checked);
+      await submitInsem(cowNum, bid, bname, isBeef, !!document.getElementById('sexedChk')?.checked);
     }
 
     async function submitInsem(cowNum, bullId, bullName, isBeef, isSexed) {
-      const insemName = document.getElementById('insemNameSel')?.value || '';
+      const { insemName, insemCode } = getActiveInsemNameAndCode();
       if (!insemName) {
-        alert('נא לבחור שם מזריע בראש הדף לפני שמירת ההזרעה.');
-        document.getElementById('insemNameSel')?.focus();
+        showToast('נא להזין מס׳ מזריע או לבחור מזריע למעלה');
+        document.getElementById('insemNumInp')?.focus();
         return;
       }
-      const insemCode = document.getElementById('insemCodeSel')?.value || '';
       const siba = document.getElementById('sibaSel')?.value || '';
       const keepOpen = !!document.getElementById('secondBullChk')?.checked;
-      const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/record`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({
-          work_date: WORK_DATE,
-          company: COMPANY,
-          bull_id: bullId,
-          bull_name: bullName,
-          is_beef: isBeef,
-          is_sexed: isSexed || !!document.getElementById('sexedChk')?.checked,
-          inseminator_name: insemName,
-          insem_code: insemCode,
-          submission_reason: siba,
-          keep_open_for_second_bull: keepOpen,
-        }),
-      });
+      const sexedVal = isSexed || !!document.getElementById('sexedChk')?.checked;
+
+      // Optimistic instant update in local list
+      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
+      if (c && !keepOpen) {
+        c.status = 'completed';
+        c.caught = true;
+        c.executions_today = [...(c.executions_today || []), { bull_id: bullId, bull_name: bullName || bullId, inseminator_name: insemName, is_beef: isBeef }];
+      }
       if (!keepOpen) ACTIVE_WORK_COW = null;
-      await loadOverview();
       renderVisit();
-      alert(`ההזרעה נשמרה (${res.bull_name}) ונרשמה להזנה לנעה!`);
+      showToast(`✓ פרה ${cowNum} — הוזרעה (${bullName || bullId})`);
+
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/record`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            work_date: WORK_DATE,
+            company: COMPANY,
+            bull_id: bullId,
+            bull_name: bullName,
+            is_beef: isBeef,
+            is_sexed: sexedVal,
+            inseminator_name: insemName,
+            insem_code: insemCode,
+            submission_reason: siba,
+            keep_open_for_second_bull: keepOpen,
+          }),
+        });
+        if (keepOpen) showToast(`✓ נרשמה מנה (${res.bull_name})`);
+        loadOverview(true).then(() => renderVisit()).catch(() => {});
+      } catch (e) {
+        await loadOverview(true);
+        renderVisit();
+        alert(e.message);
+      }
     }
 
     async function submitNotInsem(cowNum) {
       const reason = document.getElementById('notInsemSel')?.value || 'לא דורשת';
-      const insemName = document.getElementById('insemNameSel')?.value || COMPANY;
+      const { insemName } = getActiveInsemNameAndCode();
+      const actor = insemName || COMPANY;
+      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
+      if (c) { c.status = 'skipped'; c.not_insem_reason = reason; }
+      ACTIVE_WORK_COW = null;
+      renderVisit();
+      showToast(`פרה ${cowNum} סומנה: לא הוזרעה (${reason})`);
       await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/record`, {
         method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ work_date: WORK_DATE, company: COMPANY, inseminator_name: insemName, not_insem: true, not_insem_reason: reason }),
+        body: JSON.stringify({ work_date: WORK_DATE, company: COMPANY, inseminator_name: actor, not_insem: true, not_insem_reason: reason }),
       });
-      ACTIVE_WORK_COW = null;
-      await loadOverview();
-      renderVisit();
+      loadOverview(true).then(() => renderVisit()).catch(() => {});
     }
 
     async function completeVisit() {
@@ -1355,19 +1550,27 @@
         renderAll();
       }
 
-      const [me, freshCtx, sv0] = await Promise.all([
+      const [me, freshCtx, sv0, freshOv] = await Promise.all([
         api('/api/auth/me'),
         api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/context`),
         api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/state-version`).catch(() => ({})),
+        api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/overview?work_date=${encodeURIComponent(WORK_DATE)}&company=${encodeURIComponent(COMPANY)}`),
       ]);
       if (!me || !me.user) { showGate(); return; }
       showApp();
       CTX = freshCtx;
       cacheWrite('ctx', freshCtx);
       if (CTX.locked_company) COMPANY = CTX.locked_company;
-      if (!EXPLICIT_DATE) WORK_DATE = CTX.today || (CTX.dates || [])[0] || WORK_DATE;
+      if (!EXPLICIT_DATE) WORK_DATE = CTX.today || (CTX.dates || [])[0] || freshOv.work_date || WORK_DATE;
       if (sv0 && sv0.version) STATE_VER = sv0.version;
-      await loadOverview();
+      OVERVIEW = freshOv;
+      cacheWrite('ov_' + COMPANY, freshOv);
+      if (!MSG_DIRTY) {
+        MSG_DRAFT = (freshOv.active_visit && freshOv.active_visit.message_text) ? freshOv.active_visit.message_text : buildDefaultMessage();
+      }
+      if (freshCtx.locked_company && freshOv.company !== freshCtx.locked_company) {
+        await loadOverview();
+      }
       if (VIEW === 'visit' && VISIT_TAB === 'print') loadPrintSheet();
 
       if (window.initBakaiFabs) {

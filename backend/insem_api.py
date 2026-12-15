@@ -67,6 +67,25 @@ _HIST_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _HIST_LOCK = threading.Lock()
 _INSEM_CACHE: dict[tuple[str, str], tuple[float, Any]] = {}
 _INSEM_CACHE_LOCK = threading.Lock()
+_PED_CACHE: dict[str, tuple[float, PedigreeEngine]] = {}
+_PED_LOCK = threading.Lock()
+_SYNC_TS: dict[tuple[str, str], float] = {}
+
+
+def _get_pedigree_engine(cur, farm_id: str) -> PedigreeEngine:
+    now = time.monotonic()
+    with _PED_LOCK:
+        hit = _PED_CACHE.get(farm_id)
+        if hit and (now - hit[0]) < 120.0:
+            return hit[1]
+    cur.execute("SELECT bull_id, bull_name, sire_id, sire_name, mgs_id, mgs_name FROM bull_catalog WHERE farm_id=%s;", (farm_id,))
+    all_b = [dict(x) for x in cur.fetchall()]
+    cur.execute("SELECT farm_tag, gov_id, dam_gov_id, sire_id, sire_name, mgs_id, mgs_name FROM cow_pedigree_merits WHERE farm_id=%s;", (farm_id,))
+    all_c = [dict(x) for x in cur.fetchall()]
+    ped = PedigreeEngine(all_b, all_c)
+    with _PED_LOCK:
+        _PED_CACHE[farm_id] = (now, ped)
+    return ped
 
 
 def _ensure_insem_schema(conn) -> None:
@@ -279,24 +298,8 @@ def _enrich_candidates(
             mr.cow_ecm_bv,
             a.animal_uuid::text AS animal_uuid,
             COALESCE(cms.marked_for_exit, FALSE) AS marked_for_exit,
-            (
-                SELECT m2.days_after_insem
-                FROM afimilk_daily_metrics m2
-                WHERE m2.farm_tag = c.cow_number
-                ORDER BY m2.report_date DESC, m2.report_at DESC
-                LIMIT 1
-            ) AS days_from_insem,
-            (
-                SELECT CONCAT_WS(' · ',
-                    NULLIF(COALESCE(e.payload->'fields'->>'אבחנה', e.payload->'fields'->>'תאור הארוע'), ''),
-                    TO_CHAR(e.event_date AT TIME ZONE 'Asia/Jerusalem', 'DD/MM')
-                )
-                FROM events_ledger e
-                WHERE e.animal_uuid = a.animal_uuid
-                  AND e.event_category IN ('DIAG_TREAT', 'VET_VISIT_DETAIL')
-                ORDER BY e.event_date DESC
-                LIMIT 1
-            ) AS last_diag
+            la.days_after_insem AS days_from_insem,
+            le.last_diag
         FROM insem_candidates c
         LEFT JOIN cow_work_claims cl
           ON cl.farm_id = c.farm_id
@@ -315,6 +318,24 @@ def _enrich_candidates(
             LIMIT 1
         ) a ON TRUE
         LEFT JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
+        LEFT JOIN LATERAL (
+            SELECT m2.days_after_insem
+            FROM afimilk_daily_metrics m2
+            WHERE m2.farm_tag = c.cow_number
+            ORDER BY m2.report_date DESC, m2.report_at DESC
+            LIMIT 1
+        ) la ON TRUE
+        LEFT JOIN LATERAL (
+            SELECT CONCAT_WS(' · ',
+                NULLIF(COALESCE(e.payload->'fields'->>'אבחנה', e.payload->'fields'->>'תאור הארוע'), ''),
+                TO_CHAR(e.event_date AT TIME ZONE 'Asia/Jerusalem', 'DD/MM')
+            ) AS last_diag
+            FROM events_ledger e
+            WHERE e.animal_uuid = a.animal_uuid
+              AND e.event_category IN ('DIAG_TREAT', 'VET_VISIT_DETAIL')
+            ORDER BY e.event_date DESC
+            LIMIT 1
+        ) le ON TRUE
         WHERE c.farm_id = %s
           AND c.work_date = %s
           AND COALESCE(c.is_deleted, FALSE) = FALSE
@@ -618,11 +639,14 @@ def insem_overview(
     try:
         _ensure_insem_schema(conn)
         cur = conn.cursor()
-        synced = sync_ready_insem_to_candidates(
-            cur, farm_id, wdate, include_live_feed=(wdate == _today_il())
-        )
-        if synced > 0:
-            conn.commit()
+        sync_key = (farm_id, wdate.isoformat())
+        if fresh or (time.monotonic() - _SYNC_TS.get(sync_key, 0.0)) > 45.0:
+            synced = sync_ready_insem_to_candidates(
+                cur, farm_id, wdate, include_live_feed=(wdate == _today_il())
+            )
+            _SYNC_TS[sync_key] = time.monotonic()
+            if synced > 0:
+                conn.commit()
         criteria, _, _ = load_farm_criteria(cur, farm_id)
         candidates, company_bulls = _enrich_candidates(cur, farm_id, wdate, comp, criteria)
 
@@ -712,11 +736,14 @@ def list_insem_candidates(
     try:
         _ensure_insem_schema(conn)
         cur = conn.cursor()
-        synced = sync_ready_insem_to_candidates(
-            cur, farm_id, wdate, include_live_feed=(wdate == _today_il())
-        )
-        if synced > 0:
-            conn.commit()
+        sync_key = (farm_id, wdate.isoformat())
+        if fresh or (time.monotonic() - _SYNC_TS.get(sync_key, 0.0)) > 45.0:
+            synced = sync_ready_insem_to_candidates(
+                cur, farm_id, wdate, include_live_feed=(wdate == _today_il())
+            )
+            _SYNC_TS[sync_key] = time.monotonic()
+            if synced > 0:
+                conn.commit()
         criteria, _, _ = load_farm_criteria(cur, farm_id)
         out, company_bulls = _enrich_candidates(cur, farm_id, wdate, comp, criteria)
         return {
@@ -1293,11 +1320,8 @@ def lookup_insem_bull(farm_id: str, bull_id: str, request: Request, cow: str | N
         bull, ref_name = _lookup_any_bull(cur, farm_id, bid)
         inb_pct = None
         if bull and cow and not bull.get("is_beef"):
-            cur.execute("SELECT bull_id, bull_name, sire_id, sire_name, mgs_id, mgs_name FROM bull_catalog WHERE farm_id=%s;", (farm_id,))
-            all_b = [dict(x) for x in cur.fetchall()]
-            cur.execute("SELECT farm_tag, gov_id, dam_gov_id, sire_id, sire_name, mgs_id, mgs_name FROM cow_pedigree_merits WHERE farm_id=%s;", (farm_id,))
-            all_c = [dict(x) for x in cur.fetchall()]
-            inb_pct = PedigreeEngine(all_b, all_c).pair_pct(_clean(cow), str(bull["bull_id"]), bull.get("bull_name"))
+            ped = _get_pedigree_engine(cur, farm_id)
+            inb_pct = ped.pair_pct(_clean(cow), str(bull["bull_id"]), bull.get("bull_name"))
         return {
             "found": bool(bull or ref_name),
             "bull_id": str(bull["bull_id"]) if bull else bid,
@@ -1364,11 +1388,7 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
             cow_m = cur.fetchone() or {"farm_tag": cow}
             if cow_m.get("ecm_bv") is not None and bull.get("ecm_bv") is not None:
                 embryo_ecm = round((float(cow_m["ecm_bv"]) + float(bull["ecm_bv"])) / 2.0, 1)
-            cur.execute("SELECT bull_id, bull_name, sire_id, sire_name, mgs_id, mgs_name FROM bull_catalog WHERE farm_id=%s;", (farm_id,))
-            all_b = [dict(x) for x in cur.fetchall()]
-            cur.execute("SELECT farm_tag, gov_id, dam_gov_id, sire_id, sire_name, mgs_id, mgs_name FROM cow_pedigree_merits WHERE farm_id=%s;", (farm_id,))
-            all_c = [dict(x) for x in cur.fetchall()]
-            ped = PedigreeEngine(all_b, all_c)
+            ped = _get_pedigree_engine(cur, farm_id)
             inb_pct = ped.pair_pct(cow, bid, bname)
             ev = evaluate_pairing(cow_m, bull, criteria, inb_pct)
             crit_passed = ev["passed"]
@@ -1460,6 +1480,57 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
             "inbreeding_pct": inb_pct,
             "version": ver,
         }
+    finally:
+        conn.close()
+
+
+class UndoInsemBody(BaseModel):
+    work_date: str | None = None
+
+
+@router.post("/cows/{cow_number}/undo")
+def undo_insemination(farm_id: str, cow_number: str, body: UndoInsemBody, request: Request):
+    """Fast undo for quick 'בוצעה' checkbox toggle on the work sheet."""
+    require_farm_access(request, farm_id, allow_worker=True)
+    wdate = _parse_date(body.work_date)
+    cow = _clean(cow_number)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_insem_schema(conn)
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT exec_id::text AS exec_id
+            FROM insem_executions
+            WHERE farm_id=%s AND work_date=%s AND cow_number=%s
+            ORDER BY created_at DESC;
+        """, (farm_id, wdate, cow))
+        exec_ids = [r["exec_id"] for r in cur.fetchall()]
+        if exec_ids:
+            cur.execute(
+                "DELETE FROM noa_insem_outbox WHERE farm_id=%s AND exec_id = ANY(%s::uuid[]) AND status IN ('pending', 'skipped');",
+                (farm_id, exec_ids),
+            )
+            cur.execute("DELETE FROM insem_executions WHERE farm_id=%s AND work_date=%s AND cow_number=%s;", (farm_id, wdate, cow))
+        cur.execute("""
+            DELETE FROM events_ledger
+            WHERE source_system = 'APP_INSEM'
+              AND payload->'fields'->>'זיהוי בן בקר' = %s
+              AND payload->'fields'->>'תאריך הזרעה' = %s;
+        """, (cow, wdate.isoformat()))
+        cur.execute("""
+            UPDATE insem_candidates
+            SET status = 'pending',
+                chosen_bull_id = NULL,
+                chosen_bull_name = NULL,
+                not_insem_reason = NULL,
+                recorded_by = NULL,
+                recorded_at = NULL,
+                updated_at = NOW()
+            WHERE farm_id=%s AND work_date=%s AND cow_number=%s;
+        """, (farm_id, wdate, cow))
+        ver = _bump(cur, farm_id)
+        conn.commit()
+        return {"ok": True, "cow_number": cow, "status": "pending", "version": ver}
     finally:
         conn.close()
 
