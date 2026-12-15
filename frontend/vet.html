@@ -100,6 +100,10 @@
     .sd-lbl { font-size: 13px; font-weight: 700; color: var(--muted); margin-inline-end: 4px; }
     .sd-pill { height: 35px; padding: 0 12px; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; color: var(--text); font-weight: 700; font-size: 13px; cursor: pointer; }
     .sd-pill.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .tying-table th, .tying-table td { padding: 3px 6px !important; height: 34px; line-height: 1.15; font-size: 13px; white-space: nowrap; vertical-align: middle; }
+    .tying-reason-cell { max-width: 145px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tying-chk-btn { width: 34px; height: 28px; border-radius: 7px; border: 1.5px solid #cbd5e1; background: #fff; color: #047857; font-size: 15px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+    .tying-chk-btn.checked { border-color: #10b981; background: #d1fae5; color: #065f46; }
     .drug-card { border: 1px solid var(--border); background: #fff; border-radius: 14px; padding: 10px; margin-bottom: 8px; position: relative; }
     .drug-suggest-menu { position: absolute; z-index: 50; inset-inline: 0; top: 100%; margin-top: 2px; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.14); max-height: 220px; overflow-y: auto; }
     .drug-suggest-item { width: 100%; text-align: right; padding: 8px 12px; border: none; background: transparent; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid #f1f5f9; font-family: inherit; font-size: 14px; }
@@ -242,7 +246,7 @@
     let ROSTER_FILTER = { source: 'all', done: 'all', search: '' };
     let CATCH_FILTER = 'all';
     let ACTIVE_EXAM = null;
-    let mediaRecorder = null, audioChunks = [], recTimer = null, recSeconds = 0, REC_STATE = 'idle', REC_ERROR = '', LAST_AUDIO_PAYLOAD = null, OPEN_DRUG_DROP = -1;
+    let mediaRecorder = null, audioChunks = [], recTimer = null, recSeconds = 0, REC_STATE = 'idle', REC_ERROR = '', LAST_AUDIO_PAYLOAD = null, OPEN_DRUG_DROP = -1, SPEECH_STOP_FN = null, ANALYZING_NOTES = false;
 
     function cacheRead(k) {
       try { const s = localStorage.getItem(`bakai_vet_${FARM_ID}_${k}`); return s ? JSON.parse(s) : null; } catch { return null; }
@@ -668,6 +672,7 @@
       set.fields.forEach(f => out[f.key] = '');
       const joined = (diagList || []).join('; ');
       const freeList = [];
+      const setChoice = (key, val) => { out[key] = out[key] ? (out[key].includes(val) ? out[key] : out[key] + ', ' + val) : val; };
       joined.split(/[;\n]+/).map(p => p.trim()).filter(Boolean).forEach(part => {
         const sep = part.indexOf(':');
         if (sep !== -1) {
@@ -681,13 +686,65 @@
             return;
           }
         }
-        if (set.key === 'pregnancy' && /הריון/.test(part)) {
-          const m = part.match(/(חיובי|שלילי|בספק)/);
-          if (m && !out.pregnancy_state) { out.pregnancy_state = m[1] === 'בספק' ? 'בספק - לזמן שוב' : m[1]; return; }
+        if (set.key === 'pregnancy') {
+          if (part === 'הריון חיובי' || part === 'ב.א.ס. הריון חיובי') { out.pregnancy_state = 'חיובי'; return; }
+          if (part === 'הריון שלילי' || part === 'ב.א.ס. הריון שלילי') { out.pregnancy_state = 'שלילי'; return; }
+          if (part === 'הריון בספק') { out.pregnancy_state = 'בספק - לזמן שוב'; return; }
+          if (part === 'הריון תאומים') { out.embryos = 'תאומים'; return; }
+          if (part === 'ציסטה ימין') { setChoice('cyst', 'ימין'); return; }
+          if (part === 'ציסטה שמאל') { setChoice('cyst', 'שמאל'); return; }
+          if (part === 'זקיק ימין') { setChoice('follicle', 'ימין'); return; }
+          if (part === 'זקיק שמאל') { setChoice('follicle', 'שמאל'); return; }
+        }
+        if (set.key === 'postpartum') {
+          if (part === 'קטוזיס שלילי') { out.keto = 'שלילי'; return; }
+          if (/^קטוזיס חלש/.test(part)) { out.keto = 'קל'; return; }
+          if (part === 'קטוזיס בינוני') { out.keto = 'חיובי'; return; }
+          if (/^קטוזיס חזק/.test(part)) { out.keto = 'חמור'; return; }
+          if (part === 'דלקת רחם קלה' || part === 'דלקת רחם') { out.metritis = 'קלה'; return; }
+          if (part === 'דלקת רחם מתונה') { out.metritis = 'בינונית'; return; }
+          if (part === 'דלקת רחם חמורה') { out.metritis = 'חריפה'; return; }
+          if (part === 'רחם הטבה') { out.metritis = 'הטבה'; return; }
+          if (part === 'עצירת שליה') { out.retained = 'יש'; return; }
+          if (part === 'ב.א. מין תקינה') { out.genital_normal = 'כן'; return; }
         }
         if (!freeList.includes(part)) freeList.push(part);
       });
       return { values: out, freeList };
+    }
+
+    function sdValuesToOfficialNoa(set, vals) {
+      if (!set || !vals) return [];
+      const out = [];
+      if (set.key === 'postpartum') {
+        if (vals.keto === 'שלילי') out.push('קטוזיס שלילי');
+        else if (vals.keto === 'קל') out.push('קטוזיס חלש =<1.5');
+        else if (vals.keto === 'חיובי') out.push('קטוזיס בינוני');
+        else if (vals.keto === 'חמור') out.push('קטוזיס חזק >= 8');
+        if (vals.metritis === 'הטבה') out.push('רחם הטבה');
+        else if (vals.metritis === 'קלה') out.push('דלקת רחם קלה');
+        else if (vals.metritis === 'בינונית') out.push('דלקת רחם מתונה');
+        else if (vals.metritis === 'חריפה') out.push('דלקת רחם חמורה');
+        if (vals.retained === 'יש') out.push('עצירת שליה');
+        if (vals.genital_normal === 'כן') out.push('ב.א. מין תקינה');
+      } else if (set.key === 'pregnancy') {
+        if (vals.pregnancy_state === 'חיובי') out.push('הריון חיובי');
+        else if (vals.pregnancy_state === 'שלילי') out.push('הריון שלילי');
+        else if (vals.pregnancy_state === 'בספק - לזמן שוב') out.push('הריון בספק');
+        if (vals.embryos === 'תאומים') out.push('הריון תאומים');
+        else if (vals.embryos === 'יחיד') out.push('עובר יחיד');
+        if (vals.cyst) {
+          if (vals.cyst.includes('ימין')) out.push('ציסטה ימין');
+          if (vals.cyst.includes('שמאל')) out.push('ציסטה שמאל');
+          if (vals.cyst.includes('שתי השחלות')) { out.push('ציסטה ימין'); out.push('ציסטה שמאל'); }
+        }
+        if (vals.follicle) {
+          if (vals.follicle.includes('ימין')) out.push('זקיק ימין');
+          if (vals.follicle.includes('שמאל')) out.push('זקיק שמאל');
+        }
+        if (vals.corpus_luteum) out.push(`גוף צהוב: ${vals.corpus_luteum}`);
+      }
+      return out;
     }
 
     function sdNeedsFollowup(set, vals) {
@@ -875,7 +932,10 @@
               </div>
             </div>
             ${ex.recording_url ? `<div style="margin-bottom:6px;"><audio controls src="${esc(ex.recording_url)}" style="height:32px;max-width:100%;"></audio></div>` : ''}
-            <textarea id="vetNotesTextarea" rows="2" style="width:100%;" placeholder="הערות וטרינר (טקסט או הקלטה — תמלול מתווסף בסוף המלל)" oninput="ACTIVE_EXAM.vet_notes=this.value">${esc(ex.vet_notes)}</textarea>
+            <textarea id="vetNotesTextarea" rows="2" style="width:100%;" placeholder="הערות וטרינר (תמלול בזמן אמת — הקלטה נוספת מתווספת בסוף המלל)" oninput="ACTIVE_EXAM.vet_notes=this.value">${esc(ex.vet_notes)}</textarea>
+            <button type="button" id="analyzeNotesBtn" class="followup-toggle-btn" style="height:38px;font-size:13px;margin-top:6px;margin-bottom:0;" ${ANALYZING_NOTES?'disabled':''} onclick="analyzeNotesOnly()">
+              ${ANALYZING_NOTES ? '⏳ מפרק לאבחנות רשמיות וטיפול...' : '✨ פרק הערות לאבחנות רשמיות וטיפול'}
+            </button>
           </div>
 
           <div style="margin-bottom:12px;">
@@ -1010,14 +1070,123 @@
     function addTreatRow() { ACTIVE_EXAM.treatments.push({treatment:'',drug:'',dose:'',days:1,times_per_day:'1'}); render(); }
     function removeTreat(i) { ACTIVE_EXAM.treatments.splice(i,1); if (!ACTIVE_EXAM.treatments.length) ACTIVE_EXAM.treatments.push({treatment:'',drug:'',dose:'',days:1,times_per_day:'1'}); render(); }
 
+    const SpeechRecognitionCls = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+    function correctVoiceHeb(text) {
+      let s = String(text || '');
+      [['שיסטה','ציסטה'],['סיסטה','ציסטה'],['מטרי קור','מטריקור'],['וטרי מוקסין','וטרימוקסין'],['רכב','רחם'],['רכם','רחם']].forEach(([a,b]) => { s = s.split(a).join(b); });
+      return s.replace(/\s+/g, ' ').trim();
+    }
+    function dedupeWords(text) {
+      return String(text || '').split(/\s+/).filter((w, i, a) => w && (i === 0 || w !== a[i - 1])).join(' ');
+    }
+    function wordOverlapCount(collected, phrase) {
+      const cw = collected ? collected.split(/\s+/) : [], pw = phrase.split(/\s+/);
+      for (let k = Math.min(cw.length, pw.length); k > 0; k--) {
+        if (cw.slice(cw.length - k).join(' ') === pw.slice(0, k).join(' ')) return k;
+      }
+      return 0;
+    }
+
     async function toggleRecording() {
-      if (REC_STATE === 'recording' && mediaRecorder && mediaRecorder.state === 'recording') {
-        mediaRecorder.stop();
-        clearInterval(recTimer);
-        return;
+      if (REC_STATE === 'recording') {
+        if (SPEECH_STOP_FN) { SPEECH_STOP_FN(); return; }
+        if (mediaRecorder && mediaRecorder.state === 'recording') { mediaRecorder.stop(); clearInterval(recTimer); return; }
       }
       if (REC_STATE === 'transcribing') return;
       REC_ERROR = '';
+      if (SpeechRecognitionCls) {
+        startRealtimeSpeechRecognition();
+        return;
+      }
+      startAudioFallbackRecording();
+    }
+
+    async function startRealtimeSpeechRecognition() {
+      const ex = ACTIVE_EXAM; if (!ex) return;
+      if (navigator.mediaDevices?.getUserMedia) {
+        try {
+          const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+          st.getTracks().forEach(t => t.stop());
+        } catch (e) {
+          REC_ERROR = 'מיקרופון חסום'; render(); return;
+        }
+      }
+      const baseText = String(ex.vet_notes || '').trim();
+      let sessionText = '';
+      let lastInterim = '';
+      let delivered = 0;
+      let stopped = false;
+      let failed = false;
+
+      const rec = new SpeechRecognitionCls();
+      rec.lang = 'he-IL';
+      rec.continuous = false;
+      rec.interimResults = true;
+
+      const mergeChunk = (rawChunk) => {
+        const clean = dedupeWords(correctVoiceHeb(rawChunk));
+        if (!clean) return;
+        const ov = wordOverlapCount(sessionText, clean);
+        const add = clean.split(/\s+/).slice(ov).join(' ');
+        if (add) sessionText = sessionText ? `${sessionText} ${add}` : add;
+      };
+
+      const pushLiveToBox = (interimTxt) => {
+        lastInterim = interimTxt || '';
+        const parts = [baseText, sessionText, interimTxt ? correctVoiceHeb(interimTxt) : ''].filter(Boolean);
+        const full = parts.join(' ').trim();
+        if (ACTIVE_EXAM) ACTIVE_EXAM.vet_notes = full;
+        const box = document.getElementById('vetNotesTextarea');
+        if (box) box.value = full;
+        const lbl = document.getElementById('recStatusLbl');
+        if (lbl) lbl.textContent = interimTxt ? `מאזין: ${interimTxt}` : 'מקליט בזמן אמת... (לחץ לעצירה)';
+      };
+
+      rec.onresult = (ev) => {
+        if (ev.results.length < delivered) delivered = 0;
+        let live = '';
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          const res = ev.results[i];
+          const phrase = res[0].transcript;
+          if (!res.isFinal) { live += phrase; continue; }
+          if (i < delivered) continue;
+          delivered = i + 1;
+          mergeChunk(phrase);
+        }
+        pushLiveToBox(live);
+      };
+      rec.onerror = (ev) => {
+        if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(ev.error)) {
+          failed = true; REC_ERROR = 'מיקרופון חסום';
+        } else if (ev.error === 'network' || ev.error === 'language-not-supported') {
+          failed = true;
+        }
+      };
+      rec.onend = () => {
+        if (stopped || failed) {
+          SPEECH_STOP_FN = null; REC_STATE = 'idle';
+          if (failed && !sessionText && !lastInterim) { startAudioFallbackRecording(); return; }
+          if (lastInterim) { mergeChunk(lastInterim); lastInterim = ''; }
+          if (ACTIVE_EXAM) ACTIVE_EXAM.vet_notes = [baseText, sessionText].filter(Boolean).join(' ').trim();
+          render();
+          return;
+        }
+        try { rec.start(); } catch { SPEECH_STOP_FN = null; REC_STATE = 'idle'; render(); }
+      };
+      SPEECH_STOP_FN = () => {
+        stopped = true;
+        if (lastInterim) { mergeChunk(lastInterim); lastInterim = ''; }
+        try { rec.stop(); } catch {}
+        SPEECH_STOP_FN = null; REC_STATE = 'idle';
+        if (ACTIVE_EXAM) ACTIVE_EXAM.vet_notes = [baseText, sessionText].filter(Boolean).join(' ').trim();
+        render();
+      };
+      REC_STATE = 'recording';
+      render();
+      try { rec.start(); } catch { SPEECH_STOP_FN = null; startAudioFallbackRecording(); }
+    }
+
+    async function startAudioFallbackRecording() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof window.MediaRecorder === 'undefined') {
         REC_ERROR = 'מיקרופון לא נתמך בדפדפן זה'; render(); return;
       }
@@ -1091,6 +1260,58 @@
         render();
       }
     }
+    async function analyzeNotesOnly() {
+      const ex = ACTIVE_EXAM; if (!ex) return;
+      const txt = String(ex.vet_notes || '').trim();
+      if (!txt) { alert('נא להזין או להקליט הערות וטרינר קודם'); return; }
+      ANALYZING_NOTES = true; render();
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/voice-analyze`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ visit_date: ROUTE.visitDate, cow_number: ex.cow_number, reason: ex.reason || '', notes_text: txt }),
+        });
+        const newDiags = res.diagnoses || [];
+        const leftover = [];
+        newDiags.forEach(d => {
+          if (ex.sdSet && ex.sdSet.key === 'pregnancy') {
+            if (d === 'הריון חיובי') { ex.sdValues.pregnancy_state = 'חיובי'; return; }
+            if (d === 'הריון שלילי') { ex.sdValues.pregnancy_state = 'שלילי'; return; }
+            if (d === 'הריון בספק') { ex.sdValues.pregnancy_state = 'בספק - לזמן שוב'; return; }
+            if (d === 'הריון תאומים') { ex.sdValues.embryos = 'תאומים'; return; }
+          }
+          if (ex.sdSet && ex.sdSet.key === 'postpartum') {
+            if (d === 'קטוזיס שלילי') { ex.sdValues.keto = 'שלילי'; return; }
+            if (/^קטוזיס חלש/.test(d)) { ex.sdValues.keto = 'קל'; return; }
+            if (d === 'קטוזיס בינוני') { ex.sdValues.keto = 'חיובי'; return; }
+            if (/^קטוזיס חזק/.test(d)) { ex.sdValues.keto = 'חמור'; return; }
+            if (d === 'דלקת רחם קלה') { ex.sdValues.metritis = 'קלה'; return; }
+            if (d === 'דלקת רחם מתונה') { ex.sdValues.metritis = 'בינונית'; return; }
+            if (d === 'דלקת רחם חמורה') { ex.sdValues.metritis = 'חריפה'; return; }
+            if (d === 'רחם הטבה') { ex.sdValues.metritis = 'הטבה'; return; }
+            if (d === 'עצירת שליה') { ex.sdValues.retained = 'יש'; return; }
+            if (d === 'ב.א. מין תקינה') { ex.sdValues.genital_normal = 'כן'; return; }
+          }
+          leftover.push(d);
+        });
+        const existingDiags = ex.diagnoses.map(x => x.trim()).filter(Boolean);
+        leftover.forEach(d => { if (!existingDiags.includes(d)) existingDiags.push(d); });
+        ex.diagnoses = [...existingDiags, ''];
+
+        const existingTreats = ex.treatments.filter(t => (t.treatment||'').trim() || (t.drug||'').trim());
+        (res.treatments || []).forEach(nt => {
+          const dup = existingTreats.some(et => (et.drug||'').toLowerCase() === (nt.drug||'').toLowerCase() && (et.treatment||'') === (nt.treatment||''));
+          if (!dup) existingTreats.push(nt);
+        });
+        if (!existingTreats.length) existingTreats.push({ treatment: '', drug: '', dose: '', days: 1, times_per_day: '1' });
+        ex.treatments = existingTreats;
+        if (ex.is_bcs_reason && res.vet_bcs != null) ex.vet_bcs = res.vet_bcs;
+      } catch (e) {
+        alert('שגיאה בפירוק הערות: ' + (e.message || ''));
+      } finally {
+        ANALYZING_NOTES = false;
+        render();
+      }
+    }
     async function runCowAgentAction(act) {
       const ex = ACTIVE_EXAM; if (!ex) return;
       const map = { trim: 'send_to_trim', sync: 'sync_candidate', followup: 'needs_followup' };
@@ -1107,9 +1328,7 @@
     }
     async function saveExam(done, nextCowNum = null) {
       const ex = ACTIVE_EXAM; if (!ex) return;
-      const sdDiags = ex.sdSet
-        ? ex.sdSet.fields.filter(f => ex.sdValues[f.key]).map(f => `${f.label}: ${ex.sdValues[f.key]}`)
-        : [];
+      const sdDiags = ex.sdSet ? sdValuesToOfficialNoa(ex.sdSet, ex.sdValues) : [];
       const freeDiags = ex.diagnoses.map(x => x.trim()).filter(Boolean);
       const diags = [...sdDiags, ...freeDiags];
       const drugTreats = ex.treatments.filter(t => (t.drug||'').trim());
@@ -1153,11 +1372,33 @@
     }
 
     async function toggleCatch(cowNum) {
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows/${encodeURIComponent(cowNum)}/toggle-catch`, {
-        method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ visit_date: ROUTE.visitDate }),
-      });
-      await loadVisitCows(ROUTE.visitDate);
+      const cows = VISIT_DATA.cows || [];
+      const row = cows.find(c => c.cow_number === cowNum);
+      if (!row) return;
+      const prevCaught = !!row.caught;
+      const prevBy = row.caught_by;
+      row.caught = !prevCaught;
+      row.caught_by = row.caught ? 'שומר...' : null;
+      VISIT_CACHE[ROUTE.visitDate] = VISIT_DATA;
+      cacheWrite('visit_' + ROUTE.visitDate, VISIT_DATA);
       render();
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows/${encodeURIComponent(cowNum)}/toggle-catch`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ visit_date: ROUTE.visitDate, caught: row.caught }),
+        });
+        row.caught = !!res.caught;
+        row.caught_by = res.caught_by || null;
+        if (res.version) VISIT_DATA.version = res.version;
+        VISIT_CACHE[ROUTE.visitDate] = VISIT_DATA;
+        cacheWrite('visit_' + ROUTE.visitDate, VISIT_DATA);
+        render();
+      } catch (e) {
+        row.caught = prevCaught;
+        row.caught_by = prevBy;
+        render();
+        alert('שגיאה בסימון קשירה: ' + (e.message || ''));
+      }
     }
 
     async function finishVisit(vdate) {
@@ -1222,16 +1463,16 @@
             <button class="btn btn-outline-mint" onclick="window.print()">🖨️ הדפס דף קשירה</button>
           </div>
           <div class="table-wrap">
-            <table>
-              <thead><tr><th style="width:48px;">תפס</th><th>פרה</th><th>קבוצה</th><th>סיבה</th><th>עדכון</th><th>פעולה</th></tr></thead>
+            <table class="tying-table">
+              <thead><tr><th style="width:42px;">תפס</th><th>פרה</th><th>קבוצה</th><th>סיבה</th><th>עדכון</th><th style="width:42px;">בדוק</th></tr></thead>
               <tbody>${sortVisitCowsList(shown).map(c => `
                 <tr class="${c.caught ? 'row-caught' : ''}">
-                  <td><button class="btn" style="font-size:18px;padding:4px 8px;border:${c.caught?'2px solid #10b981':'1px solid #cbd5e1'};" onclick="toggleCatch('${esc(c.cow_number)}')">${c.caught ? '☑️' : '☐'}</button></td>
-                  <td><button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}')">${esc(c.cow_number)}</button></td>
-                  <td><span class="grp-pill">${esc(c.group_num||'—')}</span></td>
-                  <td>${esc(c.reason||'—')}</td>
-                  <td style="font-size:11px;color:var(--muted);">${c.caught ? `${esc(c.caught_by||'נתפס')}` : ''}</td>
-                  <td><button class="btn btn-outline-mint" style="padding:4px 9px;font-size:12px;" onclick="startExam('${esc(c.cow_number)}')">🩺 בדוק</button></td>
+                  <td><button type="button" class="tying-chk-btn ${c.caught?'checked':''}" onclick="toggleCatch('${esc(c.cow_number)}')" aria-pressed="${c.caught?'true':'false'}">${c.caught ? '✓' : ''}</button></td>
+                  <td><button class="cow-link" style="font-size:14px;padding:0 2px;" onclick="openCowCard('${esc(c.cow_number)}')">${esc(c.cow_number)}</button></td>
+                  <td><span class="grp-pill" style="padding:1px 6px;font-size:11px;">${esc(c.group_num||'—')}</span></td>
+                  <td class="tying-reason-cell" title="${esc(c.reason||'')}">${esc(c.reason||'—')}</td>
+                  <td style="font-size:11px;color:var(--muted);">${c.caught ? esc(c.caught_by||'נתפס') : ''}</td>
+                  <td><button type="button" class="btn btn-outline-mint" style="padding:2px 7px;font-size:11px;height:26px;" onclick="startExam('${esc(c.cow_number)}')">🩺</button></td>
                 </tr>`).join('')}
               </tbody>
             </table>

@@ -278,7 +278,7 @@ def vet_catalogs(farm_id: str, request: Request):
             cur.execute("""
                 SELECT item_code, item_name, row_data
                 FROM farm_reference_rows
-                WHERE table_key = 'diagnoses' AND is_active = TRUE
+                WHERE table_key = 'diagnoses' AND COALESCE(is_active, TRUE) = TRUE
                 ORDER BY item_name;
             """)
             diagnoses = [
@@ -288,7 +288,7 @@ def vet_catalogs(farm_id: str, request: Request):
             cur.execute("""
                 SELECT item_code, item_name, row_data
                 FROM farm_reference_rows
-                WHERE table_key = 'medical_treatments' AND is_active = TRUE
+                WHERE table_key = 'medical_treatments' AND COALESCE(is_active, TRUE) = TRUE
                 ORDER BY item_name;
             """)
             treatments = [{"code": r["item_code"], "name": r["item_name"]} for r in cur.fetchall() if r.get("item_name")]
@@ -303,15 +303,15 @@ def vet_catalogs(farm_id: str, request: Request):
                        noa_code AS noa_drug_code,
                        noa_name AS noa_drug_name
                 FROM drug_catalog
-                WHERE farm_id = %s AND is_active = TRUE
-                ORDER BY name;
+                WHERE farm_id = %s AND COALESCE(is_active, TRUE) = TRUE
+                ORDER BY (dose IS NOT NULL) DESC, name;
             """, (farm_id,))
             drugs = [dict(r) for r in cur.fetchall()]
 
             cur.execute("""
                 SELECT item_code, item_name
                 FROM farm_reference_rows
-                WHERE table_key = 'vet_call_reasons' AND is_active = TRUE
+                WHERE table_key = 'vet_call_reasons' AND COALESCE(is_active, TRUE) = TRUE
                 ORDER BY item_name;
             """)
             reasons = [{"code": r["item_code"], "name": r["item_name"]} for r in cur.fetchall() if r.get("item_name")]
@@ -930,6 +930,211 @@ def _gemini_vet_transcribe(audio_b64: str, mime_type: str | None) -> tuple[str, 
     return "", None, last_err
 
 
+_KEY_NOA_DIAG_HINT = [
+    "הריון חיובי", "הריון שלילי", "הריון בספק", "הריון תאומים",
+    "דלקת רחם קלה", "דלקת רחם מתונה", "דלקת רחם חמורה", "רחם הטבה",
+    "קטוזיס שלילי", "קטוזיס חלש =<1.5", "קטוזיס בינוני", "קטוזיס חזק >= 8",
+    "עצירת שליה", "ב.א. מין תקינה", "ציסטה ימין", "ציסטה שמאל",
+    "זקיק ימין", "זקיק שמאל", "הפרעת עיכול", "ד.עטין קלינית קלה", "תקינה לפי רפתן",
+]
+
+_DRUG_HEB_ALIASES = {
+    "רימדיל": "rimadyl",
+    "וטרימוקסין": "vetrimoxin",
+    "וטרימוקס": "vetrimoxin",
+    "קטופרוסול": "ketoprosol",
+    "מרבוציל": "marbocyl",
+    "מרבוסיל": "marbocyl",
+    "מרבוסיווה": "marbosyva veterinary",
+    "אקסאנל": "excenel",
+    "אקסנל": "excenel",
+    "נורודין": "norodine",
+    "נורוצילין": "norocillin",
+    "אקטיוניס": "actionis",
+    "אלמיצין": "alamaycin",
+    "אמוקסי": "amoxy la",
+    "אלקטרוליט": "electrolit",
+    "אלקטרוליטים": "electrolit",
+    "פרופילן": "propylene glycol",
+    "פרופילן גליקול": "propylene glycol",
+    "רקוקאם": "recocam",
+    "סודיום": "sodium bicarbonara",
+    "ביקרבונט": "sodium bicarbonara",
+    "טרקסין": "terrexine",
+    "קובקטן": "cobactan",
+    "דקסאקל": "dexakal",
+    "דקסא קל": "dexakal",
+    "בוסקוסול": "buscosol",
+    "קלצימיפ": "calcimip",
+    "קלצי מיפ": "calcimip",
+    "גנטא": "genta",
+    "לוקסיקום": "loxicom",
+    "אופטיקלוקס": "opticloc",
+    "פלוניקסין": "flunixin",
+    "אוקסיווט": "oxivet",
+    "אוקסי וט": "oxivet",
+    "אינטרמר": "intramar lc",
+    "מיקוספקטון": "micospectone",
+    "פרפין": "liquid paraffin",
+}
+
+
+def _canonicalize_noa_diagnoses(diags: list[str], notes_text: str, known_diags: list[str]) -> list[str]:
+    """Map clinical diagnosis terms deterministically to official NOA catalog names (table 875)."""
+    known_upper = {d.upper(): d for d in known_diags}
+    notes_l = (notes_text or "").strip()
+    out: list[str] = []
+
+    def _add(name: str) -> None:
+        canon = known_upper.get(name.upper(), name)
+        if canon and canon not in out:
+            out.append(canon)
+
+    for raw in diags:
+        d = _clean_text(raw)
+        if not d:
+            continue
+        if d.upper() in known_upper and d not in ("הריון", "דלקת רחם"):
+            _add(known_upper[d.upper()])
+            continue
+
+        if "תאומים" in d:
+            _add("הריון תאומים")
+            continue
+        if "ספק" in d and ("הריון" in d or "ב.ה" in d):
+            _add("הריון בספק")
+            continue
+        if any(tok in d for tok in ("שלילי", "ריקה", "לא הרה")) and ("הריון" in d or "ריקה" in d or "הרה" in d):
+            _add("הריון שלילי")
+            continue
+        if "הריון" in d:
+            _add("הריון חיובי")
+            continue
+
+        if "דלקת רחם" in d or "מטריטיס" in d:
+            if any(w in d for w in ("חמור", "חריפ")) or ("דלקת רחם חמורה" in notes_l or "דלקת רחם חריפה" in notes_l):
+                _add("דלקת רחם חמורה")
+            elif any(w in d for w in ("בינונ", "מתונ")) or ("דלקת רחם בינונית" in notes_l or "דלקת רחם מתונה" in notes_l):
+                _add("דלקת רחם מתונה")
+            elif "הטבה" in d:
+                _add("רחם הטבה")
+            else:
+                _add("דלקת רחם קלה")
+            continue
+
+        if "קטוז" in d:
+            if any(w in d for w in ("שלילי", "ללא", "אין")):
+                _add("קטוזיס שלילי")
+            elif any(w in d for w in ("חמור", "חזק", "+3")):
+                _add("קטוזיס חזק >= 8")
+            elif any(w in d for w in ("בינוני", "+2")):
+                _add("קטוזיס בינוני")
+            else:
+                _add("קטוזיס חלש =<1.5")
+            continue
+
+        if "שליה" in d or "שלייה" in d:
+            _add("עצירת שליה")
+            continue
+        if "מין" in d and "תקינ" in d:
+            _add("ב.א. מין תקינה")
+            continue
+        if "עיכול" in d:
+            _add("הפרעת עיכול")
+            continue
+        if "ציסט" in d:
+            if "ימין" in d:
+                _add("ציסטה ימין")
+            elif "שמאל" in d:
+                _add("ציסטה שמאל")
+            else:
+                _add(d)
+            continue
+        if "זקיק" in d:
+            if "ימין" in d:
+                _add("זקיק ימין")
+            elif "שמאל" in d:
+                _add("זקיק שמאל")
+            else:
+                _add(d)
+            continue
+
+        hit = next((kd for kd in known_diags if d in kd or kd in d), None)
+        _add(hit or d)
+
+    return out
+
+
+def _resolve_drug_defaults(cur, farm_id: str, treats: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Fill recommended dose, days, times_per_day, and method from drug_catalog when omitted."""
+    cur.execute("""
+        SELECT name, noa_name, dose, default_injections, per_day, method
+        FROM drug_catalog
+        WHERE farm_id = %s AND COALESCE(is_active, TRUE) = TRUE
+        ORDER BY (dose IS NOT NULL) DESC, name;
+    """, (farm_id,))
+    catalog = [dict(r) for r in cur.fetchall()]
+
+    def _find_drug(raw_name: str) -> dict[str, Any] | None:
+        q = _clean_text(raw_name).lower()
+        if not q:
+            return None
+        mapped = next((v for k, v in _DRUG_HEB_ALIASES.items() if k in q), None)
+        for cand in ([mapped] if mapped else []) + [q]:
+            for row in catalog:
+                nm = (row.get("name") or "").strip().lower()
+                noa_nm = (row.get("noa_name") or "").strip().lower()
+                if cand == nm or (noa_nm and cand == noa_nm):
+                    return row
+        for cand in ([mapped] if mapped else []) + [q]:
+            for row in catalog:
+                nm = (row.get("name") or "").strip().lower()
+                noa_nm = (row.get("noa_name") or "").strip().lower()
+                if (nm and (cand in nm or nm in cand)) or (noa_nm and (cand in noa_nm or noa_nm in cand)):
+                    return row
+        return None
+
+    resolved: list[dict[str, Any]] = []
+    for t in treats:
+        t_name = _clean_text(t.get("treatment") or "")
+        d_raw = _clean_text(t.get("drug") or "")
+        dose_raw = _clean_text(t.get("dose") or "")
+        if dose_raw in ("לא צוין", "ללא", "-", "—", "None", "null"):
+            dose_raw = ""
+        dc = _find_drug(d_raw) if d_raw else None
+        if dc:
+            orig_drug = d_raw
+            d_raw = dc["name"]
+            if not dose_raw and dc.get("dose"):
+                dose_raw = str(dc["dose"]).strip()
+            is_generic_treat = (
+                not t_name
+                or t_name == "טיפול"
+                or t_name.startswith("לתת")
+                or (orig_drug and orig_drug.lower() in t_name.lower())
+                or d_raw.lower() in t_name.lower()
+            )
+            if is_generic_treat and dc.get("method"):
+                t_name = str(dc["method"]).strip()
+        raw_days = t.get("days")
+        days_num = int(raw_days) if isinstance(raw_days, int) and raw_days > 0 else 1
+        if dc and (raw_days is None or raw_days == "" or int(raw_days or 1) <= 1) and dc.get("default_injections"):
+            m_d = re.search(r"(\d+)", str(dc["default_injections"]))
+            if m_d:
+                days_num = max(1, min(30, int(m_d.group(1))))
+        tpd = _clean_text(t.get("times_per_day") or "")
+        if dc and not tpd and dc.get("per_day"):
+            tpd = str(dc["per_day"]).strip()
+        resolved.append({
+            "treatment": t_name or ("טיפול תרופתי" if d_raw else "טיפול"),
+            "drug": d_raw,
+            "dose": dose_raw,
+            "days": days_num,
+            "times_per_day": tpd or "1",
+        })
+    return resolved
+
+
 def _gemini_vet_parse(
     audio_b64: str | None,
     mime_type: str | None,
@@ -944,32 +1149,32 @@ def _gemini_vet_parse(
     if not api_key:
         return {}, None, "GEMINI_API_KEY missing"
 
+    diag_list_str = ", ".join(list(dict.fromkeys(_KEY_NOA_DIAG_HINT + known_diags))[:120])
     prompt = f"""אתה עוזר וטרינרי מומחה לרפת חלב בישראל (BakAI-II).
 התפקיד שלך:
-1. אם יש הקלטת אודיו — תמלל אותה במדויק בעברית וטרינרית (סימנים קליניים, רחם, שחלות, קטוזיס, עטין, צליעה, זמנים, מינונים, שמות תרופות וכו').
-2. אם יש גם או רק טקסט הערות — נתח אותו יחד עם התמלול.
-3. חלץ אבחנות וטיפולים/תרופות מובנים למבנה JSON בלבד (ללא מלל מחוץ ל-JSON).
+1. אם יש הקלטת אודיו — תמלל אותה במדויק בעברית וטרינרית.
+2. נתח את טקסט ההערות (ו/או התמלול) וחלץ אבחנות רשמיות של נעה וטיפולים/תרופות במבנה JSON בלבד.
 
 פרה: {cow_number} | סיבת זימון: {reason}
-טקסט הערות קיים: {notes_text or '(אין)'}
-אבחנות מוכרות במשק (בחר הקרובה ביותר במידת האפשר): {', '.join(known_diags[:60])}
-טיפולים מוכרים: {', '.join(known_treats[:40])}
-תרופות מוכרות בקטלוג: {', '.join(known_drugs[:60])}
+הערות וטרינר לניתוח: {notes_text or '(אין)'}
+אבחנות רשמיות בנעה (חובה לבחור בדיוק את השם הרשמי מהרשימה): {diag_list_str}
+טיפולים רשמיים: {', '.join(known_treats[:60])}
+תרופות בקטלוג המשק: {', '.join(known_drugs[:70])}
 
 החזר JSON בדיוק במבנה הבא:
 {{
-  "transcript": "תמלול נקי של הדיבור בעברית (או הטקסט המנותח)",
-  "clean_notes": "סיכום קליני מסודר לשדה הערות וטרינר",
-  "diagnoses": ["אבחנה 1", "אבחנה 2"],
+  "transcript": "תמלול נקי של הדיבור אם יש אודיו",
+  "diagnoses": ["שם אבחנה רשמי מדויק מנעה"],
   "treatments": [
-    {{"treatment": "שם הטיפול (למשל הזרקה לשריר / ניקוי רחם)", "drug": "שם תרופה מהקטלוג או ריק", "dose": "מינון אם צוין", "days": 1, "times_per_day": 1}}
+    {{"treatment": "שם טיפול מהרשימה (למשל הזרקה לשריר / הגמעה)", "drug": "שם תרופה מהקטלוג או ריק", "dose": "רק אם צוין במפורש בהערות אחרת ריק", "days": 1, "times_per_day": 1}}
   ],
   "vet_bcs": null
 }}
-חוקים חשובים:
-- תמיד החזר רשימות (יכול להיות ריק אם אין ממצא).
-- אל תמציא תרופות או אבחנות שלא נאמרו.
-- אם נאמר "נקי" / "הריון חיובי" / "ריקה" / "קטוזיס +1/+2", כתוב כאבחנה ברורה."""
+חוקים מחייבים:
+- אל תחזיר "הריון" בלבד — בחר תמיד "הריון חיובי", "הריון שלילי", "הריון בספק" או "הריון תאומים".
+- אל תשמיט חומרה בדלקת רחם — בחר "דלקת רחם קלה", "דלקת רחם מתונה" או "דלקת רחם חמורה".
+- אם הרופא לא ציין מינון מספרי בהערות, השאר "dose": "" (ריק) — השרת משלים את המינון המומלץ מקטלוג התרופות!
+- אל תמציא אבחנות או תרופות שלא הופיעו בהערות."""
 
     parts: list[dict[str, Any]] = []
     if audio_b64:
@@ -979,18 +1184,23 @@ def _gemini_vet_parse(
     headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
     payload = {
         "contents": [{"role": "user", "parts": parts}],
-        "generationConfig": {"temperature": 0.1},
+        "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
     }
     last_err = ""
     for mpath in GEMINI_VET_MODELS:
         url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/{mpath}:generateContent", "", "", ""))
         try:
-            r = httpx.post(url, headers=headers, json=payload, timeout=45)
+            r = httpx.post(url, headers=headers, json=payload, timeout=30)
             if r.status_code == 200:
                 data = r.json()
-                txt = "".join(p.get("text", "") for p in data["candidates"][0]["content"].get("parts", []))
+                cands = data.get("candidates") or []
+                parts_out = (cands[0].get("content") or {}).get("parts") or [] if cands else []
+                txt = "".join(p.get("text", "") for p in parts_out if p.get("text") and not p.get("thought"))
                 parsed = _parse_json_block(txt)
-                return parsed, mpath, None
+                if parsed:
+                    return parsed, mpath, None
+                last_err = f"Empty JSON from {mpath}: {txt[:120]}"
+                continue
             last_err = f"HTTP {r.status_code}: {r.text[:160]}"
         except Exception as exc:
             last_err = str(exc)
@@ -1118,13 +1328,16 @@ def voice_analyze_vet(farm_id: str, body: VoiceAnalyzeBody, request: Request):
                     sess.get("label") or "vet_app",
                 )
 
-            # Load reference names so Gemini aligns cleanly with farm catalog
-            cur.execute("SELECT item_name FROM farm_reference_rows WHERE table_key='diagnoses' AND is_active=TRUE LIMIT 100;")
+            # Load reference names so Gemini + deterministic normalizer align cleanly with farm NOA catalog
+            cur.execute("SELECT item_name FROM farm_reference_rows WHERE table_key='diagnoses' AND COALESCE(is_active, TRUE) = TRUE;")
             known_diags = [r["item_name"] for r in cur.fetchall() if r.get("item_name")]
-            cur.execute("SELECT item_name FROM farm_reference_rows WHERE table_key='medical_treatments' AND is_active=TRUE LIMIT 60;")
+            cur.execute("SELECT item_name FROM farm_reference_rows WHERE table_key='medical_treatments' AND COALESCE(is_active, TRUE) = TRUE;")
             known_treats = [r["item_name"] for r in cur.fetchall() if r.get("item_name")]
-            cur.execute("SELECT name FROM drug_catalog WHERE farm_id=%s AND is_active=TRUE LIMIT 80;", (farm_id,))
-            known_drugs = [r["name"] for r in cur.fetchall() if r.get("name")]
+            cur.execute("SELECT name, noa_name FROM drug_catalog WHERE farm_id=%s AND COALESCE(is_active, TRUE)=TRUE ORDER BY (dose IS NOT NULL) DESC, name LIMIT 80;", (farm_id,))
+            known_drugs = [
+                f"{r['name']} ({r['noa_name']})" if r.get("noa_name") else r["name"]
+                for r in cur.fetchall() if r.get("name")
+            ]
 
             parsed, used_model, ai_err = _gemini_vet_parse(
                 b64_clean, body.mime_type, body.notes_text, cow, body.reason or "",
@@ -1132,18 +1345,12 @@ def voice_analyze_vet(farm_id: str, body: VoiceAnalyzeBody, request: Request):
             )
 
             transcript = _clean_text(parsed.get("transcript") or "")
-            clean_notes = _clean_text(parsed.get("clean_notes") or transcript or body.notes_text or "")
-            diags = [str(x).strip() for x in (parsed.get("diagnoses") or []) if str(x).strip()]
-            treats = []
-            for t in (parsed.get("treatments") or []):
-                if isinstance(t, dict) and (t.get("treatment") or t.get("drug")):
-                    treats.append({
-                        "treatment": _clean_text(t.get("treatment") or "טיפול"),
-                        "drug": _clean_text(t.get("drug") or ""),
-                        "dose": _clean_text(t.get("dose") or ""),
-                        "days": int(t.get("days") or 1),
-                        "times_per_day": str(t.get("times_per_day") or "1"),
-                    })
+            raw_notes_for_norm = transcript or body.notes_text or ""
+            clean_notes = _clean_text(body.notes_text or transcript or "")
+            raw_diags = [str(x).strip() for x in (parsed.get("diagnoses") or []) if str(x).strip()]
+            diags = _canonicalize_noa_diagnoses(raw_diags, raw_notes_for_norm, known_diags)
+            raw_treats = [t for t in (parsed.get("treatments") or []) if isinstance(t, dict) and (t.get("treatment") or t.get("drug"))]
+            treats = _resolve_drug_defaults(cur, farm_id, raw_treats)
 
             if recording_id:
                 cur.execute("""
@@ -1154,13 +1361,14 @@ def voice_analyze_vet(farm_id: str, body: VoiceAnalyzeBody, request: Request):
                     WHERE recording_id = %s::uuid;
                 """, (transcript, Json({"diagnoses": diags, "treatments": treats, "clean_notes": clean_notes, "error": ai_err}), used_model, recording_id))
 
-            cur.execute("""
-                UPDATE vet_visit_cows
-                SET raw_transcript = COALESCE(NULLIF(%s,''), raw_transcript),
-                    vet_notes = COALESCE(NULLIF(%s,''), vet_notes),
-                    updated_at = NOW()
-                WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;
-            """, (transcript, clean_notes, farm_id, vdate, cow))
+            if body.audio_base64 and transcript:
+                cur.execute("""
+                    UPDATE vet_visit_cows
+                    SET raw_transcript = COALESCE(NULLIF(%s,''), raw_transcript),
+                        vet_notes = COALESCE(NULLIF(%s,''), vet_notes),
+                        updated_at = NOW()
+                    WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;
+                """, (transcript, clean_notes, farm_id, vdate, cow))
             conn.commit()
 
             return {
