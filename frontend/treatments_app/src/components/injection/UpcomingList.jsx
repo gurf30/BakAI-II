@@ -66,6 +66,14 @@ export default function UpcomingList({ tasks = [], onPick }) {
                   <span className="truncate" style={{ color: "#334155" }}>
                     {task.drug}
                   </span>
+                  {(task.reason_noa_name || task.reason) && (
+                    <span
+                      className="shrink-0 rounded-md border px-1.5 py-0.5 text-[0.625rem] font-bold"
+                      style={{ backgroundColor: "#eef2ff", borderColor: "#c7d2fe", color: "#3730a3" }}
+                    >
+                      {task.reason_noa_name || task.reason}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

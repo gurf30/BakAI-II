@@ -41,6 +41,9 @@ export function groupCowTreatments(tasks, currentTaskId) {
         key: [t.drug, t.treatment_type, start].join("|"),
         drug: t.drug,
         treatment_type: t.treatment_type,
+        reason: t.reason_noa_name || t.reason || "",
+        reason_leg: t.reason_leg && t.reason_leg !== "כללי" ? t.reason_leg : "",
+        reason_note: t.reason_note || "",
         start_date: start,
         end_date: end,
         milk_discard_until: dayOf(t.milk_discard_until),
@@ -54,6 +57,11 @@ export function groupCowTreatments(tasks, currentTaskId) {
 
     g.total += 1;
     if (t.done) g.done += 1;
+    if (!g.reason && (t.reason_noa_name || t.reason)) {
+      g.reason = t.reason_noa_name || t.reason;
+      g.reason_leg = t.reason_leg && t.reason_leg !== "כללי" ? t.reason_leg : "";
+      g.reason_note = t.reason_note || "";
+    }
     if (t.id === currentTaskId) g.isCurrent = true;
     if (start && start < g.start_date) g.start_date = start;
     if (end && end > (g.end_date || "")) g.end_date = end;

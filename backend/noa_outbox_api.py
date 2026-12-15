@@ -420,6 +420,176 @@ def update_outbox_status(farm_id: str, body: UpdateOutboxStatusBody, request: Re
         conn.close()
 
 
+class DeleteOutboxBody(BaseModel):
+    queue: str  # treatment | vet | insem
+    outbox_id: str
+    delete_source: bool = True
+
+
+@router.post("/delete")
+def delete_outbox_item(farm_id: str, body: DeleteOutboxBody, request: Request):
+    """Permanently delete an accidental or duplicate unverified event from NOA outbox and its app record."""
+    sess = require_farm_access(request, farm_id, allow_worker=True)
+    if body.queue == "treatment" and sess.get("role") == "farm_worker":
+        raise HTTPException(status_code=403, detail="מחיקת טיפול מותרת למנהל רפת בלבד")
+
+    if body.queue not in ("treatment", "vet", "insem"):
+        raise HTTPException(status_code=400, detail="queue חייב להיות treatment / vet / insem")
+
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        if body.queue == "insem":
+            cur.execute("""
+                SELECT outbox_id::text AS outbox_id, exec_id::text AS exec_id,
+                       cow_number, work_date, bull_id, bull_name, status
+                FROM noa_insem_outbox
+                WHERE farm_id = %s AND outbox_id = %s::uuid
+                LIMIT 1;
+            """, (farm_id, body.outbox_id))
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="רשומה לא נמצאה")
+            if row["status"] == "verified":
+                raise HTTPException(status_code=400, detail="לא ניתן למחוק הזרעה שכבר אומתה בדוח נעה")
+
+            cur.execute("DELETE FROM noa_insem_outbox WHERE farm_id=%s AND outbox_id=%s::uuid;", (farm_id, body.outbox_id))
+            cow = str(row["cow_number"] or "").strip()
+            wdate = row["work_date"]
+            wdate_str = _d10(wdate)
+
+            if body.delete_source and row.get("exec_id"):
+                cur.execute("DELETE FROM insem_executions WHERE farm_id=%s AND exec_id=%s::uuid;", (farm_id, row["exec_id"]))
+                if cow and wdate_str:
+                    bid = str(row.get("bull_id") or "")
+                    bname = str(row.get("bull_name") or "")
+                    cur.execute("""
+                        DELETE FROM events_ledger
+                        WHERE source_system = 'APP_INSEM'
+                          AND payload->'fields'->>'זיהוי בן בקר' = %s
+                          AND payload->'fields'->>'תאריך הזרעה' = %s
+                          AND (
+                              COALESCE(payload->'fields'->>'מספר פר', '') = %s
+                              OR COALESCE(payload->'fields'->>'שם פר', '') = %s
+                          );
+                    """, (cow, wdate_str, bid, bname))
+
+                # Re-sync candidate status to whatever execution remains (or back to pending)
+                cur.execute("""
+                    SELECT bull_id, bull_name, is_beef, inseminator_name
+                    FROM insem_executions
+                    WHERE farm_id=%s AND work_date=%s AND cow_number=%s
+                    ORDER BY created_at DESC LIMIT 1;
+                """, (farm_id, wdate, cow))
+                rem = cur.fetchone()
+                if rem:
+                    cur.execute("""
+                        UPDATE insem_candidates
+                        SET status = 'completed',
+                            chosen_bull_id = %s,
+                            chosen_bull_name = %s,
+                            is_beef = %s,
+                            recorded_by = %s,
+                            updated_at = NOW()
+                        WHERE farm_id=%s AND work_date=%s AND cow_number=%s;
+                    """, (rem["bull_id"], rem["bull_name"], bool(rem["is_beef"]), rem["inseminator_name"], farm_id, wdate, cow))
+                else:
+                    cur.execute("""
+                        UPDATE insem_candidates
+                        SET status = 'pending',
+                            chosen_bull_id = NULL,
+                            chosen_bull_name = NULL,
+                            not_insem_reason = NULL,
+                            recorded_by = NULL,
+                            recorded_at = NULL,
+                            updated_at = NOW()
+                        WHERE farm_id=%s AND work_date=%s AND cow_number=%s;
+                    """, (farm_id, wdate, cow))
+
+            try:
+                from backend.insem_api import invalidate_insem_cache
+                invalidate_insem_cache(farm_id)
+            except Exception:
+                pass
+            cur.execute("""
+                INSERT INTO app_state_versions (farm_id, app_key, version, updated_at)
+                VALUES (%s, 'insem', 1, NOW())
+                ON CONFLICT (farm_id, app_key) DO UPDATE SET
+                    version = app_state_versions.version + 1, updated_at = NOW();
+            """, (farm_id,))
+
+        elif body.queue == "treatment":
+            cur.execute("""
+                SELECT outbox_id::text AS outbox_id, task_id::text AS task_id,
+                       cow_number, treatment_date, app_drug, status
+                FROM noa_treatment_outbox
+                WHERE farm_id = %s AND outbox_id = %s::uuid
+                LIMIT 1;
+            """, (farm_id, body.outbox_id))
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="רשומה לא נמצאה")
+            if row["status"] == "verified":
+                raise HTTPException(status_code=400, detail="לא ניתן למחוק טיפול שכבר אומת בדוח נעה")
+
+            cur.execute("DELETE FROM noa_treatment_outbox WHERE farm_id=%s AND outbox_id=%s::uuid;", (farm_id, body.outbox_id))
+            if body.delete_source and row.get("task_id"):
+                cur.execute("UPDATE treatment_tasks SET is_deleted=TRUE, updated_at=NOW() WHERE farm_id=%s AND id=%s::uuid;", (farm_id, row["task_id"]))
+                cow = str(row.get("cow_number") or "").strip()
+                td_str = _d10(row.get("treatment_date"))
+                if cow and td_str:
+                    cur.execute("""
+                        DELETE FROM events_ledger
+                        WHERE source_system = 'APP_TREATMENT'
+                          AND event_date::date = %s::date
+                          AND animal_uuid IN (SELECT animal_uuid FROM animals WHERE farm_tag = %s)
+                          AND COALESCE(payload->'fields'->>'תרופה', '') = %s;
+                    """, (td_str, cow, str(row.get("app_drug") or "")))
+            cur.execute("""
+                INSERT INTO app_state_versions (farm_id, app_key, version, updated_at)
+                VALUES (%s, 'treatments', 1, NOW())
+                ON CONFLICT (farm_id, app_key) DO UPDATE SET
+                    version = app_state_versions.version + 1, updated_at = NOW();
+            """, (farm_id,))
+
+        else:  # vet
+            cur.execute("""
+                SELECT outbox_id::text AS outbox_id, cow_visit_id::text AS cow_visit_id, status
+                FROM noa_vet_outbox
+                WHERE farm_id = %s AND outbox_id = %s::uuid
+                LIMIT 1;
+            """, (farm_id, body.outbox_id))
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="רשומה לא נמצאה")
+            if row["status"] == "verified":
+                raise HTTPException(status_code=400, detail="לא ניתן למחוק אירוע וטרינר שכבר אומת בנעה")
+            cur.execute("DELETE FROM noa_vet_outbox WHERE farm_id=%s AND outbox_id=%s::uuid;", (farm_id, body.outbox_id))
+            if body.delete_source and row.get("cow_visit_id"):
+                cur.execute("""
+                    UPDATE vet_visit_cows
+                    SET is_deleted = CASE WHEN added_in_app = TRUE THEN TRUE ELSE is_deleted END,
+                        diagnoses_json = '[]'::jsonb,
+                        treatments_json = '[]'::jsonb,
+                        vet_bcs = NULL,
+                        vet_notes = NULL,
+                        status = 'pending',
+                        updated_at = NOW()
+                    WHERE farm_id = %s AND id = %s::uuid;
+                """, (farm_id, row["cow_visit_id"]))
+            cur.execute("""
+                INSERT INTO app_state_versions (farm_id, app_key, version, updated_at)
+                VALUES (%s, 'vet', 1, NOW())
+                ON CONFLICT (farm_id, app_key) DO UPDATE SET
+                    version = app_state_versions.version + 1, updated_at = NOW();
+            """, (farm_id,))
+
+        conn.commit()
+        return {"ok": True, "deleted_outbox_id": body.outbox_id, "queue": body.queue}
+    finally:
+        conn.close()
+
+
 @router.get("/export.csv")
 def export_outbox_csv(farm_id: str, queue: str, request: Request, status_filter: str = "pending"):
     require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)

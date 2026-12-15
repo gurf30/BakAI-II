@@ -7,8 +7,11 @@ import { Stethoscope } from "lucide-react";
 export default function ReasonChip({ task, dark = false }) {
   const name = task?.reason_noa_name || task?.reason;
   if (!name) return null;
+  const leg = task?.reason_leg && task.reason_leg !== "כללי" ? ` · ${task.reason_leg}` : "";
+  const note = task?.reason_note ? ` (${task.reason_note})` : "";
   return (
     <span
+      title={`${name}${leg}${note}`}
       className="shrink-0 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 border"
       style={
         dark
@@ -17,15 +20,15 @@ export default function ReasonChip({ task, dark = false }) {
       }
     >
       <Stethoscope
-        className="w-2.5 h-2.5 shrink-0"
+        className="w-3 h-3 shrink-0"
         style={{ color: dark ? "#ffffff" : "#4338ca" }}
         strokeWidth={2.5}
       />
       <span
-        className="text-[0.5625rem] font-bold leading-none whitespace-nowrap"
+        className="text-[0.6875rem] font-bold leading-none whitespace-nowrap"
         style={{ color: dark ? "#ffffff" : "#3730a3" }}
       >
-        {name}
+        {name}{leg}
       </span>
     </span>
   );

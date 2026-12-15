@@ -129,7 +129,7 @@
           <div><label>תאריך התחלה</label><input id="txStart" type="date" /></div>
           <div><label>סה״כ הזרקות</label><input id="txCount" type="number" min="1" value="1" /></div>
           <div><label>פעמים ביום</label><input id="txPerDay" type="number" min="1" value="1" /></div>
-          <div><label>אבחנה (נעה 875)</label><select id="txDiag"></select></div>
+          <div><label>סיבה לטיפול / אבחנה (נעה 875) *</label><select id="txDiag"></select></div>
           <div><label>הערה</label><input id="txNote" placeholder="אופציונלי" /></div>
           <div><button class="btn btn-primary" style="width:100%;" onclick="addTreatment()">➕ הוסף משימות</button></div>
         </div>
@@ -142,7 +142,7 @@
         <table>
           <thead>
             <tr>
-              <th>תאריך</th><th>מקטע</th><th>פרה</th><th>תרופה</th><th>אופן מתן</th><th>מינון</th>
+              <th>תאריך</th><th>מקטע</th><th>פרה</th><th>תרופה</th><th>סיבה / אבחנה</th><th>אופן מתן</th><th>מינון</th>
               <th>הריון</th><th>פסילת חלב עד</th><th>סטטוס</th><th>בוצע ע״י</th><th>מקור</th><th>פעולות</th>
             </tr>
           </thead>
@@ -324,6 +324,7 @@
       document.getElementById('txMethod').innerHTML = methOpts;
       document.getElementById('dmMethod').innerHTML = `<option value="">-- בחר --</option>` + methOpts;
       document.getElementById('txDiag').innerHTML =
+        `<option value="">-- חובה: בחר סיבה / אבחנה --</option>` +
         `<option value="999">999 · כללי</option>` +
         DATA.noa_diagnoses.map(d => `<option value="${esc(d.code)}">${esc(d.code)} · ${esc(d.name)}</option>`).join('');
       document.getElementById('dmNoaCode').innerHTML =
@@ -334,14 +335,20 @@
     function renderTasks() {
       const q = (document.getElementById('txSearch').value || '').trim().toLowerCase();
       const rows = (DATA.tasks || []).filter(t =>
-        !q || [t.cow_number, t.drug, t.done_by, t.treatment_type, t.reason_noa_name].some(x => String(x || '').toLowerCase().includes(q))
+        !q || [t.cow_number, t.drug, t.done_by, t.treatment_type, t.reason_noa_name, t.reason, t.reason_note].some(x => String(x || '').toLowerCase().includes(q))
       );
-      document.getElementById('txBody').innerHTML = rows.slice(0, 250).map(t => `
+      document.getElementById('txBody').innerHTML = rows.slice(0, 250).map(t => {
+        const reasonTxt = t.reason_noa_name || t.reason || '';
+        const legTxt = t.reason_leg && t.reason_leg !== 'כללי' ? ` · ${t.reason_leg}` : '';
+        const noteTxt = t.reason_note ? ` (${t.reason_note})` : '';
+        const reasonCell = reasonTxt ? `<span class="pill pill-muted" style="background:#eef2ff;color:#3730a3;">${esc(reasonTxt + legTxt)}${esc(noteTxt)}</span>` : '—';
+        return `
         <tr>
           <td dir="ltr">${esc(t.injection_date)}</td>
           <td>${esc(t.section)}</td>
           <td><strong>${esc(t.cow_number)}</strong></td>
           <td>${esc(t.drug)}</td>
+          <td>${reasonCell}</td>
           <td>${esc(t.treatment_type || '—')}</td>
           <td>${esc(t.dose || '—')}</td>
           <td>${t.pregnant_warning ? '<span class="pill pill-bad">אסור בהריון!</span>' : '—'}</td>
@@ -354,7 +361,7 @@
             <button class="btn btn-sm btn-danger" onclick="deleteTask('${t.id}')">מחק</button>
           </td>
         </tr>
-      `).join('');
+      `; }).join('');
     }
 
     async function addTreatment() {
@@ -366,7 +373,9 @@
       const count = Math.max(1, parseInt(document.getElementById('txCount').value || '1', 10));
       const perDay = Math.max(1, parseInt(document.getElementById('txPerDay').value || '1', 10));
       const diagSel = document.getElementById('txDiag');
-      const diagCode = parseInt(diagSel.value || '999', 10);
+      const diagVal = String(diagSel.value || '').trim();
+      if (!diagVal) return alert('נא לבחור את הסיבה לטיפול (אבחנה)');
+      const diagCode = parseInt(diagVal, 10) || 999;
       const diagName = (diagSel.options[diagSel.selectedIndex]?.text || '').split('·').slice(1).join('·').trim() || 'כללי';
       const note = document.getElementById('txNote').value.trim();
       if (!cow || !drugName || !start) return alert('נא למלא פרה, תרופה ותאריך');

@@ -200,6 +200,7 @@ export default function EditTreatmentDialog({ task, open, onOpenChange, onSaved 
       e.injection_date = ERROR.injectionDate;
     if (!moment(form.start_date, "YYYY-MM-DD", true).isValid()) e.start_date = ERROR.startDate;
     else if (form.end_date && form.end_date < form.start_date) e.end_date = ERROR.endDate;
+    if (form.section === "treatment" && !form.reason) e.reason = tr("errReason") || "נא לבחור סיבה לטיפול";
     if (form.reason === "אחר" && !resolveReason(form.reason, form.leg, form.diag))
       e.reason = ERROR.reason;
     setErrors(e);
@@ -507,12 +508,17 @@ export default function EditTreatmentDialog({ task, open, onOpenChange, onSaved 
                     searchPlaceholder={inDeviceLang(AT.searchDiagnosis, lang)}
                     emptyText={inDeviceLang(AT.noDiagnosis, lang)}
                   />
+                </div>
+              )}
+
+              {form.reason && (
+                <div className="pt-1">
                   <input
                     type="text"
                     value={form.note}
                     onChange={(e) => set("note", e.target.value)}
                     placeholder={inDeviceLang(AT.noteLabel, lang)}
-                    className="w-full rounded-lg border px-3 h-11 text-sm font-semibold"
+                    className="w-full rounded-lg border px-3 h-10 text-sm font-semibold"
                     style={inputStyle}
                   />
                 </div>

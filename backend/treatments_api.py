@@ -718,6 +718,17 @@ def handle_farm_data(farm_id: str, body: FarmDataReq, request: Request):
                 inj_date = _d10(row.get("injection_date")) or _today_il().isoformat()
                 if not cow or not drug:
                     continue
+                sec_val = str(row.get("section") or "treatment").strip()
+                src_val = str(row.get("source") or "manual").strip()
+                r_txt = str(row.get("reason") or "").strip()
+                r_noa = str(row.get("reason_noa_name") or "").strip()
+                if sec_val == "treatment" and src_val == "manual":
+                    if not (r_txt or r_noa):
+                        raise HTTPException(status_code=400, detail="נא לבחור סיבה לטיפול (אבחנה)")
+                    if not r_txt and r_noa:
+                        row["reason"] = r_noa
+                    if not r_noa and r_txt:
+                        row["reason_noa_name"] = r_txt
                 is_preg = _get_cow_pregnancy_status(cur, cow)
                 forbid_preg = _is_drug_forbidden_pregnant(cur, farm_id, drug)
                 preg_warn = bool(row.get("pregnant_warning")) or (is_preg and forbid_preg)

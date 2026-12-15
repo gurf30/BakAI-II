@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { Check, Milk, MilkOff } from "lucide-react";
+import { Check, Milk, MilkOff, Stethoscope } from "lucide-react";
 import TrilingualText from "./TrilingualText";
 import { T, translateTreatmentType, isRtlLang } from "@/lib/injectionTranslations";
 import { useLang } from "@/lib/LanguageContext";
@@ -76,6 +76,15 @@ export default function CowTreatmentsList({ tasks, currentTaskId }) {
                 >
                   {translateTreatmentType(g.treatment_type, lang)}
                 </span>
+                {g.reason && (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[0.625rem] font-bold"
+                    style={{ backgroundColor: "#eef2ff", borderColor: "#c7d2fe", color: "#3730a3" }}
+                  >
+                    <Stethoscope className="w-2.5 h-2.5 shrink-0" strokeWidth={2.5} />
+                    {g.reason}{g.reason_leg ? ` · ${g.reason_leg}` : ""}{g.reason_note ? ` (${g.reason_note})` : ""}
+                  </span>
+                )}
                 {g.start_date && (
                   <span className="text-[0.625rem] font-semibold" style={{ color: "#475569" }}>
                     <span dir="ltr">{fmtRange(g.start_date, g.end_date)}</span>

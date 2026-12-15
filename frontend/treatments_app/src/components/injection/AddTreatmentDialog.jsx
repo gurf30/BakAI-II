@@ -377,12 +377,17 @@ export default function AddTreatmentDialog({ open, onOpenChange, onSaved }) {
                   searchPlaceholder={inDeviceLang(AT.searchDiagnosis, lang)}
                   emptyText={inDeviceLang(AT.noDiagnosis, lang)}
                 />
+              </div>
+            )}
+
+            {reason && (
+              <div className="pt-1">
                 <input
                   type="text"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder={inDeviceLang(AT.noteLabel, lang)}
-                  className="w-full rounded-lg border px-3 h-11 text-sm font-semibold"
+                  className="w-full rounded-lg border px-3 h-10 text-sm font-semibold"
                   style={inputStyle}
                 />
               </div>
