@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BakAI-II | ביקור וטרינר</title>
+  <title>ביקור וטרינר</title>
   <link rel="icon" type="image/png" sizes="192x192" href="/app/vet/icon-192.png?v=2" />
   <link rel="icon" type="image/png" sizes="512x512" href="/app/vet/icon-512.png?v=2" />
   <link rel="apple-touch-icon" href="/app/vet/icon-512.png?v=2" />
@@ -21,18 +21,18 @@
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); color: var(--text); font-size: calc(14px * var(--font-scale)); }
-    .sticky-header { position: sticky; top: 0; z-index: 40; background: var(--bg); border-bottom: 1px solid var(--border); padding: 8px 12px; }
+    .sticky-header { position: sticky; top: 0; z-index: 40; background: var(--bg); border-bottom: 1px solid var(--border); padding: 6px 10px; }
     .hdr-inner, .main-wrap { max-width: 1120px; margin: 0 auto; }
-    .hdr-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-    .brand-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .back-btn { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--border); background: #fff; color: var(--primary-dark); font-size: 18px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-    .logo-img { width: 36px; height: 36px; border-radius: 10px; background: #fff; border: 1px solid var(--border); object-fit: cover; }
-    .app-title { font-weight: 900; font-size: 16px; color: var(--primary-dark); }
-    .farm-pill { background: #d1fae5; color: #065f46; font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 999px; }
-    .bakai-pill { background: var(--primary-dark); color: #fff; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 6px; }
-    .hdr-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .hdr-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .brand-group { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .logo-img { width: 34px; height: 34px; border-radius: 10px; background: #fff; border: 1px solid var(--border); object-fit: cover; flex-shrink: 0; }
+    .app-title { font-weight: 900; font-size: 15px; color: var(--primary-dark); white-space: nowrap; }
+    .farm-pill { background: #d1fae5; color: #065f46; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+    .hdr-tools { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .icon-btn { width: 34px; height: 34px; border-radius: 9px; border: 1px solid #cbd5e1; background: #fff; color: var(--primary-dark); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .icon-btn:active { transform: scale(0.96); }
     .font-btns { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; }
-    .font-btns button { border: none; background: transparent; padding: 5px 9px; font-weight: 800; cursor: pointer; color: var(--primary-dark); }
+    .font-btns button { border: none; background: transparent; padding: 4px 8px; font-weight: 800; cursor: pointer; color: var(--primary-dark); }
     .font-btns button.active { background: var(--primary-dark); color: #fff; }
     .btn { border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 6px 12px; border-radius: 9px; font-weight: 700; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; text-decoration: none; }
     .btn:active { transform: scale(0.98); }
@@ -104,11 +104,9 @@
     <div class="hdr-inner">
       <div class="hdr-top">
         <div class="brand-group">
-          <button class="back-btn" id="hdrBackBtn" title="חזרה" onclick="handleBack()">→</button>
-          <img src="/app/vet/icon.png" class="logo-img" alt="BakAI-II Vet" />
+          <img src="/app/vet/icon.png" class="logo-img" alt="Vet" />
           <span class="app-title">ביקור וטרינר</span>
-          <span class="bakai-pill" dir="ltr">BakAI-II</span>
-          <span class="farm-pill">רפת 320013 · משק גורפינקל</span>
+          <span class="farm-pill">320013 · גורפינקל</span>
         </div>
         <div class="hdr-tools">
           <div class="font-btns">
@@ -116,21 +114,20 @@
             <button type="button" class="active" onclick="setFontScale(1.0)" data-fs="1">A</button>
             <button type="button" onclick="setFontScale(1.15)" data-fs="1.15">A</button>
           </div>
-          <button class="btn" onclick="openAppsModal()">🧩 אפליקציות</button>
-          <button class="btn" onclick="window.location.href='/?farm='+encodeURIComponent(FARM_ID)">🏠 פורטל</button>
+          <button class="icon-btn" onclick="openAppsModal()" title="עבור אל" aria-label="עבור אל">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          </button>
         </div>
       </div>
 
-      <!-- Stage Stepper Icons Bar (dynamic: Home bar vs In-Visit stepper!) -->
       <div class="tabs-scroll" id="stageTabsBar"></div>
     </div>
   </div>
 
   <div class="main-wrap">
     <div id="gateView" class="gate-box" style="display:none;">
-      <img src="/app/vet/icon.png" alt="BakAI-II" style="width:72px;height:72px;border-radius:18px;margin-bottom:10px;" />
-      <h3 style="margin:0 0 8px;">כניסה לביקור וטרינר · BakAI-II</h3>
-      <p style="font-size:13px;color:var(--muted);margin:0 0 12px;">הזן קוד גישה (עובד / מנהל רפת / מנהל על)</p>
+      <img src="/app/vet/icon.png" alt="ביקור וטרינר" style="width:72px;height:72px;border-radius:18px;margin-bottom:10px;" />
+      <h3 style="margin:0 0 12px;">כניסה לביקור וטרינר</h3>
       <input id="codeInput" type="password" inputmode="numeric" placeholder="קוד גישה..." style="width:100%;text-align:center;font-size:16px;font-weight:700;margin-bottom:10px;" onkeydown="if(event.key==='Enter') submitCode()" />
       <button class="btn btn-mint" style="width:100%;justify-content:center;" onclick="submitCode()">כניסה</button>
       <div id="gateErr" style="color:var(--danger-text);font-size:12px;font-weight:700;margin-top:8px;"></div>
@@ -172,21 +169,20 @@
     </div>
   </div>
 
-  <!-- Apps Switcher Modal -->
+  <!-- Apps Switcher Modal ("עבור אל") -->
   <div class="modal-bg" id="appsModal" onclick="if(event.target===this) this.classList.remove('open')">
     <div class="modal-box">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <h3 style="margin:0;color:var(--primary-dark);">אפליקציות BakAI-II</h3>
+        <h3 style="margin:0;color:var(--primary-dark);">עבור אל</h3>
         <button class="btn" onclick="document.getElementById('appsModal').classList.remove('open')">✕</button>
       </div>
       <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;">
-        <a class="btn" href="/app/vet/" style="border:2px solid var(--mint);background:#ecfdf5;">🩺 ביקור וטרינר (כאן)</a>
-        <a class="btn" href="/app/treatments/">💉 טיפולים והזרקות</a>
-        <a class="btn" href="/app/insem/">🧬 מזריע (שטח)</a>
-        <a class="btn" href="/app/mating/">📊 מערכת שידוכים</a>
-        <a class="btn" href="/app/cowcard/">🪪 כרטיס פרה רשמי</a>
-        <a class="btn" href="/app/noa-outbox/">📋 טבלאות הזנה לנעה</a>
-        <a class="btn" href="/">🏠 פורטל בקאי-2</a>
+        <a class="btn" href="/" style="justify-content:center;padding:11px;">🏠 פורטל</a>
+        <a class="btn" href="/app/cowcard/" style="justify-content:center;padding:11px;">🪪 כרטיס פרה</a>
+        <a class="btn" href="/app/treatments/" style="justify-content:center;padding:11px;">💉 טיפולים והזרקות</a>
+        <a class="btn" href="/app/insem/" style="justify-content:center;padding:11px;">🧬 מזריע</a>
+        <a class="btn" href="/app/mating/" style="justify-content:center;padding:11px;">📊 שידוכים</a>
+        <a class="btn" href="/app/noa-outbox/" style="justify-content:center;padding:11px;">📋 הזנה לנעה</a>
       </div>
     </div>
   </div>
@@ -376,30 +372,30 @@
       if (ROUTE.view === 'visit') {
         const vd = ROUTE.visitDate;
         const vt = ROUTE.visitTab;
-        if (titleEl) titleEl.textContent = `ביקור וטרינר · ${fmtD(vd)}`;
+        if (titleEl) titleEl.textContent = `ביקור · ${fmtD(vd)}`;
         const pendFollow = (OVERVIEW.followups || []).filter(f => f.status === 'pending').length;
         const tabs = [
-          ['roster', '📋 רשימת פרות לביקור', null],
-          ['followups', `✨ זימון חוזר / המלצות (${pendFollow})`, null],
-          ['catching', 'קשירת פרות', '/app/vet/icon.png'],
-          ['walk', '📝 דף להליכה עם הרופא', null],
-          ['summary', '☑️ סיכום הביקור', null],
+          ['roster', '📋 פרות לביקור', null],
+          ['catching', 'קשירה', '/app/vet/icon.png'],
+          ['walk', '📝 ליווי רופא', null],
+          ['summary', '☑️ סיכום', null],
+          ['followups', `✨ זימון חוזר (${pendFollow})`, null],
           ['distress', `⚠️ מצוקה (${(OVERVIEW.distress||[]).length})`, null],
         ];
-        bar.innerHTML = `<button type="button" class="stage-tab" style="background:#fff;border:1px solid var(--border);color:var(--primary-dark);" onclick="switchVisitTab('home')">→ לכל הביקורים</button>`
-          + tabs.map(([k, lbl, img]) => `
-            <button type="button" class="stage-tab ${vt === k ? 'active' : ''}" onclick="switchVisitTab('${k}')">
-              ${img ? `<img src="${img}" alt="">` : ''}${esc(lbl)}
-            </button>`).join('')
-          + (PREFETCH_STATUS ? `<span style="align-self:center;font-size:11px;font-weight:700;color:var(--primary-dark);padding:0 8px;white-space:nowrap;">${esc(PREFETCH_STATUS)}</span>` : '');
+        bar.innerHTML = tabs.map(([k, lbl, img]) => `
+          <button type="button" class="stage-tab ${vt === k ? 'active' : ''}" onclick="switchVisitTab('${k}')">
+            ${img ? `<img src="${img}" alt="">` : ''}${esc(lbl)}
+          </button>`).join('')
+          + (PREFETCH_STATUS ? `<span style="align-self:center;font-size:11px;font-weight:700;color:var(--primary-dark);padding:0 6px;white-space:nowrap;">${esc(PREFETCH_STATUS)}</span>` : '');
       } else {
-        if (titleEl) titleEl.textContent = 'ביקור וטרינר';
+        if (titleEl) titleEl.textContent = ROUTE.view === 'done' ? 'היסטוריית ביקורים' : (ROUTE.view === 'followups' ? 'זימון חוזר' : (ROUTE.view === 'distress' ? 'פרות במצוקה' : 'ביקור וטרינר'));
         const homeTabs = [
-          ['home', '🏠 ראשי'],
-          ['done', `🕒 ביקורים שהסתיימו (${(OVERVIEW.past_visits||[]).length})`],
+          ['done', `🕒 היסטוריה (${(OVERVIEW.past_visits||[]).length})`],
         ];
-        bar.innerHTML = homeTabs.map(([k, lbl]) => `
-          <button type="button" class="stage-tab ${ROUTE.view === k ? 'active' : ''}" onclick="switchHomeTab('${k}')">${esc(lbl)}</button>`).join('');
+        bar.innerHTML = ROUTE.view === 'home'
+          ? ''
+          : homeTabs.map(([k, lbl]) => `
+            <button type="button" class="stage-tab ${ROUTE.view === k ? 'active' : ''}" onclick="switchHomeTab('${k}')">${esc(lbl)}</button>`).join('');
       }
     }
 
@@ -497,8 +493,8 @@
       }
       return `
         <div class="card">
-          <h3 class="sec-hdr">🔁 פרות לזימון חוזר (${pending.length})</h3>
-          <p class="sec-sub">פרות שזומנו למעקב חוזר מנעה. ${activeExists ? `ניתן לצרף לביקור ${fmtD(target)}.` : '<strong style="color:#b45309;">כרגע אין ביקור פעיל/חדש — פתח ביקור חדש למעלה (או ייבא ביקור מנעה) כדי לצרף פרות אלו.</strong>'}</p>
+          <h3 class="sec-hdr">🔁 זימון חוזר (${pending.length})</h3>
+          ${!activeExists ? '<p class="sec-sub" style="color:#b45309;font-weight:700;">נדרש ביקור פתוח כדי לצרף פרות</p>' : ''}
           <div class="table-wrap">
             <table>
               <thead><tr>
@@ -531,47 +527,40 @@
       const av = OVERVIEW.active_visit;
       const pendFollow = (OVERVIEW.followups || []).filter(f => f.status === 'pending').length;
       const distCnt = (OVERVIEW.distress || []).length;
+      const pastCnt = (OVERVIEW.past_visits || []).length;
       return `
-        <div class="action-row">
-          <button class="btn btn-outline-mint" onclick="openNewVisitModal()">+ ביקור חדש</button>
-        </div>
-
-        <div class="stats-strip">
-          <button type="button" class="stat-tile" onclick="${av ? `openVisit('${av.visit_date}','roster')` : 'openNewVisitModal()'}" title="כניסה לביקור הפעיל">
-            <div class="n">${av ? av.total_cows : 0}</div>
-            <div class="l">פרות בביקור פעיל</div>
-          </button>
-          <button type="button" class="stat-tile" onclick="switchHomeTab('followups')" title="פתח רשימת זימון חוזר ממתין">
-            <div class="n" style="color:#b45309;">${pendFollow}</div>
-            <div class="l">זימון חוזר ממתין</div>
-          </button>
-          <button type="button" class="stat-tile" onclick="switchHomeTab('distress')" title="פתח רשימת פרות במצוקה">
-            <div class="n" style="color:#b91c1c;">${distCnt}</div>
-            <div class="l">פרות במצוקה</div>
-          </button>
-        </div>
-
         ${av ? `
           <div class="highlight-visit">
             <div>
-              <div style="font-size:12px;font-weight:800;opacity:0.9;">ביקור פעיל / מתוכנן</div>
-              <div style="font-size:24px;font-weight:900;">${fmtD(av.visit_date)}</div>
-              <div style="font-size:13px;opacity:0.95;">${av.total_cows} פרות בביקור · ${av.caught_cows || 0} נתפסו בקשירה · ${av.completed_cows} הושלמו</div>
+              <div style="font-size:12px;font-weight:800;opacity:0.9;">ביקור היום · ${fmtD(av.visit_date)}</div>
+              <div style="font-size:22px;font-weight:900;margin-top:2px;">${av.total_cows} פרות · ${av.caught_cows || 0} נתפסו · ${av.completed_cows} טופלו</div>
             </div>
-            <button class="btn" style="background:#fff;color:#065f46;font-size:15px;padding:10px 18px;" onclick="openVisit('${av.visit_date}','roster')">היכנס לביקור ←</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn" style="background:#ecfdf5;color:#065f46;font-size:14px;padding:9px 14px;" onclick="openVisit('${av.visit_date}','catching')">קשירה</button>
+              <button class="btn" style="background:#fff;color:#065f46;font-size:15px;padding:10px 18px;font-weight:900;" onclick="openVisit('${av.visit_date}','roster')">היכנס לביקור ←</button>
+            </div>
           </div>` : `
           <div class="empty-visit-box">
             <div>
-              <div style="font-weight:900;font-size:16px;color:var(--primary-dark);">אין כרגע ביקור חדש / פעיל פתוח</div>
-              <div style="font-size:13px;color:var(--muted);">הזימונים של ה־17/12 הם פרות לזימון חוזר. לחץ על המספר ב״זימון חוזר ממתין״ לצפייה, או '+ ביקור חדש'.</div>
+              <div style="font-weight:900;font-size:17px;color:var(--primary-dark);">ביקור היום</div>
+              <div style="font-size:13px;color:var(--muted);">אין ביקור פעיל פתוח</div>
             </div>
-            <button class="btn btn-mint" onclick="openNewVisitModal()">+ פתח ביקור חדש</button>
+            <button class="btn btn-mint" style="font-size:14px;padding:10px 16px;" onclick="openNewVisitModal()">+ פתח ביקור חדש</button>
           </div>`}
 
-        <div class="card">
-          <h3 class="sec-hdr">ביקורים שבוצעו (10+ ביקורים קודמים מהמסד)</h3>
-          <p class="sec-sub">מהחדש לישן — לחיצה על "הצג פרות" פותחת את טבלת הממצאים של הביקור, "פתח וערוך" נכנסת לניהול הביקור.</p>
-          ${renderPastVisitsTable(OVERVIEW.past_visits || [])}
+        <div class="stats-strip">
+          <button type="button" class="stat-tile" onclick="switchHomeTab('done')">
+            <div class="n">${pastCnt}</div>
+            <div class="l">היסטוריית ביקורים</div>
+          </button>
+          <button type="button" class="stat-tile" onclick="switchHomeTab('followups')">
+            <div class="n" style="color:#b45309;">${pendFollow}</div>
+            <div class="l">זימון חוזר</div>
+          </button>
+          <button type="button" class="stat-tile" onclick="switchHomeTab('distress')">
+            <div class="n" style="color:#b91c1c;">${distCnt}</div>
+            <div class="l">פרות במצוקה</div>
+          </button>
         </div>
       `;
     }
@@ -930,8 +919,8 @@
         </div>
 
         <div class="visit-banner">
-          <div style="font-weight:900;font-size:18px;">${vt==='walk' ? 'דף להליכה עם הרופא' : 'רשימת פרות לביקור'}</div>
-          <div style="font-size:13px;">${fmtD(vd)} · ${cows.length} פרות לביקור · ${cows.filter(c=>c.caught).length} נתפסו בקשירה · ${cows.filter(c=>c.status==='completed').length} טופלו</div>
+          <div style="font-weight:900;font-size:16px;">${vt==='walk' ? 'ליווי רופא' : 'פרות לביקור'} · ${fmtD(vd)}</div>
+          <div style="font-size:12px;">${cows.length} פרות · ${cows.filter(c=>c.caught).length} נתפסו · ${cows.filter(c=>c.status==='completed').length} טופלו</div>
         </div>
 
         <div class="filter-chips no-print">
@@ -1001,7 +990,7 @@
       const box = document.getElementById('appContent');
       if (ROUTE.view === 'visit') { box.innerHTML = renderVisitPage(); return; }
       if (ROUTE.view === 'done') {
-        box.innerHTML = `<div class="card"><h3 class="sec-hdr">ביקורים שבוצעו (10+ ביקורים קודמים)</h3>${renderPastVisitsTable(OVERVIEW.past_visits||[])}</div>`;
+        box.innerHTML = `<div class="card"><h3 class="sec-hdr">היסטוריית ביקורים</h3>${renderPastVisitsTable(OVERVIEW.past_visits||[])}</div>`;
         return;
       }
       if (ROUTE.view === 'followups') { box.innerHTML = renderFollowupsBlock(null); return; }

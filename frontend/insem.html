@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BakAI-II | מזריע שטח</title>
+  <title>מזריע שטח</title>
   <link rel="icon" type="image/png" sizes="192x192" href="/app/insem/icon-192.png?v=2" />
   <link rel="icon" type="image/png" sizes="512x512" href="/app/insem/icon-512.png?v=2" />
   <link rel="apple-touch-icon" href="/app/insem/icon-512.png?v=2" />
@@ -21,19 +21,24 @@
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); color: var(--text); font-size: calc(14px * var(--font-scale)); }
-    .sticky-header { position: sticky; top: 0; z-index: 40; background: var(--bg); border-bottom: 1px solid var(--border); padding: 8px 12px; }
+    .sticky-header { position: sticky; top: 0; z-index: 40; background: var(--bg); border-bottom: 1px solid var(--border); padding: 6px 10px; }
     .hdr-inner, .main-wrap { max-width: 1140px; margin: 0 auto; }
-    .hdr-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-    .brand-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .back-btn { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--border); background: #fff; color: var(--primary-dark); font-size: 18px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-    .logo-img { width: 36px; height: 36px; border-radius: 10px; background: #fff; border: 1px solid var(--border); object-fit: cover; }
-    .app-title { font-weight: 900; font-size: 16px; color: var(--primary-dark); }
-    .bakai-pill { background: var(--primary-dark); color: #fff; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 6px; }
-    .farm-pill { background: #d1fae5; color: #065f46; font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 999px; }
-    .hdr-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .hdr-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .brand-group { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .logo-img { width: 34px; height: 34px; border-radius: 10px; background: #fff; border: 1px solid var(--border); object-fit: cover; flex-shrink: 0; }
+    .app-title { font-weight: 900; font-size: 15px; color: var(--primary-dark); white-space: nowrap; }
+    .farm-pill { background: #d1fae5; color: #065f46; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+    .hdr-tools { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .icon-btn { width: 34px; height: 34px; border-radius: 9px; border: 1px solid #cbd5e1; background: #fff; color: var(--primary-dark); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .icon-btn:active { transform: scale(0.96); }
     .font-btns { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; }
-    .font-btns button { border: none; background: transparent; padding: 5px 9px; font-weight: 800; cursor: pointer; color: var(--primary-dark); }
+    .font-btns button { border: none; background: transparent; padding: 4px 8px; font-weight: 800; cursor: pointer; color: var(--primary-dark); }
     .font-btns button.active { background: var(--primary-dark); color: #fff; }
+    .stats-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+    .stat-tile { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 11px 10px; text-align: center; cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; font-family: inherit; width: 100%; text-decoration: none; color: inherit; display: block; }
+    .stat-tile:hover { border-color: var(--mint); box-shadow: 0 3px 12px rgba(16,185,129,0.14); }
+    .stat-tile .n { font-size: 20px; font-weight: 900; color: var(--primary); }
+    .stat-tile .l { font-size: 12px; color: var(--muted); font-weight: 800; margin-top: 2px; }
     .btn { border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 6px 12px; border-radius: 9px; font-weight: 700; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; text-decoration: none; }
     .btn:active:not(:disabled) { transform: scale(0.98); }
     .btn:disabled { opacity: 0.48; cursor: not-allowed; }
@@ -94,11 +99,9 @@
     <div class="hdr-inner">
       <div class="hdr-top">
         <div class="brand-group">
-          <button class="back-btn" id="hdrBackBtn" title="חזרה" onclick="handleBack()">→</button>
-          <img src="/app/insem/icon.png" class="logo-img" alt="BakAI-II Inseminator" />
-          <span class="app-title">מזריע שטח</span>
-          <span class="bakai-pill" dir="ltr">BakAI-II</span>
-          <span class="farm-pill">רפת 320013 · משק גורפינקל</span>
+          <img src="/app/insem/icon.png" class="logo-img" alt="מזריע" />
+          <span class="app-title">מזריע</span>
+          <span class="farm-pill">320013 · גורפינקל</span>
         </div>
         <div class="hdr-tools">
           <div class="font-btns">
@@ -106,8 +109,9 @@
             <button type="button" class="active" onclick="setFontScale(1.0)" data-fs="1">A</button>
             <button type="button" onclick="setFontScale(1.15)" data-fs="1.15">A</button>
           </div>
-          <button class="btn" onclick="openAppsModal()">🧩 אפליקציות</button>
-          <button class="btn" onclick="window.location.href='/?farm='+encodeURIComponent(FARM_ID)">🏠 פורטל</button>
+          <button class="icon-btn" onclick="openAppsModal()" title="עבור אל" aria-label="עבור אל">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          </button>
         </div>
       </div>
       <div class="tabs-scroll" id="stageTabsBar"></div>
@@ -116,9 +120,8 @@
 
   <div class="main-wrap">
     <div id="gateView" class="gate-box" style="display:none;">
-      <img src="/app/insem/icon.png" alt="BakAI-II" style="width:72px;height:72px;border-radius:16px;margin-bottom:10px;" />
-      <h3 style="margin:0 0 6px;">כניסה למזריע · BakAI-II</h3>
-      <p style="font-size:13px;color:var(--muted);margin:0 0 12px;">הזן קוד גישה (עובד / מזריע / מנהל רפת)</p>
+      <img src="/app/insem/icon.png" alt="מזריע" style="width:72px;height:72px;border-radius:16px;margin-bottom:10px;" />
+      <h3 style="margin:0 0 12px;">כניסה למזריע</h3>
       <input id="codeInput" type="password" inputmode="numeric" placeholder="קוד גישה..." style="width:100%;text-align:center;font-size:16px;font-weight:700;margin-bottom:10px;" onkeydown="if(event.key==='Enter') submitCode()" />
       <button class="btn btn-mint" style="width:100%;justify-content:center;" onclick="submitCode()">כניסה</button>
       <div id="gateErr" style="color:var(--danger-text);font-size:12px;font-weight:700;margin-top:8px;"></div>
@@ -133,20 +136,20 @@
     </div>
   </div>
 
-  <!-- Apps Launcher Modal -->
+  <!-- Go-To Switcher Modal ("עבור אל") -->
   <div id="appsModal" class="modal-bg no-print" onclick="if(event.target===this) closeAppsModal()">
     <div class="modal-box">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <h3 style="margin:0;">🧩 אפליקציות BakAI-II</h3>
+        <h3 style="margin:0;color:var(--primary-dark);">עבור אל</h3>
         <button class="btn" onclick="closeAppsModal()">✕</button>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <a class="btn" href="/" style="justify-content:center;padding:12px;">🏠 פורטל BakAI-II</a>
-        <a class="btn" href="/app/cowcard/" style="justify-content:center;padding:12px;">🪪 כרטיס פרה</a>
-        <a class="btn" href="/app/vet/" style="justify-content:center;padding:12px;">🩺 ביקור וטרינר</a>
-        <a class="btn" href="/app/mating/" style="justify-content:center;padding:12px;">📊 שידוכים</a>
-        <a class="btn" href="/app/treatments/" style="justify-content:center;padding:12px;">💉 טיפולים</a>
-        <a class="btn" href="/app/noa-outbox/" style="justify-content:center;padding:12px;">📋 הזנה לנעה</a>
+        <a class="btn" href="/" style="justify-content:center;padding:11px;">🏠 פורטל</a>
+        <a class="btn" href="/app/cowcard/" style="justify-content:center;padding:11px;">🪪 כרטיס פרה</a>
+        <a class="btn" href="/app/vet/" style="justify-content:center;padding:11px;">🩺 ביקור וטרינר</a>
+        <a class="btn" href="/app/mating/" style="justify-content:center;padding:11px;">📊 שידוכים</a>
+        <a class="btn" href="/app/treatments/" style="justify-content:center;padding:11px;">💉 טיפולים</a>
+        <a class="btn" href="/app/noa-outbox/" style="justify-content:center;padding:11px;">📋 הזנה לנעה</a>
       </div>
     </div>
   </div>
@@ -193,6 +196,7 @@
     let WORK_DATE = QS.get('date') || '';
     let EXPLICIT_DATE = Boolean(QS.get('date'));
     let VIEW = 'home'; // 'home' | 'visit'
+    let HOME_TAB = 'main'; // 'main' | 'candidates' | 'history'
     let VISIT_TAB = 'work'; // 'message' | 'binding' | 'work' | 'print'
     let OVERVIEW = { active_visit: null, visits: [], candidates: [], company_bulls: [], catch_extras: [] };
     let EXPANDED_HOME_COW = null;
@@ -286,6 +290,7 @@
       try {
         sessionStorage.setItem(`bakai_insem_route_${FARM_ID}`, JSON.stringify({
           view: VIEW,
+          homeTab: HOME_TAB,
           tab: VISIT_TAB,
           date: EXPLICIT_DATE ? WORK_DATE : '',
           explicitDate: EXPLICIT_DATE,
@@ -295,7 +300,15 @@
 
     function goHome() {
       VIEW = 'home';
+      HOME_TAB = 'main';
       ACTIVE_WORK_COW = null;
+      saveInsemRoute();
+      renderAll();
+    }
+
+    function switchInsemHomeTab(ht) {
+      VIEW = 'home';
+      HOME_TAB = ht || 'main';
       saveInsemRoute();
       renderAll();
     }
@@ -360,15 +373,16 @@
     function updateFabs() {
       if (window.updateBakaiFabsState) {
         window.updateBakaiFabsState({
-          isHome: VIEW === 'home',
+          isHome: VIEW === 'home' && HOME_TAB === 'main',
           homeTitle: 'חזרה לדף הראשי של אפליקציית מזריע',
-          addTitle: VIEW === 'visit' ? 'הוסף פרה לביקור הפעיל' : 'הוסף פרה לרשימת המועמדות',
+          addTitle: VIEW === 'visit' ? 'הוסף פרה לביקור הפעיל' : 'הוסף פרה להזרעה',
         });
       }
     }
 
     function renderStageBar() {
       const bar = document.getElementById('stageTabsBar');
+      const titleEl = document.querySelector('.app-title');
       const sionCls = 'comp-pill' + (COMPANY === 'שיאון' ? ' active-sion' : '');
       const prionCls = 'comp-pill' + (COMPANY === 'פריון' ? ' active-prion' : '');
       const showSion = !CTX.locked_company || CTX.locked_company === 'שיאון';
@@ -381,26 +395,23 @@
       `;
 
       if (VIEW === 'home') {
-        const av = OVERVIEW.active_visit;
-        const visitCowsCount = (OVERVIEW.candidates || []).filter(c => c.in_visit).length;
+        const cands = OVERVIEW.candidates || [];
+        const histCnt = (OVERVIEW.visits || []).length;
+        if (titleEl) titleEl.textContent = HOME_TAB === 'candidates' ? `מועמדות (${cands.length})` : (HOME_TAB === 'history' ? 'היסטוריה' : 'מזריע');
         bar.innerHTML = `
           ${compHtml}
-          <select id="dateSelect" onchange="changeDate(this.value)">
-            ${(CTX.dates || [WORK_DATE]).map(d => `<option value="${esc(d)}" ${d === WORK_DATE ? 'selected' : ''}>${esc(d)}</option>`).join('')}
-          </select>
-          <button class="stage-tab ${av ? 'active' : ''}" onclick="enterActiveVisit(WORK_DATE, 'work')">
-            🩺 ${av ? `ביקור פעיל (${visitCowsCount} פרות)` : '+ פתח ביקור מזריע'}
-          </button>
+          <button class="stage-tab ${HOME_TAB==='candidates'?'active':''}" onclick="switchInsemHomeTab('candidates')">מועמדות (${cands.length})</button>
+          <button class="stage-tab ${HOME_TAB==='history'?'active':''}" onclick="switchInsemHomeTab('history')">היסטוריה (${histCnt})</button>
         `;
       } else {
+        if (titleEl) titleEl.textContent = `מזריע · ${WORK_DATE.slice(5).replace('-', '/')}`;
         const tabs = [
-          { key: 'message', icon: '💬', label: 'דף הודעה למזריע' },
-          { key: 'binding', icon: '🐄', label: 'דף קשירה' },
-          { key: 'work', icon: '🧬', label: 'דף למזריע' },
-          { key: 'print', icon: '🖨️', label: 'הדפסת המלצות' },
+          { key: 'work', icon: '🧬', label: 'למזריע' },
+          { key: 'binding', icon: '🐄', label: 'קשירה' },
+          { key: 'message', icon: '💬', label: 'הודעה' },
+          { key: 'print', icon: '🖨️', label: 'הדפסה' },
         ];
         bar.innerHTML = `
-          <button class="stage-tab" onclick="goHome()">🏠 דף ראשי</button>
           ${tabs.map(tb => `
             <button class="stage-tab ${VISIT_TAB === tb.key ? 'active' : ''}" onclick="switchVisitTab('${tb.key}')">
               ${tb.icon} ${tb.label}
@@ -460,26 +471,113 @@
       const visitBannerHtml = av ? `
         <div class="highlight-visit">
           <div>
-            <div style="font-size:12px;opacity:0.9;font-weight:700;">ביקור מזריע פעיל · ${esc(av.visit_date)} · חברת ${esc(COMPANY)}</div>
+            <div style="font-size:12px;opacity:0.9;font-weight:800;">ביקור היום · ${esc(av.visit_date)} · ${esc(COMPANY)}</div>
             <div style="font-size:20px;font-weight:900;margin-top:2px;">
-              ${visitCows.length} פרות בביקור · ${caughtCnt} נתפסו · ${doneCnt} הוזרעו
+              ${visitCows.length} בביקור · ${caughtCnt} נתפסו · ${doneCnt} הוזרעו
             </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn" style="background:#fff;color:#065f46;font-weight:900;" onclick="enterActiveVisit('${esc(av.visit_date)}', 'binding')">🐄 דף קשירה</button>
-            <button class="btn" style="background:#ecfdf5;color:#065f46;font-weight:900;" onclick="enterActiveVisit('${esc(av.visit_date)}', 'message')">💬 הודעה למזריע</button>
-            <button class="btn" style="background:#10b981;color:#fff;border-color:#fff;font-weight:900;" onclick="enterActiveVisit('${esc(av.visit_date)}', 'work')">כניסה לדף למזריע ←</button>
+            <button class="btn" style="background:#fff;color:#065f46;font-weight:900;" onclick="enterActiveVisit('${esc(av.visit_date)}', 'binding')">🐄 קשירה</button>
+            <button class="btn" style="background:#ecfdf5;color:#065f46;font-weight:900;" onclick="enterActiveVisit('${esc(av.visit_date)}', 'message')">💬 הודעה</button>
+            <button class="btn" style="background:#10b981;color:#fff;border-color:#fff;font-weight:900;padding:8px 14px;" onclick="enterActiveVisit('${esc(av.visit_date)}', 'work')">כניסה לביקור היום ←</button>
           </div>
         </div>
       ` : `
         <div class="empty-visit-box">
           <div>
-            <div style="font-weight:900;font-size:16px;color:var(--primary-dark);">אין ביקור מזריע פעיל לתאריך ${esc(WORK_DATE)}</div>
-            <div style="font-size:12px;color:var(--muted);">לחץ "הכנס לביקור מזריע" בטבלת המועמדות או פתח ביקור חדש כעת.</div>
+            <div style="font-weight:900;font-size:17px;color:var(--primary-dark);">ביקור היום · ${esc(WORK_DATE)}</div>
+            <div style="font-size:12px;color:var(--muted);">${cands.length} מועמדות מוכנות (${esc(COMPANY)})</div>
           </div>
-          <button class="btn btn-mint" onclick="enterActiveVisit('${esc(WORK_DATE)}', 'work')">+ פתח ביקור מזריע (${esc(WORK_DATE)})</button>
+          <button class="btn btn-mint" style="padding:10px 16px;" onclick="enterActiveVisit('${esc(WORK_DATE)}', 'work')">+ פתח ביקור היום</button>
         </div>
       `;
+
+      if (HOME_TAB === 'main') {
+        document.getElementById('homeView').innerHTML = `
+          ${visitBannerHtml}
+          <div class="stats-strip">
+            <button type="button" class="stat-tile" onclick="switchInsemHomeTab('candidates')">
+              <div class="n">${cands.length}</div>
+              <div class="l">מועמדות היום</div>
+            </button>
+            <button type="button" class="stat-tile" onclick="switchInsemHomeTab('history')">
+              <div class="n">${(OVERVIEW.visits || []).length}</div>
+              <div class="l">היסטוריה</div>
+            </button>
+            <a class="stat-tile" href="/app/mating/">
+              <div class="n">🧬</div>
+              <div class="l">שידוכים והגדרות</div>
+            </a>
+          </div>
+        `;
+        return;
+      }
+
+      if (HOME_TAB === 'history') {
+        const visitsRowsHtml = (OVERVIEW.visits || []).flatMap((v, idx) => {
+          const isAct = v.status === 'active';
+          const stPill = isAct
+            ? `<span class="pill-status active">פעיל</span>`
+            : `<span class="pill-status done">הסתיים</span>`;
+          const actBtn = isAct
+            ? `<button class="btn btn-mint" style="padding:4px 9px;font-size:12px;" onclick="enterActiveVisit('${esc(v.visit_date)}', 'work')">פתח</button>`
+            : `<button class="btn" style="padding:4px 9px;font-size:12px;" onclick="toggleVisitDetails('${esc(v.visit_date)}')">${EXPANDED_VISIT_DATE === v.visit_date ? 'הסתר ▲' : 'הצג ▼'}</button>`;
+          const mainVRow = `
+            <tr>
+              <td style="color:var(--muted);">${idx + 1}</td>
+              <td style="font-weight:800;">${esc(v.visit_date)}</td>
+              <td>${stPill}</td>
+              <td>${esc(v.company || 'שיאון')}</td>
+              <td>${esc(v.inseminator_name || '—')}</td>
+              <td><strong>${esc(v.total_cows ?? 0)}</strong></td>
+              <td>${esc(v.done_cows ?? 0)}</td>
+              <td>${actBtn}</td>
+            </tr>
+          `;
+          if (EXPANDED_VISIT_DATE !== v.visit_date) return [mainVRow];
+          const det = VISIT_DETAILS_CACHE[v.visit_date];
+          const detHtml = !det
+            ? `טוען...`
+            : (!det.length
+                ? `אין הזרעות רשומות.`
+                : `<table style="width:100%;font-size:12px;">
+                    <thead><tr><th>פרה</th><th>קב.</th><th>הז.#</th><th>פר</th><th>מזריע</th><th>חברה</th></tr></thead>
+                    <tbody>
+                      ${det.map(r => `
+                        <tr>
+                          <td><button class="cow-link" onclick="openCowCard('${esc(r.cow_number)}', 'insem')">${esc(r.cow_number)}</button></td>
+                          <td>${esc(r.group_num || '—')}</td>
+                          <td>${esc(r.insem_num || '—')}</td>
+                          <td><strong>${esc(r.bull_name || '—')}</strong></td>
+                          <td>${esc(r.inseminator_name || '—')}</td>
+                          <td>${esc(r.company || '—')}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>`);
+          return [mainVRow, `<tr class="subrow"><td colspan="8">${detHtml}</td></tr>`];
+        }).join('');
+
+        document.getElementById('homeView').innerHTML = `
+          <div class="card">
+            <div class="toolbar">
+              <h3 class="sec-hdr">היסטוריית ביקורים</h3>
+              <select id="dateSelect" onchange="changeDate(this.value)">
+                ${(CTX.dates || [WORK_DATE]).map(d => `<option value="${esc(d)}" ${d === WORK_DATE ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>#</th><th>תאריך</th><th>סטטוס</th><th>חברה</th><th>מזריע</th><th>פרות</th><th>הוזרעו</th><th>פעולה</th></tr>
+                </thead>
+                <tbody>${visitsRowsHtml || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">אין ביקורים</td></tr>'}</tbody>
+              </table>
+            </div>
+          </div>
+        `;
+        return;
+      }
 
       const ordered = sortList(cands, HOME_SORT.col, HOME_SORT.asc);
       const sortArrow = (col) => HOME_SORT.col === col ? (HOME_SORT.asc ? ' ▲' : ' ▼') : '';
@@ -491,12 +589,12 @@
           ? `<span class="pill-status beef">🥩 פר בשר</span>`
           : `<strong>${esc(ep.bull_name || '—')}</strong> <span style="font-size:11px;color:var(--muted);">(${esc(ep.bull_id || '')})</span>`
             + (ep.manual ? ` <span class="pill-status warn">ידני</span>` : '')
-            + (ep.forecast_ecm != null ? `<div style="font-size:11px;color:var(--primary);">חמ"מ עובר ${ep.forecast_ecm} · שארות ${ep.inbreeding_pct}%</div>` : '');
+            + (ep.forecast_ecm != null ? `<div style="font-size:11px;color:var(--primary);">חמ"מ ${ep.forecast_ecm} · שארות ${ep.inbreeding_pct}%</div>` : '');
 
         const rowClass = c.status === 'completed' ? 'row-done' : (c.in_visit ? 'row-invisit' : '');
         const actionCell = c.in_visit
           ? `<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
-               <span class="pill-status active">✓ בביקור מזריע</span>
+               <span class="pill-status active">✓ בביקור</span>
                <button class="btn" style="padding:3px 7px;font-size:11px;" onclick="toggleInVisit('${esc(c.cow_number)}', false)">הסר</button>
              </div>`
           : `<button class="btn btn-mint" style="padding:5px 10px;font-size:12px;" onclick="toggleInVisit('${esc(c.cow_number)}', true)">➕ הכנס לביקור מזריע</button>`;
@@ -506,7 +604,7 @@
             <td style="color:var(--muted);">${idx + 1}</td>
             <td style="white-space:nowrap;">
               <button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}', 'insem')">${esc(c.cow_number)}</button>
-              ${c.marked_for_exit ? `<span class="pill-status beef" title="מסומנת ליציאה">יציאה</span>` : ''}
+              ${c.marked_for_exit ? `<span class="pill-status beef">יציאה</span>` : ''}
             </td>
             <td><span class="grp-pill">${esc(c.group_num || '—')}</span></td>
             <td>${esc(c.lactation ?? '—')}</td>
@@ -519,7 +617,7 @@
             <td>
               ${bullDisp}
               <button class="btn" style="padding:2px 6px;font-size:11px;margin-top:2px;" onclick="toggleHomeCow('${esc(c.cow_number)}')">
-                ${EXPANDED_HOME_COW === c.cow_number ? 'סגור' : 'חלופות / שינוי'}
+                ${EXPANDED_HOME_COW === c.cow_number ? 'סגור' : 'חלופות'}
               </button>
             </td>
             <td>${actionCell}</td>
@@ -530,94 +628,46 @@
 
         const recsHtml = (c.recommended_bulls || []).map((b, i) => `
           <button class="btn btn-outline-mint" style="font-size:12px;" onclick="setManualBull('${esc(c.cow_number)}', '${esc(b.bull_id)}', ${JSON.stringify(b.bull_name)})">
-            #${i + 1} ${esc(b.bull_name)} (${esc(b.bull_id)}) · מ"י ${b.forecast_pi ?? '—'} · חמ"מ ${b.forecast_ecm ?? '—'} · שארות ${b.inbreeding_pct}%
+            #${i + 1} ${esc(b.bull_name)} (${esc(b.bull_id)}) · מ"י ${b.forecast_pi ?? '—'} · חמ"מ ${b.forecast_ecm ?? '—'} · ${b.inbreeding_pct}%
           </button>
         `).join(' ');
         const otherHtml = c.other_company_top
-          ? `<div style="font-size:11px;color:var(--muted);margin-top:4px;">שידוך #1 בחברה המקבילה (${COMPANY === 'שיאון' ? 'פריון' : 'שיאון'}): ${esc(c.other_company_top.bull_name)} (${esc(c.other_company_top.bull_id)})</div>`
+          ? `<div style="font-size:11px;color:var(--muted);margin-top:4px;">${COMPANY === 'שיאון' ? 'פריון' : 'שיאון'}: ${esc(c.other_company_top.bull_name)} (${esc(c.other_company_top.bull_id)})</div>`
           : '';
         const manualSelHtml = `
           <select id="homeManualBull_${esc(c.cow_number)}" style="max-width:220px;">
-            <option value="">בחר פר ידני מלוח ${esc(COMPANY)}...</option>
+            <option value="">בחר פר ידני...</option>
             ${(OVERVIEW.company_bulls || []).map(b => `<option value="${esc(b.bull_id)}">${esc(b.bull_name)} (${esc(b.bull_id)})</option>`).join('')}
           </select>
-          <button class="btn btn-primary" style="padding:5px 10px;font-size:12px;" onclick="applyHomeManualBull('${esc(c.cow_number)}')">שמור פר ידני</button>
-          <button class="btn" style="padding:5px 10px;font-size:12px;" onclick="openCowCard('${esc(c.cow_number)}', 'mating')">🧬 גנטיקה מלאה</button>
+          <button class="btn btn-primary" style="padding:5px 10px;font-size:12px;" onclick="applyHomeManualBull('${esc(c.cow_number)}')">שמור</button>
+          <button class="btn" style="padding:5px 10px;font-size:12px;" onclick="openCowCard('${esc(c.cow_number)}', 'mating')">🧬 גנטיקה</button>
         `;
 
         return [
           mainRow,
           `<tr class="subrow"><td colspan="9">
             <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px;">
-              ${recsHtml || '<span style="font-size:12px;color:#991b1b;font-weight:700;">לא נמצאו פרי חלב עומדים בקריטריונים — מומלץ פר בשר (66667)</span>'}
+              ${recsHtml || '<span style="font-size:12px;color:#991b1b;font-weight:700;">מומלץ פר בשר (66667)</span>'}
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">${manualSelHtml}</div>
             ${otherHtml}
           </td></tr>`
         ];
-      }).join('') : `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:18px;">אין מועמדות להזרעה בתאריך ${esc(WORK_DATE)}. לחץ ➕ להוספת פרה.</td></tr>`;
-
-      // Visits List (Active + Historical)
-      const visitsRowsHtml = (OVERVIEW.visits || []).flatMap((v, idx) => {
-        const isAct = v.status === 'active';
-        const stPill = isAct
-          ? `<span class="pill-status active">פעיל</span>`
-          : `<span class="pill-status done">הסתיים</span>`;
-        const actBtn = isAct
-          ? `<button class="btn btn-mint" style="padding:4px 9px;font-size:12px;" onclick="enterActiveVisit('${esc(v.visit_date)}', 'work')">פתח ביקור</button>`
-          : `<button class="btn" style="padding:4px 9px;font-size:12px;" onclick="toggleVisitDetails('${esc(v.visit_date)}')">${EXPANDED_VISIT_DATE === v.visit_date ? 'הסתר פרות ▲' : 'הצג פרות ▼'}</button>`;
-        const mainVRow = `
-          <tr>
-            <td style="color:var(--muted);">${idx + 1}</td>
-            <td style="font-weight:800;">${esc(v.visit_date)}</td>
-            <td>${stPill}</td>
-            <td>${esc(v.company || 'שיאון')}</td>
-            <td>${esc(v.inseminator_name || '—')}</td>
-            <td><strong>${esc(v.total_cows ?? 0)}</strong></td>
-            <td>${esc(v.done_cows ?? 0)}</td>
-            <td>${actBtn}</td>
-          </tr>
-        `;
-        if (EXPANDED_VISIT_DATE !== v.visit_date) return [mainVRow];
-        const det = VISIT_DETAILS_CACHE[v.visit_date];
-        const detHtml = !det
-          ? `טוען פרטי ביקור...`
-          : (!det.length
-              ? `אין הזרעות רשומות בתאריך זה.`
-              : `<table style="width:100%;font-size:12px;">
-                  <thead><tr><th>פרה</th><th>קב.</th><th>הז.#</th><th>פר</th><th>קוד פר</th><th>מזריע</th><th>חברה</th><th>סיבה</th><th>שארות%</th></tr></thead>
-                  <tbody>
-                    ${det.map(r => `
-                      <tr>
-                        <td><button class="cow-link" onclick="openCowCard('${esc(r.cow_number)}', 'insem')">${esc(r.cow_number)}</button></td>
-                        <td>${esc(r.group_num || '—')}</td>
-                        <td>${esc(r.insem_num || '—')}</td>
-                        <td><strong>${esc(r.bull_name || '—')}</strong> ${r.is_sexed ? '· ממוינת' : ''}</td>
-                        <td>${esc(r.bull_id || '—')}</td>
-                        <td>${esc(r.inseminator_name || '—')}</td>
-                        <td>${esc(r.company || '—')}</td>
-                        <td>${esc(r.reason || '—')}</td>
-                        <td>${esc(r.inbreeding_pct || '—')}</td>
-                      </tr>
-                    `).join('')}
-                  </tbody>
-                </table>`);
-        return [mainVRow, `<tr class="subrow"><td colspan="8">${detHtml}</td></tr>`];
-      }).join('');
+      }).join('') : `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:18px;">אין מועמדות בתאריך ${esc(WORK_DATE)}</td></tr>`;
 
       document.getElementById('homeView').innerHTML = `
-        ${visitBannerHtml}
-
         <div class="card">
           <div class="toolbar">
-            <div>
-              <h3 class="sec-hdr">רשימת מועמדות להזרעה (${esc(WORK_DATE)})</h3>
-              <p class="sec-sub">לחיצה על מספר פרה פותחת את כרטיס הפרה הרשמי · הכנס פרות לביקור מזריע בלחיצת כפתור</p>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <h3 class="sec-hdr">מועמדות היום</h3>
+              <select id="dateSelect" onchange="changeDate(this.value)">
+                ${(CTX.dates || [WORK_DATE]).map(d => `<option value="${esc(d)}" ${d === WORK_DATE ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+              </select>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <input id="quickAddCow" type="text" placeholder="פרה #..." style="width:95px;" onkeydown="if(event.key==='Enter') quickAddHomeCow()" />
+              <input id="quickAddCow" type="text" placeholder="פרה #..." style="width:90px;" onkeydown="if(event.key==='Enter') quickAddHomeCow()" />
               <button class="btn btn-primary" onclick="quickAddHomeCow()">+ הוסף</button>
-              <button class="btn btn-outline-mint" onclick="enterAllToVisit()">✓ הכנס הכל לביקור</button>
+              <button class="btn btn-outline-mint" onclick="enterAllToVisit()">✓ הכנס הכל</button>
             </div>
           </div>
           <div class="table-wrap">
@@ -631,28 +681,11 @@
                   <th onclick="toggleHomeSort('insem_count')">הז.#${sortArrow('insem_count')}</th>
                   <th onclick="toggleHomeSort('days_in_milk')">ימ"ח${sortArrow('days_in_milk')}</th>
                   <th>חלון / סיבה</th>
-                  <th onclick="toggleHomeSort('effective_primary')">פר מומלץ (${esc(COMPANY)})${sortArrow('effective_primary')}</th>
+                  <th onclick="toggleHomeSort('effective_primary')">פר (${esc(COMPANY)})${sortArrow('effective_primary')}</th>
                   <th>פעולה</th>
                 </tr>
               </thead>
               <tbody>${candRowsHtml}</tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="toolbar">
-            <div>
-              <h3 class="sec-hdr">רשימת ביקורי מזריע (פעיל + היסטוריה)</h3>
-              <p class="sec-sub">מבוסס ביקורי מערכת והזרעות היסטוריות מהמסד</p>
-            </div>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr><th>#</th><th>תאריך</th><th>סטטוס</th><th>חברה</th><th>מזריע</th><th>פרות</th><th>הוזרעו</th><th>פעולה</th></tr>
-              </thead>
-              <tbody>${visitsRowsHtml || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">אין ביקורים רשומים</td></tr>'}</tbody>
             </table>
           </div>
         </div>
@@ -768,13 +801,10 @@
         <div class="card no-print" style="background:linear-gradient(90deg,#059669,#10b981);color:#fff;margin-bottom:12px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
             <div>
-              <div style="font-size:12px;opacity:0.9;font-weight:700;">ביקור מזריע פעיל · תאריך ${esc(WORK_DATE)} · חברת ${esc(COMPANY)}</div>
-              <div style="font-size:18px;font-weight:900;">${cows.length} פרות בביקור · ${cows.filter(c=>c.caught).length} נתפסו · ${cows.filter(c=>c.status==='completed').length} הוזרעו</div>
+              <div style="font-size:12px;opacity:0.9;font-weight:700;">ביקור היום · ${esc(WORK_DATE)} · ${esc(COMPANY)}</div>
+              <div style="font-size:17px;font-weight:900;">${cows.length} בביקור · ${cows.filter(c=>c.caught).length} נתפסו · ${cows.filter(c=>c.status==='completed').length} הוזרעו</div>
             </div>
-            <div style="display:flex;gap:6px;">
-              <button class="btn" style="background:#fff;color:#065f46;" onclick="goHome()">← דף ראשי (הוסף/הסר פרות)</button>
-              <button class="btn" style="background:#004d40;color:#fff;border-color:#004d40;" onclick="completeVisit()">✓ סיים וסגור ביקור</button>
-            </div>
+            <button class="btn" style="background:#004d40;color:#fff;border-color:#004d40;" onclick="completeVisit()">✓ סיים ביקור</button>
           </div>
         </div>
       `;
@@ -854,11 +884,8 @@
       return `
         <div class="card">
           <div class="toolbar no-print">
-            <div>
-              <h3 class="sec-hdr">🐄 דף קשירת פרות — הזרעות</h3>
-              <p class="sec-sub">סימון תפיסה מתעדכן בזמן אמת בין כל העובדים ברפת</p>
-            </div>
-            <button class="btn btn-primary" onclick="window.print()">🖨️ הדפס דף קשירה</button>
+            <h3 class="sec-hdr">🐄 קשירה — הזרעות</h3>
+            <button class="btn btn-primary" onclick="window.print()">🖨️ הדפס</button>
           </div>
           <div class="filter-chips no-print">
             <button class="chip-btn ${BIND_FILTER===null?'active':''}" onclick="BIND_FILTER=null;renderVisit()">הכל (${cows.length})</button>
@@ -1027,7 +1054,7 @@
         `;
         if (!isOpen) return [mainTr];
         return [mainTr, `<tr><td colspan="6" style="padding:6px;">${renderExecDrawerHtml(c)}</td></tr>`];
-      }).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:16px;">אין פרות בביקור הפעיל. לחץ "דף ראשי" להכנסת פרות מהטבלה או ➕ למטה.</td></tr>`;
+      }).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:16px;">אין פרות בביקור. הוסף מ"מועמדות" או לחץ ➕.</td></tr>`;
 
       return `
         <div class="card">
@@ -1218,13 +1245,10 @@
       return `
         <div class="card">
           <div class="toolbar">
-            <div>
-              <h3 class="sec-hdr">🖨️ הדפסת המלצות למזריע (${esc(COMPANY)})</h3>
-              <p class="sec-sub">פורמט A4 לרוחב בפורמט בקאי / נעה עם חלופות 2 ו-3 והיסטוריית אבחנות</p>
-            </div>
+            <h3 class="sec-hdr">🖨️ הדפסת המלצות (${esc(COMPANY)})</h3>
             <div style="display:flex;gap:8px;">
-              <button class="btn" onclick="loadPrintSheet()">↻ רענן גיליון</button>
-              <button class="btn btn-mint" onclick="printSheetIframe()">🖨️ הדפס עכשיו</button>
+              <button class="btn" onclick="loadPrintSheet()">↻ רענן</button>
+              <button class="btn btn-mint" onclick="printSheetIframe()">🖨️ הדפס</button>
             </div>
           </div>
           <iframe id="printSheetFrame" class="print-frame" srcdoc="${esc(PRINT_HTML)}"></iframe>
@@ -1245,6 +1269,7 @@
         const sr = JSON.parse(sessionStorage.getItem(`bakai_insem_route_${FARM_ID}`) || 'null');
         if (sr && sr.view) {
           VIEW = sr.view;
+          HOME_TAB = sr.homeTab || 'main';
           VISIT_TAB = sr.tab || 'work';
           if (!WORK_DATE && sr.explicitDate && sr.date) {
             WORK_DATE = sr.date;
@@ -1282,7 +1307,7 @@
 
       if (window.initBakaiFabs) {
         window.initBakaiFabs({
-          isHome: VIEW === 'home',
+          isHome: VIEW === 'home' && HOME_TAB === 'main',
           homeTitle: 'חזרה לדף הראשי של אפליקציית מזריע',
           addTitle: 'הוסף פרה להזרעה',
           onHome: goHome,
