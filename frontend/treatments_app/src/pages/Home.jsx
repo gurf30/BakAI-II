@@ -6,7 +6,7 @@ import TaskCard from "@/components/injection/TaskCard";
 import MilkDiscardCard from "@/components/injection/MilkDiscardCard";
 import UpcomingList from "@/components/injection/UpcomingList";
 import { buildDiscardRows } from "@/lib/discardRows";
-import { expandDay, isDryOffDrug, loadDrugCourseInfo } from "@/lib/courseSpan";
+import { expandDay, isDryOffDrug, buildDrugCourseMap } from "@/lib/courseSpan";
 import DateStrip from "@/components/injection/DateStrip";
 import TrilingualText from "@/components/injection/TrilingualText";
 import LastSyncedCaption from "@/components/injection/LastSyncedCaption";
@@ -15,8 +15,9 @@ import { T, isRtlLang } from "@/lib/injectionTranslations";
 import { useLang } from "@/lib/LanguageContext";
 import { useSelectedDate } from "@/lib/SelectedDateContext";
 import { useAccessGate } from "@/lib/AccessGateContext";
-import { fetchStateVersion, farmData } from "@/lib/farmData";
-import { loadMilkingMap, milkingState } from "@/lib/milking";
+import { fetchStateVersion, farmData, fetchHomeBootstrap, readBootCache } from "@/lib/farmData";
+import { getFarmId } from "@/lib/farm";
+import { milkingState } from "@/lib/milking";
 import useDaySwipe from "@/hooks/useDaySwipe";
 
 // the day strip covers 15 days back and forward — swiping stays inside it
@@ -55,80 +56,37 @@ export default function Home() {
   const todayStr = moment().format("YYYY-MM-DD");
   const tomorrowStr = moment().add(1, "day").format("YYYY-MM-DD");
   const [warnTasks, setWarnTasks] = useState([]);
-  const loadWarn = useCallback(async () => {
-    try {
-      const data = await farmData.filter("InjectionTask", {
-        pregnant_warning: true,
-        injection_date: { $in: [todayStr, tomorrowStr] },
-      });
-      setWarnTasks(data.filter((t) => t.pregnant_warning === true));
-    } catch (e) {
-      console.error("Failed to load pregnancy warnings", e);
-    }
-  }, [todayStr, tomorrowStr]);
+
+  const applyBootstrapPayload = useCallback((boot, targetDate) => {
+    if (!boot) return;
+    if (typeof boot.version === "number") lastVerRef.current = boot.version;
+    const catalog = buildDrugCourseMap(boot.drug_catalog || []);
+    const { list } = dedupeTasks(boot.raw || []);
+    setMilking(boot.milking_map || {});
+    setDiscardSource((boot.discard_source || []).filter((t) => !isDryOffDrug(t.drug, catalog)));
+    setTasks(expandDay(list, targetDate, catalog));
+    setUpcoming((boot.upcoming || []).filter((t) => !isDryOffDrug(t.drug, catalog)));
+    setWarnTasks((boot.warn_tasks || []).filter((t) => t.pregnant_warning === true));
+    setLoading(false);
+  }, []);
+
+  const loadWarn = useCallback(async () => {}, []);
 
   const loadTasks = useCallback(async () => {
+    const farmId = getFarmId();
+    const cached = readBootCache(farmId, selectedDate);
+    if (cached) {
+      applyBootstrapPayload(cached, selectedDate);
+    }
     try {
-      const [raw, discardData] = await Promise.all([
-        // the selected day plus every course that can still be running on it
-        farmData.filter(
-          "InjectionTask",
-          {
-            injection_date: {
-              $gte: moment(selectedDate).subtract(30, "days").format("YYYY-MM-DD"),
-              $lte: selectedDate,
-            },
-          },
-          "-injection_date",
-          500
-        ),
-        // recent treatment rows that require a discard — the row's own dates
-        // decide whether the selected day is still inside the discard period
-        farmData.filter("InjectionTask", {
-          section: "treatment",
-          milk_discard_required: true,
-          // the whole course, including its later rows — they carry the end
-          // of the discard period
-          injection_date: {
-            $gte: moment(selectedDate).subtract(45, "days").format("YYYY-MM-DD"),
-          },
-        }),
-      ]);
-      // an identical treatment that arrived from the excel overrides a
-      // manually-added one — it is hidden on screen only, never deleted
-      const { list } = dedupeTasks(raw);
-      // one row is one day of a course — show it on every day of its course
-      const catalog = await loadDrugCourseInfo();
-      const milkMap = await loadMilkingMap();
-      setMilking(milkMap);
-      // dry-off (יבוש) rows are stored but never shown on a day
-      setDiscardSource(discardData.filter((t) => !isDryOffDrug(t.drug, catalog)));
-      setTasks(expandDay(list, selectedDate, catalog));
-
-      // the coming week's planned injections — read only, never a delete
-      try {
-        const next = await farmData.filter(
-          "InjectionTask",
-          {
-            section: { $in: ["treatment", "sync"] },
-            injection_date: {
-              $gt: selectedDate,
-              $lte: moment(selectedDate).add(7, "days").format("YYYY-MM-DD"),
-            },
-          },
-          "injection_date",
-          40
-        );
-        setUpcoming(next.filter((t) => !isDryOffDrug(t.drug, catalog)));
-      } catch (e) {
-        setUpcoming([]);
-      }
+      const boot = await fetchHomeBootstrap(selectedDate);
+      applyBootstrapPayload(boot, selectedDate);
     } catch (e) {
       console.error("Failed to load tasks", e);
     } finally {
       setLoading(false);
     }
-  }, [selectedDate]);
+  }, [selectedDate, applyBootstrapPayload]);
 
   useEffect(() => {
     loadTasks();
@@ -325,7 +283,7 @@ export default function Home() {
                 ) : (
                   discardList.map((t) =>
                     t.derived ? (
-                      <MilkDiscardCard key={t.id} task={t} />
+                      <MilkDiscardCard key={t.id} task={t} onDeleted={loadTasks} />
                     ) : (
                       <TaskCard
                         key={t.id}

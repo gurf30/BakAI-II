@@ -1,8 +1,74 @@
 import { getFarmId } from "@/lib/farm";
 import { authHeaders } from "@/lib/bakaiLogin";
 
+const MEM_CAT_CACHE = new Map();
+const CACHEABLE_CATALOGS = new Set(["DrugCatalog", "MethodCatalog", "NoaDiagnosis", "AllowedCow", "InjectionRules", "SyncMeta"]);
+
+function readCatCache(farmId, entity, maxAgeMs = 5 * 60 * 1000) {
+  const key = `${farmId}:${entity}`;
+  const mem = MEM_CAT_CACHE.get(key);
+  if (mem && Date.now() - mem.ts < maxAgeMs) return mem.data;
+  try {
+    const raw = localStorage.getItem(`bakai_treat_cat_${key}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.data && Date.now() - parsed.ts < maxAgeMs) {
+        MEM_CAT_CACHE.set(key, parsed);
+        return parsed.data;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+export function writeCatCache(farmId, entity, data) {
+  const entry = { ts: Date.now(), data };
+  const key = `${farmId}:${entity}`;
+  MEM_CAT_CACHE.set(key, entry);
+  try {
+    localStorage.setItem(`bakai_treat_cat_${key}`, JSON.stringify(entry));
+  } catch {}
+}
+
+export function readBootCache(farmId, date) {
+  try {
+    const raw = localStorage.getItem(`bakai_treat_boot_${farmId}_${date}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeBootCache(farmId, date, data) {
+  try {
+    localStorage.setItem(`bakai_treat_boot_${farmId}_${date}`, JSON.stringify(data));
+  } catch {}
+}
+
+export async function fetchHomeBootstrap(date) {
+  const farmId = getFarmId();
+  const res = await fetch(
+    `/api/farms/${encodeURIComponent(farmId)}/treatments/home-bootstrap?date=${encodeURIComponent(date)}`,
+    { credentials: "same-origin", headers: authHeaders() }
+  );
+  if (res.status === 401) {
+    window.dispatchEvent(new Event("farm-access-denied"));
+    throw new Error("Unauthorized");
+  }
+  if (!res.ok) throw new Error(`home-bootstrap ${res.status}`);
+  const d = await res.json();
+  if (Array.isArray(d.drug_catalog)) writeCatCache(farmId, "DrugCatalog", d.drug_catalog);
+  if (Array.isArray(d.method_catalog)) writeCatCache(farmId, "MethodCatalog", d.method_catalog);
+  writeBootCache(farmId, date, d);
+  return d;
+}
+
 async function call(payload) {
   const farmId = getFarmId();
+  if (payload?.action === "list" && CACHEABLE_CATALOGS.has(payload?.entity)) {
+    const cached = readCatCache(farmId, payload.entity);
+    if (cached) return cached;
+  }
   const res = await fetch(`/api/farms/${encodeURIComponent(farmId)}/treatments/farm-data`, {
     method: "POST",
     credentials: "same-origin",
@@ -20,7 +86,11 @@ async function call(payload) {
     const b = await res.json().catch(() => ({}));
     throw new Error(b.detail || `farmData failed (${res.status})`);
   }
-  return res.json();
+  const data = await res.json();
+  if (payload?.action === "list" && CACHEABLE_CATALOGS.has(payload?.entity)) {
+    writeCatCache(farmId, payload.entity, data);
+  }
+  return data;
 }
 
 export async function fetchStateVersion() {

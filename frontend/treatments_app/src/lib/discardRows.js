@@ -28,7 +28,11 @@ export function buildDiscardRows(rows, selectedDate, realCows = []) {
   const taken = new Set(realCows.map((c) => String(c)));
   const byCow = new Map();
 
-  for (const t of rows || []) {
+  const sortedRows = [...(rows || [])].sort((a, b) =>
+    day(b.injection_date).localeCompare(day(a.injection_date))
+  );
+
+  for (const t of sortedRows) {
     if (t.section !== "treatment") continue;
     if (t.milk_discard_required !== true) continue;
     const until = lastDiscardDay(t);
@@ -39,10 +43,17 @@ export function buildDiscardRows(rows, selectedDate, realCows = []) {
     const group = byCow.get(cow) || {
       cow_number: cow,
       drugs: [],
+      sourceTasks: [],
+      seenCourses: new Set(),
       until: "",
       okDate: "",
     };
     if (t.drug && !group.drugs.includes(t.drug)) group.drugs.push(t.drug);
+    const cKey = `${t.drug || ""}|${t.treatment_type || ""}|${day(t.start_date) || day(t.injection_date)}`;
+    if (!group.seenCourses.has(cKey)) {
+      group.seenCourses.add(cKey);
+      group.sourceTasks.push(t);
+    }
     if (until > group.until) group.until = until;
     const ok = day(t.milk_ok_date);
     if (ok && ok > group.okDate) group.okDate = ok;
@@ -58,6 +69,7 @@ export function buildDiscardRows(rows, selectedDate, realCows = []) {
       drug: g.drugs.join(", "),
       milk_discard_until: g.until,
       milk_ok_date: g.okDate && g.okDate > g.until ? g.okDate : null,
+      sourceTasks: g.sourceTasks,
     }))
     .sort(byCowNumber);
 }

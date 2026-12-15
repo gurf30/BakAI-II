@@ -29,23 +29,26 @@ export function isDryOffDrug(name, catalog = {}) {
 
 let catalogPromise = null;
 
+// Build normalized drug course lookup map directly from an already-fetched DrugCatalog list.
+export function buildDrugCourseMap(list = []) {
+  const map = {};
+  (Array.isArray(list) ? list : []).forEach((d) => {
+    const key = normalizeDrugName(d.name);
+    if (!key) return;
+    map[key] = {
+      days: posInt(d.default_injections),
+      discard: posInt(d.milk_discard_days),
+      dryOff: isDryOffMethod(d.method),
+    };
+  });
+  return map;
+}
+
 // drug name (normalized) → { days, discard } from DrugCatalog
 export function loadDrugCourseInfo() {
   if (!catalogPromise) {
     catalogPromise = base44.entities.DrugCatalog.list("-created_date", 1000)
-      .then((list) => {
-        const map = {};
-        (Array.isArray(list) ? list : []).forEach((d) => {
-          const key = normalizeDrugName(d.name);
-          if (!key) return;
-          map[key] = {
-            days: posInt(d.default_injections),
-            discard: posInt(d.milk_discard_days),
-            dryOff: isDryOffMethod(d.method),
-          };
-        });
-        return map;
-      })
+      .then((list) => buildDrugCourseMap(list))
       .catch(() => ({}));
   }
   return catalogPromise;

@@ -9,6 +9,8 @@ import datetime as dt
 import json
 import os
 import re
+import threading
+import time
 import uuid
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -25,6 +27,16 @@ except Exception:
     IL_TZ = dt.timezone(dt.timedelta(hours=2))
 
 router = APIRouter(prefix="/api/farms/{farm_id}/treatments", tags=["treatments"])
+
+_TREAT_CACHE: dict[tuple[str, str], tuple[float, Any]] = {}
+_TREAT_LOCK = threading.Lock()
+
+
+def _invalidate_treat_cache(farm_id: str, include_catalogs: bool = False) -> None:
+    with _TREAT_LOCK:
+        for k in [k for k in _TREAT_CACHE if k[0] == farm_id]:
+            if include_catalogs or not str(k[1]).startswith("cat:"):
+                _TREAT_CACHE.pop(k, None)
 
 ALLOWED_TASK_FIELDS = {
     "injection_date",
@@ -94,6 +106,7 @@ def _iso(v: Any) -> str | None:
 
 
 def _bump_version(cur, farm_id: str) -> int:
+    _invalidate_treat_cache(farm_id, include_catalogs=False)
     cur.execute(
         """
         INSERT INTO app_state_versions (farm_id, app_key, version, updated_at)
@@ -548,6 +561,182 @@ def get_state_version(farm_id: str, request: Request):
         conn.close()
 
 
+@router.get("/home-bootstrap")
+def get_home_bootstrap(farm_id: str, request: Request, date: str | None = None):
+    """Single fast cached endpoint returning all daily home screen data + catalogs in 1 HTTP call."""
+    user = require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
+    target_date = _d10(date) or _today_il().isoformat()
+    today_dt = _today_il()
+    tomorrow_dt = today_dt + dt.timedelta(days=1)
+
+    with _TREAT_LOCK:
+        cached_hit = _TREAT_CACHE.get((farm_id, f"boot:{target_date}"))
+        if cached_hit and (time.monotonic() - cached_hit[0]) < 15.0:
+            res = dict(cached_hit[1])
+            res["user_role"] = user.get("role")
+            return res
+
+    from backend.main import get_db_conn
+
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT version, updated_at FROM app_state_versions WHERE farm_id = %s AND app_key = 'treatments'",
+            (farm_id,),
+        )
+        ver_row = cur.fetchone()
+        ver_num = int(ver_row["version"]) if ver_row else 1
+
+        td = dt.date.fromisoformat(target_date)
+        raw_from = (td - dt.timedelta(days=30)).isoformat()
+        disc_from = (td - dt.timedelta(days=45)).isoformat()
+        up_to = (td + dt.timedelta(days=7)).isoformat()
+
+        cur.execute(
+            """
+            SELECT * FROM treatment_tasks
+            WHERE farm_id = %s AND is_deleted = FALSE
+              AND (
+                  (injection_date BETWEEN %s::date AND %s::date)
+                  OR (section = 'treatment' AND milk_discard_required = TRUE AND injection_date >= %s::date)
+                  OR (section IN ('treatment', 'sync') AND injection_date > %s::date AND injection_date <= %s::date)
+                  OR (pregnant_warning = TRUE AND injection_date IN (%s::date, %s::date))
+              )
+            ORDER BY injection_date DESC, cow_number;
+            """,
+            (
+                farm_id,
+                raw_from,
+                target_date,
+                disc_from,
+                target_date,
+                up_to,
+                today_dt.isoformat(),
+                tomorrow_dt.isoformat(),
+            ),
+        )
+        all_rows = [_serialize_task(r) for r in cur.fetchall()]
+        raw = [r for r in all_rows if r.get("injection_date") and raw_from <= r["injection_date"] <= target_date]
+        discard_source = [
+            r for r in all_rows
+            if r.get("section") == "treatment" and r.get("milk_discard_required") is True
+            and (r.get("injection_date") or "") >= disc_from
+        ]
+        upcoming = sorted(
+            [
+                r for r in all_rows
+                if r.get("section") in ("treatment", "sync")
+                and target_date < (r.get("injection_date") or "") <= up_to
+            ],
+            key=lambda x: x.get("injection_date") or "",
+        )[:40]
+        warn_tasks = [
+            r for r in all_rows
+            if r.get("pregnant_warning") is True
+            and r.get("injection_date") in (today_dt.isoformat(), tomorrow_dt.isoformat())
+        ]
+
+        now_m = time.monotonic()
+        with _TREAT_LOCK:
+            cat_drugs = _TREAT_CACHE.get((farm_id, "cat:DrugCatalog"))
+            cat_methods = _TREAT_CACHE.get((farm_id, "cat:MethodCatalog"))
+            cat_cows = _TREAT_CACHE.get((farm_id, "cat:AllowedCow"))
+
+        if cat_drugs and (now_m - cat_drugs[0]) < 300.0:
+            drugs = cat_drugs[1]
+        else:
+            cur.execute("SELECT * FROM drug_catalog WHERE farm_id = %s AND is_active = TRUE ORDER BY name", (farm_id,))
+            drugs = [_serialize_drug(r) for r in cur.fetchall()]
+            with _TREAT_LOCK:
+                _TREAT_CACHE[(farm_id, "cat:DrugCatalog")] = (now_m, drugs)
+
+        if cat_methods and (now_m - cat_methods[0]) < 300.0:
+            methods = cat_methods[1]
+        else:
+            cur.execute("SELECT * FROM method_catalog WHERE farm_id = %s AND is_active = TRUE ORDER BY name", (farm_id,))
+            methods = [_serialize_method(r) for r in cur.fetchall()]
+            with _TREAT_LOCK:
+                _TREAT_CACHE[(farm_id, "cat:MethodCatalog")] = (now_m, methods)
+
+        if cat_cows and (now_m - cat_cows[0]) < 120.0:
+            cows_list = cat_cows[1]
+        else:
+            cur.execute(
+                """
+                WITH latest_snap AS (
+                    SELECT DISTINCT ON (animal_uuid)
+                        animal_uuid,
+                        NULLIF(payload->>'lactation', '')::int AS lactation,
+                        NULLIF(payload->>'days_in_milk', '')::int AS days_in_milk,
+                        NULLIF(payload->>'days_pregnant', '')::int AS days_pregnant
+                    FROM events_ledger
+                    WHERE event_category = 'HERD_SNAPSHOT'
+                    ORDER BY animal_uuid, event_date DESC
+                )
+                SELECT
+                    c.farm_tag AS cow_number,
+                    COALESCE(c.current_group, '') AS group_name,
+                    COALESCE(ls.days_in_milk, 0) AS days_in_milk,
+                    COALESCE(ls.lactation, 0) AS lactation,
+                    COALESCE(ls.days_pregnant, 0) AS days_pregnant,
+                    COALESCE(c.last_daily_yield, 0) AS last_daily_yield
+                FROM cattle_master_state c
+                LEFT JOIN latest_snap ls ON ls.animal_uuid = c.animal_uuid
+                WHERE c.herd_status = 'ACTIVE'
+                  AND NULLIF(TRIM(c.farm_tag), '') IS NOT NULL
+                ORDER BY c.farm_tag
+                """
+            )
+            cows_list = []
+            for r in cur.fetchall():
+                grp = str(r["group_name"] or "")
+                lact = int(r["lactation"] or 0)
+                milk = float(r["last_daily_yield"] or 0)
+                is_non_milk = any(tok in grp for tok in ("יבש", "יונק", "עגלות", "פיטום", "עגלים"))
+                is_milking = (milk > 0 or (lact > 0 and not is_non_milk)) and not is_non_milk
+                cows_list.append({
+                    "id": r["cow_number"],
+                    "farm_id": farm_id,
+                    "cow_number": r["cow_number"],
+                    "group_name": grp,
+                    "is_milking": is_milking,
+                    "days_in_milk": int(r["days_in_milk"] or 0),
+                    "lactation": lact,
+                    "days_pregnant": int(r["days_pregnant"] or 0),
+                })
+            with _TREAT_LOCK:
+                _TREAT_CACHE[(farm_id, "cat:AllowedCow")] = (now_m, cows_list)
+
+        milking_map = {}
+        for row in cows_list:
+            cow = str(row.get("cow_number") or "").strip()
+            if not cow:
+                continue
+            if row.get("is_milking") is True:
+                milking_map[cow] = True
+            elif row.get("is_milking") is False and milking_map.get(cow) is not True:
+                milking_map[cow] = False
+
+        payload = {
+            "farm_id": farm_id,
+            "date": target_date,
+            "version": ver_num,
+            "raw": raw,
+            "discard_source": discard_source,
+            "upcoming": upcoming,
+            "warn_tasks": warn_tasks,
+            "drug_catalog": drugs,
+            "method_catalog": methods,
+            "milking_map": milking_map,
+        }
+        with _TREAT_LOCK:
+            _TREAT_CACHE[(farm_id, f"boot:{target_date}")] = (time.monotonic(), payload)
+        return payload
+    finally:
+        conn.close()
+
+
 @router.post("/farm-data")
 def handle_farm_data(farm_id: str, body: FarmDataReq, request: Request):
     action = body.action
@@ -573,6 +762,13 @@ def handle_farm_data(farm_id: str, body: FarmDataReq, request: Request):
         cur = conn.cursor()
 
         # ---------- READ-ONLY CATALOG / REFERENCE ENTITIES ----------
+        if entity in ("AllowedCow", "NoaDiagnosis", "DrugCatalog", "MethodCatalog", "InjectionRules") and action != "count":
+            ttl = 120.0 if entity == "AllowedCow" else 300.0
+            with _TREAT_LOCK:
+                hit = _TREAT_CACHE.get((farm_id, f"cat:{entity}"))
+                if hit and (time.monotonic() - hit[0]) < ttl:
+                    return hit[1]
+
         if entity == "AllowedCow" and is_read:
             cur.execute(
                 """
@@ -619,6 +815,8 @@ def handle_farm_data(farm_id: str, body: FarmDataReq, request: Request):
                 })
             if action == "count":
                 return {"count": len(items)}
+            with _TREAT_LOCK:
+                _TREAT_CACHE[(farm_id, "cat:AllowedCow")] = (time.monotonic(), items)
             return items
 
         if entity == "NoaDiagnosis" and is_read:
@@ -648,15 +846,23 @@ def handle_farm_data(farm_id: str, body: FarmDataReq, request: Request):
                     "in_use": in_use,
                     "search_key": f"{code_str} {name} {topic}",
                 })
+            with _TREAT_LOCK:
+                _TREAT_CACHE[(farm_id, "cat:NoaDiagnosis")] = (time.monotonic(), items)
             return items
 
         if entity == "DrugCatalog" and is_read:
             cur.execute("SELECT * FROM drug_catalog WHERE farm_id = %s AND is_active = TRUE ORDER BY name", (farm_id,))
-            return [_serialize_drug(r) for r in cur.fetchall()]
+            drugs_res = [_serialize_drug(r) for r in cur.fetchall()]
+            with _TREAT_LOCK:
+                _TREAT_CACHE[(farm_id, "cat:DrugCatalog")] = (time.monotonic(), drugs_res)
+            return drugs_res
 
         if entity == "MethodCatalog" and is_read:
             cur.execute("SELECT * FROM method_catalog WHERE farm_id = %s AND is_active = TRUE ORDER BY name", (farm_id,))
-            return [_serialize_method(r) for r in cur.fetchall()]
+            methods_res = [_serialize_method(r) for r in cur.fetchall()]
+            with _TREAT_LOCK:
+                _TREAT_CACHE[(farm_id, "cat:MethodCatalog")] = (time.monotonic(), methods_res)
+            return methods_res
 
         if entity == "SyncMeta" and is_read:
             cur.execute("SELECT farm_id, synced_at, source_name FROM treatment_sync_meta WHERE farm_id = %s", (farm_id,))
@@ -673,10 +879,34 @@ def handle_farm_data(farm_id: str, body: FarmDataReq, request: Request):
             raise HTTPException(status_code=400, detail=f"Unsupported entity operation: {entity}.{action}")
 
         if action in ("list", "filter", "count", "aggregate"):
-            cur.execute(
-                "SELECT * FROM treatment_tasks WHERE farm_id = %s AND is_deleted = FALSE",
-                (farm_id,),
-            )
+            sql = "SELECT * FROM treatment_tasks WHERE farm_id = %s AND is_deleted = FALSE"
+            params: list[Any] = [farm_id]
+            q = body.query or {}
+            if isinstance(q, dict) and action != "list":
+                inj_cond = q.get("injection_date")
+                if isinstance(inj_cond, str) and len(inj_cond) >= 10:
+                    sql += " AND injection_date = %s::date"
+                    params.append(_d10(inj_cond))
+                elif isinstance(inj_cond, dict):
+                    if "$gte" in inj_cond and inj_cond["$gte"]:
+                        sql += " AND injection_date >= %s::date"
+                        params.append(_d10(inj_cond["$gte"]))
+                    if "$lte" in inj_cond and inj_cond["$lte"]:
+                        sql += " AND injection_date <= %s::date"
+                        params.append(_d10(inj_cond["$lte"]))
+                    if "$gt" in inj_cond and inj_cond["$gt"]:
+                        sql += " AND injection_date > %s::date"
+                        params.append(_d10(inj_cond["$gt"]))
+                if isinstance(q.get("cow_number"), str):
+                    sql += " AND cow_number = %s"
+                    params.append(q["cow_number"])
+                if isinstance(q.get("done"), bool):
+                    sql += " AND done = %s"
+                    params.append(q["done"])
+                if isinstance(q.get("section"), str):
+                    sql += " AND section = %s"
+                    params.append(q["section"])
+            cur.execute(sql, tuple(params))
             all_rows = [_serialize_task(r) for r in cur.fetchall()]
             filtered = [r for r in all_rows if _match_filter(r, body.query)] if action != "list" else all_rows
 
