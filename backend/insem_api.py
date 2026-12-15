@@ -1250,6 +1250,67 @@ class RecordInsemBody(BaseModel):
     keep_open_for_second_bull: bool = False
 
 
+def _lookup_any_bull(cur, farm_id: str, bull_id: str) -> tuple[dict | None, str | None]:
+    """Find bull in bull_catalog (even off-board/inactive) or farm_reference_rows by exact or zero-trimmed ID."""
+    bid = _clean(bull_id)
+    if not bid:
+        return None, None
+    trim_id = bid.lstrip("0") or bid
+    cur.execute("""
+        SELECT *
+        FROM bull_catalog
+        WHERE farm_id = %s
+          AND (bull_id = %s OR LTRIM(bull_id, '0') = %s)
+        ORDER BY (bull_id = %s) DESC, is_active DESC, on_board DESC
+        LIMIT 1;
+    """, (farm_id, bid, trim_id, bid))
+    bull = cur.fetchone()
+    if bull:
+        return dict(bull), bull.get("bull_name")
+    cur.execute("""
+        SELECT item_code, item_name
+        FROM farm_reference_rows
+        WHERE table_key IN ('bulls', 'all_bulls', 'sire_bulls')
+          AND (item_code = %s OR LTRIM(item_code, '0') = %s)
+        LIMIT 1;
+    """, (bid, trim_id))
+    ref_row = cur.fetchone()
+    if ref_row and ref_row.get("item_name"):
+        return None, str(ref_row["item_name"]).strip()
+    return None, None
+
+
+@router.get("/bulls/lookup")
+def lookup_insem_bull(farm_id: str, bull_id: str, request: Request, cow: str | None = None):
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    bid = _clean(bull_id)
+    if not bid:
+        return {"found": False, "bull_id": ""}
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_insem_schema(conn)
+        cur = conn.cursor()
+        bull, ref_name = _lookup_any_bull(cur, farm_id, bid)
+        inb_pct = None
+        if bull and cow and not bull.get("is_beef"):
+            cur.execute("SELECT bull_id, bull_name, sire_id, sire_name, mgs_id, mgs_name FROM bull_catalog WHERE farm_id=%s;", (farm_id,))
+            all_b = [dict(x) for x in cur.fetchall()]
+            cur.execute("SELECT farm_tag, gov_id, dam_gov_id, sire_id, sire_name, mgs_id, mgs_name FROM cow_pedigree_merits WHERE farm_id=%s;", (farm_id,))
+            all_c = [dict(x) for x in cur.fetchall()]
+            inb_pct = PedigreeEngine(all_b, all_c).pair_pct(_clean(cow), str(bull["bull_id"]), bull.get("bull_name"))
+        return {
+            "found": bool(bull or ref_name),
+            "bull_id": str(bull["bull_id"]) if bull else bid,
+            "bull_name": (bull.get("bull_name") if bull else None) or ref_name or bid,
+            "company": bull.get("company") if bull else None,
+            "is_beef": bool(bull and bull.get("is_beef")) or bid == "66667",
+            "on_board": bool(bull.get("on_board")) if bull else False,
+            "inbreeding_pct": inb_pct,
+        }
+    finally:
+        conn.close()
+
+
 @router.post("/cows/{cow_number}/record")
 def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, request: Request):
     sess = require_farm_access(request, farm_id, allow_worker=True)
@@ -1285,18 +1346,19 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
 
         bid = _clean(body.bull_id)
         if not bid:
-            raise HTTPException(status_code=400, detail="נא לבחור פר")
+            raise HTTPException(status_code=400, detail="נא לבחור פר או להזין מספר פר")
 
         criteria, _, _ = load_farm_criteria(cur, farm_id)
-        cur.execute("SELECT * FROM bull_catalog WHERE farm_id=%s AND bull_id=%s LIMIT 1;", (farm_id, bid))
-        bull = cur.fetchone()
-        bname = _clean(body.bull_name) or (bull["bull_name"] if bull else bid)
+        bull, ref_name = _lookup_any_bull(cur, farm_id, bid)
+        if bull and bull.get("bull_id"):
+            bid = str(bull["bull_id"])
+        bname = _clean(body.bull_name) or (bull.get("bull_name") if bull else None) or ref_name or bid
         is_beef = body.is_beef or bool(bull and bull.get("is_beef")) or bid == "66667"
 
         embryo_ecm = None
         inb_pct = None
         crit_passed = True
-        crit_note = ""
+        crit_note = "" if bull else "פר מחוץ לרשימה"
         if bull and not is_beef:
             cur.execute("SELECT * FROM cow_pedigree_merits WHERE farm_id=%s AND farm_tag=%s;", (farm_id, cow))
             cow_m = cur.fetchone() or {"farm_tag": cow}

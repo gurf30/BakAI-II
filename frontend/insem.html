@@ -1096,7 +1096,7 @@
           <span style="font-size:11px;">${c.offer_beef ? 'מומלץ בגלל אי עמידה בקריטריונים' : 'בחירת פר בשר'}</span>
         </button>`).join('');
 
-      const manualOpts = (OVERVIEW.company_bulls || []).map(b => `<option value="${esc(b.bull_id)}">${esc(b.bull_name)} (${esc(b.bull_id)})</option>`).join('');
+      const manualOpts = `<option value="">-- בחר פר מהרשימה --</option>` + (OVERVIEW.company_bulls || []).map(b => `<option value="${esc(b.bull_id)}">${esc(b.bull_name)} (${esc(b.bull_id)})</option>`).join('');
       const codeOpts = `<option value="">ללא קוד מזריע</option>` + (CTX.insem_codes || []).map(ic => `<option value="${esc(ic.code)}">${esc(ic.code)} - ${esc(ic.name)}</option>`).join('');
       const sibaOpts = (CTX.submission_reasons || []).map(s => `<option value="${esc(s)}" ${s === (c.submission_reason || '') ? 'selected' : ''}>${esc(s)}</option>`).join('');
       const notOpts = (CTX.not_insem_reasons || []).map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
@@ -1119,12 +1119,14 @@
           </div>
 
           <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:9px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;">
-            <select id="manualBullSel" style="flex:2;min-width:170px;">${manualOpts}</select>
-            <select id="sibaSel" style="flex:1;min-width:120px;">${sibaOpts}</select>
-            <select id="insemCodeSel" style="flex:1;min-width:130px;">${codeOpts}</select>
+            <select id="manualBullSel" style="flex:1.6;min-width:160px;" onchange="onManualBullSelect()">${manualOpts}</select>
+            <input id="customBullIdInp" type="text" inputmode="numeric" placeholder="או הזן מספר פר שאינו ברשימה..." style="flex:1.4;min-width:170px;" oninput="onCustomBullInput('${esc(c.cow_number)}')" onkeydown="if(event.key==='Enter'){event.preventDefault();submitManualBull('${esc(c.cow_number)}');}" />
+            <select id="sibaSel" style="flex:1;min-width:115px;">${sibaOpts}</select>
+            <select id="insemCodeSel" style="flex:1;min-width:125px;">${codeOpts}</select>
             <label style="font-size:12px;font-weight:700;"><input type="checkbox" id="sexedChk" /> ממוינת</label>
             <label style="font-size:12px;font-weight:700;"><input type="checkbox" id="secondBullChk" /> הזרעה שנייה</label>
             <button type="button" class="btn btn-primary" onclick="submitManualBull('${esc(c.cow_number)}')">דווח פר ידני</button>
+            <div id="customBullHint" style="width:100%;font-size:11.5px;color:#065f46;font-weight:700;display:none;"></div>
           </div>
 
           <div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -1171,11 +1173,74 @@
       renderVisit();
     }
 
-    async function submitManualBull(cowNum) {
+    let _bullLookupTimer = null;
+    function onManualBullSelect() {
       const sel = document.getElementById('manualBullSel');
-      const bid = sel.value;
-      const b = (OVERVIEW.company_bulls || []).find(x => x.bull_id === bid);
-      await submitInsem(cowNum, bid, b ? b.bull_name : bid, false, !!document.getElementById('sexedChk')?.checked);
+      const ci = document.getElementById('customBullIdInp');
+      const hint = document.getElementById('customBullHint');
+      if (sel && sel.value && ci) {
+        ci.value = '';
+        if (hint) { hint.style.display = 'none'; hint.textContent = ''; }
+      }
+    }
+
+    function onCustomBullInput(cowNum) {
+      const ci = document.getElementById('customBullIdInp');
+      const sel = document.getElementById('manualBullSel');
+      const hint = document.getElementById('customBullHint');
+      const val = (ci ? ci.value : '').trim();
+      if (!val) {
+        if (hint) { hint.style.display = 'none'; hint.textContent = ''; }
+        return;
+      }
+      if (sel) sel.value = '';
+      const norm = (x) => String(x || '').replace(/^0+/, '') || String(x || '');
+      const allKnown = [...(OVERVIEW.company_bulls || []), ...(CTX.beef_bulls || [])];
+      const hit = allKnown.find(x => String(x.bull_id) === val || norm(x.bull_id) === norm(val));
+      if (hit && hint) {
+        hint.style.display = 'block';
+        hint.style.color = '#065f46';
+        hint.textContent = `✓ זוהה מהרשימה: ${hit.bull_name} (${hit.bull_id})`;
+        return;
+      }
+      if (hint) {
+        hint.style.display = 'block';
+        hint.style.color = '#0369a1';
+        hint.textContent = `פר מס׳ ${val} — יירשם לפי מספר פר (בודק בקטלוג...)`;
+      }
+      clearTimeout(_bullLookupTimer);
+      _bullLookupTimer = setTimeout(async () => {
+        try {
+          const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/bulls/lookup?bull_id=${encodeURIComponent(val)}&cow=${encodeURIComponent(cowNum || '')}`);
+          if ((document.getElementById('customBullIdInp')?.value || '').trim() !== val) return;
+          if (!hint) return;
+          if (res.found) {
+            const inbTxt = res.inbreeding_pct != null ? ` · שארות ${res.inbreeding_pct}%` : '';
+            hint.style.color = '#065f46';
+            hint.textContent = `✓ זוהה בקטלוג: ${res.bull_name} (${res.bull_id})${res.company ? ' · ' + res.company : ''}${inbTxt}`;
+          } else {
+            hint.style.color = '#92400e';
+            hint.textContent = `פר שאינו ברשימה (#${val}) — יישמר ויועבר להזנה לנעה לפי מספר פר`;
+          }
+        } catch {}
+      }, 250);
+    }
+
+    async function submitManualBull(cowNum) {
+      const ci = document.getElementById('customBullIdInp');
+      const customId = (ci ? ci.value : '').trim();
+      const sel = document.getElementById('manualBullSel');
+      const bid = customId || (sel ? sel.value : '').trim();
+      if (!bid) {
+        alert('נא לבחור פר מהרשימה או להזין מספר פר.');
+        if (ci) ci.focus();
+        return;
+      }
+      const norm = (x) => String(x || '').replace(/^0+/, '') || String(x || '');
+      const allKnown = [...(OVERVIEW.company_bulls || []), ...(CTX.beef_bulls || [])];
+      const b = allKnown.find(x => String(x.bull_id) === bid || norm(x.bull_id) === norm(bid));
+      const isBeef = !!(b && b.is_beef) || bid === '66667';
+      await submitInsem(cowNum, bid, b ? b.bull_name : '', isBeef, !!document.getElementById('sexedChk')?.checked);
     }
 
     async function submitInsem(cowNum, bullId, bullName, isBeef, isSexed) {
