@@ -79,6 +79,36 @@
     .pill-status.open { background: #dbeafe; color: #1d4ed8; }
     .expanded-subrow td { background: #f8fbfa !important; padding: 10px 14px; }
     .exam-drawer { background: #fff; border: 2px solid var(--mint); border-radius: 16px; padding: 14px; margin-bottom: 14px; box-shadow: 0 8px 26px rgba(4,120,87,0.14); }
+    .cow-nav-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .cow-nav-btn { height: 40px; flex: 1; min-width: 0; border-radius: 12px; border: none; background: #e6f4ef; color: var(--primary-dark); font-weight: 800; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 10px; }
+    .cow-nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .cow-switcher-sel { height: 40px; border-radius: 12px; border: 1px solid #cbd5e1; background: #fff; font-weight: 800; font-size: 13px; color: var(--primary-dark); padding: 0 8px; max-width: 150px; }
+    .bakai1-hero { border-radius: 18px; background: var(--primary); color: #fff; padding: 14px; margin-bottom: 14px; box-shadow: 0 6px 18px rgba(4,120,87,0.18); }
+    .bakai1-hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .bakai1-hero-num { font-size: 28px; font-weight: 900; color: #fff; background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; text-underline-style: dotted; text-underline-offset: 5px; }
+    .bakai1-hero-chip { padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,0.2); color: #fff; font-size: 12px; font-weight: 700; }
+    .bakai1-hero-btn { height: 38px; padding: 0 12px; border-radius: 12px; border: none; background: rgba(255,255,255,0.2); color: #fff; font-weight: 800; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+    .bakai1-reason-pill { display: inline-block; margin-top: 8px; padding: 5px 12px; border-radius: 12px; background: #fff; color: var(--primary); font-weight: 800; font-size: 16px; }
+    .bakai1-sec-hdr { font-size: 18px; font-weight: 900; color: var(--text); margin: 0 0 10px; }
+    .followup-toggle-btn { width: 100%; height: 46px; border-radius: 14px; border: none; font-weight: 800; font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 12px; background: #e6f4ef; color: var(--primary-dark); }
+    .followup-toggle-btn.active { background: #fbbf24; color: #451a03; }
+    .voice-round-btn { width: 40px; height: 40px; border-radius: 999px; border: none; background: #e6f4ef; color: var(--primary-dark); font-size: 18px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; position: relative; }
+    .voice-round-btn.recording { background: #dc2626; color: #fff; animation: pulse 1s infinite; }
+    .voice-round-btn.busy { background: #047857; color: #fff; }
+    .sd-group { margin-bottom: 10px; }
+    .sd-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .sd-lbl { font-size: 13px; font-weight: 700; color: var(--muted); margin-inline-end: 4px; }
+    .sd-pill { height: 35px; padding: 0 12px; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; color: var(--text); font-weight: 700; font-size: 13px; cursor: pointer; }
+    .sd-pill.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .drug-card { border: 1px solid var(--border); background: #fff; border-radius: 14px; padding: 10px; margin-bottom: 8px; position: relative; }
+    .drug-suggest-menu { position: absolute; z-index: 50; inset-inline: 0; top: 100%; margin-top: 2px; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.14); max-height: 220px; overflow-y: auto; }
+    .drug-suggest-item { width: 100%; text-align: right; padding: 8px 12px; border: none; background: transparent; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid #f1f5f9; font-family: inherit; font-size: 14px; }
+    .drug-suggest-item:hover { background: #f0fdf4; }
+    .agent-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; margin-bottom: 95px; }
+    .agent-btn { height: 48px; border-radius: 12px; border: none; background: #e6f4ef; color: var(--primary-dark); font-weight: 800; font-size: 11px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+    .agent-btn.active { background: var(--primary); color: #fff; }
+    .save-next-fab { position: fixed; z-index: 45; left: 50%; transform: translateX(-50%); bottom: calc(74px + env(safe-area-inset-bottom)); height: 40px; padding: 0 16px; max-width: calc(100% - 160px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 999px; border: none; background: #004d40; color: #fff; font-weight: 800; font-size: 13px; box-shadow: 0 6px 16px rgba(0,0,0,0.22); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+    .cow-bottom-bar { position: fixed; inset-inline: 0; bottom: 0; z-index: 44; background: rgba(255,255,255,0.96); backdrop-filter: blur(6px); border-top: 1px solid var(--border); padding: 10px 76px calc(10px + env(safe-area-inset-bottom)); }
     .brief-box { background: linear-gradient(135deg, #ecfdf5 0%, #f0fdfa 100%); border: 1px solid #99f6e4; border-radius: 10px; padding: 9px 12px; margin: 8px 0; line-height: 1.5; }
     .expected-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
     .exp-chip { border: 1px solid #99f6e4; background: #f0fdfa; color: #0f766e; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
@@ -212,7 +242,7 @@
     let ROSTER_FILTER = { source: 'all', done: 'all', search: '' };
     let CATCH_FILTER = 'all';
     let ACTIVE_EXAM = null;
-    let mediaRecorder = null, audioChunks = [], recTimer = null, recSeconds = 0;
+    let mediaRecorder = null, audioChunks = [], recTimer = null, recSeconds = 0, REC_STATE = 'idle', REC_ERROR = '', LAST_AUDIO_PAYLOAD = null, OPEN_DRUG_DROP = -1;
 
     function cacheRead(k) {
       try { const s = localStorage.getItem(`bakai_vet_${FARM_ID}_${k}`); return s ? JSON.parse(s) : null; } catch { return null; }
@@ -254,8 +284,9 @@
     }
 
     function handleBack() {
+      if (ROUTE.view === 'cow') { ACTIVE_EXAM = null; ROUTE.view = 'visit'; saveVetRoute(); render(); return; }
       if (ROUTE.view === 'visit' && ACTIVE_EXAM) { ACTIVE_EXAM = null; render(); return; }
-      if (ROUTE.view !== 'home') { ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' }; ACTIVE_EXAM = null; render(); return; }
+      if (ROUTE.view !== 'home') { ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' }; ACTIVE_EXAM = null; saveVetRoute(); render(); return; }
       window.location.href = '/?farm=' + encodeURIComponent(FARM_ID);
     }
 
@@ -369,6 +400,11 @@
     function renderStageTabs() {
       const bar = document.getElementById('stageTabsBar');
       const titleEl = document.querySelector('.app-title');
+      if (ROUTE.view === 'cow' && ACTIVE_EXAM) {
+        if (titleEl) titleEl.textContent = `פרה ${ACTIVE_EXAM.cow_number} · ${fmtD(ROUTE.visitDate)}`;
+        bar.innerHTML = `<button type="button" class="stage-tab" onclick="handleBack()">← חזרה לביקור (${fmtD(ROUTE.visitDate)})</button>`;
+        return;
+      }
       if (ROUTE.view === 'visit') {
         const vd = ROUTE.visitDate;
         const vt = ROUTE.visitTab;
@@ -596,6 +632,71 @@
       window.speechSynthesis.speak(u);
     }
 
+    const SD_REASON_SETS = [
+      {
+        key: 'postpartum',
+        reasons: ['בדיקה לאחר המלטה', 'בדיקה לאחר הפלה'],
+        fields: [
+          { key: 'keto', label: 'קטוזיס', options: ['שלילי', 'חיובי', 'קל', 'חמור'] },
+          { key: 'metritis', label: 'דלקת רחם', options: ['אין', 'הטבה', 'קלה', 'בינונית', 'חריפה'] },
+          { key: 'retained', label: 'עצירת שליה', checkbox: true, positive: 'יש' },
+          { key: 'genital_normal', label: 'ב.א. מין תקינה', checkbox: true, positive: 'כן', toggleButton: true },
+        ],
+      },
+      {
+        key: 'pregnancy',
+        reasons: ['בדיקת הריון', 'בדיקה לפני יבוש', 'בדיקה לפני יובש', 'אחרי ב.ה. שלילית'],
+        fields: [
+          { key: 'pregnancy_state', label: 'מצב הריון', options: ['חיובי', 'שלילי', 'בספק - לזמן שוב'] },
+          { key: 'embryos', label: 'מספר עוברים', options: ['יחיד', 'תאומים'] },
+          { key: 'cyst', label: 'ציסטה', multi: true, options: ['ימין', 'שמאל', 'שתי השחלות', 'פוצצה'], exclusive: ['ימין', 'שמאל', 'שתי השחלות'] },
+          { key: 'corpus_luteum', label: 'גוף צהוב', multi: true, options: ['ימין', 'שמאל', 'להתחיל סנכרון'], exclusive: ['ימין', 'שמאל'] },
+          { key: 'follicle', label: 'זקיק', multi: true, options: ['ימין', 'שמאל', 'לפני דרישה'], exclusive: ['ימין', 'שמאל'] },
+        ],
+      },
+    ];
+
+    function matchSdReasonSet(reason) {
+      const bare = String(reason || '').replace(/\s*\(\s*[\d.]+\s*\)\s*$/, '').trim();
+      if (!bare) return null;
+      return SD_REASON_SETS.find(s => s.reasons.some(p => bare.startsWith(p) || bare.includes(p))) || null;
+    }
+
+    function parseSdState(set, diagList) {
+      const out = {};
+      if (!set) return { values: out, freeList: [...(diagList || [])] };
+      set.fields.forEach(f => out[f.key] = '');
+      const joined = (diagList || []).join('; ');
+      const freeList = [];
+      joined.split(/[;\n]+/).map(p => p.trim()).filter(Boolean).forEach(part => {
+        const sep = part.indexOf(':');
+        if (sep !== -1) {
+          const lbl = part.slice(0, sep).trim();
+          const val = part.slice(sep + 1).trim();
+          const f = set.fields.find(x => x.label === lbl);
+          if (f) {
+            if (f.multi) out[f.key] = val;
+            else if (f.checkbox) out[f.key] = val === f.positive ? f.positive : '';
+            else if (f.options.includes(val)) out[f.key] = val;
+            return;
+          }
+        }
+        if (set.key === 'pregnancy' && /הריון/.test(part)) {
+          const m = part.match(/(חיובי|שלילי|בספק)/);
+          if (m && !out.pregnancy_state) { out.pregnancy_state = m[1] === 'בספק' ? 'בספק - לזמן שוב' : m[1]; return; }
+        }
+        if (!freeList.includes(part)) freeList.push(part);
+      });
+      return { values: out, freeList };
+    }
+
+    function sdNeedsFollowup(set, vals) {
+      if (!set || !vals) return false;
+      if (set.key === 'postpartum') return (!!vals.metritis && vals.metritis !== 'אין') || !!vals.retained;
+      if (set.key === 'pregnancy') return vals.pregnancy_state === 'בספק - לזמן שוב';
+      return false;
+    }
+
     async function startExam(cowNum) {
       try {
         await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows/${encodeURIComponent(cowNum)}/claim`, {
@@ -611,92 +712,278 @@
           });
         } else { alert(e.message); return; }
       }
-      const c = VISIT_DATA.cows.find(x => x.cow_number === cowNum);
-      if (!c) return;
-      const diags = [...(c.diagnoses_json || []), ''];
-      const treats = [...(c.treatments_json || []).map(t => ({ ...t })), { treatment: '', drug: '', dose: '', days: 1, times_per_day: '1' }];
-      ACTIVE_EXAM = { ...c, diagnoses: diags, treatments: treats, vet_bcs: c.vet_bcs ?? null, vet_notes: c.vet_notes || '' };
       await loadVisitCows(ROUTE.visitDate);
+      openCowExamRecord(cowNum);
+    }
+
+    function openCowExamRecord(cowNum) {
+      const c = (VISIT_DATA.cows || []).find(x => x.cow_number === cowNum);
+      if (!c) return;
+      const sdSet = matchSdReasonSet(c.reason);
+      const parsedSd = parseSdState(sdSet, c.diagnoses_json || []);
+      const treatsRaw = (c.treatments_json || []).map(t => ({ ...t }));
+      const freeTreat = treatsRaw.filter(t => !(t.drug || '').trim()).map(t => t.treatment).filter(Boolean).join('\n');
+      const drugRows = treatsRaw.filter(t => (t.drug || '').trim());
+      if (!drugRows.length) drugRows.push({ treatment: '', drug: '', dose: '', days: 1, times_per_day: '1' });
+      REC_STATE = 'idle'; REC_ERROR = ''; LAST_AUDIO_PAYLOAD = null; OPEN_DRUG_DROP = -1;
+      ACTIVE_EXAM = {
+        ...c,
+        sdSet,
+        sdValues: parsedSd.values,
+        diagnoses: [...parsedSd.freeList, ''],
+        treatment_text: freeTreat,
+        treatments: drugRows,
+        vet_bcs: c.vet_bcs ?? null,
+        vet_notes: c.vet_notes || '',
+        needs_followup: !!c.needs_followup,
+        followup_auto: false,
+        send_to_trim: !!c.send_to_trim,
+        sync_candidate: !!c.sync_candidate,
+      };
+      ROUTE.view = 'cow';
+      ROUTE.cowNumber = cowNum;
+      saveVetRoute();
       render();
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    async function refreshActiveCowData() {
+      if (!ACTIVE_EXAM) return;
+      const num = ACTIVE_EXAM.cow_number;
+      await loadVisitCows(ROUTE.visitDate);
+      openCowExamRecord(num);
+    }
+
+    function getOrderedVisitCows() {
+      const cows = VISIT_DATA.cows || [];
+      return [...cows].sort((a, b) => {
+        const da = a.status === 'completed' ? 1 : 0, db = b.status === 'completed' ? 1 : 0;
+        if (da !== db) return da - db;
+        const ga = a.group_num || 'תתת', gb = b.group_num || 'תתת';
+        if (ga !== gb) return ga.localeCompare(gb, 'he');
+        return Number(a.cow_number) - Number(b.cow_number);
+      });
+    }
+
+    function setSdChoice(key, val, exclusiveArr, isMulti) {
+      const ex = ACTIVE_EXAM; if (!ex) return;
+      if (isMulti) {
+        const cur = String(ex.sdValues[key] || '').split(',').map(s => s.trim()).filter(Boolean);
+        let next;
+        if (cur.includes(val)) next = cur.filter(x => x !== val);
+        else {
+          const filtered = Array.isArray(exclusiveArr) && exclusiveArr.includes(val)
+            ? cur.filter(x => !exclusiveArr.includes(x))
+            : cur;
+          next = [...filtered, val];
+        }
+        ex.sdValues[key] = next.join(', ');
+      } else {
+        ex.sdValues[key] = ex.sdValues[key] === val ? '' : val;
+      }
+      if (sdNeedsFollowup(ex.sdSet, ex.sdValues)) {
+        ex.needs_followup = true; ex.followup_auto = true;
+      } else if (ex.followup_auto) {
+        ex.needs_followup = false; ex.followup_auto = false;
+      }
+      render();
     }
 
     function renderActiveExamDrawer() {
       const ex = ACTIVE_EXAM;
       if (!ex) return '';
+      const ordered = getOrderedVisitCows();
+      const idx = ordered.findIndex(c => c.cow_number === ex.cow_number);
+      const prevCow = idx > 0 ? ordered[idx - 1] : null;
+      const nextCow = idx >= 0 && idx < ordered.length - 1 ? ordered[idx + 1] : null;
+
       const activeSet = new Set(ex.diagnoses.map(x => x.trim()).filter(Boolean));
-      const expChips = (ex.expected_diagnoses || []).map(ed =>
+      const expChips = !ex.sdSet ? (ex.expected_diagnoses || []).map(ed =>
         `<button type="button" class="exp-chip ${activeSet.has(ed)?'active':''}" onclick="toggleExpectedDiag(${JSON.stringify(ed)})">${activeSet.has(ed)?'✓ ':'+ '}${esc(ed)}</button>`
-      ).join('');
+      ).join('') : '';
+
       const bcsVals = [1.5,1.75,2.0,2.25,2.5,2.75,3.0,3.25,3.5,3.75,4.0,4.25,4.5];
+      const sdHtml = ex.sdSet ? `
+        <div class="sd-group">
+          <div style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:6px;">אבחנה</div>
+          ${ex.sdSet.fields.map(f => {
+            if (f.toggleButton) {
+              const on = ex.sdValues[f.key] === f.positive;
+              return `<div class="sd-row"><button type="button" class="sd-pill ${on?'active':''}" onclick="setSdChoice('${f.key}', '${esc(f.positive)}', null, false)">${esc(f.label)}</button></div>`;
+            }
+            if (f.checkbox) {
+              const on = ex.sdValues[f.key] === f.positive;
+              return `<div class="sd-row"><label style="display:inline-flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;"><input type="checkbox" style="width:20px;height:20px;" ${on?'checked':''} onchange="setSdChoice('${f.key}', '${esc(f.positive)}', null, false)" /> ${esc(f.label)}</label></div>`;
+            }
+            if (f.multi) {
+              const picked = String(ex.sdValues[f.key] || '').split(',').map(s=>s.trim()).filter(Boolean);
+              const excl = f.exclusive ? JSON.stringify(f.exclusive) : 'null';
+              return `<div class="sd-row"><span class="sd-lbl">${esc(f.label)}:</span>${f.options.map(o => `<button type="button" class="sd-pill ${picked.includes(o)?'active':''}" onclick='setSdChoice(${JSON.stringify(f.key)}, ${JSON.stringify(o)}, ${excl}, true)'>${esc(o)}</button>`).join('')}</div>`;
+            }
+            return `<div class="sd-row"><span class="sd-lbl">${esc(f.label)}:</span>${f.options.map(o => `<button type="button" class="sd-pill ${ex.sdValues[f.key]===o?'active':''}" onclick='setSdChoice(${JSON.stringify(f.key)}, ${JSON.stringify(o)}, null, false)'>${esc(o)}</button>`).join('')}</div>`;
+          }).join('')}
+        </div>` : '';
+
+      const recBtnCls = REC_STATE === 'recording' ? 'voice-round-btn recording' : (REC_STATE === 'transcribing' ? 'voice-round-btn busy' : 'voice-round-btn');
+      const recIcon = REC_STATE === 'recording' ? '⏹️' : (REC_STATE === 'transcribing' ? '⏳' : '🎙️');
+      const qDrugs = (CATALOGS.drugs || []);
+
       return `
-        <div class="exam-drawer">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-            <div>
-              <button class="cow-link" style="font-size:22px;" onclick="openCowCard('${esc(ex.cow_number)}')">פרה ${esc(ex.cow_number)}</button>
-              <span class="grp-pill">${esc(ex.group_num || '—')}</span>
-              <div style="font-weight:800;color:var(--primary-dark);margin-top:2px;">סיבת זימון: ${esc(ex.reason)}</div>
+        <div class="cow-nav-bar no-print">
+          <button type="button" class="cow-nav-btn" ${!prevCow ? 'disabled' : ''} onclick="${prevCow ? `startExam('${esc(prevCow.cow_number)}')` : ''}">▶ הקודמת ${prevCow ? esc(prevCow.cow_number) : ''}</button>
+          <select class="cow-switcher-sel" onchange="if(this.value && this.value !== '${esc(ex.cow_number)}') startExam(this.value)">
+            ${ordered.map(c => `<option value="${esc(c.cow_number)}" ${c.cow_number===ex.cow_number?'selected':''}>${c.status==='completed'?'✓ ':''}${esc(c.cow_number)} · ${esc((c.reason||'').slice(0,16))}</option>`).join('')}
+          </select>
+          <button type="button" class="cow-nav-btn" ${!nextCow ? 'disabled' : ''} onclick="${nextCow ? `startExam('${esc(nextCow.cow_number)}')` : ''}">הבאה ${nextCow ? esc(nextCow.cow_number) : ''} ◀</button>
+        </div>
+
+        <div class="bakai1-hero">
+          <div class="bakai1-hero-top">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;">
+              <button type="button" class="bakai1-hero-num" onclick="openCowCard('${esc(ex.cow_number)}')">פרה ${esc(ex.cow_number)}</button>
+              ${ex.group_num ? `<span class="bakai1-hero-chip">${esc(ex.group_num)}</span>` : ''}
+              <span class="bakai1-hero-chip">${ex.added_in_app ? 'ידני' : 'נועה'}</span>
+              ${ex.needs_followup ? `<span class="bakai1-hero-chip" style="background:#fbbf24;color:#451a03;">לזמן שוב</span>` : ''}
+              ${ex.status === 'completed' ? `<span class="bakai1-hero-chip" style="background:#10b981;">✓ טופל</span>` : ''}
             </div>
-            <div style="display:flex;gap:6px;">
-              <button class="btn btn-outline-mint" onclick="openCowCard('${esc(ex.cow_number)}')">🪪 כרטיס פרה רשמי</button>
-              <button class="btn" onclick="releaseExamCow()">שחרר / סגור</button>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              <button type="button" class="bakai1-hero-btn" onclick="refreshActiveCowData()" title="רענן נתוני פרה">🔄</button>
+              <button type="button" class="bakai1-hero-btn" onclick="openCowCard('${esc(ex.cow_number)}')">🪪 כרטיס פרה</button>
+              <button type="button" class="bakai1-hero-btn" onclick="speakText(${JSON.stringify(`פרה ${ex.cow_number}. ${ex.reason || ''}. ${ex.smart_brief || ''}`)})">🔊 הקרא</button>
             </div>
           </div>
+          ${ex.reason ? `<div class="bakai1-reason-pill">${esc(ex.reason)}</div>` : ''}
+          ${ex.smart_brief ? `<div style="margin-top:8px;font-weight:700;font-size:14px;color:rgba(255,255,255,0.96);line-height:1.45;">${esc(ex.smart_brief)}</div>` : ''}
+        </div>
 
-          <div class="brief-box">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-              <strong>📋 תקציר חכם לווטרינר</strong>
-              <button class="btn btn-mint" style="padding:3px 10px;font-size:12px;" onclick="speakText(${JSON.stringify(`פרה ${ex.cow_number}. סיבת זימון: ${ex.reason}. ${ex.smart_brief}`)})">🔊 הקרא</button>
+        <div class="card" style="padding:14px;">
+          <h2 class="bakai1-sec-hdr">תיעוד ביקור</h2>
+
+          <button type="button" class="followup-toggle-btn ${ex.needs_followup ? 'active' : ''}" onclick="ACTIVE_EXAM.needs_followup=!ACTIVE_EXAM.needs_followup;ACTIVE_EXAM.followup_auto=false;render()">
+            ${ex.needs_followup ? '✓ ' : ''}לזמן שוב
+          </button>
+
+          <div style="margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+              <label style="font-size:13px;font-weight:700;color:var(--muted);">הערות וטרינר</label>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span id="recStatusLbl" style="font-size:12px;font-weight:700;color:${REC_ERROR ? '#b91c1c' : 'var(--primary-dark)'};">
+                  ${REC_STATE==='recording' ? `מקליט ${recSeconds}s...` : (REC_STATE==='transcribing' ? 'מתמלל להערות...' : esc(REC_ERROR))}
+                </span>
+                ${REC_ERROR && LAST_AUDIO_PAYLOAD ? `<button type="button" class="btn btn-mint" style="padding:3px 9px;font-size:12px;" onclick="retryTranscribe()">נסה שוב</button>` : ''}
+                <button type="button" id="recToggleBtn" class="${recBtnCls}" onclick="toggleRecording()" title="הקלטת הערת וטרינר">${recIcon}</button>
+              </div>
             </div>
-            <div style="margin-top:3px;">${esc(ex.smart_brief || '')}</div>
+            ${ex.recording_url ? `<div style="margin-bottom:6px;"><audio controls src="${esc(ex.recording_url)}" style="height:32px;max-width:100%;"></audio></div>` : ''}
+            <textarea id="vetNotesTextarea" rows="2" style="width:100%;" placeholder="הערות וטרינר (טקסט או הקלטה — תמלול מתווסף בסוף המלל)" oninput="ACTIVE_EXAM.vet_notes=this.value">${esc(ex.vet_notes)}</textarea>
           </div>
 
-          ${expChips ? `<div style="font-weight:800;font-size:12px;color:var(--primary-dark);margin:8px 0 4px;">🎯 אבחנות וממצאים צפויים לזימון</div><div class="expected-chips">${expChips}</div>` : ''}
-
-          <div style="font-weight:800;font-size:13px;color:var(--primary-dark);margin:8px 0 4px;">🎙️ הערות וטרינר (טקסט + הקלטה + גיבוי + AI)</div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
-            <button type="button" id="recToggleBtn" class="rec-btn" onclick="toggleRecording()">🎙️ הקלט הערת וטרינר</button>
-            <span id="recStatusLbl" style="font-size:12px;font-weight:700;color:var(--muted);"></span>
-            <button type="button" class="btn" onclick="analyzeNotesOnly()">✨ פרק אבחנות וטיפולים מהטקסט</button>
+          <div style="margin-bottom:12px;">
+            <label style="display:block;font-size:13px;font-weight:700;color:var(--muted);margin-bottom:5px;">טיפול</label>
+            <textarea rows="2" style="width:100%;" placeholder="תיאור טיפול..." oninput="ACTIVE_EXAM.treatment_text=this.value">${esc(ex.treatment_text || '')}</textarea>
           </div>
-          ${ex.recording_url ? `<div style="margin-bottom:6px;"><audio controls src="${esc(ex.recording_url)}" style="height:32px;max-width:100%;"></audio></div>` : ''}
-          <textarea rows="2" style="width:100%;" placeholder="כתוב או הקלט הערות וטרינר כאן..." oninput="ACTIVE_EXAM.vet_notes=this.value">${esc(ex.vet_notes)}</textarea>
 
-          <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 4px;">
-            <strong style="font-size:13px;color:var(--primary-dark);">🩺 אבחנות (טקסט בלבד · שורה ריקה פתוחה תמיד)</strong>
-            <button class="btn" style="padding:3px 10px;font-size:12px;" onclick="addDiagRow()">+ הוסף שורה</button>
-          </div>
-          ${ex.diagnoses.map((d,i) => `
-            <div style="display:flex;gap:6px;margin-bottom:5px;">
-              <input type="text" list="diagCatalogList" style="flex:1;" value="${esc(d)}" placeholder="אבחנה..." oninput="updateDiag(${i}, this.value)" />
-              ${ex.diagnoses.length>1 ? `<button class="btn btn-danger" onclick="removeDiag(${i})">✕</button>` : ''}
-            </div>`).join('')}
+          ${sdHtml}
 
-          <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 4px;">
-            <strong style="font-size:13px;color:var(--primary-dark);">💉 טיפולים ותרופות (טקסט בלבד · מועבר להזרקות ולנעה)</strong>
-            <button class="btn" style="padding:3px 10px;font-size:12px;" onclick="addTreatRow()">+ הוסף טיפול</button>
+          <div style="margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+              <label style="font-size:13px;font-weight:700;color:var(--muted);">${ex.sdSet ? 'אבחנה / הערה נוספת' : 'אבחנה'}</label>
+              <button type="button" class="btn" style="padding:3px 10px;font-size:12px;" onclick="addDiagRow()">+ הוסף אבחנה</button>
+            </div>
+            ${expChips ? `<div class="expected-chips">${expChips}</div>` : ''}
+            ${ex.diagnoses.map((d, i) => `
+              <div style="display:flex;gap:6px;margin-bottom:6px;">
+                <input type="text" list="diagCatalogList" style="flex:1;" value="${esc(d)}" placeholder="אבחנה..." oninput="updateDiag(${i}, this.value)" />
+                ${ex.diagnoses.length > 1 ? `<button type="button" class="btn btn-danger" onclick="removeDiag(${i})">✕</button>` : ''}
+              </div>`).join('')}
           </div>
-          ${ex.treatments.map((t,i) => `
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:5px;">
-              <input type="text" list="treatCatalogList" style="flex:2;min-width:120px;" value="${esc(t.treatment||'')}" placeholder="טיפול" oninput="updateTreat(${i},'treatment',this.value)" />
-              <input type="text" list="drugCatalogList" style="flex:2;min-width:120px;" value="${esc(t.drug||'')}" placeholder="תרופה" oninput="onDrugPicked(${i},this.value)" />
-              <input type="text" style="flex:1;min-width:65px;" value="${esc(t.dose||'')}" placeholder="מינון" oninput="updateTreat(${i},'dose',this.value)" />
-              <input type="number" min="1" max="30" style="width:65px;" value="${esc(t.days||1)}" oninput="updateTreat(${i},'days',this.value)" />
-              ${ex.treatments.length>1 ? `<button class="btn btn-danger" onclick="removeTreat(${i})">✕</button>` : ''}
-            </div>`).join('')}
 
           ${ex.is_bcs_reason ? `
-            <div style="font-weight:800;font-size:13px;color:var(--primary-dark);margin:10px 0 4px;">צ.ג. וטרינר (אופציונלי · מוצג בזימון צ.ג.)</div>
-            <div style="display:flex;flex-wrap:wrap;gap:5px;">
-              ${bcsVals.map(v => `<button class="bcs-btn ${Number(ex.vet_bcs)===v?'active':''}" onclick="ACTIVE_EXAM.vet_bcs=${v};render()">${v.toFixed(2)}</button>`).join('')}
-              ${ex.vet_bcs!=null ? `<button class="bcs-btn" onclick="ACTIVE_EXAM.vet_bcs=null;render()">נקה</button>`:''}
+            <div style="margin-bottom:12px;">
+              <label style="display:block;font-size:13px;font-weight:700;color:var(--muted);margin-bottom:5px;">צ.ג. וטרינר</label>
+              <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
+                <input type="number" inputmode="decimal" min="1" max="5" step="0.25" style="width:120px;text-align:center;font-weight:900;font-size:18px;" value="${ex.vet_bcs != null ? esc(ex.vet_bcs) : ''}" placeholder="1.0 - 5.0" oninput="ACTIVE_EXAM.vet_bcs=this.value===''?null:Number(this.value)" />
+                ${ex.vet_bcs != null ? `<button type="button" class="bcs-btn" onclick="ACTIVE_EXAM.vet_bcs=null;render()">נקה</button>` : ''}
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:5px;">
+                ${bcsVals.map(v => `<button type="button" class="bcs-btn ${Number(ex.vet_bcs)===v?'active':''}" onclick="ACTIVE_EXAM.vet_bcs=${v};render()">${v.toFixed(2)}</button>`).join('')}
+              </div>
             </div>` : ''}
 
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
-            <button class="btn btn-mint" style="flex:2;justify-content:center;padding:10px;" onclick="saveExam(true)">✓ שמור וסיים בדיקה</button>
-            <button class="btn" style="flex:1;justify-content:center;" onclick="saveExam(false)">💾 שמור טיוטה</button>
+          <div>
+            <label style="display:block;font-size:13px;font-weight:700;color:var(--muted);margin-bottom:6px;">תרופה</label>
+            ${ex.treatments.map((t, i) => {
+              const q = (t.drug || '').trim().toLowerCase();
+              const hits = qDrugs.filter(d => !q || (d.name || '').toLowerCase().includes(q)).slice(0, 40);
+              return `
+                <div class="drug-card">
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    <div style="position:relative;flex:1;">
+                      <input type="text" style="width:100%;" placeholder="חפש או הזן תרופה..." value="${esc(t.drug || '')}"
+                        onfocus="OPEN_DRUG_DROP=${i};renderDrugSuggest(${i})"
+                        oninput="onDrugType(${i}, this.value)"
+                        onblur="setTimeout(()=>{if(OPEN_DRUG_DROP===${i}){OPEN_DRUG_DROP=-1;const m=document.getElementById('drugMenu_${i}');if(m)m.style.display='none';}},180)" />
+                      <div id="drugMenu_${i}" class="drug-suggest-menu" style="display:${OPEN_DRUG_DROP===i && hits.length ? 'block' : 'none'};">
+                        ${hits.map(d => `<button type="button" class="drug-suggest-item" onmousedown="event.preventDefault()" onclick='pickDrugItem(${i}, ${JSON.stringify(d.name)})'><span style="font-weight:800;">${esc(d.name)}</span><span style="font-size:11px;color:var(--muted);">${esc([d.default_dose, d.method].filter(Boolean).join(', '))}</span></button>`).join('')}
+                      </div>
+                    </div>
+                    ${ex.treatments.length > 1 ? `<button type="button" class="btn btn-danger" onclick="removeTreat(${i})">✕</button>` : ''}
+                  </div>
+                  <div style="display:grid;grid-template-columns:2fr 1fr 72px 72px;gap:6px;margin-top:6px;">
+                    <input type="text" list="treatCatalogList" value="${esc(t.treatment||'')}" placeholder="טיפול (אופצ׳)" oninput="ACTIVE_EXAM.treatments[${i}].treatment=this.value" />
+                    <input type="text" value="${esc(t.dose||'')}" placeholder="מינון" oninput="ACTIVE_EXAM.treatments[${i}].dose=this.value" />
+                    <input type="number" min="1" max="30" title="מס' ימים" value="${esc(t.days||1)}" oninput="ACTIVE_EXAM.treatments[${i}].days=Number(this.value)||1" />
+                    <input type="text" title="פעמים ביום" value="${esc(t.times_per_day||'1')}" placeholder="ביום" oninput="ACTIVE_EXAM.treatments[${i}].times_per_day=this.value" />
+                  </div>
+                </div>`;
+            }).join('')}
+            <button type="button" class="followup-toggle-btn" style="height:38px;font-size:14px;margin-top:4px;margin-bottom:0;" onclick="addTreatRow()">+ הוסף תרופה</button>
+          </div>
+
+          <div class="agent-grid">
+            <button type="button" class="agent-btn ${ex.send_to_trim?'active':''}" onclick="runCowAgentAction('trim')">✂️<span>לטלף</span></button>
+            <button type="button" class="agent-btn ${ex.sync_candidate?'active':''}" onclick="runCowAgentAction('sync')">🔄<span>סינכרון</span></button>
+            <button type="button" class="agent-btn ${ex.needs_followup?'active':''}" onclick="runCowAgentAction('followup')">📅<span>לזמן שוב</span></button>
+            <button type="button" class="agent-btn" onclick="runCowAgentAction('injections')">💉<span>הזרקות</span></button>
+          </div>
+        </div>
+
+        ${nextCow ? `<button type="button" class="save-next-fab no-print" onclick="saveExam(${ex.status==='completed'}, '${esc(nextCow.cow_number)}')">שמור והבא ${esc(nextCow.cow_number)} ◀</button>` : ''}
+        <div class="cow-bottom-bar no-print">
+          <div style="max-width:780px;margin:0 auto;">
+            ${ex.status === 'completed' ? `
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <button type="button" class="btn" style="justify-content:center;height:46px;background:#e6f4ef;color:var(--primary-dark);border:none;font-size:15px;" onclick="saveExam(true, null)">שמור שינויים</button>
+                <button type="button" class="btn" style="justify-content:center;height:46px;background:#d1fae5;color:#065f46;border:none;font-size:15px;" onclick="saveExam(false, null)">✓ טופל (הקלק לביטול)</button>
+              </div>` : `
+              <button type="button" class="btn btn-primary" style="width:100%;justify-content:center;height:46px;font-size:16px;" onclick="saveExam(true, null)">✓ אשר טופל</button>`}
           </div>
         </div>`;
+    }
+
+    function renderDrugSuggest(i) {
+      const m = document.getElementById('drugMenu_' + i);
+      if (!m || !ACTIVE_EXAM) return;
+      const q = (ACTIVE_EXAM.treatments[i]?.drug || '').trim().toLowerCase();
+      const hits = (CATALOGS.drugs || []).filter(d => !q || (d.name || '').toLowerCase().includes(q)).slice(0, 40);
+      m.innerHTML = hits.map(d => `<button type="button" class="drug-suggest-item" onmousedown="event.preventDefault()" onclick='pickDrugItem(${i}, ${JSON.stringify(d.name)})'><span style="font-weight:800;">${esc(d.name)}</span><span style="font-size:11px;color:var(--muted);">${esc([d.default_dose, d.method].filter(Boolean).join(', '))}</span></button>`).join('');
+      m.style.display = hits.length ? 'block' : 'none';
+    }
+    function onDrugType(i, v) {
+      ACTIVE_EXAM.treatments[i].drug = v;
+      OPEN_DRUG_DROP = i;
+      renderDrugSuggest(i);
+    }
+    function pickDrugItem(i, name) {
+      ACTIVE_EXAM.treatments[i].drug = name;
+      const m = (CATALOGS.drugs || []).find(d => d.name === name);
+      if (m) {
+        if (!ACTIVE_EXAM.treatments[i].dose && m.default_dose) ACTIVE_EXAM.treatments[i].dose = m.default_dose;
+        if (m.default_days) ACTIVE_EXAM.treatments[i].days = Number(m.default_days) || 1;
+        if (m.times_per_day) ACTIVE_EXAM.treatments[i].times_per_day = String(m.times_per_day);
+      }
+      OPEN_DRUG_DROP = -1;
+      render();
     }
 
     function toggleExpectedDiag(name) {
@@ -724,54 +1011,136 @@
     function removeTreat(i) { ACTIVE_EXAM.treatments.splice(i,1); if (!ACTIVE_EXAM.treatments.length) ACTIVE_EXAM.treatments.push({treatment:'',drug:'',dose:'',days:1,times_per_day:'1'}); render(); }
 
     async function toggleRecording() {
-      const btn = document.getElementById('recToggleBtn');
-      if (mediaRecorder && mediaRecorder.state === 'recording') { mediaRecorder.stop(); clearInterval(recTimer); btn.classList.remove('recording'); return; }
+      if (REC_STATE === 'recording' && mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+        clearInterval(recTimer);
+        return;
+      }
+      if (REC_STATE === 'transcribing') return;
+      REC_ERROR = '';
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof window.MediaRecorder === 'undefined') {
+        REC_ERROR = 'מיקרופון לא נתמך בדפדפן זה'; render(); return;
+      }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         audioChunks = [];
-        const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
-        mediaRecorder = new MediaRecorder(stream, { mimeType: mime });
+        const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+        const mime = candidates.find(m => !MediaRecorder.isTypeSupported || MediaRecorder.isTypeSupported(m)) || '';
+        mediaRecorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
         mediaRecorder.ondataavailable = e => { if (e.data && e.data.size) audioChunks.push(e.data); };
         mediaRecorder.onstop = () => {
           stream.getTracks().forEach(t => t.stop());
+          const actualMime = mediaRecorder.mimeType || mime || 'audio/webm';
+          const blob = new Blob(audioChunks, { type: actualMime });
+          if (!blob.size) { REC_STATE = 'idle'; REC_ERROR = 'הקלטה ריקה — נסה שוב'; render(); return; }
+          REC_STATE = 'transcribing'; render();
           const r = new FileReader();
-          r.onloadend = () => sendVoiceOrText({ audio_base64: r.result, mime_type: mime, duration_sec: recSeconds });
-          r.readAsDataURL(new Blob(audioChunks, { type: mime }));
+          r.onloadend = () => {
+            LAST_AUDIO_PAYLOAD = { audio_base64: r.result, mime_type: actualMime, duration_sec: recSeconds };
+            sendTranscribeAudio(LAST_AUDIO_PAYLOAD);
+          };
+          r.readAsDataURL(blob);
         };
-        recSeconds = 0; mediaRecorder.start();
-        btn.classList.add('recording'); btn.textContent = '⏹️ עצור הקלטה ונתח';
-        recTimer = setInterval(() => { recSeconds++; const l=document.getElementById('recStatusLbl'); if(l) l.textContent=`מקליט: ${recSeconds}s`; }, 1000);
-      } catch (e) { alert('מיקרופון חסום: ' + e.message); }
+        recSeconds = 0; REC_STATE = 'recording';
+        mediaRecorder.start(1000);
+        render();
+        recTimer = setInterval(() => {
+          recSeconds++;
+          const l = document.getElementById('recStatusLbl');
+          if (l) l.textContent = `מקליט ${recSeconds}s...`;
+        }, 1000);
+      } catch (e) {
+        REC_STATE = 'idle';
+        REC_ERROR = 'מיקרופון חסום: ' + (e.message || '');
+        render();
+      }
     }
-    async function analyzeNotesOnly() { await sendVoiceOrText({ audio_base64: null }); }
-    async function sendVoiceOrText({ audio_base64, mime_type, duration_sec }) {
-      const ex = ACTIVE_EXAM; if (!ex) return;
-      const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/voice-analyze`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ visit_date: ROUTE.visitDate, cow_number: ex.cow_number, reason: ex.reason||'', notes_text: ex.vet_notes||'', audio_base64: audio_base64||null, mime_type: mime_type||'audio/webm', duration_sec: duration_sec||null }),
-      });
-      if (res.recording_url) ex.recording_url = res.recording_url;
-      if (res.clean_notes) ex.vet_notes = res.clean_notes;
-      const ed = ex.diagnoses.map(x => x.trim()).filter(Boolean);
-      (res.diagnoses||[]).forEach(x => { if (!ed.includes(x)) ed.push(x); });
-      ex.diagnoses = [...ed, ''];
-      const et = ex.treatments.filter(t => (t.treatment||'').trim() || (t.drug||'').trim());
-      (res.treatments||[]).forEach(t => et.push(t));
-      ex.treatments = [...et, {treatment:'',drug:'',dose:'',days:1,times_per_day:'1'}];
-      if (ex.is_bcs_reason && res.vet_bcs != null) ex.vet_bcs = res.vet_bcs;
-      render();
+    async function retryTranscribe() {
+      if (!LAST_AUDIO_PAYLOAD) return;
+      REC_ERROR = ''; REC_STATE = 'transcribing'; render();
+      await sendTranscribeAudio(LAST_AUDIO_PAYLOAD);
     }
-    async function saveExam(done) {
+    async function sendTranscribeAudio(payload) {
+      const ex = ACTIVE_EXAM; if (!ex) { REC_STATE = 'idle'; return; }
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/transcribe`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            visit_date: ROUTE.visitDate,
+            cow_number: ex.cow_number,
+            audio_base64: payload.audio_base64,
+            mime_type: payload.mime_type,
+            duration_sec: payload.duration_sec,
+            existing_notes: ex.vet_notes || '',
+          }),
+        });
+        if (res.recording_url) ex.recording_url = res.recording_url;
+        const spoken = String(res.text || res.transcript || '').trim();
+        if (spoken) {
+          const prev = String(ex.vet_notes || '').trim();
+          ex.vet_notes = prev ? `${prev} ${spoken}` : spoken;
+          LAST_AUDIO_PAYLOAD = null;
+          REC_ERROR = '';
+        } else {
+          REC_ERROR = res.ai_error ? `שגיאת תמלול (${res.ai_error.slice(0, 50)})` : 'לא זוהה דיבור בהקלטה';
+        }
+      } catch (e) {
+        REC_ERROR = e.message || 'שגיאת רשת בתמלול';
+      } finally {
+        REC_STATE = 'idle';
+        render();
+      }
+    }
+    async function runCowAgentAction(act) {
       const ex = ACTIVE_EXAM; if (!ex) return;
-      const diags = ex.diagnoses.map(x => x.trim()).filter(Boolean);
-      const treats = ex.treatments.filter(t => (t.treatment||'').trim() || (t.drug||'').trim());
+      const map = { trim: 'send_to_trim', sync: 'sync_candidate', followup: 'needs_followup' };
+      try {
+        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows/${encodeURIComponent(ex.cow_number)}/action`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ visit_date: ROUTE.visitDate, action: act, treatments: ex.treatments.filter(t => (t.drug||'').trim()) }),
+        });
+        if (map[act]) ex[map[act]] = true;
+        await loadVisitCows(ROUTE.visitDate);
+        render();
+        alert(act === 'injections' ? 'נשלח להזרקות' : 'נשמר בהצלחה');
+      } catch (e) { alert(e.message); }
+    }
+    async function saveExam(done, nextCowNum = null) {
+      const ex = ACTIVE_EXAM; if (!ex) return;
+      const sdDiags = ex.sdSet
+        ? ex.sdSet.fields.filter(f => ex.sdValues[f.key]).map(f => `${f.label}: ${ex.sdValues[f.key]}`)
+        : [];
+      const freeDiags = ex.diagnoses.map(x => x.trim()).filter(Boolean);
+      const diags = [...sdDiags, ...freeDiags];
+      const drugTreats = ex.treatments.filter(t => (t.drug||'').trim());
+      const treats = [...drugTreats];
+      if ((ex.treatment_text || '').trim()) {
+        treats.unshift({ treatment: ex.treatment_text.trim(), drug: '', dose: '', days: 1, times_per_day: '1' });
+      }
       await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows/${encodeURIComponent(ex.cow_number)}/save-exam`, {
         method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ visit_date: ROUTE.visitDate, diagnoses: diags, treatments: treats, vet_bcs: ex.is_bcs_reason ? ex.vet_bcs : null, vet_notes: ex.vet_notes||'', mark_completed: !!done, device_id: DEVICE_ID }),
+        body: JSON.stringify({
+          visit_date: ROUTE.visitDate,
+          diagnoses: diags,
+          treatments: treats,
+          vet_bcs: ex.is_bcs_reason ? ex.vet_bcs : null,
+          vet_notes: ex.vet_notes || '',
+          mark_completed: !!done,
+          needs_followup: !!ex.needs_followup,
+          send_to_trim: !!ex.send_to_trim,
+          sync_candidate: !!ex.sync_candidate,
+          device_id: DEVICE_ID,
+        }),
       });
-      if (done) ACTIVE_EXAM = null;
       await Promise.all([loadVisitCows(ROUTE.visitDate), loadOverview()]);
-      render();
+      if (nextCowNum) {
+        await startExam(nextCowNum);
+      } else {
+        ACTIVE_EXAM = null;
+        ROUTE.view = 'visit';
+        saveVetRoute();
+        render();
+      }
     }
     async function releaseExamCow() {
       if (!ACTIVE_EXAM) return;
@@ -988,6 +1357,11 @@
         });
       }
       const box = document.getElementById('appContent');
+      if (ROUTE.view === 'cow') {
+        if (!ACTIVE_EXAM && ROUTE.cowNumber && VISIT_DATA.cows?.length) openCowExamRecord(ROUTE.cowNumber);
+        box.innerHTML = ACTIVE_EXAM ? renderActiveExamDrawer() : renderVisitPage();
+        return;
+      }
       if (ROUTE.view === 'visit') { box.innerHTML = renderVisitPage(); return; }
       if (ROUTE.view === 'done') {
         box.innerHTML = `<div class="card"><h3 class="sec-hdr">היסטוריית ביקורים</h3>${renderPastVisitsTable(OVERVIEW.past_visits||[])}</div>`;
@@ -1020,7 +1394,7 @@
       if (cachedOv) {
         OVERVIEW = cachedOv;
         if (cachedCats) applyCatalogDatalists(cachedCats);
-        if (ROUTE.view === 'visit' && ROUTE.visitDate) {
+        if ((ROUTE.view === 'visit' || ROUTE.view === 'cow') && ROUTE.visitDate) {
           const cv = VISIT_CACHE[ROUTE.visitDate] || cacheRead('visit_' + ROUTE.visitDate);
           if (cv && Array.isArray(cv.cows)) { VISIT_DATA = cv; VISIT_CACHE[ROUTE.visitDate] = cv; }
         }
@@ -1036,7 +1410,7 @@
       showApp();
       cacheWrite('catalogs', cats);
       applyCatalogDatalists(cats);
-      if (ROUTE.view === 'visit' && ROUTE.visitDate) {
+      if ((ROUTE.view === 'visit' || ROUTE.view === 'cow') && ROUTE.visitDate) {
         await loadVisitCows(ROUTE.visitDate);
       }
       render();

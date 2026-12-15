@@ -119,7 +119,7 @@ def _bump_version(cur, farm_id: str, app_key: str = "vet") -> int:
 
 def _is_bcs_reason(reason: str | None) -> bool:
     r = (reason or "").replace('"', "").replace("״", "").replace("׳", "").strip()
-    return any(tok in r for tok in ("צ.ג", "צג", "ציון גופני"))
+    return any(tok in r for tok in ("צ.ג", "צג", "ציון גופני", "שיא חלב", "לאחר המלטה", "אחרי המלטה", "לפני יבוש", "לפני יובש"))
 
 
 def _expected_for_reason(reason: str | None) -> list[str]:
@@ -209,45 +209,41 @@ def _build_cow_clinical_context(cur, cow_tags: list[str]) -> dict[str, dict[str,
     for r in cur.fetchall():
         tag = r["farm_tag"]
         evs = ctx[tag]["recent_events"]
-        if len(evs) >= 4:
+        if len(evs) >= 2:
             continue
         p = r.get("payload") or {}
         f = p.get("fields") if isinstance(p.get("fields"), dict) else p
         diag = _clean_text(f.get("אבחנה") or f.get("תאור הארוע") or f.get("alert_code") or "")
-        treat = _clean_text(f.get("טיפול") or "")
-        drug = _clean_text(f.get("תרופה") or "")
-        lbl = diag or r["event_category"]
-        if treat and treat != "כללי" and treat not in lbl:
-            lbl += f" · {treat}"
-        if drug and drug != "כללי" and drug not in lbl:
-            lbl += f" ({drug})"
-        entry = f"{r['ev_date']}: {lbl}"
+        if not diag or diag in ("כללי", "נבדקה", "אין"):
+            continue
+        if "קטוז" in diag and ("שלילי" in diag or "ללא" in diag):
+            continue
+        ev_d = r["ev_date"].strftime("%d/%m") if r.get("ev_date") else ""
+        short_diag = " ".join(diag.split()[:3])
+        entry = f"{short_diag} ({ev_d})" if ev_d else short_diag
         if entry not in evs:
             evs.append(entry)
 
-    # Format final Smart Brief for Vet
+    # Format concise Smart Brief for Vet (strictly <= 15 words)
     for tag, c in ctx.items():
         parts = []
-        if c.get("lactation") is not None:
-            parts.append(f"תחלובה {c['lactation']}")
-        else:
-            parts.append("תחלובה —")
+        parts.append(f"תחלובה {c['lactation']}" if c.get("lactation") is not None else "תחלובה —")
         if c.get("dim") is not None:
-            parts.append(f"{c['dim']} ימים מהמלטה")
+            parts.append(f"{c['dim']} מהמלטה")
         if c.get("days_preg") and int(c["days_preg"]) > 0:
-            parts.append(f"{c['days_preg']} ימים בהריון")
+            parts.append(f"{c['days_preg']} בהריון")
         elif c.get("days_insem") and int(c["days_insem"]) > 0:
-            parts.append(f"{c['days_insem']} ימים מהזרעה")
+            parts.append(f"{c['days_insem']} מהזרעה")
         elif c.get("gyn"):
-            parts.append(f"סטטוס: {c['gyn']}")
+            parts.append(str(c["gyn"]).strip())
         if c.get("daily_yield") is not None:
-            parts.append(f"חלב {c['daily_yield']:.1f} ק\"ג")
+            parts.append(f"חלב {c['daily_yield']:.0f}")
 
-        brief = " | ".join(parts)
-        if c["recent_events"]:
-            brief += f" · רקע קליני אחרון: {'; '.join(c['recent_events'][:3])}"
-        else:
-            brief += " · ללא אבחנות חריגות ב־120 הימים האחרונים"
+        tail = f"עבר: {c['recent_events'][0]}" if c["recent_events"] else "ללא אבחנות חריגות"
+        brief = f"{', '.join(parts)}. {tail}"
+        words = brief.split()
+        if len(words) > 15:
+            brief = " ".join(words[:15])
         c["smart_brief"] = brief
 
     return ctx
@@ -302,6 +298,7 @@ def vet_catalogs(farm_id: str, request: Request):
                        dose AS default_dose,
                        per_day AS times_per_day,
                        default_injections AS default_days,
+                       method,
                        allowed_pregnant,
                        noa_code AS noa_drug_code,
                        noa_name AS noa_drug_name
@@ -534,6 +531,9 @@ def list_visit_cows(farm_id: str, visit_date: str, request: Request):
                     COALESCE(vc.catch_irrelevant, FALSE) AS catch_irrelevant,
                     vc.catch_irrelevant_reason,
                     COALESCE(vc.added_in_app, FALSE) AS added_in_app,
+                    COALESCE(vc.needs_followup, FALSE) AS needs_followup,
+                    COALESCE(vc.send_to_trim, FALSE) AS send_to_trim,
+                    COALESCE(vc.sync_candidate, FALSE) AS sync_candidate,
                     vc.status,
                     vc.examined_by,
                     vc.examined_at,
@@ -856,6 +856,80 @@ def _parse_json_block(text: str) -> dict[str, Any]:
         return {}
 
 
+GEMINI_VET_MODELS = [
+    "models/gemini-3-flash-preview",
+    "models/gemini-3.1-flash-lite",
+    "models/gemini-3.1-flash-lite-preview",
+]
+
+
+def _clean_audio_mime(mime_type: str | None) -> str:
+    base = (mime_type or "audio/webm").split(";")[0].strip().lower()
+    return base if base.startswith("audio/") else "audio/webm"
+
+
+def _postprocess_vet_transcript(text: str) -> str:
+    s = re.sub(r"^\s*(?:\[\s*)?\d{1,2}:\d{2}(?::\d{2})?(?:\s*\])?\s*[-–:]?\s*", "", (text or "").strip())
+    s = s.strip().strip('"').strip("'").strip()
+    for src, dst in (("שיסטה", "ציסטה"), ("סיסטה", "ציסטה"), ("מטרי קור", "מטריקור"), ("וטרי מוקסין", "וטרימוקסין")):
+        s = s.replace(src, dst)
+    return _clean_text(s)
+
+
+def _store_vet_recording(
+    cur, conn, farm_id: str, vdate: dt.date, cow: str, mime_type: str | None, raw_bytes: bytes, duration_sec: float | None, actor: str
+) -> str:
+    cur.execute("""
+        INSERT INTO vet_voice_recordings (
+            farm_id, visit_date, cow_number, mime_type, audio_bytes, duration_sec, created_by
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+        RETURNING recording_id::text;
+    """, (farm_id, vdate, cow, _clean_text(mime_type) or "audio/webm", raw_bytes, duration_sec, actor))
+    rec_id = cur.fetchone()["recording_id"]
+    cur.execute("""
+        UPDATE vet_visit_cows
+        SET primary_recording_id = %s::uuid,
+            updated_at = NOW()
+        WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;
+    """, (rec_id, farm_id, vdate, cow))
+    conn.commit()
+    return rec_id
+
+
+def _gemini_vet_transcribe(audio_b64: str, mime_type: str | None) -> tuple[str, str | None, str | None]:
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return "", None, "GEMINI_API_KEY missing"
+    prompt = (
+        "תמלל במדויק לעברית בלבד את מה שנאמר בהקלטה של וטרינר ברפת חלב בישראל "
+        "(מונחים נפוצים: הריון חיובי, שלילי, עובר יחיד, תאומים, קטוזיס, דלקת רחם, ציסטה, "
+        "גוף צהוב, זקיק, צ.ג., בעיות עיכול, רימדיל, וטרימוקסין, מטריקור). "
+        "החזר רק את טקסט התמלול הנקי ללא חותמות זמן (בלי 00:00), ללא גרשיים וללא הקדמות. "
+        "אם אין דיבור בהקלטה החזר מחרוזת ריקה."
+    )
+    payload = {
+        "contents": [{"role": "user", "parts": [
+            {"inlineData": {"mimeType": _clean_audio_mime(mime_type), "data": audio_b64}},
+            {"text": prompt},
+        ]}],
+        "generationConfig": {"temperature": 0.0},
+    }
+    headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+    last_err = ""
+    for mpath in GEMINI_VET_MODELS:
+        url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/{mpath}:generateContent", "", "", ""))
+        try:
+            r = httpx.post(url, headers=headers, json=payload, timeout=22)
+            if r.status_code == 200:
+                data = r.json()
+                txt = "".join(p.get("text", "") for p in data["candidates"][0]["content"].get("parts", []))
+                return _postprocess_vet_transcript(txt), mpath, None
+            last_err = f"HTTP {r.status_code}: {r.text[:160]}"
+        except Exception as exc:
+            last_err = str(exc)
+    return "", None, last_err
+
+
 def _gemini_vet_parse(
     audio_b64: str | None,
     mime_type: str | None,
@@ -899,7 +973,7 @@ def _gemini_vet_parse(
 
     parts: list[dict[str, Any]] = []
     if audio_b64:
-        parts.append({"inlineData": {"mimeType": mime_type or "audio/webm", "data": audio_b64}})
+        parts.append({"inlineData": {"mimeType": _clean_audio_mime(mime_type), "data": audio_b64}})
     parts.append({"text": prompt})
 
     headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
@@ -907,13 +981,8 @@ def _gemini_vet_parse(
         "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {"temperature": 0.1},
     }
-    models = [
-        "models/gemini-2.5-flash",
-        "models/gemini-2.0-flash",
-        "models/gemini-flash-latest",
-    ]
     last_err = ""
-    for mpath in models:
+    for mpath in GEMINI_VET_MODELS:
         url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/{mpath}:generateContent", "", "", ""))
         try:
             r = httpx.post(url, headers=headers, json=payload, timeout=45)
@@ -926,6 +995,91 @@ def _gemini_vet_parse(
         except Exception as exc:
             last_err = str(exc)
     return {}, None, last_err
+
+
+class TranscribeBody(BaseModel):
+    visit_date: str | None = None
+    cow_number: str
+    audio_base64: str
+    mime_type: str | None = "audio/webm"
+    duration_sec: float | None = None
+    existing_notes: str | None = None
+
+
+@router.post("/transcribe")
+def transcribe_vet_recording(farm_id: str, body: TranscribeBody, request: Request):
+    """Save audio backup immediately, transcribe verbatim to Hebrew, and append to vet_notes without clinical breakdown."""
+    sess = require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(body.visit_date)
+    cow = _clean_text(body.cow_number)
+    if not cow:
+        raise HTTPException(status_code=400, detail="cow_number required")
+
+    b64_clean = (body.audio_base64 or "").split(",", 1)[-1].strip()
+    if not b64_clean:
+        raise HTTPException(status_code=400, detail="audio_base64 required")
+    try:
+        raw_bytes = base64.b64decode(b64_clean)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid audio_base64 payload")
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Empty audio recording")
+
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            actor = sess.get("label") or "vet_app"
+            recording_id = _store_vet_recording(
+                cur, conn, farm_id, vdate, cow, body.mime_type, raw_bytes, body.duration_sec, actor,
+            )
+            transcript, used_model, ai_err = _gemini_vet_transcribe(b64_clean, body.mime_type)
+
+            if body.existing_notes is not None:
+                base_notes = _clean_text(body.existing_notes)
+            else:
+                cur.execute(
+                    "SELECT vet_notes FROM vet_visit_cows WHERE farm_id=%s AND visit_date=%s AND cow_number=%s LIMIT 1;",
+                    (farm_id, vdate, cow),
+                )
+                row = cur.fetchone()
+                base_notes = _clean_text(row.get("vet_notes") if row else "")
+
+            combined_notes = f"{base_notes} {transcript}".strip() if (base_notes and transcript) else (transcript or base_notes)
+
+            cur.execute("""
+                UPDATE vet_voice_recordings
+                SET transcript = NULLIF(%s,''),
+                    extracted_json = %s,
+                    ai_model = %s
+                WHERE recording_id = %s::uuid;
+            """, (transcript, Json({"error": ai_err} if ai_err else {"transcribe_only": True}), used_model, recording_id))
+
+            if transcript:
+                cur.execute("""
+                    UPDATE vet_visit_cows
+                    SET raw_transcript = CASE
+                            WHEN COALESCE(raw_transcript, '') = '' THEN %s
+                            ELSE raw_transcript || ' ' || %s
+                        END,
+                        vet_notes = NULLIF(%s, ''),
+                        updated_at = NOW()
+                    WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;
+                """, (transcript, transcript, combined_notes, farm_id, vdate, cow))
+            conn.commit()
+            _invalidate_vet_cache(farm_id)
+
+            return {
+                "ok": bool(transcript) and ai_err is None,
+                "text": transcript,
+                "transcript": transcript,
+                "vet_notes": combined_notes,
+                "recording_id": recording_id,
+                "recording_url": f"/api/farms/{farm_id}/vet/recordings/{recording_id}",
+                "ai_model": used_model,
+                "ai_error": ai_err,
+            }
+    finally:
+        conn.close()
 
 
 class VoiceAnalyzeBody(BaseModel):
@@ -959,26 +1113,10 @@ def voice_analyze_vet(farm_id: str, body: VoiceAnalyzeBody, request: Request):
                     raw_bytes = base64.b64decode(b64_clean)
                 except Exception:
                     raise HTTPException(status_code=400, detail="Invalid audio_base64 payload")
-                cur.execute("""
-                    INSERT INTO vet_voice_recordings (
-                        farm_id, visit_date, cow_number, mime_type, audio_bytes, duration_sec, created_by
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s)
-                    RETURNING recording_id::text;
-                """, (
-                    farm_id, vdate, cow,
-                    _clean_text(body.mime_type) or "audio/webm",
-                    raw_bytes,
-                    body.duration_sec,
+                recording_id = _store_vet_recording(
+                    cur, conn, farm_id, vdate, cow, body.mime_type, raw_bytes, body.duration_sec,
                     sess.get("label") or "vet_app",
-                ))
-                recording_id = cur.fetchone()["recording_id"]
-                cur.execute("""
-                    UPDATE vet_visit_cows
-                    SET primary_recording_id = COALESCE(%s::uuid, primary_recording_id),
-                        updated_at = NOW()
-                    WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;
-                """, (recording_id, farm_id, vdate, cow))
-                conn.commit()
+                )
 
             # Load reference names so Gemini aligns cleanly with farm catalog
             cur.execute("SELECT item_name FROM farm_reference_rows WHERE table_key='diagnoses' AND is_active=TRUE LIMIT 100;")
@@ -1068,9 +1206,87 @@ class SaveExamBody(BaseModel):
     vet_bcs: float | None = None
     vet_notes: str | None = None
     mark_completed: bool = True
+    needs_followup: bool = False
+    send_to_trim: bool = False
+    sync_candidate: bool = False
     device_id: str | None = None
     worker_name: str | None = None
     queue_injections: bool = True
+
+
+def _upsert_vet_followup_summon(cur, farm_id: str, cow: str, vdate: dt.date, reason: str | None) -> None:
+    target_date = vdate + dt.timedelta(days=7)
+    cur.execute("""
+        INSERT INTO vet_followup_summons (
+            farm_id, cow_number, target_date, source_diag_date, reason, summon_kind, status, external_key
+        ) VALUES (%s, %s, %s, %s, %s, 'חוזר', 'pending', %s)
+        ON CONFLICT (farm_id, cow_number, target_date) DO UPDATE SET
+            reason = EXCLUDED.reason,
+            updated_at = NOW();
+    """, (farm_id, cow, target_date, vdate, _clean_text(reason) or "זימון חוזר", f"APP_VET_FOLLOWUP:{vdate}:{cow}"))
+
+
+class CowActionBody(BaseModel):
+    visit_date: str | None = None
+    action: str  # trim | sync | followup | injections
+    treatments: list[dict[str, Any]] = []
+
+
+@router.post("/cows/{cow_number}/action")
+def vet_cow_action(farm_id: str, cow_number: str, body: CowActionBody, request: Request):
+    """Persist quick action marks (לטלף / סינכרון / לזמן שוב / הזרקות) for a cow in a visit."""
+    sess = require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(body.visit_date)
+    cow = _clean_text(cow_number)
+    actor = sess.get("label") or "וטרינר"
+    act = _clean_text(body.action).lower()
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id::text AS id, reason, vet_notes FROM vet_visit_cows WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;", (farm_id, vdate, cow))
+            vrow = cur.fetchone()
+            if not vrow:
+                raise HTTPException(status_code=404, detail="רשומת פרה בביקור לא נמצאה")
+            if act == "trim":
+                cur.execute("UPDATE vet_visit_cows SET send_to_trim=TRUE, updated_at=NOW() WHERE id=%s::uuid;", (vrow["id"],))
+            elif act == "sync":
+                cur.execute("UPDATE vet_visit_cows SET sync_candidate=TRUE, updated_at=NOW() WHERE id=%s::uuid;", (vrow["id"],))
+            elif act == "followup":
+                cur.execute("UPDATE vet_visit_cows SET needs_followup=TRUE, updated_at=NOW() WHERE id=%s::uuid;", (vrow["id"],))
+                _upsert_vet_followup_summon(cur, farm_id, cow, vdate, vrow.get("reason"))
+            elif act == "injections":
+                queued = 0
+                for idx, t in enumerate(body.treatments):
+                    drug = _clean_text(t.get("drug"))
+                    if not drug:
+                        continue
+                    days = max(1, min(30, int(t.get("days") or 1)))
+                    for d_off in range(days):
+                        inj_date = vdate + dt.timedelta(days=d_off)
+                        ext_key = f"vet:{farm_id}:{vrow['id']}:{idx}:{d_off}"
+                        cur.execute("""
+                            INSERT INTO treatment_tasks (
+                                farm_id, injection_date, section, cow_number, drug, treatment_type,
+                                dose, times_per_day, start_date, end_date, done, source, reason, notes, external_key, created_by
+                            ) VALUES (%s, %s, 'treatment', %s, %s, %s, NULLIF(%s,''), NULLIF(%s,''), %s, %s, FALSE, 'vet_visit', %s, %s, %s, %s)
+                            ON CONFLICT (farm_id, external_key) DO UPDATE SET drug=EXCLUDED.drug, dose=EXCLUDED.dose, updated_at=NOW();
+                        """, (
+                            farm_id, inj_date, cow, drug, _clean_text(t.get("treatment")) or "טיפול וטרינרי",
+                            _clean_text(t.get("dose")), _clean_text(t.get("times_per_day")) or "1",
+                            vdate, vdate + dt.timedelta(days=days - 1),
+                            vrow.get("reason") or "ביקור וטרינר", _clean_text(vrow.get("vet_notes")) or None, ext_key, actor,
+                        ))
+                        queued += 1
+                if not queued:
+                    raise HTTPException(status_code=400, detail="יש לבחור תרופה לפני שליחה להזרקות")
+                _bump_version(cur, farm_id, "treatments")
+            else:
+                raise HTTPException(status_code=400, detail="פעולה לא מוכרת")
+            ver = _bump_version(cur, farm_id, "vet")
+        conn.commit()
+        return {"ok": True, "action": act, "version": ver}
+    finally:
+        conn.close()
 
 
 @router.post("/cows/{cow_number}/save-exam")
@@ -1120,6 +1336,9 @@ def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Re
                     treatments_json = %s,
                     vet_bcs = %s,
                     vet_notes = NULLIF(%s,''),
+                    needs_followup = %s,
+                    send_to_trim = %s,
+                    sync_candidate = %s,
                     status = %s,
                     examined_by = %s,
                     examined_at = CASE WHEN %s THEN NOW() ELSE examined_at END,
@@ -1128,8 +1347,11 @@ def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Re
                 RETURNING id::text;
             """, (
                 Json(diags), Json(treats), bcs_val, _clean_text(body.vet_notes),
+                bool(body.needs_followup), bool(body.send_to_trim), bool(body.sync_candidate),
                 new_status, actor, body.mark_completed, vrow["id"],
             ))
+            if body.needs_followup:
+                _upsert_vet_followup_summon(cur, farm_id, cow, vdate, vrow.get("reason"))
 
             # Resolve animal_uuid for events_ledger
             cur.execute("SELECT animal_uuid FROM animals WHERE farm_tag=%s ORDER BY updated_at DESC LIMIT 1;", (cow,))
