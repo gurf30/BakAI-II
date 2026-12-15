@@ -217,47 +217,46 @@
     color: var(--muted);
   }
 
-  /* Apps Grid (Work Start Zone) */
-  .apps-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .app-tile {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 12px 13px;
+  /* Compact Apps Icon Bar below Topbar */
+  .app-tabs-bar {
+    min-height: 46px;
+    background: #ffffff;
+    border-bottom: 1px solid var(--border);
+    padding: 5px 18px;
     display: flex;
     align-items: center;
-    gap: 11px;
-    text-decoration: none;
-    color: inherit;
+    gap: 7px;
+    overflow-x: auto;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+  }
+  .app-tab {
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 11px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: var(--selector-bg);
+    color: var(--brand);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
     cursor: pointer;
-    position: relative;
-    box-shadow: var(--shadow);
-    transition: transform 0.12s, border-color 0.14s, box-shadow 0.14s;
+    flex: 0 0 auto;
+    text-decoration: none;
+    transition: background 0.14s, border-color 0.14s, transform 0.1s;
   }
-  .app-tile:hover {
-    transform: translateY(-2px);
-    border-color: var(--active);
-    box-shadow: 0 10px 24px rgba(0, 77, 64, 0.08);
-  }
-  .app-tile-ico {
-    width: 44px; height: 44px; border-radius: 12px;
-    background: var(--mint-soft); border: 1px solid #d1fae5;
-    overflow: hidden; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-  }
-  .app-tile-ico img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .app-tile-meta strong { display: block; font-size: 14px; font-weight: 800; color: var(--text); }
-  .app-tile-meta span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
-  .app-tile-badge {
-    position: absolute; top: 8px; left: 8px;
-    font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+  .app-tab:hover { background: var(--mint-bg); border-color: var(--mint-border); transform: translateY(-1px); }
+  .app-tab.active { background: var(--mint-bg); border-color: var(--active); color: var(--brand); }
+  .app-tab img { width: 22px; height: 22px; border-radius: 6px; object-fit: cover; display: block; flex: 0 0 auto; }
+  .app-tab-badge {
     background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border);
+    border-radius: 999px; font-size: 10.5px; font-weight: 800; padding: 1px 6px;
   }
 
-  /* Herd Pulse (4 Summary Cards) */
+  /* Herd Pulse & Expanded Stats Grid (8 Cards: 4x2 desktop, 2x4 mobile) */
   .pulse-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -506,11 +505,11 @@
   .login-error { color: var(--danger-text); background: var(--danger-bg); border: 1px solid var(--danger-border); border-radius: 8px; padding: 8px 12px; font-size: 13px; display: none; }
 
   @media (max-width: 1024px) {
-    .apps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .pulse-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .alerts-3grid, .tasks-grid { grid-template-columns: 1fr; }
   }
   @media (max-width: 600px) {
+    .app-tabs-bar { padding: 5px 12px; }
     .topbar { padding: 10px 12px; }
     .quick-cow-wrap { order: 3; flex: 1 1 100%; max-width: 100%; }
     .container { padding: 12px; gap: 14px; }
@@ -580,60 +579,78 @@
   </div>
 </header>
 
-<main class="container">
-  <!-- 1. Work Start Zone: Clean App Tiles -->
-  <section>
-    <div class="sec-title-row">
-      <h2 data-i18n="work_start_title">התחל עבודה · אפליקציות הרפת</h2>
-      <a href="/portal-advanced/" id="advancedLinkSub" style="font-size:12px;font-weight:700;color:var(--brand);text-decoration:none;">📊 מעבר לפורטל מתקדם (מפורט) ↗</a>
-    </div>
-    <div class="apps-grid">
-      <a class="app-tile" data-app-link="vet" href="/app/vet/">
-        <div class="app-tile-ico"><img src="/app/vet/icon-192.png?v=2" alt="ביקור וטרינר"></div>
-        <div class="app-tile-meta"><strong data-i18n="tab_vet">ביקור וטרינר</strong><span>הכנה, קשירה וסיכום ביקור</span></div>
-      </a>
-      <a class="app-tile" data-app-link="treatments" href="/app/treatments/">
-        <div class="app-tile-ico"><img src="/app/treatments/icon-192.png?v=2" alt="טיפולים והזרקות"></div>
-        <div class="app-tile-meta"><strong data-i18n="tab_injections">טיפולים והזרקות</strong><span>רשימת הזרקות וטיפולי היום</span></div>
-      </a>
-      <a class="app-tile" data-app-link="insem" href="/app/insem/">
-        <div class="app-tile-ico"><img src="/app/insem/icon-192.png?v=2" alt="מזריע שטח"></div>
-        <div class="app-tile-meta"><strong data-i18n="tab_insem">מזריע שטח</strong><span>רשימת הזרעות ושידוך מומלץ</span></div>
-      </a>
-      <a class="app-tile" data-app-link="mating" href="/app/mating/">
-        <div class="app-tile-ico"><img src="/app/mating/icon-192.png?v=2" alt="מערכת שידוכים"></div>
-        <div class="app-tile-meta"><strong data-i18n="tab_mating">שידוכים ופרים</strong><span>שיאון, פריון וכללי רבייה</span></div>
-      </a>
-      <a class="app-tile" data-app-link="noa-outbox" href="/app/noa-outbox/">
-        <span class="app-tile-badge hidden" id="tileNoaBadge">0 ממתינות</span>
-        <div class="app-tile-ico"><img src="/app/noa-outbox/icon-192.png?v=2" alt="הזנה לנעה"></div>
-        <div class="app-tile-meta"><strong>הזנה לנעה (NOA)</strong><span>טבלאות עדכון מרוכזות</span></div>
-      </a>
-      <a class="app-tile" id="tileHoofLink" href="#" target="_blank" rel="noopener">
-        <div class="app-tile-ico"><img src="/brand/app-icons/final_hoof_v3_1024.png" alt="טילוף CattleEye"></div>
-        <div class="app-tile-meta"><strong data-i18n="tab_hoof">טילוף CattleEye</strong><span>דוח צליעות ותור טילוף</span></div>
-      </a>
-      <a class="app-tile" data-app-link="cowcard" href="/app/cowcard/">
-        <div class="app-tile-ico"><img src="/app/cowcard/icon-192.png?v=2" alt="כרטיס פרה"></div>
-        <div class="app-tile-meta"><strong data-i18n="tab_cowcard">כרטיס פרה</strong><span>היסטוריה, חלב, שידוך ובריאות</span></div>
-      </a>
-      <a class="app-tile" id="tileManageLink" data-app-link="treatments-manage" href="/app/treatments/manage">
-        <div class="app-tile-ico"><img src="/brand/app-icons/final_injections_v5_1024.png" alt="ניהול טיפולים"></div>
-        <div class="app-tile-meta"><strong>ניהול טיפולים (שולחני)</strong><span>קטלוג תרופות ופרוטוקולים</span></div>
-      </a>
-    </div>
-  </section>
+<nav class="app-tabs-bar" aria-label="אפליקציות הרפת">
+  <a class="app-tab active" href="/" onclick="goHome(event)">
+    <img src="/brand/app-icons/final_portal_v6_1024.png" alt="פורטל">
+    <span data-i18n="tab_portal">פורטל המשק</span>
+  </a>
+  <a class="app-tab" data-app-link="vet" href="/app/vet/">
+    <img src="/app/vet/icon-192.png?v=2" alt="ביקור וטרינר">
+    <span data-i18n="tab_vet">ביקור וטרינר</span>
+  </a>
+  <a class="app-tab" data-app-link="treatments" href="/app/treatments/">
+    <img src="/app/treatments/icon-192.png?v=2" alt="טיפולים והזרקות">
+    <span data-i18n="tab_injections">טיפולים והזרקות</span>
+  </a>
+  <a class="app-tab" data-app-link="insem" href="/app/insem/">
+    <img src="/app/insem/icon-192.png?v=2" alt="מזריע שטח">
+    <span data-i18n="tab_insem">מזריע (שטח)</span>
+  </a>
+  <a class="app-tab" data-app-link="mating" href="/app/mating/">
+    <img src="/app/mating/icon-192.png?v=2" alt="מערכת שידוכים">
+    <span data-i18n="tab_mating">שידוכים ופרים</span>
+  </a>
+  <a class="app-tab" data-app-link="noa-outbox" href="/app/noa-outbox/">
+    <img src="/app/noa-outbox/icon-192.png?v=2" alt="הזנה לנעה">
+    <span>הזנה לנעה</span>
+    <span class="app-tab-badge hidden" id="tileNoaBadge">0</span>
+  </a>
+  <a class="app-tab" id="tileHoofLink" href="#" target="_blank" rel="noopener">
+    <img src="/brand/app-icons/final_hoof_v3_1024.png" alt="טילוף CattleEye">
+    <span data-i18n="tab_hoof">טילוף ומעקב</span>
+  </a>
+  <a class="app-tab" data-app-link="cowcard" href="/app/cowcard/">
+    <img src="/app/cowcard/icon-192.png?v=2" alt="כרטיס פרה">
+    <span data-i18n="tab_cowcard">כרטיס פרה</span>
+  </a>
+  <a class="app-tab" id="tileManageLink" data-app-link="treatments-manage" href="/app/treatments/manage">
+    <img src="/brand/app-icons/final_injections_v5_1024.png" alt="ניהול טיפולים">
+    <span>ניהול טיפולים</span>
+  </a>
+</nav>
 
-  <!-- 2. Herd Pulse (4 Quick Summary Cards) -->
+<main class="container">
+  <!-- 1. Expanded Herd Statistics (8 Cards) -->
   <section>
     <div class="sec-title-row">
-      <h2>דופק העדר במבט אחד</h2>
+      <h2>דופק העדר וסטטיסטיקות מרכזיות</h2>
+      <a href="/portal-advanced/" id="advancedLinkSub" style="font-size:12px;font-weight:700;color:var(--brand);text-decoration:none;">📊 פורטל מתקדם (מפורט) ↗</a>
     </div>
     <div class="pulse-grid">
-      <div class="pulse-card" onclick="switchPortalTab('groups')">
-        <div class="pulse-top"><span>מצבה וחמ"מ</span><span>📊</span></div>
+      <div class="pulse-card" onclick="setQuickFilter('all'); switchPortalTab('herd');">
+        <div class="pulse-top"><span>מצבה חיה</span><span>🐄</span></div>
         <div class="pulse-val" id="kpiActiveCows">—</div>
         <div class="pulse-sub" id="kpiActiveSub">טוען נתונים...</div>
+      </div>
+      <div class="pulse-card pulse-blue" onclick="switchPortalTab('groups')">
+        <div class="pulse-top"><span>תנובת חלב (יום אחרון)</span><span>🥛</span></div>
+        <div class="pulse-val" id="kpiDailyMilk">—</div>
+        <div class="pulse-sub" id="kpiDailyMilkSub">טוען נתוני חליבה...</div>
+      </div>
+      <div class="pulse-card pulse-blue" onclick="switchPortalTab('groups')">
+        <div class="pulse-top"><span>חמ"מ שבועי</span><span>📈</span></div>
+        <div class="pulse-val" id="kpiWeeklyEcm">—</div>
+        <div class="pulse-sub" id="kpiWeeklyEcmSub">טוען ממוצע חמ״מ...</div>
+      </div>
+      <div class="pulse-card" onclick="switchPortalTab('groups')">
+        <div class="pulse-top"><span>הרכב תחלובות בעדר</span><span>🧬</span></div>
+        <div class="pulse-val" id="kpiLacMain">—</div>
+        <div class="pulse-sub" id="kpiLacSub">תח׳ 0 · תח׳ 1 · תח׳ 2+</div>
+      </div>
+      <div class="pulse-card" onclick="setQuickFilter('all'); switchPortalTab('herd');">
+        <div class="pulse-top"><span>הריונות מאובחנים</span><span>🤰</span></div>
+        <div class="pulse-val" id="kpiPregnant">—</div>
+        <div class="pulse-sub" id="kpiPregnantSub">מתוך העדר הפעיל</div>
       </div>
       <div class="pulse-card pulse-urgent" id="pulseAfiCard" onclick="switchPortalTab('alerts')">
         <div class="pulse-top"><span>התראות אפיפארם</span><span>🚨</span></div>
@@ -646,7 +663,7 @@
         <div class="pulse-sub" id="pulseVetSub">זימונים פתוחים וטיפולי שבוע</div>
       </div>
       <div class="pulse-card pulse-warn" onclick="setQuickFilter('exit'); switchPortalTab('herd');">
-        <div class="pulse-top"><span>יציאות ואיכות נתונים</span><span>🏷️</span></div>
+        <div class="pulse-top"><span>יציאות, בדיקה ונעה</span><span>🏷️</span></div>
         <div class="pulse-val" id="kpiMarkedExit">—</div>
         <div class="pulse-sub" id="kpiNeedsReviewSub">מועמדות ליציאה</div>
       </div>
@@ -1160,11 +1177,14 @@ async function loadDashboard(forceReloadAnimals = false) {
 
     fetchJson(`/api/farms/${FARM_ID}/noa-outbox/queues`).then((qd) => {
       const n = Number(qd?.counts?.total_pending || 0);
+      window.__noaPendingCount = n;
       const b = document.getElementById('tileNoaBadge');
       if (b) {
-        b.textContent = `${n} ממתינות`;
+        b.textContent = String(n);
         b.classList.toggle('hidden', n <= 0);
       }
+      const noaTxt = document.getElementById('noaPendingMiniTxt');
+      if (noaTxt) noaTxt.textContent = ` · לנעה: ${n}`;
     }).catch(() => {});
   } catch (err) {
     document.getElementById('dataFreshnessLine').textContent = 'שגיאה בטעינת נתונים: ' + err.message;
@@ -1173,16 +1193,41 @@ async function loadDashboard(forceReloadAnimals = false) {
 
 function renderSummary(data) {
   const k = data.kpis || {};
-  document.getElementById('kpiActiveCows').textContent = fmtNum(k.active_cows, 0);
+  const active = Number(k.active_cows || 0);
+  const milking = Number(k.milking_cows || 0);
+  const dryOrYoung = Math.max(0, active - milking);
+  document.getElementById('kpiActiveCows').textContent = fmtNum(active, 0);
   document.getElementById('kpiActiveSub').textContent =
-    `חולבות: ${fmtNum(k.milking_cows, 0)} · ממוצע חמ״מ ${fmtNum(k.avg_weekly_ecm, 1)} ק״ג`;
+    `חולבות: ${fmtNum(milking, 0)} · יבשות/צעירות: ${fmtNum(dryOrYoung, 0)} · עזבו: ${fmtNum(k.exited_cows, 0)}`;
+
+  document.getElementById('kpiDailyMilk').textContent = `${fmtNum(k.total_daily_milk, 0)} ל׳`;
+  document.getElementById('kpiDailyMilkSub').innerHTML =
+    `<a class="metric-link" href="${drillUrl('milk_ranking')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">ממוצע לחולבת: ${fmtNum(k.avg_daily_yield, 1)} ל׳</a>`;
+
+  document.getElementById('kpiWeeklyEcm').textContent = `${fmtNum(k.total_weekly_ecm, 0)} ק״ג`;
+  document.getElementById('kpiWeeklyEcmSub').innerHTML =
+    `<a class="metric-link" href="${drillUrl('milk_ranking')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">ממוצע לחולבת: ${fmtNum(k.avg_weekly_ecm, 1)} ק״ג חמ״מ</a>`;
+
+  const groups = data.groups || [];
+  const l0 = k.lactation_0_cows != null ? Number(k.lactation_0_cows) : groups.reduce((s, g) => s + Number(g.lactation_0 || 0), 0);
+  const l1 = k.lactation_1_cows != null ? Number(k.lactation_1_cows) : groups.reduce((s, g) => s + Number(g.lactation_1 || 0), 0);
+  const l2 = k.lactation_2_plus_cows != null ? Number(k.lactation_2_plus_cows) : groups.reduce((s, g) => s + Number(g.lactation_2_plus || 0), 0);
+  document.getElementById('kpiLacMain').textContent = `${fmtNum(l1 + l2, 0)} פרות`;
+  document.getElementById('kpiLacSub').textContent = `עגלות (0): ${fmtNum(l0, 0)} · מבכירות (1): ${fmtNum(l1, 0)} · בוגרות (2+): ${fmtNum(l2, 0)}`;
+
+  const preg = k.pregnant_cows != null ? Number(k.pregnant_cows) : groups.reduce((s, g) => s + Number(g.pregnant_count || 0), 0);
+  const pregPct = active > 0 ? Math.round((preg / active) * 100) : 0;
+  document.getElementById('kpiPregnant').textContent = fmtNum(preg, 0);
+  document.getElementById('kpiPregnantSub').textContent = `${pregPct}% מתוך העדר החי (${fmtNum(l1 + l2, 0)} פרות + ${fmtNum(l0, 0)} עגלות)`;
+
   document.getElementById('kpiTotalMilk').innerHTML =
     `<a class="metric-link" href="${drillUrl('milk_ranking')}" target="_blank" rel="noopener">${fmtNum(k.total_weekly_ecm, 1)} ק״ג חמ״מ</a>`;
   document.getElementById('kpiAvgMilk').innerHTML =
     `<a class="metric-link" href="${drillUrl('milk_ranking')}" target="_blank" rel="noopener">חלב אחרון: ${fmtNum(k.total_daily_milk, 1)} ל׳ (ממ׳ ${fmtNum(k.avg_daily_yield, 1)})</a>`;
   document.getElementById('kpiMarkedExit').textContent = fmtNum(k.marked_for_exit_count, 0);
+  const noaPending = window.__noaPendingCount;
   document.getElementById('kpiNeedsReviewSub').innerHTML =
-    `מועמדות ליציאה · <a class="metric-link" href="${drillUrl('needs_review')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">דורש בדיקה: ${fmtNum(k.needs_review_count, 0)}</a>`;
+    `מועמדות ליציאה · <a class="metric-link" href="${drillUrl('needs_review')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">בדיקה: ${fmtNum(k.needs_review_count, 0)}</a><span id="noaPendingMiniTxt">${noaPending != null ? ' · לנעה: ' + noaPending : ''}</span>`;
   document.getElementById('dataFreshnessLine').innerHTML =
     `<a href="${drillUrl('history_coverage')}" target="_blank" rel="noopener">נעה: ${esc(k.latest_snapshot_date || '—')} · חליבה: ${esc(k.latest_milk_date || '—')}</a>`;
 
@@ -1190,7 +1235,6 @@ function renderSummary(data) {
   document.getElementById('treatmentsDetailLink').href = drillUrl('recent_treatments', { days: 7 });
   document.getElementById('groupsDetailLink').href = drillUrl('groups_summary');
 
-  const groups = data.groups || [];
   document.getElementById('groupsMeta').textContent = `${groups.length} קבוצות פעילות`;
   const tbody = document.getElementById('groupsBody');
   if (!groups.length) {
@@ -1874,10 +1918,10 @@ function openDeepLinkedView() {
 }
 
 const UI_I18N = {
-  he: { work_start_title: 'התחל עבודה · אפליקציות הרפת', tab_vet: 'ביקור וטרינר', tab_injections: 'טיפולים והזרקות', tab_insem: 'מזריע שטח', tab_mating: 'שידוכים ופרים', tab_hoof: 'טילוף CattleEye', tab_cowcard: 'כרטיס פרה' },
-  en: { work_start_title: 'Start Work · Farm Apps', tab_vet: 'Vet Visit', tab_injections: 'Treatments', tab_insem: 'Inseminator', tab_mating: 'Mating & Bulls', tab_hoof: 'Hoof Care', tab_cowcard: 'Cow Card' },
-  th: { work_start_title: 'เริ่มงาน · แอปฟาร์ม', tab_vet: 'ตรวจสัตวแพทย์', tab_injections: 'ฉีดยาและรักษา', tab_insem: 'ผสมเทียม', tab_mating: 'จับคู่ผสมพันธุ์', tab_hoof: 'ดูแลกีบ', tab_cowcard: 'การ์ดโค' },
-  ml: { work_start_title: 'ജോലി ആരംഭിക്കുക · ആപ്പുകൾ', tab_vet: 'വെറ്റ് സന്ദർശനം', tab_injections: 'ചികിത്സകൾ', tab_insem: 'ഇൻസെമിനേറ്റർ', tab_mating: 'മേറ്റിംഗ്', tab_hoof: 'കുളമ്പ് പരിചരണം', tab_cowcard: 'പശു കാർഡ്' },
+  he: { tab_portal: 'פורטל המשק', tab_vet: 'ביקור וטרינר', tab_injections: 'טיפולים והזרקות', tab_insem: 'מזריע (שטח)', tab_mating: 'שידוכים ופרים', tab_hoof: 'טילוף ומעקב', tab_cowcard: 'כרטיס פרה' },
+  en: { tab_portal: 'Farm Portal', tab_vet: 'Vet Visit', tab_injections: 'Treatments', tab_insem: 'Inseminator', tab_mating: 'Mating & Bulls', tab_hoof: 'Hoof Care', tab_cowcard: 'Cow Card' },
+  th: { tab_portal: 'พอร์ทัลฟาร์ม', tab_vet: 'ตรวจสัตวแพทย์', tab_injections: 'ฉีดยาและรักษา', tab_insem: 'ผสมเทียม', tab_mating: 'จับคู่ผสมพันธุ์', tab_hoof: 'ดูแลกีบ', tab_cowcard: 'การ์ดโค' },
+  ml: { tab_portal: 'ഫാം പോർട്ടൽ', tab_vet: 'വെറ്റ് സന്ദർശനം', tab_injections: 'ചികിത്സകൾ', tab_insem: 'ഇൻസെമിനേറ്റർ', tab_mating: 'മേറ്റിംഗ്', tab_hoof: 'കുളമ്പ് പരിചരണം', tab_cowcard: 'പശു കാർഡ്' },
 };
 function setUiLang(lang) {
   localStorage.setItem('bakai_ui_lang', lang);

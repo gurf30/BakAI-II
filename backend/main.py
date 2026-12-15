@@ -532,7 +532,8 @@ def get_herd_group_summary(farm_id: str, request: Request):
             WITH latest_snap AS (
                 SELECT DISTINCT ON (animal_uuid)
                     animal_uuid,
-                    NULLIF(payload->>'lactation', '')::int AS lactation
+                    NULLIF(payload->>'lactation', '')::int AS lactation,
+                    NULLIF(payload->>'days_pregnant', '')::int AS days_pregnant
                 FROM events_ledger
                 WHERE event_category = 'HERD_SNAPSHOT'
                 ORDER BY animal_uuid, event_date DESC
@@ -545,6 +546,7 @@ def get_herd_group_summary(farm_id: str, request: Request):
                 COUNT(*) FILTER (WHERE ls.lactation = 2) AS lactation_2,
                 COUNT(*) FILTER (WHERE ls.lactation >= 3) AS lactation_3_plus,
                 COUNT(*) FILTER (WHERE ls.lactation >= 2) AS lactation_2_plus,
+                COUNT(*) FILTER (WHERE COALESCE(ls.days_pregnant, 0) > 0) AS pregnant_count,
                 ROUND(AVG(cms.last_daily_yield) FILTER (WHERE cms.last_daily_yield > 0), 1) AS avg_milk,
                 COALESCE(ROUND(SUM(cms.last_daily_yield) FILTER (WHERE cms.last_daily_yield IS NOT NULL), 1), 0) AS total_milk,
                 ROUND(AVG(cms.weekly_ecm) FILTER (WHERE cms.weekly_ecm > 0), 1) AS avg_weekly_ecm,
@@ -557,6 +559,10 @@ def get_herd_group_summary(farm_id: str, request: Request):
             ORDER BY head_count DESC, group_name ASC
         """)
         groups = [dict(r) for r in cur.fetchall()]
+        kpis["pregnant_cows"] = sum(int(g.get("pregnant_count") or 0) for g in groups)
+        kpis["lactation_0_cows"] = sum(int(g.get("lactation_0") or 0) for g in groups)
+        kpis["lactation_1_cows"] = sum(int(g.get("lactation_1") or 0) for g in groups)
+        kpis["lactation_2_plus_cows"] = sum(int(g.get("lactation_2_plus") or 0) for g in groups)
         return {"farm_id": farm_id, "kpis": kpis, "groups": groups}
     finally:
         conn.close()
@@ -2937,7 +2943,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v7';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v8';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
