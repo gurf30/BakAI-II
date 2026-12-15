@@ -604,20 +604,42 @@ function Test-NoaSheetOnce($Book, [string]$Prefix) {
     }
     $expected = @($profile.Headers | ForEach-Object { Convert-HexWord $_ })
     $headerRow = 0
-    for ($row = 1; $row -le 8; $row++) {
-        $actual = @()
-        $blank = 0
-        for ($col = 1; $col -le $expected.Count; $col++) {
-            $actual += (Get-SheetCellText $sheet $row $col)
-            if ([string]::IsNullOrWhiteSpace($actual[-1])) { $blank++ }
+    $tagColOverride = $null
+    if ($Prefix -eq 'noa_vetvisit_detail') {
+        $reqTag = Convert-HexWord '05D6,05D9,05D4,05D5,05D9,0020,05D1,05DF,0020,05D1,05E7,05E8'
+        $reqReason = Convert-HexWord '05E1,05D9,05D1,05EA,0020,05D6,05D9,05DE,05D5,05DF'
+        for ($row = 1; $row -le 8; $row++) {
+            $rowVals = @()
+            $foundTag = 0
+            $foundReason = $false
+            for ($col = 1; $col -le 12; $col++) {
+                $val = (Get-SheetCellText $sheet $row $col).Trim()
+                $rowVals += $val
+                if ($val -eq $reqTag -and $foundTag -eq 0) { $foundTag = $col }
+                if ($val -eq $reqReason) { $foundReason = $true }
+            }
+            if ($foundTag -gt 0 -and $foundReason) {
+                $headerRow = $row
+                $tagColOverride = $foundTag
+                break
+            }
         }
-        if ($blank -gt 0) { continue }
-        $match = $true
-        for ($i = 0; $i -lt $expected.Count; $i++) {
-            if ($actual[$i] -ne $expected[$i]) { $match = $false; break }
+    } else {
+        for ($row = 1; $row -le 8; $row++) {
+            $actual = @()
+            $blank = 0
+            for ($col = 1; $col -le $expected.Count; $col++) {
+                $actual += (Get-SheetCellText $sheet $row $col)
+                if ([string]::IsNullOrWhiteSpace($actual[-1])) { $blank++ }
+            }
+            if ($blank -gt 0) { continue }
+            $match = $true
+            for ($i = 0; $i -lt $expected.Count; $i++) {
+                if ($actual[$i] -ne $expected[$i]) { $match = $false; break }
+            }
+            if ($match) { $headerRow = $row; break }
+            throw "Headers do not match the $Prefix report (row=$row got: $($actual -join ' | '))"
         }
-        if ($match) { $headerRow = $row; break }
-        throw "Headers do not match the $Prefix report"
     }
     if ($headerRow -eq 0) {
         $a1Text = Get-SheetCellText $sheet 1 1
@@ -636,12 +658,13 @@ function Test-NoaSheetOnce($Book, [string]$Prefix) {
         return $null
     }
     $dataRow = 0
+    $effectiveTagCol = if ($tagColOverride) { $tagColOverride } else { $profile.TagCol }
     for ($row = $headerRow + 1; $row -le ($headerRow + 3); $row++) {
         $tagOk = $true
         $dateOk = $true
         $govOk = $true
         $textOk = $true
-        if ($profile.TagCol) { $tagOk = Test-SheetTag $sheet $row $profile.TagCol }
+        if ($effectiveTagCol) { $tagOk = Test-SheetTag $sheet $row $effectiveTagCol }
         if ($profile.DateCol) { $dateOk = Test-SheetDate $sheet $row $profile.DateCol }
         if ($profile.GovCol) { $govOk = Test-SheetGovId $sheet $row $profile.GovCol }
         if ($profile.TextCol) { $textOk = (Get-SheetCellText $sheet $row $profile.TextCol).Length -ge 2 }

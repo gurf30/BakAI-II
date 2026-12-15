@@ -18,12 +18,21 @@ def _txt(v) -> str:
     return " ".join(str(v or "").split()).strip()
 
 
-def sync_vet_history(farm_id: str = "0320013") -> dict[str, int]:
-    conn = psycopg2.connect(os.getenv("DATABASE_URL"))
-    cur = conn.cursor()
+def sync_vet_history(
+    farm_id: str = "0320013",
+    conn=None,
+    limit_dates: int = 12,
+    ensure_schema: bool = True,
+) -> dict[str, int]:
+    """Sync NOA VET_VISIT_DETAIL visits/cows and VET_VISIT follow-up summons into vet tables."""
+    own_conn = conn is None
+    if own_conn:
+        conn = psycopg2.connect(os.getenv("DATABASE_URL"))
+    cur = conn.cursor(cursor_factory=psycopg2.extensions.cursor)
 
-    # Apply additive columns/table idempotently
-    cur.execute("""
+    if ensure_schema:
+        # Apply additive columns/table idempotently
+        cur.execute("""
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS caught BOOLEAN NOT NULL DEFAULT FALSE;
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS caught_by TEXT;
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS caught_at TIMESTAMPTZ;
@@ -73,8 +82,8 @@ def sync_vet_history(farm_id: str = "0320013") -> dict[str, int]:
         FROM events_ledger
         WHERE event_category = 'VET_VISIT_DETAIL'
         ORDER BY 1 DESC
-        LIMIT 12;
-    """)
+        LIMIT %s;
+    """, (limit_dates,))
     past_dates = [r[0] for r in cur.fetchall() if r[0] is not None]
 
     # Preload DIAG_TREAT events around those past dates to populate diagnoses/treatments/drugs cleanly on historical summary
@@ -101,19 +110,23 @@ def sync_vet_history(farm_id: str = "0320013") -> dict[str, int]:
     visits_done = 0
     cows_done = 0
     for vd in past_dates:
+        init_status = "active" if vd >= date.today() else "completed"
         cur.execute("""
             INSERT INTO vet_visits (farm_id, visit_date, status, created_by)
-            VALUES (%s, %s, 'completed', 'noa_history')
+            VALUES (%s, %s, %s, 'noa_history')
             ON CONFLICT (farm_id, visit_date) DO UPDATE SET
-                status = CASE WHEN vet_visits.visit_date < CURRENT_DATE THEN 'completed' ELSE vet_visits.status END,
+                status = CASE
+                    WHEN vet_visits.visit_date < CURRENT_DATE THEN 'completed'
+                    ELSE vet_visits.status
+                END,
                 updated_at = NOW()
             RETURNING visit_id::text;
-        """, (farm_id, vd))
+        """, (farm_id, vd, init_status))
         vid = cur.fetchone()[0]
         visits_done += 1
 
         cur.execute("""
-            SELECT DISTINCT ON (a.farm_tag)
+            SELECT
                 a.farm_tag, e.payload->'fields' AS f
             FROM events_ledger e
             JOIN animals a ON a.animal_uuid = e.animal_uuid
@@ -124,12 +137,28 @@ def sync_vet_history(farm_id: str = "0320013") -> dict[str, int]:
               ) = %s
             ORDER BY a.farm_tag, e.event_date DESC;
         """, (vd,))
+        by_cow: dict[str, list[dict]] = {}
         for ftag, f in cur.fetchall():
-            fd = f or {}
-            reason = _txt(fd.get("סיבת זימון")) or "בדיקה"
-            vtype = _txt(fd.get("סוג זימון")) or "אוטומטי"
-            grp = _txt(fd.get("קבוצה"))
-            done_yn = _txt(fd.get("בוצע ביקור")) == "כן" or vd < date.today()
+            by_cow.setdefault(ftag, []).append(f or {})
+
+        for ftag, recs in by_cow.items():
+            reasons_seen: list[str] = []
+            vtypes_seen: list[str] = []
+            grp = ""
+            done_yn = vd < date.today()
+            for fd in recs:
+                r_txt = _txt(fd.get("סיבת זימון"))
+                if r_txt and r_txt not in reasons_seen:
+                    reasons_seen.append(r_txt)
+                vt_txt = _txt(fd.get("סוג זימון"))
+                if vt_txt and vt_txt not in vtypes_seen:
+                    vtypes_seen.append(vt_txt)
+                if not grp:
+                    grp = _txt(fd.get("קבוצה"))
+                if _txt(fd.get("בוצע ביקור")) == "כן":
+                    done_yn = True
+            reason = " + ".join(reasons_seen) if reasons_seen else "בדיקה"
+            vtype = "ידני" if "ידני" in vtypes_seen else (vtypes_seen[0] if vtypes_seen else "אוטומטי")
             matched_dt = diag_map.get((vd, ftag), [])
             diags = []
             treats = []
@@ -157,9 +186,12 @@ def sync_vet_history(farm_id: str = "0320013") -> dict[str, int]:
                     diagnoses_json, treatments_json, vet_bcs, examined_by, status, external_key, caught
                 ) VALUES (%s, %s, %s, %s, NULLIF(%s,''), %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (farm_id, visit_date, cow_number) DO UPDATE SET
+                    group_num = COALESCE(NULLIF(EXCLUDED.group_num, ''), vet_visit_cows.group_num),
+                    reason = CASE WHEN vet_visit_cows.added_in_app THEN vet_visit_cows.reason ELSE EXCLUDED.reason END,
+                    visit_type = CASE WHEN vet_visit_cows.added_in_app THEN vet_visit_cows.visit_type ELSE EXCLUDED.visit_type END,
                     diagnoses_json = CASE WHEN jsonb_array_length(EXCLUDED.diagnoses_json) > 0 THEN EXCLUDED.diagnoses_json ELSE vet_visit_cows.diagnoses_json END,
                     treatments_json = CASE WHEN jsonb_array_length(EXCLUDED.treatments_json) > 0 THEN EXCLUDED.treatments_json ELSE vet_visit_cows.treatments_json END,
-                    status = EXCLUDED.status,
+                    status = CASE WHEN vet_visit_cows.status = 'completed' THEN 'completed' ELSE EXCLUDED.status END,
                     caught = vet_visit_cows.caught OR EXCLUDED.caught,
                     external_key = EXCLUDED.external_key;
             """, (
@@ -202,7 +234,8 @@ def sync_vet_history(farm_id: str = "0320013") -> dict[str, int]:
 
     conn.commit()
     cur.close()
-    conn.close()
+    if own_conn:
+        conn.close()
     return {"past_visits_synced": visits_done, "past_visit_cows": cows_done, "followup_summons": summons_cnt}
 
 

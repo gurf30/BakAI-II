@@ -28,6 +28,7 @@ from psycopg2.extras import Json, RealDictCursor
 from pydantic import BaseModel
 
 from backend.auth import require_farm_access, resolve_farm_db_conn
+from ingestion.sync_vet_history_and_followups import sync_vet_history
 
 try:
     IL_TZ = ZoneInfo("Asia/Jerusalem")
@@ -339,6 +340,15 @@ def vet_home_overview(farm_id: str, request: Request):
         return cached
     conn = resolve_farm_db_conn(farm_id)
     try:
+        if _cache_get(farm_id, "auto_sync_noa_vet", ttl_sec=60.0) is None:
+            try:
+                sync_vet_history(farm_id, conn=conn, limit_dates=3, ensure_schema=False)
+                _cache_set(farm_id, "auto_sync_noa_vet", True)
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT

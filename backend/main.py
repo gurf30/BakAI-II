@@ -3432,6 +3432,19 @@ NOA_EVENT_REPORT_TYPES = {layout.prefix.rstrip("_").lower() for layout in NOA_EV
 _BG_INGEST_LOCK = threading.Lock()
 
 
+def _maybe_sync_vet_visit_detail(farm_id: str, rtype: str, filename: str) -> None:
+    """Sync NOA vet visit detail uploads immediately into live vet tables and clear cache."""
+    if rtype != "noa_vetvisit_detail" and not filename.lower().startswith("noa_vetvisit_detail_"):
+        return
+    try:
+        from ingestion.sync_vet_history_and_followups import sync_vet_history
+        from backend.vet_api import _invalidate_vet_cache
+        sync_vet_history(farm_id, limit_dates=3, ensure_schema=False)
+        _invalidate_vet_cache(farm_id)
+    except Exception:
+        logger.exception("[INGEST_BG] Vet follow-up auto-sync failed for %s", filename)
+
+
 def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) -> None:
     """Dispatch a verified upload to the appropriate ingestion module in a serialized worker queue."""
     rtype = report_type.strip().lower()
@@ -3449,6 +3462,7 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
             elif rtype in NOA_EVENT_REPORT_TYPES:
                 result = ingest_noa_events_workbook(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_noa_events file=%s result=%s", saved_path.name, result)
+                _maybe_sync_vet_visit_detail(farm_id, rtype, saved_path.name)
             elif rtype == "icba_milk":
                 result = ingest_icba_file(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_icba file=%s result=%s", saved_path.name, result)
@@ -3535,6 +3549,7 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                         saved_path.name,
                         result,
                     )
+                    _maybe_sync_vet_visit_detail(farm_id, rtype, saved_path.name)
                 else:
                     status = ingest_noa_export_file(saved_path, report_type)
                     logger.info(

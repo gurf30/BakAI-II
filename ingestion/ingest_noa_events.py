@@ -223,11 +223,22 @@ def event_stamp(row: NoaEventRow, occurrence: int = 0) -> datetime:
 def parse_workbook(path: Path) -> tuple[Layout, str, list[NoaEventRow], list[dict], list[dict]]:
     layout = layout_for(path)
     frame = pl.read_excel(path, has_header=False)
-    if frame.height < 2 or frame.width < len(layout.headers):
+    if frame.height < 2:
         raise ValueError(f"{path.name} is smaller than the {layout.file_type} layout")
-    headers = [_text(value) for value in frame.row(1)[: len(layout.headers)]]
-    if headers != layout.headers:
-        raise ValueError(f"{path.name} headers do not match {layout.file_type}")
+    if layout.file_type == "NOA_VETVISIT_DETAIL":
+        actual_headers = [_text(value) for value in frame.row(1)]
+        if "זיהוי בן בקר" not in actual_headers or "סיבת זימון" not in actual_headers:
+            raise ValueError(f"{path.name} headers do not match {layout.file_type}: {actual_headers}")
+        active_cols = [(pos, h) for pos, h in enumerate(actual_headers) if h]
+        tag_pos = actual_headers.index("זיהוי בן בקר")
+    else:
+        if frame.width < len(layout.headers):
+            raise ValueError(f"{path.name} is smaller than the {layout.file_type} layout")
+        headers = [_text(value) for value in frame.row(1)[: len(layout.headers)]]
+        if headers != layout.headers:
+            raise ValueError(f"{path.name} headers do not match {layout.file_type}")
+        active_cols = list(enumerate(layout.headers))
+        tag_pos = layout.tag_index
 
     title_text = _text(frame.row(0)[0]) if frame.width > 0 else ""
     title_date: date | None = None
@@ -247,7 +258,7 @@ def parse_workbook(path: Path) -> tuple[Layout, str, list[NoaEventRow], list[dic
     seen: set[tuple] = set()
     for index in range(2, frame.height):
         raw = list(frame.row(index))
-        fields = {header: _text(raw[pos]) for pos, header in enumerate(layout.headers)}
+        fields = {header: _text(raw[pos]) for pos, header in active_cols}
         if not any(fields.values()):
             continue
         if layout.snapshot_only:
@@ -262,7 +273,7 @@ def parse_workbook(path: Path) -> tuple[Layout, str, list[NoaEventRow], list[dic
         parsed_date = _as_date(raw[layout.date_index]) if layout.date_index is not None else title_date
         payload = {
             "event_date": parsed_date,
-            "farm_tag": _text(raw[layout.tag_index]),
+            "farm_tag": _text(raw[tag_pos]),
             "event_type": event_type or layout.category,
             "category": TYPE_CATEGORY.get(event_type or "", layout.category or "NOA_EVENT"),
             "fields": fields,
