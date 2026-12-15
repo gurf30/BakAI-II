@@ -2936,7 +2936,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v4';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v5';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -2984,6 +2984,12 @@ def _sw_response(scope: str) -> Response:
 @app.get("/")
 def serve_chat_ui():
     return FileResponse("frontend/index.html")
+
+
+@app.get("/portal-advanced")
+@app.get("/portal-advanced/")
+def serve_portal_advanced():
+    return FileResponse("frontend/portal_advanced.html")
 
 
 def _brand_png(filename: str) -> FileResponse:
