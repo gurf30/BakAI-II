@@ -20,6 +20,7 @@ from backend.vet_api import router as vet_router
 from backend.mating_api import router as mating_router
 from backend.insem_api import router as insem_router
 from backend.noa_outbox_api import router as noa_outbox_router
+from backend.milk_tests_api import router as milk_tests_router
 
 from backend.ai_agent import (
     MEMORY_DAYS,
@@ -95,6 +96,7 @@ app.include_router(vet_router)
 app.include_router(mating_router)
 app.include_router(insem_router)
 app.include_router(noa_outbox_router)
+app.include_router(milk_tests_router)
 
 
 def get_db_conn(farm_id: str):
@@ -2943,7 +2945,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v13';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v14';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -3164,6 +3166,11 @@ def sw_noa_outbox():
     return _sw_response("/app/noa-outbox/")
 
 
+@app.get("/app/milk-tests/sw.js")
+def sw_milk_tests():
+    return _sw_response("/app/milk-tests/")
+
+
 @app.get("/app/cowcard")
 @app.get("/app/cowcard/")
 def serve_cowcard_app():
@@ -3242,6 +3249,17 @@ def serve_noa_outbox_icon_192():
     return _brand_png("bakai2_noa_outbox_icon_192.png")
 
 
+@app.get("/app/milk-tests/icon.png")
+@app.get("/app/milk-tests/icon-512.png")
+def serve_milk_tests_icon():
+    return _brand_png("bakai2_milk_tests_icon.png")
+
+
+@app.get("/app/milk-tests/icon-192.png")
+def serve_milk_tests_icon_192():
+    return _brand_png("bakai2_milk_tests_icon_192.png")
+
+
 @app.get("/app/vet")
 @app.get("/app/vet/")
 def serve_vet_app():
@@ -3298,6 +3316,29 @@ def serve_insem_app():
 @app.get("/app/noa-outbox/")
 def serve_noa_outbox_app():
     return FileResponse("frontend/noa_outbox.html")
+
+
+@app.get("/app/milk-tests")
+@app.get("/app/milk-tests/")
+def serve_milk_tests_app():
+    return FileResponse("frontend/milk_tests.html")
+
+
+@app.get("/app/milk-tests/manifest.json")
+def milk_tests_pwa_manifest():
+    return JSONResponse({
+        "id": "/app/milk-tests/",
+        "name": "BakAI-II | בדיקות היריון בחלב",
+        "short_name": "BakAI-II חלב",
+        "start_url": "/app/milk-tests/",
+        "scope": "/app/milk-tests/",
+        "display": "standalone",
+        "background_color": "#f6faf8",
+        "theme_color": "#004d40",
+        "dir": "rtl",
+        "lang": "he",
+        "icons": _app_manifest_icons("milk-tests"),
+    })
 
 
 @app.get("/app/security")

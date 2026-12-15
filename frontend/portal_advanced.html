@@ -1032,6 +1032,10 @@
     <img src="/app/insem/icon.png" alt="מזריע שטח">
     <span data-i18n="tab_insem">מזריע (שטח)</span>
   </button>
+  <button class="app-tab" data-app="milk-tests" onclick="selectAppTab('milk-tests')">
+    <img src="/app/milk-tests/icon.png" alt="בדיקות חלב">
+    <span>בדיקות חלב</span>
+  </button>
   <button class="app-tab" data-app="cowcard" onclick="selectAppTab('cowcard')">
     <img src="/app/cowcard/icon.png" alt="כרטיס פרה">
     <span data-i18n="tab_cowcard">כרטיס פרה</span>
@@ -3363,6 +3367,8 @@ function selectAppTab(tab) {
     window.location.href = `/app/mating/?farm=${encodeURIComponent(FARM_ID)}`;
   } else if (tab === 'insem') {
     window.location.href = `/app/insem/?farm=${encodeURIComponent(FARM_ID)}`;
+  } else if (tab === 'milk-tests') {
+    window.location.href = `/app/milk-tests/?farm=${encodeURIComponent(FARM_ID)}`;
   } else if (tab === 'cowcard') {
     const inp = document.getElementById('animalSearch');
     const q = inp && inp.value ? inp.value.trim() : '';
