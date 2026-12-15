@@ -25,6 +25,7 @@ from pydantic import BaseModel
 
 from backend.auth import require_farm_access, resolve_farm_db_conn
 from backend.mating_engine import PedigreeEngine, evaluate_pairing, load_farm_criteria
+from ingestion.ingest_afimilk_alerts import sync_ready_insem_to_candidates
 
 try:
     IL_TZ = ZoneInfo("Asia/Jerusalem")
@@ -134,12 +135,16 @@ def _clean(v: Any) -> str:
     return " ".join(str(v or "").split()).strip()
 
 
-def _bump(cur, farm_id: str) -> int:
+def invalidate_insem_cache(farm_id: str) -> None:
     with _HIST_LOCK:
         _HIST_CACHE.pop(farm_id, None)
     with _INSEM_CACHE_LOCK:
         for k in [k for k in _INSEM_CACHE if k[0] == farm_id]:
             _INSEM_CACHE.pop(k, None)
+
+
+def _bump(cur, farm_id: str) -> int:
+    invalidate_insem_cache(farm_id)
     cur.execute("""
         INSERT INTO app_state_versions (farm_id, app_key, version, updated_at)
         VALUES (%s, 'insem', 1, NOW())
@@ -596,21 +601,28 @@ def insem_overview(
     request: Request,
     work_date: str | None = None,
     company: str = "שיאון",
+    fresh: bool = False,
 ):
     """Unified Home + Active Visit overview payload."""
     require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
     comp = _normalize_company(company) or "שיאון"
     wdate = _parse_date(work_date)
     ov_key = f"ov:{wdate.isoformat()}:{comp}"
-    with _INSEM_CACHE_LOCK:
-        hit = _INSEM_CACHE.get((farm_id, ov_key))
-        if hit and (time.monotonic() - hit[0]) < 15.0:
-            return hit[1]
+    if not fresh:
+        with _INSEM_CACHE_LOCK:
+            hit = _INSEM_CACHE.get((farm_id, ov_key))
+            if hit and (time.monotonic() - hit[0]) < 15.0:
+                return hit[1]
 
     conn = resolve_farm_db_conn(farm_id)
     try:
         _ensure_insem_schema(conn)
         cur = conn.cursor()
+        synced = sync_ready_insem_to_candidates(
+            cur, farm_id, wdate, include_live_feed=(wdate == _today_il())
+        )
+        if synced > 0:
+            conn.commit()
         criteria, _, _ = load_farm_criteria(cur, farm_id)
         candidates, company_bulls = _enrich_candidates(cur, farm_id, wdate, comp, criteria)
 
@@ -684,20 +696,27 @@ def list_insem_candidates(
     request: Request,
     work_date: str | None = None,
     company: str = "שיאון",
+    fresh: bool = False,
 ):
     require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
     comp = _normalize_company(company) or "שיאון"
     wdate = _parse_date(work_date)
     ov_key = f"ov:{wdate.isoformat()}:{comp}"
-    with _INSEM_CACHE_LOCK:
-        hit = _INSEM_CACHE.get((farm_id, ov_key))
-        if hit and (time.monotonic() - hit[0]) < 15.0:
-            return hit[1]
+    if not fresh:
+        with _INSEM_CACHE_LOCK:
+            hit = _INSEM_CACHE.get((farm_id, ov_key))
+            if hit and (time.monotonic() - hit[0]) < 15.0:
+                return hit[1]
 
     conn = resolve_farm_db_conn(farm_id)
     try:
         _ensure_insem_schema(conn)
         cur = conn.cursor()
+        synced = sync_ready_insem_to_candidates(
+            cur, farm_id, wdate, include_live_feed=(wdate == _today_il())
+        )
+        if synced > 0:
+            conn.commit()
         criteria, _, _ = load_farm_criteria(cur, farm_id)
         out, company_bulls = _enrich_candidates(cur, farm_id, wdate, comp, criteria)
         return {

@@ -4,8 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BakAI-II | מזריע שטח</title>
-  <link rel="icon" type="image/png" href="/app/insem/icon.png" />
-  <link rel="apple-touch-icon" href="/app/insem/icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/app/insem/icon-192.png?v=2" />
+  <link rel="icon" type="image/png" sizes="512x512" href="/app/insem/icon-512.png?v=2" />
+  <link rel="apple-touch-icon" href="/app/insem/icon-512.png?v=2" />
   <link rel="manifest" href="/app/insem/manifest.json" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
   <script src="/static/bakai_app_fabs.js" defer></script>
@@ -190,6 +191,7 @@
     let CTX = {};
     let COMPANY = QS.get('company') === 'פריון' ? 'פריון' : (localStorage.getItem('bakai_insem_company') || 'שיאון');
     let WORK_DATE = QS.get('date') || '';
+    let EXPLICIT_DATE = Boolean(QS.get('date'));
     let VIEW = 'home'; // 'home' | 'visit'
     let VISIT_TAB = 'work'; // 'message' | 'binding' | 'work' | 'print'
     let OVERVIEW = { active_visit: null, visits: [], candidates: [], company_bulls: [], catch_extras: [] };
@@ -281,7 +283,14 @@
       try { localStorage.setItem(`bakai_insem_${FARM_ID}_${k}`, JSON.stringify(v)); } catch {}
     }
     function saveInsemRoute() {
-      try { sessionStorage.setItem(`bakai_insem_route_${FARM_ID}`, JSON.stringify({ view: VIEW, tab: VISIT_TAB, date: WORK_DATE })); } catch {}
+      try {
+        sessionStorage.setItem(`bakai_insem_route_${FARM_ID}`, JSON.stringify({
+          view: VIEW,
+          tab: VISIT_TAB,
+          date: EXPLICIT_DATE ? WORK_DATE : '',
+          explicitDate: EXPLICIT_DATE,
+        }));
+      } catch {}
     }
 
     function goHome() {
@@ -294,6 +303,7 @@
     async function enterActiveVisit(vdate = null, initialTab = 'work') {
       if (vdate && vdate !== WORK_DATE) {
         WORK_DATE = vdate;
+        EXPLICIT_DATE = true;
         await loadOverview();
       }
       if (!OVERVIEW.active_visit || OVERVIEW.active_visit.visit_date !== WORK_DATE) {
@@ -330,14 +340,16 @@
 
     async function changeDate(d) {
       WORK_DATE = d;
+      EXPLICIT_DATE = true;
+      saveInsemRoute();
       ACTIVE_WORK_COW = null;
       MSG_DIRTY = false;
       await loadOverview();
       renderAll();
     }
 
-    async function loadOverview() {
-      const d = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/overview?work_date=${encodeURIComponent(WORK_DATE)}&company=${encodeURIComponent(COMPANY)}`);
+    async function loadOverview(forceFresh = false) {
+      const d = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/overview?work_date=${encodeURIComponent(WORK_DATE)}&company=${encodeURIComponent(COMPANY)}${forceFresh ? '&fresh=1' : ''}`);
       OVERVIEW = d;
       cacheWrite('ov_' + COMPANY, d);
       if (!MSG_DIRTY) {
@@ -1231,7 +1243,14 @@
     async function initApp() {
       try {
         const sr = JSON.parse(sessionStorage.getItem(`bakai_insem_route_${FARM_ID}`) || 'null');
-        if (sr && sr.view) { VIEW = sr.view; VISIT_TAB = sr.tab || 'work'; if (!WORK_DATE && sr.date) WORK_DATE = sr.date; }
+        if (sr && sr.view) {
+          VIEW = sr.view;
+          VISIT_TAB = sr.tab || 'work';
+          if (!WORK_DATE && sr.explicitDate && sr.date) {
+            WORK_DATE = sr.date;
+            EXPLICIT_DATE = true;
+          }
+        }
       } catch {}
 
       const cCtx = cacheRead('ctx');
@@ -1239,7 +1258,7 @@
       if (cCtx && cOv) {
         CTX = cCtx;
         if (CTX.locked_company) COMPANY = CTX.locked_company;
-        if (!WORK_DATE) WORK_DATE = (CTX.dates || [])[0] || CTX.today || cOv.work_date;
+        if (!WORK_DATE) WORK_DATE = CTX.today || (CTX.dates || [])[0] || cOv.work_date;
         OVERVIEW = cOv;
         if (!MSG_DIRTY) MSG_DRAFT = (cOv.active_visit && cOv.active_visit.message_text) ? cOv.active_visit.message_text : buildDefaultMessage();
         showApp();
@@ -1256,7 +1275,7 @@
       CTX = freshCtx;
       cacheWrite('ctx', freshCtx);
       if (CTX.locked_company) COMPANY = CTX.locked_company;
-      if (!WORK_DATE) WORK_DATE = (CTX.dates || [])[0] || CTX.today;
+      if (!EXPLICIT_DATE) WORK_DATE = CTX.today || (CTX.dates || [])[0] || WORK_DATE;
       if (sv0 && sv0.version) STATE_VER = sv0.version;
       await loadOverview();
       if (VIEW === 'visit' && VISIT_TAB === 'print') loadPrintSheet();
@@ -1279,7 +1298,7 @@
         const sv = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/state-version`);
         if (sv.version && sv.version !== STATE_VER) {
           STATE_VER = sv.version;
-          await loadOverview();
+          await loadOverview(true);
           renderAll();
         }
       } catch {}

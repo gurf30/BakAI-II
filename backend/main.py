@@ -2026,8 +2026,12 @@ def afimilk_live_heartbeat(
     if fk not in ("DISTRESS", "READY_INSEM", "HEALTH_ANOMALIES"):
         raise HTTPException(status_code=400, detail="Unsupported feed_key")
     from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    from ingestion.ingest_afimilk_alerts import sync_ready_insem_to_candidates
+
     rep_dt = parse_afi_alert_dt(req.file_name) or datetime.now(timezone.utc)
     conn = get_db_conn(farm_id)
+    synced_cands = 0
     try:
         cur = conn.cursor()
         if fk == "DISTRESS":
@@ -2054,8 +2058,34 @@ def afimilk_live_heartbeat(
                 """,
                 (rep_dt, req.file_name, fk, rep_dt),
             )
+            if fk == "READY_INSEM":
+                try:
+                    il_date = rep_dt.astimezone(ZoneInfo("Asia/Jerusalem")).date()
+                except Exception:
+                    il_date = rep_dt.date()
+                synced_cands = sync_ready_insem_to_candidates(cur, farm_id, il_date, include_live_feed=True)
+                if synced_cands > 0:
+                    cur.execute("SELECT to_regclass('public.app_state_versions') AS reg;")
+                    reg_row = cur.fetchone()
+                    if reg_row and reg_row.get("reg"):
+                        cur.execute(
+                            """
+                            INSERT INTO app_state_versions (farm_id, app_key, version, updated_at)
+                            VALUES (%s, 'insem', 1, NOW())
+                            ON CONFLICT (farm_id, app_key) DO UPDATE SET
+                                version = app_state_versions.version + 1,
+                                updated_at = NOW();
+                            """,
+                            (farm_id,),
+                        )
         conn.commit()
-        return {"status": "ok", "feed_key": fk, "report_at": rep_dt.isoformat()}
+        if fk == "READY_INSEM" and synced_cands > 0:
+            try:
+                from backend.insem_api import invalidate_insem_cache
+                invalidate_insem_cache(farm_id)
+            except Exception:
+                pass
+        return {"status": "ok", "feed_key": fk, "report_at": rep_dt.isoformat(), "candidates_synced": synced_cands}
     finally:
         conn.close()
 
@@ -2835,7 +2865,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v1';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v2';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -2885,9 +2915,32 @@ def serve_chat_ui():
     return FileResponse("frontend/index.html")
 
 
+def _brand_png(filename: str) -> FileResponse:
+    p = Path("frontend/brand/logos") / filename
+    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai2_logo_512.png"), media_type="image/png")
+
+
+def _app_manifest_icons(prefix: str) -> list[dict]:
+    return [
+        {"src": f"/app/{prefix}/icon-192.png?v=2", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+        {"src": f"/app/{prefix}/icon-512.png?v=2", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    ]
+
+
 @app.get("/app/treatments/manage")
 def serve_treatments_manage():
     return FileResponse("frontend/treatments_manage.html")
+
+
+@app.get("/app/treatments/icon.png")
+@app.get("/app/treatments/icon-512.png")
+def serve_treatments_icon_512():
+    return _brand_png("bakai2_injections_icon_512.png")
+
+
+@app.get("/app/treatments/icon-192.png")
+def serve_treatments_icon_192():
+    return _brand_png("bakai2_injections_icon_192.png")
 
 
 @app.get("/app/treatments/manage/sw.js")
@@ -2908,11 +2961,7 @@ def treatments_manage_pwa_manifest():
         "theme_color": "#064e3b",
         "dir": "rtl",
         "lang": "he",
-        "icons": [
-            {"src": "/app/treatments/bakai-injections-icon.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-        ],
+        "icons": _app_manifest_icons("treatments"),
     })
 
 
@@ -2934,11 +2983,7 @@ def treatments_pwa_manifest():
         "theme_color": "#064e3b",
         "dir": "rtl",
         "lang": "he",
-        "icons": [
-            {"src": "/app/treatments/bakai-injections-icon.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-        ],
+        "icons": _app_manifest_icons("treatments"),
     })
 
 
@@ -3042,9 +3087,14 @@ def serve_cowcard_app():
 
 
 @app.get("/app/cowcard/icon.png")
+@app.get("/app/cowcard/icon-512.png")
 def serve_cowcard_icon():
-    p = Path("frontend/brand/logos/bakai2_cowcard_icon.png")
-    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai2_logo_512.png"), media_type="image/png")
+    return _brand_png("bakai2_cowcard_icon.png")
+
+
+@app.get("/app/cowcard/icon-192.png")
+def serve_cowcard_icon_192():
+    return _brand_png("bakai2_cowcard_icon_192.png")
 
 
 @app.get("/app/cowcard/manifest.json")
@@ -3060,30 +3110,52 @@ def cowcard_pwa_manifest():
         "theme_color": "#064e3b",
         "dir": "rtl",
         "lang": "he",
-        "icons": [
-            {"src": "/app/cowcard/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-        ],
+        "icons": _app_manifest_icons("cowcard"),
     })
 
 
 @app.get("/app/vet/icon.png")
+@app.get("/app/vet/icon-512.png")
 def serve_vet_icon():
-    p = Path("frontend/brand/logos/bakai2_vet_icon.png")
-    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai2_logo_512.png"), media_type="image/png")
+    return _brand_png("bakai2_vet_icon.png")
+
+
+@app.get("/app/vet/icon-192.png")
+def serve_vet_icon_192():
+    return _brand_png("bakai2_vet_icon_192.png")
 
 
 @app.get("/app/mating/icon.png")
+@app.get("/app/mating/icon-512.png")
 def serve_mating_icon():
-    p = Path("frontend/brand/logos/bakai2_mating_icon.png")
-    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai2_logo_512.png"), media_type="image/png")
+    return _brand_png("bakai2_mating_icon.png")
+
+
+@app.get("/app/mating/icon-192.png")
+def serve_mating_icon_192():
+    return _brand_png("bakai2_mating_icon_192.png")
 
 
 @app.get("/app/insem/icon.png")
+@app.get("/app/insem/icon-512.png")
 def serve_insem_icon():
-    p = Path("frontend/brand/logos/bakai2_insem_icon.png")
-    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai2_logo_512.png"), media_type="image/png")
+    return _brand_png("bakai2_insem_icon.png")
+
+
+@app.get("/app/insem/icon-192.png")
+def serve_insem_icon_192():
+    return _brand_png("bakai2_insem_icon_192.png")
+
+
+@app.get("/app/noa-outbox/icon.png")
+@app.get("/app/noa-outbox/icon-512.png")
+def serve_noa_outbox_icon():
+    return _brand_png("bakai2_noa_outbox_icon.png")
+
+
+@app.get("/app/noa-outbox/icon-192.png")
+def serve_noa_outbox_icon_192():
+    return _brand_png("bakai2_noa_outbox_icon_192.png")
 
 
 @app.get("/app/vet")
@@ -3105,11 +3177,7 @@ def vet_pwa_manifest():
         "theme_color": "#064e3b",
         "dir": "rtl",
         "lang": "he",
-        "icons": [
-            {"src": "/app/vet/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-        ],
+        "icons": _app_manifest_icons("vet"),
     })
 
 
@@ -3132,11 +3200,7 @@ def mating_pwa_manifest():
         "theme_color": "#064e3b",
         "dir": "rtl",
         "lang": "he",
-        "icons": [
-            {"src": "/app/mating/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-        ],
+        "icons": _app_manifest_icons("mating"),
     })
 
 
@@ -3165,10 +3229,7 @@ def noa_outbox_pwa_manifest():
         "theme_color": "#064e3b",
         "dir": "rtl",
         "lang": "he",
-        "icons": [
-            {"src": "/logo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-        ],
+        "icons": _app_manifest_icons("noa-outbox"),
     })
 
 
@@ -3185,11 +3246,7 @@ def insem_pwa_manifest():
         "theme_color": "#064e3b",
         "dir": "rtl",
         "lang": "he",
-        "icons": [
-            {"src": "/app/insem/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-        ],
+        "icons": _app_manifest_icons("insem"),
     })
 
 
@@ -3248,12 +3305,12 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                 saved_path.suffix.lower() == ".csv"
                 and ("מוכנות להזרעה" in saved_path.name or "בריאות-שתי חריגות" in saved_path.name)
             ):
-                result = ingest_afimilk_alert_csv(saved_path)
+                result = ingest_afimilk_alert_csv(saved_path, farm_id=farm_id)
                 logger.info("[INGEST_BG] Completed ingest_afimilk_alerts file=%s result=%s", saved_path.name, result)
             elif rtype == "afimilk_distress" or (
                 saved_path.suffix.lower() == ".csv" and "במצוקה" in saved_path.name
             ):
-                result = ingest_afimilk_alert_csv(saved_path)
+                result = ingest_afimilk_alert_csv(saved_path, farm_id=farm_id)
                 logger.info("[INGEST_BG] Completed ingest_afimilk_distress file=%s result=%s", saved_path.name, result)
             elif rtype in ("afimilk_eat_rumin", "afimilk_ingestion_data") or (
                 saved_path.suffix.lower() == ".csv"

@@ -438,7 +438,138 @@ def _live_payload_anomaly(rows: list[HealthAnomalyRow]) -> list[dict]:
     ]
 
 
-def ingest_single_alert_file(path: Path) -> dict:
+def _scalar(row):
+    if row is None:
+        return None
+    if isinstance(row, dict):
+        return next(iter(row.values()), None)
+    return row[0]
+
+
+def sync_ready_insem_to_candidates(
+    cur,
+    farm_id: str,
+    work_date: date,
+    *,
+    include_live_feed: bool = True,
+) -> int:
+    """Upsert AfiFarm READY_INSEM cows for work_date into insem_candidates without overwriting worker edits."""
+    cur.execute("SELECT to_regclass('public.insem_candidates');")
+    if not _scalar(cur.fetchone()):
+        return 0
+
+    total = 0
+    cur.execute(
+        """
+        INSERT INTO insem_candidates (
+            farm_id, work_date, cow_number, group_num, lactation, insem_count,
+            days_in_milk, gynec_status, source, heat_onset, insem_window,
+            conception_chance, is_heifer, status
+        )
+        SELECT
+            %s,
+            %s,
+            r.farm_tag,
+            NULLIF(COALESCE(NULLIF(r.group_no, ''), NULLIF(a.current_group, ''), ''), ''),
+            r.lactation,
+            r.insem_count,
+            r.days_in_milk,
+            r.gynecological_status,
+            'afimilk_heat',
+            r.heat_onset,
+            r.insem_window,
+            r.conception_chance,
+            (COALESCE(r.lactation, -1) = 0 OR COALESCE(r.group_no, a.current_group, '') LIKE '%%עגל%%'),
+            'pending'
+        FROM afimilk_ready_for_insem r
+        LEFT JOIN animals a ON a.animal_uuid = r.animal_uuid
+        WHERE r.report_date = %s
+          AND COALESCE(r.farm_tag, '') <> ''
+        ON CONFLICT (farm_id, work_date, cow_number) DO UPDATE SET
+            group_num = COALESCE(EXCLUDED.group_num, insem_candidates.group_num),
+            lactation = COALESCE(EXCLUDED.lactation, insem_candidates.lactation),
+            insem_count = COALESCE(EXCLUDED.insem_count, insem_candidates.insem_count),
+            days_in_milk = COALESCE(EXCLUDED.days_in_milk, insem_candidates.days_in_milk),
+            gynec_status = COALESCE(EXCLUDED.gynec_status, insem_candidates.gynec_status),
+            heat_onset = COALESCE(EXCLUDED.heat_onset, insem_candidates.heat_onset),
+            insem_window = COALESCE(EXCLUDED.insem_window, insem_candidates.insem_window),
+            conception_chance = COALESCE(EXCLUDED.conception_chance, insem_candidates.conception_chance),
+            updated_at = NOW()
+        WHERE COALESCE(insem_candidates.is_deleted, FALSE) = FALSE
+          AND (
+              insem_candidates.group_num IS DISTINCT FROM COALESCE(EXCLUDED.group_num, insem_candidates.group_num)
+              OR insem_candidates.lactation IS DISTINCT FROM COALESCE(EXCLUDED.lactation, insem_candidates.lactation)
+              OR insem_candidates.insem_count IS DISTINCT FROM COALESCE(EXCLUDED.insem_count, insem_candidates.insem_count)
+              OR insem_candidates.days_in_milk IS DISTINCT FROM COALESCE(EXCLUDED.days_in_milk, insem_candidates.days_in_milk)
+              OR insem_candidates.gynec_status IS DISTINCT FROM COALESCE(EXCLUDED.gynec_status, insem_candidates.gynec_status)
+              OR insem_candidates.heat_onset IS DISTINCT FROM COALESCE(EXCLUDED.heat_onset, insem_candidates.heat_onset)
+              OR insem_candidates.insem_window IS DISTINCT FROM COALESCE(EXCLUDED.insem_window, insem_candidates.insem_window)
+              OR insem_candidates.conception_chance IS DISTINCT FROM COALESCE(EXCLUDED.conception_chance, insem_candidates.conception_chance)
+          );
+        """,
+        (farm_id, work_date, work_date),
+    )
+    total += max(cur.rowcount or 0, 0)
+
+    if include_live_feed:
+        cur.execute(
+            """
+            INSERT INTO insem_candidates (
+                farm_id, work_date, cow_number, group_num, lactation, insem_count,
+                days_in_milk, gynec_status, source, heat_onset, insem_window,
+                conception_chance, is_heifer, status
+            )
+            SELECT DISTINCT ON (BTRIM(elem->>'farm_tag'))
+                %s,
+                %s,
+                NULLIF(BTRIM(elem->>'farm_tag'), ''),
+                NULLIF(BTRIM(COALESCE(elem->>'group_no', '')), ''),
+                NULLIF(elem->>'lactation', '')::int,
+                NULLIF(elem->>'insem_count', '')::int,
+                NULLIF(elem->>'days_in_milk', '')::int,
+                NULLIF(elem->>'gynecological_status', ''),
+                'afimilk_heat',
+                NULLIF(elem->>'heat_onset', ''),
+                NULLIF(elem->>'insem_window', ''),
+                NULLIF(elem->>'conception_chance', ''),
+                (COALESCE(NULLIF(elem->>'lactation', '')::int, -1) = 0 OR COALESCE(elem->>'group_no', '') LIKE '%%עגל%%'),
+                'pending'
+            FROM afimilk_live_feed_status lfs,
+                 LATERAL jsonb_array_elements(COALESCE(lfs.active_cows, '[]'::jsonb)) AS elem
+            WHERE lfs.feed_key = 'READY_INSEM'
+              AND (lfs.last_report_at AT TIME ZONE 'Asia/Jerusalem')::date = %s
+              AND COALESCE(BTRIM(elem->>'farm_tag'), '') <> ''
+            ORDER BY BTRIM(elem->>'farm_tag')
+            ON CONFLICT (farm_id, work_date, cow_number) DO UPDATE SET
+                group_num = COALESCE(EXCLUDED.group_num, insem_candidates.group_num),
+                lactation = COALESCE(EXCLUDED.lactation, insem_candidates.lactation),
+                insem_count = COALESCE(EXCLUDED.insem_count, insem_candidates.insem_count),
+                days_in_milk = COALESCE(EXCLUDED.days_in_milk, insem_candidates.days_in_milk),
+                gynec_status = COALESCE(EXCLUDED.gynec_status, insem_candidates.gynec_status),
+                heat_onset = COALESCE(EXCLUDED.heat_onset, insem_candidates.heat_onset),
+                insem_window = COALESCE(EXCLUDED.insem_window, insem_candidates.insem_window),
+                conception_chance = COALESCE(EXCLUDED.conception_chance, insem_candidates.conception_chance),
+                updated_at = NOW()
+            WHERE COALESCE(insem_candidates.is_deleted, FALSE) = FALSE
+              AND (
+                  insem_candidates.group_num IS DISTINCT FROM COALESCE(EXCLUDED.group_num, insem_candidates.group_num)
+                  OR insem_candidates.lactation IS DISTINCT FROM COALESCE(EXCLUDED.lactation, insem_candidates.lactation)
+                  OR insem_candidates.insem_count IS DISTINCT FROM COALESCE(EXCLUDED.insem_count, insem_candidates.insem_count)
+                  OR insem_candidates.days_in_milk IS DISTINCT FROM COALESCE(EXCLUDED.days_in_milk, insem_candidates.days_in_milk)
+                  OR insem_candidates.gynec_status IS DISTINCT FROM COALESCE(EXCLUDED.gynec_status, insem_candidates.gynec_status)
+                  OR insem_candidates.heat_onset IS DISTINCT FROM COALESCE(EXCLUDED.heat_onset, insem_candidates.heat_onset)
+                  OR insem_candidates.insem_window IS DISTINCT FROM COALESCE(EXCLUDED.insem_window, insem_candidates.insem_window)
+                  OR insem_candidates.conception_chance IS DISTINCT FROM COALESCE(EXCLUDED.conception_chance, insem_candidates.conception_chance)
+              );
+            """,
+            (farm_id, work_date, work_date),
+        )
+        total += max(cur.rowcount or 0, 0)
+
+    return total
+
+
+def ingest_single_alert_file(path: Path, farm_id: str = "0320013") -> dict:
     """Ingest one READY_INSEM, HEALTH_ANOMALIES, or DISTRESS CSV into Neon cleanly."""
     name = path.name
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -497,6 +628,7 @@ def ingest_single_alert_file(path: Path) -> dict:
             conn.rollback()
             return {"file": name, "status": "ALREADY_VERIFIED", "sha256": digest, "rows": 0}
 
+        synced_cands = 0
         if is_ready:
             rep_dt, rows = parse_ready_for_insem_file(path)
             tags = sorted({r.farm_tag for r in rows})
@@ -563,6 +695,20 @@ def ingest_single_alert_file(path: Path) -> dict:
                 )
             if rep_dt:
                 _upsert_live_feed_status(cur, "READY_INSEM", rep_dt, name, _live_payload_ready(rows))
+                synced_cands = sync_ready_insem_to_candidates(cur, farm_id, rep_dt.date(), include_live_feed=False)
+                if synced_cands > 0:
+                    cur.execute("SELECT to_regclass('public.app_state_versions');")
+                    if _scalar(cur.fetchone()):
+                        cur.execute(
+                            """
+                            INSERT INTO app_state_versions (farm_id, app_key, version, updated_at)
+                            VALUES (%s, 'insem', 1, NOW())
+                            ON CONFLICT (farm_id, app_key) DO UPDATE SET
+                                version = app_state_versions.version + 1,
+                                updated_at = NOW();
+                            """,
+                            (farm_id,),
+                        )
         else:
             rep_dt, rows = parse_health_anomalies_file(path)
             tags = sorted({r.farm_tag for r in rows})
@@ -625,7 +771,13 @@ def ingest_single_alert_file(path: Path) -> dict:
             (len(rows), Json({"rows": len(rows), "report_at": rep_dt.isoformat() if rep_dt else None}), ingestion_id),
         )
         conn.commit()
-        return {"file": name, "status": "VERIFIED", "file_type": ftype, "sha256": digest, "rows": len(rows)}
+        if is_ready and synced_cands > 0:
+            try:
+                from backend.insem_api import invalidate_insem_cache
+                invalidate_insem_cache(farm_id)
+            except Exception:
+                pass
+        return {"file": name, "status": "VERIFIED", "file_type": ftype, "sha256": digest, "rows": len(rows), "candidates_synced": synced_cands}
     except Exception:
         conn.rollback()
         raise
@@ -814,6 +966,7 @@ def bulk_ingest_history(
 
         if latest_ready_dt:
             _upsert_live_feed_status(cur, "READY_INSEM", latest_ready_dt, latest_ready_name, _live_payload_ready(latest_ready_rows))
+            sync_ready_insem_to_candidates(cur, "0320013", latest_ready_dt.date(), include_live_feed=True)
         if latest_anom_dt:
             _upsert_live_feed_status(cur, "HEALTH_ANOMALIES", latest_anom_dt, latest_anom_name, _live_payload_anomaly(latest_anom_rows))
         if latest_dist_file and latest_dist_dt:
