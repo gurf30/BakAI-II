@@ -17,12 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel
 
-from backend.auth import (
-    create_access_code_record,
-    ensure_auth_schema,
-    get_core_conn,
-    require_farm_access,
-)
+from backend.auth import require_farm_access
 
 try:
     IL_TZ = ZoneInfo("Asia/Jerusalem")
@@ -518,12 +513,6 @@ class SyncEnrollReq(BaseModel):
     start_date: str
     group_num: str | None = None
     note: str | None = None
-
-
-class WorkerCodeCreateReq(BaseModel):
-    label: str
-    plain_code: str
-    role: str = "farm_worker"
 
 
 @router.get("/state-version")
@@ -1061,27 +1050,6 @@ def manage_overview(farm_id: str, request: Request):
             for r in cur.fetchall()
         ]
 
-        # Farm access codes (labels & roles only, never exposing secret hashes)
-        core = get_core_conn()
-        try:
-            ensure_auth_schema(core)
-            with core.cursor() as ccur:
-                ccur.execute(
-                    """
-                    SELECT code_id::text AS code_id, label, role, farm_id, code_hint, is_active, last_used_at
-                    FROM access_codes
-                    WHERE farm_id = %s OR role = 'super_admin'
-                    ORDER BY created_at DESC
-                    """,
-                    (farm_id,),
-                )
-                codes = [
-                    {**dict(cr), "last_used_at": _iso(cr.get("last_used_at"))}
-                    for cr in ccur.fetchall()
-                ]
-        finally:
-            core.close()
-
         return {
             "user": {"label": user.get("label"), "role": user.get("role")},
             "drugs": drugs,
@@ -1092,7 +1060,6 @@ def manage_overview(farm_id: str, request: Request):
             "noa_medicines": noa_medicines,
             "noa_diagnoses": noa_diagnoses,
             "noa_treatments": noa_treatments,
-            "access_codes": codes,
         }
     finally:
         conn.close()
@@ -1269,47 +1236,3 @@ def add_sync_enrollment(farm_id: str, body: SyncEnrollReq, request: Request):
         return {"protocol_id": str(pid), "tasks_created": created_tasks, "steps": steps}
     finally:
         conn.close()
-
-
-@router.post("/manage/worker-codes")
-def create_worker_code(farm_id: str, body: WorkerCodeCreateReq, request: Request):
-    require_farm_access(request, farm_id, allow_viewer=False, allow_worker=False)
-    if body.role not in ("farm_worker", "farm_viewer_ai", "farm_admin"):
-        raise HTTPException(status_code=400, detail="Unsupported role for farm")
-    rec = create_access_code_record(
-        label=body.label.strip(),
-        role=body.role,
-        farm_id=farm_id,
-        plain_code=body.plain_code.strip(),
-    )
-    return {
-        "code_id": rec["code_id"],
-        "label": rec["label"],
-        "role": rec["role"],
-        "code_hint": rec["code_hint"],
-    }
-
-
-@router.patch("/manage/worker-codes/{code_id}/toggle")
-def toggle_worker_code(farm_id: str, code_id: str, request: Request):
-    require_farm_access(request, farm_id, allow_viewer=False, allow_worker=False)
-    core = get_core_conn()
-    try:
-        ensure_auth_schema(core)
-        with core.cursor() as cur:
-            cur.execute(
-                """
-                UPDATE access_codes
-                SET is_active = NOT is_active
-                WHERE code_id = %s::uuid AND farm_id = %s
-                RETURNING code_id::text AS code_id, is_active
-                """,
-                (code_id, farm_id),
-            )
-            row = cur.fetchone()
-            if not row:
-                raise HTTPException(status_code=404, detail="Code not found")
-        core.commit()
-        return dict(row)
-    finally:
-        core.close()

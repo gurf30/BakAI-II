@@ -994,7 +994,7 @@
     </div>
     <select id="farmSwitcher" class="farm-select" style="display:none;" onchange="switchFarm(this.value)"></select>
     <span class="badge badge-neutral" id="roleBadge" style="display:none;"></span>
-    <button class="btn" id="adminBtn" style="display:none;" onclick="openAdminDrawer()">ניהול קודים ורפתות</button>
+    <a class="btn" id="securityBtn" href="/app/security/" style="display:none;text-decoration:none;padding:5px 9px;font-size:12px;">🔐 אבטחה</a>
     <a class="btn" id="homeNoaOutboxBtn" href="/app/noa-outbox/" style="text-decoration:none;background:#fffbeb;border-color:#fde68a;color:#92400e;">📋 הזנה לנעה</a>
     <button class="btn" onclick="loadDashboard()">רענן נתונים</button>
     <button class="btn btn-primary" onclick="openAiDrawer()">שאל את BakAI (AI)</button>
@@ -1513,7 +1513,8 @@ function applyAuthUi(data) {
   badge.textContent = `${roleLabel(role)} · ${data.user.label || ''}`;
   badge.style.display = 'inline-block';
   document.getElementById('logoutBtn').style.display = 'inline-block';
-  document.getElementById('adminBtn').style.display = (role === 'farm_viewer_ai') ? 'none' : 'inline-block';
+  const secBtn = document.getElementById('securityBtn');
+  if (secBtn) secBtn.style.display = (role === 'super_admin' || role === 'farm_admin') ? 'inline-block' : 'none';
 
   const validFarmIds = authState.farms.map(f => f.farm_id);
   if (!validFarmIds.includes(FARM_ID)) {

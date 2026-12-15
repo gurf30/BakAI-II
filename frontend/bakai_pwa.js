@@ -10,6 +10,7 @@
       '/app/mating',
       '/app/cowcard',
       '/app/noa-outbox',
+      '/app/security',
     ];
     for (const pre of prefixes) {
       if (p === pre || p.startsWith(pre + '/')) {

@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>אבטחה וניהול גישה | BakAI-II</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="/logo-192.png" />
+  <link rel="apple-touch-icon" href="/logo-512.png" />
+  <link rel="manifest" href="/app/security/manifest.json" />
+  <script src="/static/bakai_app_fabs.js" defer></script>
+  <script src="/static/bakai_lang_bar.js" defer></script>
+  <script src="/static/bakai_pwa.js" defer></script>
+  <style>
+    :root {
+      --bg: #f4f7f5; --surface: #fff; --brand: #004d40; --brand2: #0b7a63; --mint: #10b981;
+      --border: #dfe6e3; --text: #0f1b18; --muted: #5b6d67;
+      --danger-bg: #fee2e2; --danger-text: #991b1b;
+      --mint-bg: #ecfdf5; --mint-text: #065f46;
+      --warn-bg: #fffbeb; --warn-text: #92400e;
+      --blue-bg: #eff6ff; --blue-text: #1d4ed8;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); color: var(--text); }
+    .topbar {
+      background: linear-gradient(135deg, #064e3b, #0f766e); color: #fff; padding: 10px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 30; flex-wrap: wrap;
+    }
+    .brand-row { display: flex; align-items: center; gap: 10px; }
+    .brand-row img { width: 34px; height: 34px; border-radius: 50%; background: #fff; padding: 2px; }
+    .topbar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .btn {
+      border: 1px solid #cbd5e1; background: #fff; color: var(--text);
+      padding: 6px 11px; border-radius: 8px; font-weight: 700; font-size: 12px;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 5px; text-decoration: none;
+    }
+    .btn-primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .btn-mint { background: var(--mint); color: #fff; border-color: var(--mint); }
+    .btn-ghost { background: rgba(255,255,255,0.16); color: #fff; border-color: rgba(255,255,255,0.3); }
+    .btn-danger { background: var(--danger-bg); color: var(--danger-text); border-color: #fecaca; }
+    .btn-sm { padding: 4px 9px; font-size: 11px; }
+    .switch-select {
+      background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.35);
+      border-radius: 8px; padding: 5px 8px; font-weight: 700; font-size: 12px; cursor: pointer;
+    }
+    .switch-select option { color: var(--text); background: #fff; }
+    .wrap { max-width: 1260px; margin: 0 auto; padding: 16px 16px 84px; }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+    .tab-btn {
+      border: 1px solid var(--border); background: #fff; color: var(--text);
+      padding: 8px 14px; border-radius: 10px; font-weight: 800; font-size: 13px; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px; margin-bottom: 14px; box-shadow: 0 2px 6px rgba(0,0,0,0.03);
+    }
+    .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+    .stat-box { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; text-align: center; }
+    .stat-box .n { font-size: 22px; font-weight: 800; color: var(--brand); }
+    .stat-box .l { font-size: 12px; color: var(--muted); font-weight: 700; }
+    .grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; align-items: end; }
+    label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+    input, select {
+      width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px;
+      font-size: 13px; font-family: inherit; background: #fff;
+    }
+    .toolbar { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 9px; border-bottom: 1px solid #e2e8f0; text-align: right; vertical-align: middle; }
+    th { background: #f8fafc; font-weight: 800; color: var(--brand); white-space: nowrap; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+    .p-ok { background: var(--mint-bg); color: var(--mint-text); }
+    .p-bad { background: var(--danger-bg); color: var(--danger-text); }
+    .p-blue { background: var(--blue-bg); color: var(--blue-text); }
+    .p-warn { background: var(--warn-bg); color: var(--warn-text); }
+    .p-muted { background: #f1f5f9; color: #475569; }
+    .reveal-box {
+      display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+      background: var(--mint-bg); border: 1px solid #a7f3d0; color: var(--mint-text);
+    }
+    .reveal-box code {
+      font-family: monospace; font-size: 15px; font-weight: 800; direction: ltr;
+      background: #fff; padding: 4px 10px; border-radius: 6px; border: 1px solid #a7f3d0;
+    }
+    .gate-box {
+      max-width: 360px; margin: 48px auto; background: #fff; border: 1px solid var(--border);
+      border-radius: 14px; padding: 22px; text-align: center;
+    }
+    .policy-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    .policy-item { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: #f8fafc; }
+    .policy-item h4 { margin: 0 0 6px; color: var(--brand); font-size: 14px; }
+    .policy-item p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+    .hidden { display: none !important; }
+    @media (max-width: 720px) {
+      .stats-row { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand-row">
+      <img src="/logo-192.png" alt="BakAI" />
+      <div>
+        <div style="font-weight:800;font-size:15px;">🔐 אבטחה וניהול גישה</div>
+        <div id="secUserBadge" style="font-size:11px;color:#d1fae5;">טוען הרשאות...</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn btn-mint" onclick="loadSecurityAll()">🔄 רענן</button>
+      <select class="switch-select" aria-label="עבור אל" onchange="if(this.value){window.location.href=this.value;this.selectedIndex=0;}">
+        <option value="">↗ עבור אל...</option>
+        <option value="/">🏠 פורטל המשק</option>
+        <option value="/app/treatments/manage">💉 ניהול טיפולים</option>
+        <option value="/app/vet/">🩺 ביקור וטרינר</option>
+        <option value="/app/insem/">🧬 מזריע</option>
+        <option value="/app/mating/">🐂 שידוכים</option>
+        <option value="/app/noa-outbox/">📋 הזנה לנעה</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <div id="gateView" class="gate-box hidden">
+      <img src="/logo-192.png" alt="BakAI" style="width:64px;height:64px;margin-bottom:10px;" />
+      <h3 style="margin:0 0 8px;">כניסה למרכז האבטחה</h3>
+      <div id="gateHint" style="font-size:12px;color:var(--muted);margin-bottom:10px;">נדרש קוד מנהל רפת או מנהל-על</div>
+      <input id="gateCodeInput" type="password" inputmode="numeric" placeholder="קוד גישה..." style="text-align:center;font-size:16px;font-weight:700;margin-bottom:10px;" onkeydown="if(event.key==='Enter') submitGateLogin()" />
+      <button class="btn btn-mint" style="width:100%;justify-content:center;" onclick="submitGateLogin()">כניסה</button>
+      <div id="gateErr" style="color:var(--danger-text);font-size:12px;margin-top:8px;"></div>
+    </div>
+
+    <div id="mainView" class="hidden">
+      <div class="stats-row" id="statsRow"></div>
+
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="codes" onclick="switchSecTab('codes')">🔑 קודי גישה ועובדים</button>
+        <button class="tab-btn" data-tab="farms" onclick="switchSecTab('farms')">🏡 רפתות ומפתחות סוכן</button>
+        <button class="tab-btn" data-tab="policy" onclick="switchSecTab('policy')">🛡️ מדיניות ואבטחת מערכת</button>
+      </div>
+
+      <!-- Tab 1: Global Access & Worker Codes -->
+      <div id="sec-tab-codes" class="sec-pane">
+        <div class="card">
+          <h3 style="margin:0 0 10px;font-size:15px;">הוספת קוד גישה / עובד חדש</h3>
+          <div class="grid-form">
+            <div>
+              <label>שם עובד / תיאור</label>
+              <input id="cLabel" placeholder="לדוגמה: עובד חליבה / טלפון סגי" />
+            </div>
+            <div>
+              <label>קוד גישה מותאם (6+ תווים, או ריק ליצירה אוטומטית)</label>
+              <input id="cPlain" placeholder="לדוגמה 000104" dir="ltr" />
+            </div>
+            <div>
+              <label>תפקיד והרשאה</label>
+              <select id="cRole" onchange="onRoleChange()">
+                <option value="farm_worker">עובד רפת (ביצוע + הוספה + תיעוד)</option>
+                <option value="farm_viewer_ai">צפייה ושאלות בלבד</option>
+                <option value="farm_admin">מנהל רפת (ניהול + מחיקה)</option>
+                <option value="super_admin">מנהל-על (כל הרפתות)</option>
+              </select>
+            </div>
+            <div id="cFarmWrap">
+              <label>שיוך לרפת</label>
+              <select id="cFarm"></select>
+            </div>
+            <div>
+              <label>תוקף בימים (אופציונלי)</label>
+              <input id="cExp" type="number" min="1" placeholder="ללא הגבלה" />
+            </div>
+            <div>
+              <button class="btn btn-primary" style="width:100%;justify-content:center;" onclick="createCode()">➕ הוסף קוד</button>
+            </div>
+          </div>
+          <div id="codeRevealBox" class="reveal-box">
+            <div>
+              <strong>הקוד נוצר בהצלחה</strong> (שמור אותו — מוצג כאן פעם אחת):
+              <code id="codeRevealVal"></code>
+            </div>
+            <button class="btn btn-sm" onclick="copyText(document.getElementById('codeRevealVal').textContent)">📋 העתק</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <strong>רשימת קודים גלובלית במערכת</strong>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <input id="cSearch" placeholder="חפש שם, תפקיד, רפת או רמז..." style="width:230px;" oninput="renderCodes()" />
+              <select id="cStatusFilter" style="width:150px;" onchange="renderCodes()">
+                <option value="all">הכל (פעילים + מושבתים)</option>
+                <option value="active">פעילים בלבד</option>
+                <option value="inactive">מושבתים בלבד</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>תיאור</th>
+                  <th>הרשאה</th>
+                  <th>רפת</th>
+                  <th>רמז קוד</th>
+                  <th>סטטוס</th>
+                  <th>תוקף</th>
+                  <th>שימוש אחרון</th>
+                  <th>פעולות</th>
+                </tr>
+              </thead>
+              <tbody id="codesBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Farms & Agent Keys -->
+      <div id="sec-tab-farms" class="sec-pane hidden">
+        <div id="newFarmCard" class="card hidden">
+          <h3 style="margin:0 0 10px;font-size:15px;">רישום רפת חדשה (מנהל-על)</h3>
+          <div class="grid-form">
+            <div><label>מזהה משק</label><input id="nfId" placeholder="למשל 0450012" dir="ltr" /></div>
+            <div><label>שם הרפת</label><input id="nfName" placeholder="שם הרפת" /></div>
+            <div><label>משתנה DB בענן (אופציונלי)</label><input id="nfDbEnv" placeholder="DATABASE_URL_..." dir="ltr" /></div>
+            <div><button class="btn btn-primary" style="width:100%;justify-content:center;" onclick="createFarm()">➕ הוסף רפת + הפק מפתחות</button></div>
+          </div>
+          <div id="farmRevealBox" class="reveal-box">
+            <div>
+              <strong>פרטי גישה לרפת החדשה:</strong>
+              <code id="farmRevealVal"></code>
+            </div>
+            <button class="btn btn-sm" onclick="copyText(document.getElementById('farmRevealVal').textContent)">📋 העתק</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <strong>רפתות ומפתחות אימות לסוכן מקומי (Edge Agent API Keys)</strong>
+          </div>
+          <div id="agentRevealBox" class="reveal-box" style="margin-bottom:10px;">
+            <div>
+              <strong>מפתח סוכן חדש הופק</strong> (החלף בסוכן המקומי — מוצג פעם אחת):
+              <code id="agentRevealVal"></code>
+            </div>
+            <button class="btn btn-sm" onclick="copyText(document.getElementById('agentRevealVal').textContent)">📋 העתק</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>מזהה משק</th>
+                  <th>שם רפת</th>
+                  <th>סטטוס</th>
+                  <th>מפתח סוכן</th>
+                  <th>סביבת DB</th>
+                  <th>פעולה</th>
+                </tr>
+              </thead>
+              <tbody id="farmsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 3: Future Security Controls & Posture -->
+      <div id="sec-tab-policy" class="sec-pane hidden">
+        <div class="card">
+          <h3 style="margin:0 0 12px;font-size:15px;">מדיניות אבטחת מערכת (BakAI-II)</h3>
+          <div class="policy-grid">
+            <div class="policy-item">
+              <h4>🔐 אימות ו־Sessions</h4>
+              <p>עוגיית סשן חתומה ב־HMAC-SHA256 עם תוקף של 30 יום (<span dir="ltr">HttpOnly / SameSite=Lax</span>) ואימות פעיל מול טבלת <span dir="ltr">access_codes</span> ב־Neon.</p>
+            </div>
+            <div class="policy-item">
+              <h4>🧩 הצפנת קודים ומפתחות</h4>
+              <p>קודי הגישה ומפתחות הסוכן אינם נשמרים בטקסט גלוי אלא כ־<span dir="ltr">SHA-256</span> בלבד. רמז קצר נשמר לצורך זיהוי בלבד.</p>
+            </div>
+            <div class="policy-item">
+              <h4>🏢 בידוד רפתות (Tenant Scope)</h4>
+              <p>כל גישת <span dir="ltr">farm_admin / farm_worker / farm_viewer_ai</span> מוגבלת ל־<span dir="ltr">farm_id</span> המשויך לקוד, עם הפרדת סודות מלאה.</p>
+            </div>
+            <div class="policy-item">
+              <h4>🚀 בקרות עתידיות מוכנות להרחבה</h4>
+              <p>דף זה מרכז את הגדרות האבטחה הגלובליות (הרשאות פר-אפליקציה, הגבלת IP, יומני ביקורת, וביטול סשנים גלובלי).</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const QS = new URLSearchParams(window.location.search);
+    let FARM_ID = QS.get('farm') || localStorage.getItem('bakai_active_farm') || '0320013';
+    let ME = null;
+    let CODES = [];
+    let FARMS = [];
+    let CURRENT_TAB = 'codes';
+
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+    function roleLabel(role) {
+      if (role === 'super_admin') return 'מנהל-על';
+      if (role === 'farm_admin') return 'מנהל רפת';
+      if (role === 'farm_worker') return 'עובד רפת';
+      return 'צפייה ושאלות בלבד';
+    }
+
+    function roleBadgeClass(role) {
+      if (role === 'super_admin') return 'p-blue';
+      if (role === 'farm_admin') return 'p-ok';
+      if (role === 'farm_worker') return 'p-warn';
+      return 'p-muted';
+    }
+
+    async function api(url, opts = {}) {
+      const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+      const tok = localStorage.getItem('bakai_session_token') || '';
+      if (tok && !headers.Authorization) headers.Authorization = 'Bearer ' + tok;
+      const r = await fetch(url, { credentials: 'same-origin', ...opts, headers });
+      if (r.status === 401 || r.status === 403) {
+        const b = await r.json().catch(() => ({}));
+        const err = new Error(b.detail || 'נדרשת הרשאת מנהל');
+        err.status = r.status;
+        throw err;
+      }
+      if (!r.ok) {
+        const b = await r.json().catch(() => ({}));
+        throw new Error(b.detail || 'HTTP ' + r.status);
+      }
+      return r.json();
+    }
+
+    function showGate(msg = '') {
+      document.getElementById('gateView').classList.remove('hidden');
+      document.getElementById('mainView').classList.add('hidden');
+      document.getElementById('gateErr').textContent = msg || '';
+    }
+
+    async function submitGateLogin() {
+      const code = document.getElementById('gateCodeInput').value.trim();
+      if (!code) return;
+      document.getElementById('gateErr').textContent = '';
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code }),
+        });
+        if (!res.ok) {
+          const b = await res.json().catch(() => ({}));
+          throw new Error(b.detail || 'קוד שגוי');
+        }
+        const data = await res.json();
+        if (data.session_token) localStorage.setItem('bakai_session_token', data.session_token);
+        if (data.default_farm_id) localStorage.setItem('bakai_active_farm', data.default_farm_id);
+        await loadSecurityAll();
+      } catch (e) {
+        document.getElementById('gateErr').textContent = e.message;
+      }
+    }
+
+    function switchSecTab(tab) {
+      CURRENT_TAB = tab;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      document.querySelectorAll('.sec-pane').forEach(p => p.classList.toggle('hidden', p.id !== 'sec-tab-' + tab));
+      if (window.updateBakaiFabsState) {
+        window.updateBakaiFabsState({ isHome: tab === 'codes' });
+      }
+    }
+
+    function onRoleChange() {
+      const role = document.getElementById('cRole').value;
+      const wrap = document.getElementById('cFarmWrap');
+      wrap.style.display = (role === 'super_admin') ? 'none' : 'block';
+    }
+
+    function copyText(txt) {
+      navigator.clipboard?.writeText(txt).catch(() => {});
+    }
+
+    async function loadSecurityAll() {
+      try {
+        const me = await api('/api/auth/me');
+        ME = me;
+        const role = me.user.role;
+        if (role !== 'super_admin' && role !== 'farm_admin') {
+          showGate('קוד זה אינו מורשה לניהול אבטחה. התחבר עם קוד מנהל רפת או מנהל-על.');
+          return;
+        }
+        FARM_ID = me.default_farm_id || FARM_ID;
+        document.getElementById('gateView').classList.add('hidden');
+        document.getElementById('mainView').classList.remove('hidden');
+        document.getElementById('secUserBadge').textContent = `${roleLabel(role)} · ${me.user.label || ''}`;
+
+        const isSuper = role === 'super_admin';
+        document.getElementById('newFarmCard').classList.toggle('hidden', !isSuper);
+        const roleSel = document.getElementById('cRole');
+        const superOpt = roleSel.querySelector('option[value="super_admin"]');
+        if (superOpt) superOpt.style.display = isSuper ? '' : 'none';
+        if (!isSuper && roleSel.value === 'super_admin') roleSel.value = 'farm_worker';
+
+        const [codesRes, farmsRes] = await Promise.all([
+          api('/api/admin/access-codes'),
+          api('/api/admin/farms'),
+        ]);
+        CODES = codesRes.codes || [];
+        FARMS = farmsRes.farms || [];
+
+        const farmSel = document.getElementById('cFarm');
+        farmSel.innerHTML = FARMS.map(f =>
+          `<option value="${esc(f.farm_id)}">${esc(f.farm_name)} (${esc(f.farm_id)})</option>`
+        ).join('');
+        if (FARMS.some(f => f.farm_id === FARM_ID)) farmSel.value = FARM_ID;
+        farmSel.disabled = !isSuper;
+        onRoleChange();
+
+        renderStats();
+        renderCodes();
+        renderFarms();
+      } catch (e) {
+        showGate(e.status === 401 || e.status === 403 ? '' : e.message);
+      }
+    }
+
+    function renderStats() {
+      const total = CODES.length;
+      const active = CODES.filter(c => c.is_active).length;
+      const workers = CODES.filter(c => c.is_active && c.role === 'farm_worker').length;
+      const admins = CODES.filter(c => c.is_active && (c.role === 'farm_admin' || c.role === 'super_admin')).length;
+      document.getElementById('statsRow').innerHTML = `
+        <div class="stat-box"><div class="n">${active}</div><div class="l">קודים פעילים</div></div>
+        <div class="stat-box"><div class="n">${workers}</div><div class="l">קודי עובדי רפת</div></div>
+        <div class="stat-box"><div class="n">${admins}</div><div class="l">מנהלים מורשים</div></div>
+        <div class="stat-box"><div class="n">${FARMS.length}</div><div class="l">רפתות מוגדרות (מתוך ${total} קודים)</div></div>
+      `;
+    }
+
+    function renderCodes() {
+      const q = (document.getElementById('cSearch').value || '').trim().toLowerCase();
+      const sf = document.getElementById('cStatusFilter').value;
+      const myId = ME?.user?.code_id;
+      const rows = CODES.filter(c => {
+        if (sf === 'active' && !c.is_active) return false;
+        if (sf === 'inactive' && c.is_active) return false;
+        if (!q) return true;
+        return (`${c.label} ${c.role} ${roleLabel(c.role)} ${c.farm_id || ''} ${c.code_hint || ''}`).toLowerCase().includes(q);
+      });
+      if (!rows.length) {
+        document.getElementById('codesBody').innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:18px;">לא נמצאו קודים מתאימים.</td></tr>';
+        return;
+      }
+      document.getElementById('codesBody').innerHTML = rows.map(c => {
+        const isSelf = c.code_id === myId;
+        const canToggle = !isSelf && !(ME.user.role !== 'super_admin' && c.role === 'super_admin');
+        return `
+          <tr>
+            <td><strong>${esc(c.label)}</strong></td>
+            <td><span class="pill ${roleBadgeClass(c.role)}">${esc(roleLabel(c.role))}</span></td>
+            <td>${esc(c.farm_id || 'כל הרפתות')}</td>
+            <td dir="ltr" style="font-family:monospace;">${esc(c.code_hint || '—')}</td>
+            <td>${c.is_active ? '<span class="pill p-ok">פעיל</span>' : '<span class="pill p-bad">מושבת</span>'}</td>
+            <td dir="ltr">${c.expires_at ? esc(String(c.expires_at).slice(0, 10)) : 'ללא הגבלה'}</td>
+            <td dir="ltr">${c.last_used_at ? esc(String(c.last_used_at).slice(0, 16).replace('T', ' ')) : 'טרם שומש'}</td>
+            <td>
+              ${isSelf ? '<span class="pill p-blue">הקוד הפעיל שלך</span>'
+                : canToggle ? `<button class="btn btn-sm ${c.is_active ? 'btn-danger' : 'btn-mint'}" onclick="toggleCode('${esc(c.code_id)}')">${c.is_active ? 'השבת' : 'הפעל'}</button>`
+                : '—'}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderFarms() {
+      document.getElementById('farmsBody').innerHTML = FARMS.map(f => `
+        <tr>
+          <td dir="ltr"><strong>${esc(f.farm_id)}</strong></td>
+          <td>${esc(f.farm_name)}</td>
+          <td>${f.is_active ? '<span class="pill p-ok">פעיל</span>' : '<span class="pill p-bad">מושבת</span>'}</td>
+          <td>${f.has_agent_key ? '<span class="pill p-ok">מוגדר מפתח סוכן</span>' : '<span class="pill p-warn">ללא מפתח סוכן</span>'}</td>
+          <td dir="ltr">${esc(f.db_env_var || 'ברירת מחדל')}</td>
+          <td><button class="btn btn-sm" onclick="rotateAgentKey('${esc(f.farm_id)}')">🔑 הפק / החלף מפתח סוכן</button></td>
+        </tr>
+      `).join('');
+    }
+
+    async function createCode() {
+      const label = document.getElementById('cLabel').value.trim();
+      const plain = document.getElementById('cPlain').value.trim();
+      const role = document.getElementById('cRole').value;
+      const farmId = role === 'super_admin' ? null : document.getElementById('cFarm').value;
+      const expRaw = document.getElementById('cExp').value.trim();
+      if (!label) return alert('יש להזין שם / תיאור לקוד');
+      if (plain && plain.length < 6) return alert('קוד גישה מותאם חייב להכיל 6 תווים לפחות');
+      try {
+        const res = await api('/api/admin/access-codes', {
+          method: 'POST',
+          body: JSON.stringify({
+            label,
+            role,
+            farm_id: farmId,
+            plain_code: plain || null,
+            expires_days: expRaw ? Number(expRaw) : null,
+          }),
+        });
+        document.getElementById('cLabel').value = '';
+        document.getElementById('cPlain').value = '';
+        document.getElementById('cExp').value = '';
+        document.getElementById('codeRevealVal').textContent = res.code.plain_code;
+        document.getElementById('codeRevealBox').style.display = 'flex';
+        await loadSecurityAll();
+      } catch (e) {
+        alert('שגיאה: ' + e.message);
+      }
+    }
+
+    async function toggleCode(codeId) {
+      try {
+        await api(`/api/admin/access-codes/${encodeURIComponent(codeId)}/toggle`, { method: 'PATCH' });
+        await loadSecurityAll();
+      } catch (e) {
+        alert('שגיאה: ' + e.message);
+      }
+    }
+
+    async function createFarm() {
+      const farm_id = document.getElementById('nfId').value.trim();
+      const farm_name = document.getElementById('nfName').value.trim();
+      const db_env_var = document.getElementById('nfDbEnv').value.trim();
+      if (!farm_id || !farm_name) return alert('יש להזין מזהה משק ושם רפת');
+      try {
+        const res = await api('/api/admin/farms', {
+          method: 'POST',
+          body: JSON.stringify({ farm_id, farm_name, db_env_var: db_env_var || null }),
+        });
+        document.getElementById('nfId').value = '';
+        document.getElementById('nfName').value = '';
+        document.getElementById('nfDbEnv').value = '';
+        const vCode = res.viewer_code ? res.viewer_code.plain_code : '—';
+        const aKey = res.agent_api_key || '—';
+        document.getElementById('farmRevealVal').textContent = `Viewer: ${vCode}  |  Agent Key: ${aKey}`;
+        document.getElementById('farmRevealBox').style.display = 'flex';
+        await loadSecurityAll();
+      } catch (e) {
+        alert('שגיאה: ' + e.message);
+      }
+    }
+
+    async function rotateAgentKey(farmId) {
+      if (!confirm(`להפיק מפתח סוכן חדש עבור משק ${farmId}? המפתח הקודם יפסיק לעבוד לאחר עדכון הסוכן.`)) return;
+      try {
+        const res = await api(`/api/admin/farms/${encodeURIComponent(farmId)}/rotate-agent-key`, { method: 'POST' });
+        document.getElementById('agentRevealVal').textContent = res.agent_api_key;
+        document.getElementById('agentRevealBox').style.display = 'flex';
+        await loadSecurityAll();
+      } catch (e) {
+        alert('שגיאה: ' + e.message);
+      }
+    }
+
+    loadSecurityAll();
+
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.initBakaiFabs) {
+        window.initBakaiFabs({
+          isHome: true,
+          homeTitle: 'חזרה ללשונית הקודים הראשית',
+          addTitle: 'הוספת קוד גישה חדש',
+          onHome: () => {
+            switchSecTab('codes');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          },
+          onAdd: () => {
+            switchSecTab('codes');
+            const inp = document.getElementById('cLabel');
+            if (inp) { inp.scrollIntoView({ behavior: 'smooth', block: 'center' }); inp.focus(); }
+          },
+        });
+      }
+    });
+  </script>
+</body>
+</html>

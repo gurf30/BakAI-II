@@ -123,6 +123,8 @@
     'הסר': { en: 'Remove', th: 'ลบ', ml: 'നീക്കം ചെയ്യുക' },
     'כניסה': { en: 'Sign In', th: 'เข้าสู่ระบบ', ml: 'ലോഗിൻ' },
     'רענן': { en: 'Refresh', th: 'รีเฟรช', ml: 'പുതുക്കുക' },
+    'אבטחה וניהול גישה': { en: 'Security & Access', th: 'ความปลอดภัยและการเข้าถึง', ml: 'സുരക്ഷയും ആക്‌സസും' },
+    'אבטחה': { en: 'Security', th: 'ความปลอดภัย', ml: 'സുരക്ഷ' },
   };
 
   const DICT_KEYS = Object.keys(DICT).sort((a, b) => b.length - a.length);

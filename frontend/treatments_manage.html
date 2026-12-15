@@ -114,7 +114,7 @@
       <button class="tab-btn" data-tab="sync" onclick="switchTab('sync')">🔁 פרוטוקולי סנכרון (Ovsynch)</button>
       <button class="tab-btn" data-tab="drugs" onclick="switchTab('drugs')">💊 קטלוג תרופות מאוחד (נעה 877 + בקאי)</button>
       <button class="tab-btn" data-tab="sys" onclick="switchTab('sys')">📚 טבלאות מערכת רשמיות (875 / 910 / שיטות)</button>
-      <button class="tab-btn" data-tab="outbox" onclick="switchTab('outbox')">📤 תור כתיבה לנעה + קודי עובדים</button>
+      <button class="tab-btn" data-tab="outbox" onclick="switchTab('outbox')">📤 תור כתיבה לנעה</button>
     </div>
 
     <!-- Tab 1: Treatments entry & grid -->
@@ -230,28 +230,8 @@
       </div>
     </div>
 
-    <!-- Tab 5: NOA Outbox + Worker Access Codes -->
+    <!-- Tab 5: NOA Outbox -->
     <div id="tab-outbox" class="tab-pane hidden">
-      <div class="card">
-        <h3 style="margin:0 0 10px;">ניהול קודי עובדים וגישה (לעדכון מיידי מכל מכשיר)</h3>
-        <div class="grid-form" style="margin-bottom:12px;">
-          <div><label>שם עובד / תיאור</label><input id="wcLabel" placeholder="לדוגמה עובד חליבה" /></div>
-          <div><label>קוד גישה (6+ תווים)</label><input id="wcCode" placeholder="לדוגמה 000104" /></div>
-          <div>
-            <label>תפקיד</label>
-            <select id="wcRole">
-              <option value="farm_worker">עובד רפת (ביצוע + הוספה + תיעוד)</option>
-              <option value="farm_viewer_ai">צפייה בלבד</option>
-              <option value="farm_admin">מנהל רפת (כולל מחיקה וניהול)</option>
-            </select>
-          </div>
-          <div><button class="btn btn-primary" onclick="addWorkerCode()">➕ הוסף קוד</button></div>
-        </div>
-        <table>
-          <thead><tr><th>תיאור</th><th>תפקיד</th><th>רמז קוד</th><th>סטטוס</th><th>שימוש אחרון</th><th>פעולה</th></tr></thead>
-          <tbody id="wcBody"></tbody>
-        </table>
-      </div>
       <div class="card">
         <div class="search-row">
           <strong>תור טיפולים שנולדו באפליקציה לכתיבה לנעה (noa_treatment_outbox)</strong>
@@ -334,7 +314,6 @@
       renderDrugs();
       renderSysTable();
       renderOutbox();
-      renderCodes();
     }
 
     function populatePickers() {
@@ -571,37 +550,6 @@
           <td><span class="pill pill-muted">${esc(o.status)}</span></td>
         </tr>
       `).join('');
-    }
-
-    function renderCodes() {
-      document.getElementById('wcBody').innerHTML = (DATA.access_codes || []).map(c => `
-        <tr>
-          <td><strong>${esc(c.label)}</strong></td>
-          <td>${esc(c.role)}</td>
-          <td dir="ltr">${esc(c.code_hint || '—')}</td>
-          <td>${c.is_active ? '<span class="pill pill-ok">פעיל</span>' : '<span class="pill pill-bad">מושבת</span>'}</td>
-          <td dir="ltr">${esc((c.last_used_at || '').slice(0,16).replace('T',' ') || '—')}</td>
-          <td>${c.role === 'super_admin' ? '—' : `<button class="btn btn-sm" onclick="toggleCode('${c.code_id}')">${c.is_active ? 'השבת' : 'הפעל'}</button>`}</td>
-        </tr>
-      `).join('');
-    }
-
-    async function addWorkerCode() {
-      const label = document.getElementById('wcLabel').value.trim();
-      const plain_code = document.getElementById('wcCode').value.trim();
-      const role = document.getElementById('wcRole').value;
-      if (!label || plain_code.length < 6) return alert('נדרש שם וקוד בן 6 תווים לפחות');
-      await api(`/api/farms/${FARM_ID}/treatments/manage/worker-codes`, {
-        method: 'POST', body: JSON.stringify({ label, plain_code, role })
-      });
-      document.getElementById('wcLabel').value = '';
-      document.getElementById('wcCode').value = '';
-      await loadAll();
-    }
-
-    async function toggleCode(codeId) {
-      await api(`/api/farms/${FARM_ID}/treatments/manage/worker-codes/${codeId}/toggle`, { method: 'PATCH' });
-      await loadAll();
     }
 
     loadAll();

@@ -46,6 +46,7 @@ from backend.auth import (
     get_core_conn,
     get_current_user,
     hash_code,
+    invalidate_auth_cache,
     is_trusted_local_or_agent_request,
     require_farm_access,
     resolve_farm_db_conn,
@@ -232,20 +233,37 @@ def auth_status(request: Request):
         return {"authenticated": False, "user": None}
 
 
+def _require_security_admin(request: Request) -> dict:
+    user = get_current_user(request)
+    if user["role"] not in ("super_admin", "farm_admin"):
+        raise HTTPException(status_code=403, detail="Admin access required for security management")
+    return user
+
+
 @app.get("/api/admin/farms")
 def admin_list_farms(request: Request):
-    user = get_current_user(request)
-    if user["role"] == "farm_viewer_ai":
-        raise HTTPException(status_code=403, detail="Viewer access code cannot manage farms")
+    user = _require_security_admin(request)
     conn = get_core_conn()
     try:
         ensure_auth_schema(conn)
         with conn.cursor() as cur:
             if user["role"] == "super_admin":
-                cur.execute("SELECT farm_id, farm_name, db_env_var, is_active, created_at FROM farms ORDER BY farm_id")
+                cur.execute(
+                    """
+                    SELECT farm_id, farm_name, db_env_var, is_active, created_at,
+                           (agent_api_key_hash IS NOT NULL) AS has_agent_key
+                    FROM farms
+                    ORDER BY farm_id
+                    """
+                )
             else:
                 cur.execute(
-                    "SELECT farm_id, farm_name, db_env_var, is_active, created_at FROM farms WHERE farm_id = %s",
+                    """
+                    SELECT farm_id, farm_name, db_env_var, is_active, created_at,
+                           (agent_api_key_hash IS NOT NULL) AS has_agent_key
+                    FROM farms
+                    WHERE farm_id = %s
+                    """,
                     (user["farm_id"],),
                 )
             return {"farms": [dict(r) for r in cur.fetchall()]}
@@ -255,7 +273,7 @@ def admin_list_farms(request: Request):
 
 @app.post("/api/admin/farms")
 def admin_create_farm(req: CreateFarmRequest, request: Request):
-    user = get_current_user(request)
+    user = _require_security_admin(request)
     if user["role"] != "super_admin":
         raise HTTPException(status_code=403, detail="Only super_admin can register new farms")
     fid = req.farm_id.strip()
@@ -294,11 +312,33 @@ def admin_create_farm(req: CreateFarmRequest, request: Request):
     return {"farm": farm, "agent_api_key": agent_key, "viewer_code": viewer_code}
 
 
+@app.post("/api/admin/farms/{farm_id}/rotate-agent-key")
+def admin_rotate_farm_agent_key(farm_id: str, request: Request):
+    user = _require_security_admin(request)
+    if user["role"] == "farm_admin" and user.get("farm_id") != farm_id:
+        raise HTTPException(status_code=403, detail="Access denied for this farm")
+    agent_key = generate_access_code(prefix=f"AG{farm_id}")
+    agent_hash = hash_code(agent_key)
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE farms SET agent_api_key_hash = %s WHERE farm_id = %s AND is_active = TRUE RETURNING farm_id",
+                (agent_hash, farm_id),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Active farm not found")
+        conn.commit()
+        return {"farm_id": farm_id, "agent_api_key": agent_key}
+    finally:
+        conn.close()
+
+
 @app.get("/api/admin/access-codes")
 def admin_list_access_codes(request: Request, farm_id: str | None = None):
-    user = get_current_user(request)
-    if user["role"] == "farm_viewer_ai":
-        raise HTTPException(status_code=403, detail="Viewer access code cannot list codes")
+    user = _require_security_admin(request)
     conn = get_core_conn()
     try:
         ensure_auth_schema(conn)
@@ -308,7 +348,7 @@ def admin_list_access_codes(request: Request, farm_id: str | None = None):
                     cur.execute(
                         """
                         SELECT code_id::text AS code_id, label, role, farm_id, code_hint, is_active, created_at, last_used_at, expires_at
-                        FROM access_codes WHERE farm_id = %s ORDER BY created_at DESC
+                        FROM access_codes WHERE farm_id = %s ORDER BY is_active DESC, created_at DESC
                         """,
                         (farm_id,),
                     )
@@ -316,14 +356,14 @@ def admin_list_access_codes(request: Request, farm_id: str | None = None):
                     cur.execute(
                         """
                         SELECT code_id::text AS code_id, label, role, farm_id, code_hint, is_active, created_at, last_used_at, expires_at
-                        FROM access_codes ORDER BY created_at DESC
+                        FROM access_codes ORDER BY is_active DESC, created_at DESC
                         """
                     )
             else:
                 cur.execute(
                     """
                     SELECT code_id::text AS code_id, label, role, farm_id, code_hint, is_active, created_at, last_used_at, expires_at
-                    FROM access_codes WHERE farm_id = %s ORDER BY created_at DESC
+                    FROM access_codes WHERE farm_id = %s ORDER BY is_active DESC, created_at DESC
                     """,
                     (user["farm_id"],),
                 )
@@ -334,13 +374,11 @@ def admin_list_access_codes(request: Request, farm_id: str | None = None):
 
 @app.post("/api/admin/access-codes")
 def admin_create_access_code(req: CreateAccessCodeRequest, request: Request):
-    user = get_current_user(request)
-    if user["role"] == "farm_viewer_ai":
-        raise HTTPException(status_code=403, detail="Viewer access code cannot create codes")
+    user = _require_security_admin(request)
     target_farm = req.farm_id
     if user["role"] == "farm_admin":
-        if req.role != "farm_viewer_ai":
-            raise HTTPException(status_code=403, detail="farm_admin can only create farm_viewer_ai codes")
+        if req.role not in ("farm_worker", "farm_viewer_ai", "farm_admin"):
+            raise HTTPException(status_code=403, detail="farm_admin cannot create super_admin codes")
         target_farm = user["farm_id"]
     rec = create_access_code_record(
         label=req.label,
@@ -352,11 +390,43 @@ def admin_create_access_code(req: CreateAccessCodeRequest, request: Request):
     return {"code": rec}
 
 
+@app.patch("/api/admin/access-codes/{code_id}/toggle")
+def admin_toggle_access_code(code_id: str, request: Request):
+    user = _require_security_admin(request)
+    if code_id == user["code_id"]:
+        raise HTTPException(status_code=400, detail="Cannot deactivate your own active code")
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            if user["role"] == "super_admin":
+                cur.execute(
+                    "UPDATE access_codes SET is_active = NOT is_active WHERE code_id = %s::uuid RETURNING code_id::text AS code_id, is_active",
+                    (code_id,),
+                )
+            else:
+                cur.execute(
+                    """
+                    UPDATE access_codes
+                    SET is_active = NOT is_active
+                    WHERE code_id = %s::uuid AND farm_id = %s AND role != 'super_admin'
+                    RETURNING code_id::text AS code_id, is_active
+                    """,
+                    (code_id, user["farm_id"]),
+                )
+            row = cur.fetchone()
+        conn.commit()
+        if not row:
+            raise HTTPException(status_code=404, detail="Access code not found or permission denied")
+        invalidate_auth_cache(code_id)
+        return dict(row)
+    finally:
+        conn.close()
+
+
 @app.delete("/api/admin/access-codes/{code_id}")
 def admin_revoke_access_code(code_id: str, request: Request):
-    user = get_current_user(request)
-    if user["role"] == "farm_viewer_ai":
-        raise HTTPException(status_code=403, detail="Viewer access code cannot revoke codes")
+    user = _require_security_admin(request)
     if code_id == user["code_id"]:
         raise HTTPException(status_code=400, detail="Cannot revoke your own active code")
     conn = get_core_conn()
@@ -367,13 +437,14 @@ def admin_revoke_access_code(code_id: str, request: Request):
                 cur.execute("UPDATE access_codes SET is_active = FALSE WHERE code_id = %s::uuid RETURNING code_id::text", (code_id,))
             else:
                 cur.execute(
-                    "UPDATE access_codes SET is_active = FALSE WHERE code_id = %s::uuid AND farm_id = %s AND role = 'farm_viewer_ai' RETURNING code_id::text",
+                    "UPDATE access_codes SET is_active = FALSE WHERE code_id = %s::uuid AND farm_id = %s AND role != 'super_admin' RETURNING code_id::text",
                     (code_id, user["farm_id"]),
                 )
             row = cur.fetchone()
         conn.commit()
         if not row:
             raise HTTPException(status_code=404, detail="Access code not found or permission denied")
+        invalidate_auth_cache(code_id)
         return {"status": "revoked", "code_id": code_id}
     finally:
         conn.close()
@@ -2865,7 +2936,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v3';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v4';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -3214,6 +3285,37 @@ def serve_insem_app():
 @app.get("/app/noa-outbox/")
 def serve_noa_outbox_app():
     return FileResponse("frontend/noa_outbox.html")
+
+
+@app.get("/app/security")
+@app.get("/app/security/")
+def serve_security_app():
+    return FileResponse("frontend/security.html")
+
+
+@app.get("/app/security/sw.js")
+def sw_security():
+    return _sw_response("/app/security/")
+
+
+@app.get("/app/security/manifest.json")
+def security_pwa_manifest():
+    return JSONResponse({
+        "id": "/app/security/",
+        "name": "BakAI-II | אבטחה וניהול גישה",
+        "short_name": "BakAI-II אבטחה",
+        "start_url": "/app/security/",
+        "scope": "/app/security/",
+        "display": "standalone",
+        "background_color": "#f4f7f5",
+        "theme_color": "#064e3b",
+        "dir": "rtl",
+        "lang": "he",
+        "icons": [
+            {"src": "/logo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/logo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        ],
+    })
 
 
 @app.get("/app/noa-outbox/manifest.json")
