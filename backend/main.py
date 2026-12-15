@@ -2306,6 +2306,7 @@ def get_farm_chat_session_detail(farm_id: str, session_id: str, request: Request
 
 
 @app.post("/api/farms/{farm_id}/ask")
+@app.post("/api/farms/{farm_id}/chat")
 def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
     require_farm_access(request, farm_id, allow_viewer=True)
     result = ask_bakai_chat(
@@ -2936,7 +2937,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v5';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v6';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(

@@ -1838,13 +1838,14 @@ async function sendAiQuestion() {
   appendChatMessage('user', q); input.value = ''; btn.disabled = true;
   const bDiv = appendChatMessage('bot', 'חושב ובודק נתונים ב-Neon DB...');
   try {
-    const res = await fetch(`/api/farms/${FARM_ID}/chat`, {
+    const res = await fetch(`/api/farms/${FARM_ID}/ask`, {
       method: 'POST', credentials: 'same-origin',
       headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ question: q, session_id: currentChatSessionId || null }),
     });
     if (res.status === 401) return showLoginOverlay('הסשן פג תוקף.');
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
     if (data.session_id) { currentChatSessionId = data.session_id; localStorage.setItem(getChatStorageKey(), currentChatSessionId); }
     setBotMessageContent(bDiv, data.answer || 'לא התקבלה תשובה.', chatMsgCounter);
     refreshChatSessions(false);
