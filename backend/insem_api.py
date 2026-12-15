@@ -132,6 +132,7 @@ def _ensure_insem_schema(conn) -> None:
                 ALTER TABLE insem_candidates ADD COLUMN IF NOT EXISTS manual_bull_name TEXT;
                 ALTER TABLE insem_candidates ADD COLUMN IF NOT EXISTS submission_reason TEXT;
                 ALTER TABLE insem_candidates ADD COLUMN IF NOT EXISTS not_insem_reason TEXT;
+                ALTER TABLE insem_executions ADD COLUMN IF NOT EXISTS insem_code TEXT;
             """)
         conn.commit()
         _SCHEMA_READY = True
@@ -349,8 +350,8 @@ def _enrich_candidates(
 
     cur.execute("""
         SELECT ex.exec_id::text AS exec_id, ex.cow_number, ex.bull_id, ex.bull_name, ex.company,
-               ex.is_beef, ex.is_sexed, ex.inseminator_name, ex.embryo_ecm_bv, ex.inbreeding_pct,
-               ex.insem_time::text AS insem_time, ex.notes,
+               ex.is_beef, ex.is_sexed, ex.inseminator_name, ex.insem_code, ex.embryo_ecm_bv,
+               ex.inbreeding_pct, ex.insem_time::text AS insem_time, ex.notes,
                o.status AS noa_status
         FROM insem_executions ex
         LEFT JOIN noa_insem_outbox o ON o.exec_id = ex.exec_id
@@ -368,24 +369,38 @@ def _enrich_candidates(
     # Load active bulls for BOTH companies so Home table can show top pick cleanly
     cur.execute("""
         SELECT * FROM bull_catalog
-        WHERE farm_id=%s AND is_active=TRUE AND on_board=TRUE AND in_stock=TRUE
-        ORDER BY pi_score DESC NULLS LAST, bull_name;
+        WHERE farm_id=%s AND is_active=TRUE
+        ORDER BY COALESCE(on_board, FALSE) DESC, COALESCE(in_stock, FALSE) DESC, pi_score DESC NULLS LAST, bull_name;
     """, (farm_id,))
     all_bulls = [dict(b) for b in cur.fetchall()]
     bulls_by_comp: dict[str, dict[str, dict[str, Any]]] = {"שיאון": {}, "פריון": {}}
     company_bulls: list[dict[str, Any]] = []
+    catalog_bulls: list[dict[str, Any]] = []
     for b in all_bulls:
         c_name = b.get("company")
-        if c_name in bulls_by_comp:
+        if c_name in bulls_by_comp and b.get("on_board") and b.get("in_stock"):
             bulls_by_comp[c_name][str(b["bull_id"])] = b
-        if c_name == comp:
+        if c_name == comp and b.get("on_board") and b.get("in_stock"):
             company_bulls.append({
                 "bull_id": b["bull_id"],
                 "bull_name": b["bull_name"],
+                "company": c_name,
                 "pi_score": float(b["pi_score"]) if b.get("pi_score") is not None else None,
                 "ecm_bv": float(b["ecm_bv"]) if b.get("ecm_bv") is not None else None,
                 "is_sexed": bool(b.get("is_sexed")),
+                "is_beef": bool(b.get("is_beef")),
             })
+        catalog_bulls.append({
+            "bull_id": b["bull_id"],
+            "bull_name": b["bull_name"],
+            "company": c_name or "",
+            "on_board": bool(b.get("on_board")),
+            "in_stock": bool(b.get("in_stock")),
+            "is_beef": bool(b.get("is_beef")),
+            "is_sexed": bool(b.get("is_sexed")),
+            "pi_score": float(b["pi_score"]) if b.get("pi_score") is not None else None,
+            "ecm_bv": float(b["ecm_bv"]) if b.get("ecm_bv") is not None else None,
+        })
 
     out = []
     for r in rows:
@@ -433,11 +448,16 @@ def _enrich_candidates(
         r["beef_notes"] = rejected_notes or (r.get("beef_reasons") if offer_beef else [])
         r["executions_today"] = execs
         r["noa_status"] = execs[-1].get("noa_status") if execs else None
+        dfi = r.get("days_from_insem")
+        if dfi is not None and int(dfi) > 0 and insem_cnt > 0:
+            r["last_insem_date"] = (wdate - dt.timedelta(days=int(dfi))).strftime("%d/%m/%y")
+        else:
+            r["last_insem_date"] = None
         r.pop("sion_bulls", None)
         r.pop("fertility_bulls", None)
         out.append(r)
 
-    return out, company_bulls
+    return out, company_bulls, catalog_bulls
 
 
 def _historical_insem_visits(cur, farm_id: str) -> list[dict[str, Any]]:
@@ -648,7 +668,7 @@ def insem_overview(
             if synced > 0:
                 conn.commit()
         criteria, _, _ = load_farm_criteria(cur, farm_id)
-        candidates, company_bulls = _enrich_candidates(cur, farm_id, wdate, comp, criteria)
+        candidates, company_bulls, catalog_bulls = _enrich_candidates(cur, farm_id, wdate, comp, criteria)
 
         cur.execute("""
             SELECT v.visit_id::text AS visit_id, v.visit_date, v.company, v.inseminator_name,
@@ -705,6 +725,7 @@ def insem_overview(
             "visits": visits,
             "candidates": candidates,
             "company_bulls": company_bulls,
+            "catalog_bulls": catalog_bulls,
             "catch_extras": catch_extras,
         }
         with _INSEM_CACHE_LOCK:
@@ -745,13 +766,14 @@ def list_insem_candidates(
             if synced > 0:
                 conn.commit()
         criteria, _, _ = load_farm_criteria(cur, farm_id)
-        out, company_bulls = _enrich_candidates(cur, farm_id, wdate, comp, criteria)
+        out, company_bulls, catalog_bulls = _enrich_candidates(cur, farm_id, wdate, comp, criteria)
         return {
             "farm_id": farm_id,
             "work_date": wdate.isoformat(),
             "company": comp,
             "candidates": out,
             "company_bulls": company_bulls,
+            "catalog_bulls": catalog_bulls,
         }
     finally:
         conn.close()
@@ -1352,10 +1374,30 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
         if body.not_insem:
             reason = _clean(body.not_insem_reason) or "לא דורשת"
             cur.execute("""
+                SELECT exec_id::text AS exec_id
+                FROM insem_executions
+                WHERE farm_id=%s AND work_date=%s AND cow_number=%s;
+            """, (farm_id, wdate, cow))
+            old_exec_ids = [r["exec_id"] for r in cur.fetchall()]
+            if old_exec_ids:
+                cur.execute(
+                    "DELETE FROM noa_insem_outbox WHERE farm_id=%s AND exec_id = ANY(%s::uuid[]) AND status IN ('pending', 'skipped', 'error');",
+                    (farm_id, old_exec_ids),
+                )
+                cur.execute("DELETE FROM insem_executions WHERE farm_id=%s AND work_date=%s AND cow_number=%s;", (farm_id, wdate, cow))
+            cur.execute("""
+                DELETE FROM events_ledger
+                WHERE source_system = 'APP_INSEM'
+                  AND payload->'fields'->>'זיהוי בן בקר' = %s
+                  AND payload->'fields'->>'תאריך הזרעה' = %s;
+            """, (cow, wdate.isoformat()))
+            cur.execute("""
                 UPDATE insem_candidates
                 SET status = 'skipped',
                     in_visit = TRUE,
                     visit_id = %s::uuid,
+                    chosen_bull_id = NULL,
+                    chosen_bull_name = NULL,
                     not_insem_reason = %s,
                     notes = COALESCE(NULLIF(%s,''), notes),
                     recorded_by = %s,
@@ -1398,21 +1440,75 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
         cand = cur.fetchone()
         cand_id = cand["candidate_id"] if cand else None
         siba = _clean(body.submission_reason) or (cand.get("submission_reason") if cand else None) or (cand.get("source") if cand else "פדומטר")
+        insem_code_val = _clean(body.insem_code)
         now_time = dt.datetime.now(IL_TZ).time().replace(microsecond=0)
 
         cur.execute("""
-            INSERT INTO insem_executions (
-                farm_id, candidate_id, work_date, insem_time, cow_number, company,
-                bull_id, bull_name, is_beef, is_sexed, inseminator_name,
-                embryo_ecm_bv, inbreeding_pct, criteria_passed, criteria_note, notes, created_by
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NULLIF(%s,''), NULLIF(%s,''), %s)
-            RETURNING exec_id::text AS exec_id;
-        """, (
-            farm_id, cand_id, wdate, now_time, cow, comp, bid, bname, is_beef,
-            bool(body.is_sexed), actor, embryo_ecm, inb_pct, crit_passed, crit_note,
-            _clean(body.notes), actor,
-        ))
-        exec_id = cur.fetchone()["exec_id"]
+            SELECT exec_id::text AS exec_id
+            FROM insem_executions
+            WHERE farm_id=%s AND work_date=%s AND cow_number=%s
+            ORDER BY created_at DESC;
+        """, (farm_id, wdate, cow))
+        existing_execs = [r["exec_id"] for r in cur.fetchall()]
+        updated_existing = False
+
+        if existing_execs and not body.keep_open_for_second_bull:
+            exec_id = existing_execs[0]
+            extra_execs = existing_execs[1:]
+            if extra_execs:
+                cur.execute(
+                    "DELETE FROM noa_insem_outbox WHERE farm_id=%s AND exec_id = ANY(%s::uuid[]) AND status IN ('pending', 'skipped', 'error');",
+                    (farm_id, extra_execs),
+                )
+                cur.execute(
+                    """
+                    DELETE FROM insem_executions ex
+                    WHERE ex.farm_id=%s AND ex.exec_id = ANY(%s::uuid[])
+                      AND NOT EXISTS (
+                          SELECT 1 FROM noa_insem_outbox o
+                          WHERE o.exec_id = ex.exec_id AND o.status IN ('verified', 'sent')
+                      );
+                    """,
+                    (farm_id, extra_execs),
+                )
+            cur.execute("""
+                UPDATE insem_executions
+                SET candidate_id = COALESCE(%s, candidate_id),
+                    insem_time = %s,
+                    company = %s,
+                    bull_id = %s,
+                    bull_name = %s,
+                    is_beef = %s,
+                    is_sexed = %s,
+                    inseminator_name = %s,
+                    insem_code = NULLIF(%s,''),
+                    embryo_ecm_bv = %s,
+                    inbreeding_pct = %s,
+                    criteria_passed = %s,
+                    criteria_note = NULLIF(%s,''),
+                    notes = NULLIF(%s,''),
+                    created_by = %s
+                WHERE exec_id = %s::uuid;
+            """, (
+                cand_id, now_time, comp, bid, bname, is_beef, bool(body.is_sexed),
+                actor, insem_code_val, embryo_ecm, inb_pct, crit_passed, crit_note,
+                _clean(body.notes), actor, exec_id,
+            ))
+            updated_existing = True
+        else:
+            cur.execute("""
+                INSERT INTO insem_executions (
+                    farm_id, candidate_id, work_date, insem_time, cow_number, company,
+                    bull_id, bull_name, is_beef, is_sexed, inseminator_name, insem_code,
+                    embryo_ecm_bv, inbreeding_pct, criteria_passed, criteria_note, notes, created_by
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NULLIF(%s,''), %s, %s, %s, NULLIF(%s,''), NULLIF(%s,''), %s)
+                RETURNING exec_id::text AS exec_id;
+            """, (
+                farm_id, cand_id, wdate, now_time, cow, comp, bid, bname, is_beef,
+                bool(body.is_sexed), actor, insem_code_val, embryo_ecm, inb_pct,
+                crit_passed, crit_note, _clean(body.notes), actor,
+            ))
+            exec_id = cur.fetchone()["exec_id"]
 
         cur.execute("SELECT animal_uuid FROM animals WHERE farm_tag=%s ORDER BY updated_at DESC LIMIT 1;", (cow,))
         ar = cur.fetchone()
@@ -1431,21 +1527,63 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
                     "חברה": comp,
                     "זרמה ממוינת": "כן" if body.is_sexed else "לא",
                     "סיבת הגשה": siba,
-                    "קוד מזריע": _clean(body.insem_code),
+                    "קוד מזריע": insem_code_val,
                     "הערות": _clean(body.notes),
                 },
                 "source_app": "BakAI-II Inseminator",
             }
-            cur.execute("""
-                INSERT INTO events_ledger (animal_uuid, event_category, event_date, source_system, payload)
-                VALUES (%s, 'INSEM', %s, 'APP_INSEM', %s);
-            """, (ar["animal_uuid"], dt.datetime.now(dt.timezone.utc), Json(ev_payload)))
+            if updated_existing:
+                cur.execute("""
+                    SELECT event_id::text AS event_id
+                    FROM events_ledger
+                    WHERE source_system = 'APP_INSEM'
+                      AND payload->'fields'->>'זיהוי בן בקר' = %s
+                      AND payload->'fields'->>'תאריך הזרעה' = %s
+                    ORDER BY event_date DESC;
+                """, (cow, wdate.isoformat()))
+                ev_ids = [r["event_id"] for r in cur.fetchall()]
+                if ev_ids:
+                    cur.execute("""
+                        UPDATE events_ledger
+                        SET event_date = %s, payload = %s
+                        WHERE event_id = %s::uuid;
+                    """, (dt.datetime.now(dt.timezone.utc), Json(ev_payload), ev_ids[0]))
+                    if len(ev_ids) > 1:
+                        cur.execute("DELETE FROM events_ledger WHERE event_id = ANY(%s::uuid[]);", (ev_ids[1:],))
+                else:
+                    cur.execute("""
+                        INSERT INTO events_ledger (animal_uuid, event_category, event_date, source_system, payload)
+                        VALUES (%s, 'INSEM', %s, 'APP_INSEM', %s);
+                    """, (ar["animal_uuid"], dt.datetime.now(dt.timezone.utc), Json(ev_payload)))
+            else:
+                cur.execute("""
+                    INSERT INTO events_ledger (animal_uuid, event_category, event_date, source_system, payload)
+                    VALUES (%s, 'INSEM', %s, 'APP_INSEM', %s);
+                """, (ar["animal_uuid"], dt.datetime.now(dt.timezone.utc), Json(ev_payload)))
 
-        cur.execute("""
-            INSERT INTO noa_insem_outbox (
-                farm_id, exec_id, cow_number, work_date, company, bull_id, bull_name, inseminator_name, status
-            ) VALUES (%s, %s::uuid, %s, %s, %s, %s, %s, %s, 'pending');
-        """, (farm_id, exec_id, cow, wdate, comp, bid, bname, actor))
+        if updated_existing:
+            cur.execute("SELECT outbox_id::text AS outbox_id, status FROM noa_insem_outbox WHERE farm_id=%s AND exec_id=%s::uuid LIMIT 1;", (farm_id, exec_id))
+            ob = cur.fetchone()
+            if ob:
+                if ob["status"] in ("pending", "skipped", "error"):
+                    cur.execute("""
+                        UPDATE noa_insem_outbox
+                        SET company = %s, bull_id = %s, bull_name = %s, inseminator_name = %s,
+                            status = 'pending', error_message = NULL, updated_at = NOW()
+                        WHERE outbox_id = %s::uuid;
+                    """, (comp, bid, bname, actor, ob["outbox_id"]))
+            else:
+                cur.execute("""
+                    INSERT INTO noa_insem_outbox (
+                        farm_id, exec_id, cow_number, work_date, company, bull_id, bull_name, inseminator_name, status
+                    ) VALUES (%s, %s::uuid, %s, %s, %s, %s, %s, %s, 'pending');
+                """, (farm_id, exec_id, cow, wdate, comp, bid, bname, actor))
+        else:
+            cur.execute("""
+                INSERT INTO noa_insem_outbox (
+                    farm_id, exec_id, cow_number, work_date, company, bull_id, bull_name, inseminator_name, status
+                ) VALUES (%s, %s::uuid, %s, %s, %s, %s, %s, %s, 'pending');
+            """, (farm_id, exec_id, cow, wdate, comp, bid, bname, actor))
 
         if not body.keep_open_for_second_bull:
             cur.execute("""
@@ -1460,6 +1598,7 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
                     chosen_bull_id = %s,
                     chosen_bull_name = %s,
                     is_beef = %s,
+                    not_insem_reason = NULL,
                     submission_reason = %s,
                     recorded_by = %s,
                     recorded_at = NOW(),
@@ -1473,6 +1612,7 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
         return {
             "ok": True,
             "exec_id": exec_id,
+            "updated_existing": updated_existing,
             "cow_number": cow,
             "bull_id": bid,
             "bull_name": bname,
@@ -1480,6 +1620,58 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
             "inbreeding_pct": inb_pct,
             "version": ver,
         }
+    finally:
+        conn.close()
+
+
+class AssignInseminatorBody(BaseModel):
+    inseminator_name: str
+    company: str = "שיאון"
+    overwrite_existing: bool = True
+
+
+@router.post("/visits/{visit_date}/assign-inseminator")
+def assign_visit_inseminator(farm_id: str, visit_date: str, body: AssignInseminatorBody, request: Request):
+    """Set the active inseminator on the visit and optionally apply to today's pending executions."""
+    sess = require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(visit_date)
+    comp = _normalize_company(body.company) or "שיאון"
+    ins_name = _clean(body.inseminator_name)
+    if not ins_name:
+        raise HTTPException(status_code=400, detail="נא לבחור מזריע")
+    actor = sess.get("label") or ins_name
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_insem_schema(conn)
+        cur = conn.cursor()
+        _ensure_visit_row(cur, farm_id, vdate, comp, actor, ins_name)
+        cur.execute("""
+            UPDATE insem_visits
+            SET inseminator_name = %s, company = %s, updated_at = NOW()
+            WHERE farm_id = %s AND visit_date = %s;
+        """, (ins_name, comp, farm_id, vdate))
+        updated_cnt = 0
+        if body.overwrite_existing:
+            cur.execute("""
+                UPDATE insem_executions
+                SET inseminator_name = %s
+                WHERE farm_id = %s AND work_date = %s AND company = %s;
+            """, (ins_name, farm_id, vdate, comp))
+            updated_cnt = cur.rowcount
+            cur.execute("""
+                UPDATE noa_insem_outbox
+                SET inseminator_name = %s, updated_at = NOW()
+                WHERE farm_id = %s AND work_date = %s AND company = %s AND status = 'pending';
+            """, (ins_name, farm_id, vdate, comp))
+            cur.execute("""
+                UPDATE insem_candidates
+                SET recorded_by = %s, updated_at = NOW()
+                WHERE farm_id = %s AND work_date = %s AND status IN ('completed', 'skipped')
+                  AND COALESCE(insem_company, %s) = %s;
+            """, (ins_name, farm_id, vdate, comp, comp))
+        ver = _bump(cur, farm_id)
+        conn.commit()
+        return {"ok": True, "inseminator_name": ins_name, "updated_executions": updated_cnt, "version": ver}
     finally:
         conn.close()
 
@@ -1551,7 +1743,7 @@ def print_recommendation_sheet(
         _ensure_insem_schema(conn)
         cur = conn.cursor()
         criteria, _, _ = load_farm_criteria(cur, farm_id)
-        candidates, _ = _enrich_candidates(cur, farm_id, wdate, comp, criteria)
+        candidates, _, _ = _enrich_candidates(cur, farm_id, wdate, comp, criteria)
         visit_cows = [c for c in candidates if c.get("in_visit")]
         if not visit_cows:
             visit_cows = [c for c in candidates if c.get("status") != "skipped"]
