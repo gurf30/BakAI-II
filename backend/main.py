@@ -91,6 +91,32 @@ logger.propagate = False
 
 app = FastAPI(title="BakAI 2 Core API", version="0.1.0")
 app.add_middleware(GZipMiddleware, minimum_size=800)
+
+
+@app.middleware("http")
+async def _no_store_html_middleware(request: Request, call_next):
+    resp = await call_next(request)
+    ct = (resp.headers.get("content-type") or "").lower()
+    if "text/html" in ct and "cache-control" not in resp.headers:
+        resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return resp
+
+
+_DAILY_TASKS_CACHE: dict[tuple[str, int], tuple[float, dict]] = {}
+_DAILY_TASKS_CACHE_LOCK = threading.Lock()
+
+
+@app.on_event("startup")
+def _prewarm_db_pool():
+    def _warm():
+        try:
+            c = get_core_conn()
+            with c.cursor() as cur:
+                cur.execute("SELECT 1")
+            c.close()
+        except Exception:
+            pass
+    threading.Thread(target=_warm, daemon=True).start()
 app.include_router(treatments_router)
 app.include_router(vet_router)
 app.include_router(mating_router)
@@ -573,6 +599,12 @@ def get_herd_group_summary(farm_id: str, request: Request):
 @app.get("/api/farms/{farm_id}/daily-tasks")
 def get_daily_tasks(farm_id: str, request: Request, days: int = 7):
     require_farm_access(request, farm_id, allow_viewer=True)
+    cache_key = (farm_id, days)
+    now_m = time.monotonic()
+    with _DAILY_TASKS_CACHE_LOCK:
+        hit = _DAILY_TASKS_CACHE.get(cache_key)
+        if hit and (now_m - hit[0]) < 45.0:
+            return hit[1]
     conn = get_db_conn(farm_id)
     try:
         cur = conn.cursor()
@@ -668,7 +700,7 @@ def get_daily_tasks(farm_id: str, request: Request, days: int = 7):
         """)
         vet_visit_details = [dict(r) for r in cur.fetchall()]
 
-        return {
+        res_obj = {
             "farm_id": farm_id,
             "window_days": days,
             "as_of_date": as_of_date,
@@ -676,6 +708,9 @@ def get_daily_tasks(farm_id: str, request: Request, days: int = 7):
             "vet_visit_details": vet_visit_details,
             "recent_treatments": recent_treatments,
         }
+        with _DAILY_TASKS_CACHE_LOCK:
+            _DAILY_TASKS_CACHE[cache_key] = (time.monotonic(), res_obj)
+        return res_obj
     finally:
         conn.close()
 
@@ -2945,7 +2980,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v14';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v15';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -2961,12 +2996,23 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
     return; // Never cache live Neon API data
   }
-  const isShell = req.mode === 'navigate' ||
+  const isFreshFirst = req.mode === 'navigate' ||
     url.pathname.startsWith('/static/') ||
-    url.pathname.startsWith('/app/treatments/assets/') ||
-    url.pathname.endsWith('.png') ||
     url.pathname.endsWith('.js');
-  if (!isShell) return;
+  if (isFreshFirst) {
+    e.respondWith(
+      fetch(new Request(req, { cache: 'no-store' })).then((res) => {
+        if (res && res.ok) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(req, clone));
+        }
+        return res;
+      }).catch(() => caches.match(req))
+    );
+    return;
+  }
+  const isAsset = url.pathname.startsWith('/app/treatments/assets/') || url.pathname.endsWith('.png');
+  if (!isAsset) return;
   e.respondWith(
     caches.open(CACHE_NAME).then((cache) =>
       cache.match(req).then((cached) => {
@@ -3434,6 +3480,8 @@ _BG_INGEST_LOCK = threading.Lock()
 
 def _maybe_sync_vet_visit_detail(farm_id: str, rtype: str, filename: str) -> None:
     """Sync NOA vet visit detail uploads immediately into live vet tables and clear cache."""
+    with _DAILY_TASKS_CACHE_LOCK:
+        _DAILY_TASKS_CACHE.clear()
     if rtype != "noa_vetvisit_detail" and not filename.lower().startswith("noa_vetvisit_detail_"):
         return
     try:

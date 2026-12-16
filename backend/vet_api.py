@@ -328,24 +328,38 @@ def vet_catalogs(farm_id: str, request: Request):
         conn.close()
 
 
+def _trigger_bg_vet_sync(farm_id: str) -> None:
+    """Run NOA vet visit sync in a background daemon thread so /overview never blocks."""
+    if _cache_get(farm_id, "auto_sync_noa_vet", ttl_sec=180.0) is not None:
+        return
+    _cache_set(farm_id, "auto_sync_noa_vet", True)
+
+    def _run():
+        try:
+            c = resolve_farm_db_conn(farm_id)
+            try:
+                res = sync_vet_history(farm_id, conn=c, limit_dates=3, ensure_schema=False)
+                if res.get("past_visits_synced") or res.get("past_visit_cows"):
+                    _invalidate_vet_cache(farm_id)
+                    _cache_set(farm_id, "auto_sync_noa_vet", True)
+            finally:
+                c.close()
+        except Exception:
+            pass
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
 @router.get("/overview")
 def vet_home_overview(farm_id: str, request: Request):
     """Home overview: separates active/new visits from pending repeat-followup summons and 10+ historical completed visits."""
     require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
-    cached = _cache_get(farm_id, "overview", ttl_sec=20.0)
+    _trigger_bg_vet_sync(farm_id)
+    cached = _cache_get(farm_id, "overview", ttl_sec=45.0)
     if cached is not None:
         return cached
     conn = resolve_farm_db_conn(farm_id)
     try:
-        if _cache_get(farm_id, "auto_sync_noa_vet", ttl_sec=60.0) is None:
-            try:
-                sync_vet_history(farm_id, conn=conn, limit_dates=3, ensure_schema=False)
-                _cache_set(farm_id, "auto_sync_noa_vet", True)
-            except Exception:
-                try:
-                    conn.rollback()
-                except Exception:
-                    pass
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT

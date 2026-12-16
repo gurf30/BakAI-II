@@ -332,23 +332,34 @@ def _fetch_all_queues(cur, farm_id: str) -> dict[str, Any]:
 @router.get("/queues")
 def get_all_outbox_queues(farm_id: str, request: Request):
     require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    now_m = time.monotonic()
+    should_reconcile = False
+    with _RECONCILE_LOCK:
+        last_t = _LAST_RECONCILE.get(farm_id, 0.0)
+        if (now_m - last_t) > 90.0:
+            _LAST_RECONCILE[farm_id] = now_m
+            should_reconcile = True
+    if should_reconcile:
+        import threading
+        def _bg_rec():
+            try:
+                bc = resolve_farm_db_conn(farm_id)
+                try:
+                    with bc.cursor() as bcur:
+                        rec = _reconcile_recent_unreported(bcur, farm_id, days=7)
+                        if any(rec.values()):
+                            bc.commit()
+                finally:
+                    bc.close()
+            except Exception:
+                pass
+        threading.Thread(target=_bg_rec, daemon=True).start()
+
     conn = resolve_farm_db_conn(farm_id)
     try:
         cur = conn.cursor()
-        reconciled = {"treatments": 0, "vet": 0, "insem": 0}
-        now_m = time.monotonic()
-        should_reconcile = False
-        with _RECONCILE_LOCK:
-            last_t = _LAST_RECONCILE.get(farm_id, 0.0)
-            if (now_m - last_t) > 30.0:
-                _LAST_RECONCILE[farm_id] = now_m
-                should_reconcile = True
-        if should_reconcile:
-            reconciled = _reconcile_recent_unreported(cur, farm_id, days=7)
-            if any(reconciled.values()):
-                conn.commit()
         res = _fetch_all_queues(cur, farm_id)
-        res["reconciled_last_7_days"] = reconciled
+        res["reconciled_last_7_days"] = {"treatments": 0, "vet": 0, "insem": 0}
         return res
     finally:
         conn.close()

@@ -1670,6 +1670,20 @@
       warmupHomeVisits();
     }
 
+    let _lastWakeRefresh = Date.now();
+    document.addEventListener('visibilitychange', async () => {
+      if (document.hidden || document.getElementById('appContent').style.display !== 'block') return;
+      if (Date.now() - _lastWakeRefresh < 20000) return;
+      _lastWakeRefresh = Date.now();
+      try {
+        await loadOverview();
+        if ((ROUTE.view === 'visit' || ROUTE.view === 'cow') && ROUTE.visitDate) {
+          await loadVisitCows(ROUTE.visitDate);
+        }
+        if (!ACTIVE_EXAM) render();
+      } catch {}
+    });
+
     // Real-time 6s sync across phones/tablets when inside a visit
     setInterval(async () => {
       if (document.hidden || document.getElementById('appContent').style.display !== 'block' || ROUTE.view !== 'visit' || !ROUTE.visitDate) return;

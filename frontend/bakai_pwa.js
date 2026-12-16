@@ -33,7 +33,20 @@
   function registerSw() {
     if (!('serviceWorker' in navigator)) return;
     const cfg = detectScope();
-    navigator.serviceWorker.register(cfg.sw, { scope: cfg.scope }).catch(() => {});
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (hadController && !reloaded) {
+        reloaded = true;
+        window.location.reload();
+      }
+    });
+    navigator.serviceWorker.register(cfg.sw, { scope: cfg.scope, updateViaCache: 'none' }).then(function (reg) {
+      try { reg.update(); } catch {}
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) { try { reg.update(); } catch {} }
+      });
+    }).catch(() => {});
   }
 
   function showInstallHelp() {
