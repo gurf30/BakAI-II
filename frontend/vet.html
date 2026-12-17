@@ -1331,7 +1331,10 @@
         ['בא מין','ב.א. מין'],['ב.ה. מין','ב.א. מין'],['מין תקנה','מין תקינה'],['מין תכינה','מין תקינה'],
         ['גוף צאוב','גוף צהוב'],['גוץ ימין','ג.צ. ימין'],['גוץ שמאל','ג.צ. שמאל'],
         ['דקיק ימין','זקיק ימין'],['דקיק שמאל','זקיק שמאל'],
-        ['מטרי קור','מטריקור'],['וטרי מוקסין','וטרימוקסין'],['קטו פרוסול','קטופרוסול'],['קטו פורסול','קטופרוסול']
+        ['מטרי קור','מטריקור'],['וטרי מוקסין','וטרימוקסין'],['קטו פרוסול','קטופרוסול'],['קטו פורסול','קטופרוסול'],
+        ['הפרעת איכול','הפרעת עיכול'],['הפרעות איכול','הפרעת עיכול'],['הפרעת עיקול','הפרעת עיכול'],
+        ['הפרעות עיקול','הפרעות עיכול'],['בעיות עיקול','בעיות עיכול'],['בעיית עיקול','בעיית עיכול'],
+        ['בעית עיקול','בעית עיכול'],['בעיות איכול','בעיות עיכול']
       ],
       words: [
         ['שרה','הרה'],['אהרה','הרה'],['הריום','הריון'],['עריון','הריון'],['אריון','הריון'],
@@ -1340,6 +1343,7 @@
         ['זקית','זקיק'],['זקיף','זקיק'],['לוטלית','לוטאלית'],
         ['רכב','רחם'],['רכם','רחם'],['רקם','רחם'],
         ['כתוזיס','קטוזיס'],['כטוזיס','קטוזיס'],['קטוזי','קטוזיס'],['קיטוזיס','קטוזיס'],['קיתוזיס','קטוזיס'],['קטוסיס','קטוזיס'],['קטוזה','קטוזיס'],['קטוז','קטוזיס'],
+        ['עיקול','עיכול'],['איכול','עיכול'],
         ['רימאדיל','רימדיל'],['רמדיל','רימדיל'],['לימדיל','רימדיל'],['מרבוזיל','מרבוציל']
       ]
     };
@@ -1347,7 +1351,7 @@
       'שיסטה','סיסטה','ציסטא','כיסטה','חיסטה','זקית','זקיף',
       'מדריטיס','מתריטיס','מטרידיס','שליאה','אורומטרא','פיומטרא',
       'כתוזיס','כטוזיס','קטוזי','קיטוזיס','קיתוזיס','קטוסיס','קטוזה','קטוז',
-      'למניטיס','טלוף','צליאה','שילשול','רימאדיל','רמדיל','לימדיל',
+      'למניטיס','טלוף','צליאה','עיקול','איכול','שילשול','רימאדיל','רמדיל','לימדיל',
       'וטרימוקס','וטרמוקסין','מרבוזיל','מרבוסיווה','אקסמל','קטופרוזול','קטופרסול',
       'נורוצלין','פרופילין','בוסקוזול','קלצימיף','לוקסיקם'
     ]);
@@ -1377,6 +1381,16 @@
       return 0;
     }
 
+    function parseVoiceResetCommand(text) {
+      const s = String(text || '');
+      const rx = /(?:מחק\s+הכל|תמחק\s+הכל|נקה\s+הכל|מקליט\s+מחדש|להקליט\s+מחדש)/g;
+      let m, last = null;
+      while ((m = rx.exec(s)) !== null) last = m;
+      if (!last) return { reset: false, after: s.trim() };
+      const after = s.slice(last.index + last[0].length).replace(/^[\s,.:;-]+/, '').trim();
+      return { reset: true, after };
+    }
+
     async function toggleRecording() {
       if (REC_STATE === 'recording') {
         if (SPEECH_STOP_FN) { SPEECH_STOP_FN(); return; }
@@ -1401,7 +1415,7 @@
           REC_ERROR = 'מיקרופון חסום'; render(); return;
         }
       }
-      const baseText = String(ex.vet_notes || '').trim();
+      let baseText = String(ex.vet_notes || '').trim();
       let sessionText = '';
       let lastInterim = '';
       let delivered = 0;
@@ -1414,7 +1428,15 @@
       rec.interimResults = true;
 
       const mergeChunk = (rawChunk) => {
-        const clean = dedupeWords(correctVoiceHeb(rawChunk));
+        const corrected = correctVoiceHeb(rawChunk);
+        const cmd = parseVoiceResetCommand(corrected);
+        if (cmd.reset) {
+          baseText = '';
+          sessionText = dedupeWords(cmd.after);
+          if (ACTIVE_EXAM) _saveExamDraft(ACTIVE_EXAM);
+          return;
+        }
+        const clean = dedupeWords(corrected);
         if (!clean) return;
         const ov = wordOverlapCount(sessionText, clean);
         const add = clean.split(/\s+/).slice(ov).join(' ');
@@ -1423,13 +1445,19 @@
 
       const pushLiveToBox = (interimTxt) => {
         lastInterim = interimTxt || '';
-        const parts = [baseText, sessionText, interimTxt ? correctVoiceHeb(interimTxt) : ''].filter(Boolean);
-        const full = parts.join(' ').trim();
-        if (ACTIVE_EXAM) ACTIVE_EXAM.vet_notes = full;
+        const cleanInter = interimTxt ? correctVoiceHeb(interimTxt) : '';
+        const interCmd = cleanInter ? parseVoiceResetCommand(cleanInter) : { reset: false, after: cleanInter };
+        const full = interCmd.reset
+          ? interCmd.after
+          : [baseText, sessionText, cleanInter].filter(Boolean).join(' ').trim();
+        if (ACTIVE_EXAM) {
+          ACTIVE_EXAM.vet_notes = full;
+          _saveExamDraft(ACTIVE_EXAM);
+        }
         const box = document.getElementById('vetNotesTextarea');
         if (box) box.value = full;
         const lbl = document.getElementById('recStatusLbl');
-        if (lbl) lbl.textContent = interimTxt ? `מאזין: ${interimTxt}` : 'מקליט בזמן אמת... (לחץ לעצירה)';
+        if (lbl) lbl.textContent = interCmd.reset ? 'אופס — מקליט מחדש...' : (interimTxt ? `מאזין: ${interimTxt}` : 'מקליט בזמן אמת... (לחץ לעצירה)');
       };
 
       rec.onresult = (ev) => {
@@ -1535,9 +1563,17 @@
         });
         if (res.recording_url) ex.recording_url = res.recording_url;
         const spoken = String(res.text || res.transcript || '').trim();
-        if (spoken) {
-          const prev = String(ex.vet_notes || '').trim();
-          ex.vet_notes = prev ? `${prev} ${spoken}` : spoken;
+        if (spoken || res.vet_notes !== undefined) {
+          const cmd = parseVoiceResetCommand(spoken);
+          if (res.vet_notes !== undefined && cmd.reset) {
+            ex.vet_notes = String(res.vet_notes || '').trim();
+          } else if (cmd.reset) {
+            ex.vet_notes = cmd.after;
+          } else if (spoken) {
+            const prev = String(ex.vet_notes || '').trim();
+            ex.vet_notes = prev ? `${prev} ${spoken}` : spoken;
+          }
+          _saveExamDraft(ex);
           LAST_AUDIO_PAYLOAD = null;
           REC_ERROR = '';
         } else {

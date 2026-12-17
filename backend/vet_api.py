@@ -1072,6 +1072,12 @@ _VET_VOICE_PHRASES: list[tuple[str, str]] = [
     ("עצירת שליאה", "עצירת שליה"),
     ("הפרעת איכול", "הפרעת עיכול"),
     ("הפרעות איכול", "הפרעת עיכול"),
+    ("הפרעת עיקול", "הפרעת עיכול"),
+    ("הפרעות עיקול", "הפרעות עיכול"),
+    ("בעיות עיקול", "בעיות עיכול"),
+    ("בעיית עיקול", "בעיית עיכול"),
+    ("בעית עיקול", "בעית עיכול"),
+    ("בעיות איכול", "בעיות עיכול"),
     ("כיב סולייה", "כיב סוליה"),
     ("קיו סוליה", "כיב סוליה"),
     ("כיב צוליה", "כיב סוליה"),
@@ -1126,6 +1132,8 @@ _VET_VOICE_WORDS: list[tuple[str, str]] = [
     ("למניטיס", "למיניטיס"),
     ("טלוף", "טילוף"),
     ("צליאה", "צליעה"),
+    ("עיקול", "עיכול"),
+    ("איכול", "עיכול"),
     ("שילשול", "שלשול"),
     ("רימאדיל", "רימדיל"),
     ("רמדיל", "רימדיל"),
@@ -1148,7 +1156,7 @@ _VET_VOICE_PREFIX_SAFE = {
     "שיסטה", "סיסטה", "ציסטא", "כיסטה", "חיסטה", "זקית", "זקיף",
     "מדריטיס", "מתריטיס", "מטרידיס", "שליאה", "אורומטרא", "פיומטרא",
     "כתוזיס", "כטוזיס", "קטוזי", "קיטוזיס", "קיתוזיס", "קטוסיס", "קטוזה", "קטוז",
-    "למניטיס", "טלוף", "צליאה", "שילשול",
+    "למניטיס", "טלוף", "צליאה", "עיקול", "איכול", "שילשול",
     "רימאדיל", "רמדיל", "לימדיל", "וטרימוקס", "וטרמוקסין",
     "מרבוזיל", "מרבוסיווה", "אקסמל", "קטופרוזול", "קטופרסול",
     "נורוצלין", "פרופילין", "בוסקוזול", "קלצימיף", "לוקסיקם",
@@ -1578,6 +1586,20 @@ class TranscribeBody(BaseModel):
     existing_notes: str | None = None
 
 
+def _apply_voice_reset_commands(base_notes: str, new_transcript: str) -> tuple[bool, str]:
+    """Support spoken reset commands ('מחק הכל' / 'מקליט מחדש'): clear prior notes and keep text after command."""
+    t = _clean_text(new_transcript)
+    if not t:
+        return False, base_notes
+    matches = list(re.finditer(r"(?:מחק\s+הכל|תמחק\s+הכל|נקה\s+הכל|מקליט\s+מחדש|להקליט\s+מחדש)", t))
+    if not matches:
+        combined = f"{base_notes} {t}".strip() if base_notes else t
+        return False, combined
+    last_m = matches[-1]
+    after = _clean_text(t[last_m.end():].lstrip(" ,.:;-"))
+    return True, after
+
+
 @router.post("/transcribe")
 def transcribe_vet_recording(farm_id: str, body: TranscribeBody, request: Request):
     """Save audio backup immediately, transcribe verbatim to Hebrew, and append to vet_notes without clinical breakdown."""
@@ -1616,7 +1638,7 @@ def transcribe_vet_recording(farm_id: str, body: TranscribeBody, request: Reques
                 row = cur.fetchone()
                 base_notes = _clean_text(row.get("vet_notes") if row else "")
 
-            combined_notes = f"{base_notes} {transcript}".strip() if (base_notes and transcript) else (transcript or base_notes)
+            did_reset, combined_notes = _apply_voice_reset_commands(base_notes, transcript)
 
             cur.execute("""
                 UPDATE vet_voice_recordings
@@ -1624,19 +1646,20 @@ def transcribe_vet_recording(farm_id: str, body: TranscribeBody, request: Reques
                     extracted_json = %s,
                     ai_model = %s
                 WHERE recording_id = %s::uuid;
-            """, (transcript, Json({"error": ai_err} if ai_err else {"transcribe_only": True}), used_model, recording_id))
+            """, (transcript, Json({"error": ai_err} if ai_err else {"transcribe_only": True, "voice_reset": did_reset}), used_model, recording_id))
 
             if transcript:
                 cur.execute("""
                     UPDATE vet_visit_cows
                     SET raw_transcript = CASE
+                            WHEN %s THEN NULLIF(%s, '')
                             WHEN COALESCE(raw_transcript, '') = '' THEN %s
                             ELSE raw_transcript || ' ' || %s
                         END,
                         vet_notes = NULLIF(%s, ''),
                         updated_at = NOW()
                     WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;
-                """, (transcript, transcript, combined_notes, farm_id, vdate, cow))
+                """, (did_reset, combined_notes, transcript, transcript, combined_notes, farm_id, vdate, cow))
             conn.commit()
             _invalidate_vet_cache(farm_id)
 
