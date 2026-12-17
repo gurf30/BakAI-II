@@ -2000,18 +2000,38 @@ def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Re
                         noa_drug_code = str(dcr["noa_code"]).strip()
 
                 cur.execute("""
-                    INSERT INTO noa_vet_outbox (
-                        farm_id, cow_visit_id, cow_number, visit_date, event_kind,
-                        diag_name, noa_diag_code, treat_name, noa_treat_code,
-                        drug_name, noa_drug_code, vet_bcs, notes, status
-                    ) VALUES (%s, %s::uuid, %s, %s, 'vet_exam', %s, %s, %s, %s, %s, %s, %s, %s, 'pending');
+                    UPDATE noa_vet_outbox
+                    SET diag_name = %s,
+                        noa_diag_code = %s,
+                        treat_name = %s,
+                        noa_treat_code = %s,
+                        drug_name = %s,
+                        noa_drug_code = %s,
+                        vet_bcs = %s,
+                        notes = %s,
+                        updated_at = NOW()
+                    WHERE farm_id = %s AND cow_visit_id = %s::uuid AND status = 'pending';
                 """, (
-                    farm_id, vrow["id"], cow, vdate,
                     ", ".join(diags) or None, noa_diag_code,
                     ", ".join(t["treatment"] for t in treats) or None, noa_treat_code,
                     ", ".join(t["drug"] for t in treats if t.get("drug")) or None, noa_drug_code,
                     bcs_val, _clean_text(body.vet_notes) or None,
+                    farm_id, vrow["id"],
                 ))
+                if cur.rowcount == 0:
+                    cur.execute("""
+                        INSERT INTO noa_vet_outbox (
+                            farm_id, cow_visit_id, cow_number, visit_date, event_kind,
+                            diag_name, noa_diag_code, treat_name, noa_treat_code,
+                            drug_name, noa_drug_code, vet_bcs, notes, status
+                        ) VALUES (%s, %s::uuid, %s, %s, 'vet_exam', %s, %s, %s, %s, %s, %s, %s, %s, 'pending');
+                    """, (
+                        farm_id, vrow["id"], cow, vdate,
+                        ", ".join(diags) or None, noa_diag_code,
+                        ", ".join(t["treatment"] for t in treats) or None, noa_treat_code,
+                        ", ".join(t["drug"] for t in treats if t.get("drug")) or None, noa_drug_code,
+                        bcs_val, _clean_text(body.vet_notes) or None,
+                    ))
                 # Release active vet claim cleanly on completion
                 cur.execute("""
                     DELETE FROM cow_work_claims
@@ -2020,6 +2040,7 @@ def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Re
 
             ver = _bump_version(cur, farm_id, "vet")
         conn.commit()
+        _invalidate_vet_cache(farm_id)
         return {"ok": True, "cow_number": cow, "status": new_status, "queued_tasks": queued_tasks, "version": ver}
     finally:
         conn.close()

@@ -294,8 +294,73 @@
       } catch (e) { err.textContent = e.message; }
     }
 
+    function _saveExamDraft(ex) {
+      if (!ex || !ROUTE.visitDate) return;
+      try {
+        localStorage.setItem(`bakai_vet_${FARM_ID}_draft_${ROUTE.visitDate}_${ex.cow_number}`, JSON.stringify({
+          savedAt: Date.now(),
+          sdValues: ex.sdValues,
+          diagnoses: ex.diagnoses,
+          treatment_text: ex.treatment_text,
+          treatments: ex.treatments,
+          vet_bcs: ex.vet_bcs,
+          vet_notes: ex.vet_notes,
+          needs_followup: ex.needs_followup,
+        }));
+      } catch {}
+    }
+    function _loadExamDraft(visitDate, cowNum) {
+      try {
+        const raw = localStorage.getItem(`bakai_vet_${FARM_ID}_draft_${visitDate}_${cowNum}`);
+        return raw ? JSON.parse(raw) : null;
+      } catch { return null; }
+    }
+    function _clearExamDraft(visitDate, cowNum) {
+      try { localStorage.removeItem(`bakai_vet_${FARM_ID}_draft_${visitDate}_${cowNum}`); } catch {}
+    }
+    function _examSig(ex) {
+      if (!ex) return '';
+      return JSON.stringify({
+        sd: ex.sdValues || {},
+        d: (ex.diagnoses || []).map(x => String(x || '').trim()).filter(Boolean),
+        tt: String(ex.treatment_text || '').trim(),
+        tr: (ex.treatments || []).filter(t => (t.drug||'').trim() || (t.treatment||'').trim()),
+        bcs: ex.vet_bcs ?? null,
+        n: String(ex.vet_notes || '').trim(),
+        fu: !!ex.needs_followup,
+      });
+    }
+    function _isExamDirty(ex) {
+      return !!(ex && ex._initSig && _examSig(ex) !== ex._initSig);
+    }
+
+    function switchCowWithAutoSave(targetCowNum) {
+      if (ACTIVE_EXAM && _isExamDirty(ACTIVE_EXAM)) {
+        saveExam(ACTIVE_EXAM.status === 'completed', targetCowNum || null);
+        return;
+      }
+      if (targetCowNum) startExam(targetCowNum);
+      else { ACTIVE_EXAM = null; ROUTE.view = 'visit'; saveVetRoute(); render(); }
+    }
+
+    function goHomeWithAutoSave() {
+      if (ACTIVE_EXAM && _isExamDirty(ACTIVE_EXAM)) {
+        saveExam(ACTIVE_EXAM.status === 'completed', null);
+      }
+      ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' };
+      ACTIVE_EXAM = null;
+      saveVetRoute();
+      render();
+    }
+
     function handleBack() {
-      if (ROUTE.view === 'cow') { ACTIVE_EXAM = null; ROUTE.view = 'visit'; saveVetRoute(); render(); return; }
+      if (ROUTE.view === 'cow') {
+        if (ACTIVE_EXAM && _isExamDirty(ACTIVE_EXAM)) {
+          saveExam(ACTIVE_EXAM.status === 'completed', null);
+          return;
+        }
+        ACTIVE_EXAM = null; ROUTE.view = 'visit'; saveVetRoute(); render(); return;
+      }
       if (ROUTE.view === 'visit' && ACTIVE_EXAM) { ACTIVE_EXAM = null; render(); return; }
       if (ROUTE.view !== 'home') { ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' }; ACTIVE_EXAM = null; saveVetRoute(); render(); return; }
       window.location.href = '/?farm=' + encodeURIComponent(FARM_ID);
@@ -357,10 +422,12 @@
       }
       if (!needTags.length) {
         PREFETCH_STATUS = `✓ מטמון מוכן (${list.length} כרטיסים)`;
-        renderStageTabs();
+        if (ROUTE.view === 'cow' && ACTIVE_EXAM) _saveExamDraft(ACTIVE_EXAM);
+      renderStageTabs();
         return;
       }
       PREFETCH_STATUS = `מוריד ${needTags.length} כרטיסי פרה למטמון...`;
+      if (ROUTE.view === 'cow' && ACTIVE_EXAM) _saveExamDraft(ACTIVE_EXAM);
       renderStageTabs();
       try {
         const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/animals/batch-cards`, {
@@ -389,6 +456,7 @@
       } catch {
         PREFETCH_STATUS = '';
       }
+      if (ROUTE.view === 'cow' && ACTIVE_EXAM) _saveExamDraft(ACTIVE_EXAM);
       renderStageTabs();
     }
 
@@ -414,12 +482,14 @@
       }
       SAVE_FLUSHING = true;
       SYNC_STATUS = `⏳ מסנכרן ברקע (${SAVE_QUEUE.length})...`;
+      if (ROUTE.view === 'cow' && ACTIVE_EXAM) _saveExamDraft(ACTIVE_EXAM);
       renderStageTabs();
       try {
         while (SAVE_QUEUE.length > 0) {
           const job = SAVE_QUEUE[0];
           SYNC_STATUS = `⏳ מסנכרן ברקע (${SAVE_QUEUE.length})...`;
-          renderStageTabs();
+          if (ROUTE.view === 'cow' && ACTIVE_EXAM) _saveExamDraft(ACTIVE_EXAM);
+      renderStageTabs();
           try {
             await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows/${encodeURIComponent(job.cowNumber)}/save-exam`, {
               method: 'POST', headers: {'Content-Type':'application/json'},
@@ -433,19 +503,22 @@
               SAVE_QUEUE.shift();
               _persistSaveQueue();
               SYNC_STATUS = `⚠️ שגיאת שמירה (${job.cowNumber}): ${err.message}`;
-              renderStageTabs();
+              if (ROUTE.view === 'cow' && ACTIVE_EXAM) _saveExamDraft(ACTIVE_EXAM);
+      renderStageTabs();
               break;
             }
             // Transient network error: keep queued in localStorage and retry later
             SYNC_STATUS = `⚠️ ממתין לרשת (${SAVE_QUEUE.length} לשמירה)`;
-            renderStageTabs();
+            if (ROUTE.view === 'cow' && ACTIVE_EXAM) _saveExamDraft(ACTIVE_EXAM);
+      renderStageTabs();
             setTimeout(() => { flushVetSaveQueue(); }, 5000);
             break;
           }
         }
         if (!SAVE_QUEUE.length) {
           SYNC_STATUS = '✓ סונכרן';
-          renderStageTabs();
+          if (ROUTE.view === 'cow' && ACTIVE_EXAM) _saveExamDraft(ACTIVE_EXAM);
+      renderStageTabs();
           setTimeout(() => { if (!SAVE_QUEUE.length) { SYNC_STATUS = ''; renderStageTabs(); } }, 2500);
           // Quietly refresh visit/overview in background without interrupting active cow exam
           if (ROUTE.visitDate) loadVisitCows(ROUTE.visitDate).catch(() => {});
@@ -942,6 +1015,17 @@
         send_to_trim: !!c.send_to_trim,
         sync_candidate: !!c.sync_candidate,
       };
+      ACTIVE_EXAM._initSig = _examSig(ACTIVE_EXAM);
+      const draft = _loadExamDraft(ROUTE.visitDate, cowNum);
+      if (draft) {
+        if (draft.sdValues) ACTIVE_EXAM.sdValues = draft.sdValues;
+        if (Array.isArray(draft.diagnoses) && draft.diagnoses.length) ACTIVE_EXAM.diagnoses = draft.diagnoses;
+        if (draft.treatment_text !== undefined) ACTIVE_EXAM.treatment_text = draft.treatment_text;
+        if (Array.isArray(draft.treatments) && draft.treatments.length) ACTIVE_EXAM.treatments = draft.treatments;
+        if (draft.vet_bcs !== undefined) ACTIVE_EXAM.vet_bcs = draft.vet_bcs;
+        if (draft.vet_notes !== undefined) ACTIVE_EXAM.vet_notes = draft.vet_notes;
+        if (draft.needs_followup !== undefined) ACTIVE_EXAM.needs_followup = !!draft.needs_followup;
+      }
       ROUTE.view = 'cow';
       ROUTE.cowNumber = cowNum;
       saveVetRoute();
@@ -1032,11 +1116,11 @@
 
       return `
         <div class="cow-nav-bar no-print">
-          <button type="button" class="cow-nav-btn" ${!prevCow ? 'disabled' : ''} onclick="${prevCow ? `startExam('${esc(prevCow.cow_number)}')` : ''}">▶ הקודמת ${prevCow ? esc(prevCow.cow_number) : ''}</button>
-          <select class="cow-switcher-sel" onchange="if(this.value && this.value !== '${esc(ex.cow_number)}') startExam(this.value)">
+          <button type="button" class="cow-nav-btn" ${!prevCow ? 'disabled' : ''} onclick="${prevCow ? `switchCowWithAutoSave('${esc(prevCow.cow_number)}')` : ''}">▶ הקודמת ${prevCow ? esc(prevCow.cow_number) : ''}</button>
+          <select class="cow-switcher-sel" onchange="if(this.value && this.value !== '${esc(ex.cow_number)}') switchCowWithAutoSave(this.value)">
             ${ordered.map(c => `<option value="${esc(c.cow_number)}" ${c.cow_number===ex.cow_number?'selected':''}>${c.status==='completed'?'✓ ':''}${esc(c.cow_number)} · ${esc((c.reason||'').slice(0,16))}</option>`).join('')}
           </select>
-          <button type="button" class="cow-nav-btn" ${!nextCow ? 'disabled' : ''} onclick="${nextCow ? `startExam('${esc(nextCow.cow_number)}')` : ''}">הבאה ${nextCow ? esc(nextCow.cow_number) : ''} ◀</button>
+          <button type="button" class="cow-nav-btn" ${!nextCow ? 'disabled' : ''} onclick="${nextCow ? `switchCowWithAutoSave('${esc(nextCow.cow_number)}')` : ''}">הבאה ${nextCow ? esc(nextCow.cow_number) : ''} ◀</button>
         </div>
 
         <div class="bakai1-hero">
@@ -1078,7 +1162,7 @@
               </div>
             </div>
             ${ex.recording_url ? `<div style="margin-bottom:6px;"><audio controls src="${esc(ex.recording_url)}" style="height:32px;max-width:100%;"></audio></div>` : ''}
-            <textarea id="vetNotesTextarea" rows="2" style="width:100%;" placeholder="הערות וטרינר (תמלול בזמן אמת — הקלטה נוספת מתווספת בסוף המלל)" oninput="ACTIVE_EXAM.vet_notes=this.value">${esc(ex.vet_notes)}</textarea>
+            <textarea id="vetNotesTextarea" rows="2" style="width:100%;" placeholder="הערות וטרינר (תמלול בזמן אמת — הקלטה נוספת מתווספת בסוף המלל)" oninput="ACTIVE_EXAM.vet_notes=this.value;_saveExamDraft(ACTIVE_EXAM)">${esc(ex.vet_notes)}</textarea>
             <div style="display:flex;gap:6px;margin-top:6px;">
               <button type="button" id="analyzeNotesBtn" class="followup-toggle-btn" style="flex:1;height:38px;font-size:13px;margin-bottom:0;" onclick="analyzeNotesOnly()">
                 ⚡ פרק הערות (מיידי במכשיר)
@@ -1091,7 +1175,7 @@
 
           <div style="margin-bottom:12px;">
             <label style="display:block;font-size:13px;font-weight:700;color:var(--muted);margin-bottom:5px;">טיפול</label>
-            <textarea rows="2" style="width:100%;" placeholder="תיאור טיפול..." oninput="ACTIVE_EXAM.treatment_text=this.value">${esc(ex.treatment_text || '')}</textarea>
+            <textarea rows="2" style="width:100%;" placeholder="תיאור טיפול..." oninput="ACTIVE_EXAM.treatment_text=this.value;_saveExamDraft(ACTIVE_EXAM)">${esc(ex.treatment_text || '')}</textarea>
           </div>
 
           ${sdHtml}
@@ -1704,8 +1788,8 @@
       const vd = ROUTE.visitDate;
       const sdDiags = ex.sdSet ? sdValuesToOfficialNoa(ex.sdSet, ex.sdValues) : [];
       const freeDiags = ex.diagnoses.map(x => x.trim()).filter(Boolean);
-      const diags = [...sdDiags, ...freeDiags];
-      const drugTreats = ex.treatments.filter(t => (t.drug||'').trim());
+      const diags = [...new Set([...sdDiags, ...freeDiags])];
+      const drugTreats = ex.treatments.filter(t => (t.drug||'').trim() || (t.treatment||'').trim());
       const treats = [...drugTreats];
       if ((ex.treatment_text || '').trim()) {
         treats.unshift({ treatment: ex.treatment_text.trim(), drug: '', dose: '', days: 1, times_per_day: '1' });
@@ -1739,6 +1823,7 @@
       if (row) Object.assign(row, optimistic);
       VISIT_CACHE[vd] = VISIT_DATA;
       cacheWrite('visit_' + vd, VISIT_DATA);
+      _clearExamDraft(vd, ex.cow_number);
 
       SAVE_QUEUE.push({ visitDate: vd, cowNumber: ex.cow_number, body: bodyPayload, optimistic });
       _persistSaveQueue();
@@ -2072,6 +2157,7 @@
     }
 
     function render() {
+      if (ROUTE.view === 'cow' && ACTIVE_EXAM) _saveExamDraft(ACTIVE_EXAM);
       renderStageTabs();
       if (window.updateBakaiFabsState) {
         const atHome = (ROUTE.view === 'home');
@@ -2080,7 +2166,7 @@
           isHome: atHome,
           homeTitle: 'חזרה לדף הראשי של ביקור וטרינר',
           addTitle: inVisit ? 'הוסף פרה לביקור' : 'פתח ביקור חדש',
-          onHome: () => { ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' }; ACTIVE_EXAM = null; render(); },
+          onHome: goHomeWithAutoSave,
           onAdd: () => {
             if (ROUTE.view === 'visit') document.getElementById('addCowModal').classList.add('open');
             else openNewVisitModal();
@@ -2155,7 +2241,7 @@
           isHome: ROUTE.view === 'home',
           homeTitle: 'חזרה לדף הראשי של ביקור וטרינר',
           addTitle: ROUTE.view === 'visit' ? 'הוסף פרה לביקור' : 'פתח ביקור חדש',
-          onHome: () => { ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' }; ACTIVE_EXAM = null; saveVetRoute(); render(); },
+          onHome: goHomeWithAutoSave,
           onAdd: () => {
             if (ROUTE.view === 'visit') document.getElementById('addCowModal').classList.add('open');
             else openNewVisitModal();
