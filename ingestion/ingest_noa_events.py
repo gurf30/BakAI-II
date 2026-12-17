@@ -448,6 +448,21 @@ def ingest_workbook(path: Path) -> dict:
                 """,
                 event_rows,
             )
+            if layout.file_type == "NOA_VETVISIT_DETAIL":
+                vdates = sorted({r.event_date.isoformat() for r in rows})
+                for vd_iso in vdates:
+                    cur.execute(
+                        """
+                        DELETE FROM events_ledger
+                        WHERE event_category = 'VET_VISIT_DETAIL'
+                          AND COALESCE(
+                              NULLIF(SUBSTRING(payload->'fields'->>'תאריך ביקור' FROM 1 FOR 10), ''),
+                              (event_date AT TIME ZONE 'Asia/Jerusalem')::date::text
+                          ) = %s
+                          AND ingestion_id IS DISTINCT FROM %s;
+                        """,
+                        (vd_iso, ingestion_id),
+                    )
         accepted = len(snapshots) if layout.snapshot_only else len(rows)
         cur.execute(
             """

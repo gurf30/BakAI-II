@@ -759,11 +759,17 @@ def add_vet_cow(farm_id: str, body: AddVetCowBody, request: Request):
             grp = ar["current_group"] if ar else None
             cur.execute("""
                 INSERT INTO vet_visit_cows (
-                    visit_id, farm_id, visit_date, cow_number, group_num, reason, visit_type, vet_notes, status
-                ) VALUES (%s, %s, %s, %s, %s, %s, 'ידני', NULLIF(%s,''), 'pending')
+                    visit_id, farm_id, visit_date, cow_number, group_num, reason, visit_type, vet_notes, added_in_app, deleted_in_app, status
+                ) VALUES (%s, %s, %s, %s, %s, %s, 'ידני', NULLIF(%s,''), TRUE, FALSE, 'pending')
                 ON CONFLICT (farm_id, visit_date, cow_number) DO UPDATE SET
+                    group_num = COALESCE(EXCLUDED.group_num, vet_visit_cows.group_num),
                     reason = EXCLUDED.reason,
+                    visit_type = 'ידני',
+                    vet_notes = COALESCE(NULLIF(EXCLUDED.vet_notes, ''), vet_visit_cows.vet_notes),
+                    added_in_app = TRUE,
                     is_deleted = FALSE,
+                    deleted_in_app = FALSE,
+                    status = CASE WHEN COALESCE(vet_visit_cows.is_deleted, FALSE) THEN 'pending' ELSE vet_visit_cows.status END,
                     updated_at = NOW()
                 RETURNING id::text AS id;
             """, (vid, farm_id, vdate, cow, grp, _clean_text(body.reason) or "בדיקה כללית", _clean_text(body.vet_notes)))
@@ -771,6 +777,109 @@ def add_vet_cow(farm_id: str, body: AddVetCowBody, request: Request):
             ver = _bump_version(cur, farm_id, "vet")
         conn.commit()
         return {"id": cid, "cow_number": cow, "visit_date": vdate.isoformat(), "version": ver}
+    finally:
+        conn.close()
+
+
+class BulkDeleteCowsBody(BaseModel):
+    cow_numbers: list[str]
+
+
+def _soft_delete_visit_cows(cur, farm_id: str, vdate: dt.date, cow_numbers: list[str]) -> tuple[int, int]:
+    clean_tags = [_clean_text(c) for c in cow_numbers if _clean_text(c)]
+    if not clean_tags:
+        return 0, 0
+    cur.execute("""
+        UPDATE vet_visit_cows
+        SET is_deleted = TRUE,
+            deleted_in_app = TRUE,
+            updated_at = NOW()
+        WHERE farm_id = %s
+          AND visit_date = %s
+          AND cow_number = ANY(%s)
+          AND COALESCE(is_deleted, FALSE) = FALSE;
+    """, (farm_id, vdate, clean_tags))
+    deleted_cnt = cur.rowcount
+    cur.execute("""
+        DELETE FROM cow_work_claims
+        WHERE farm_id = %s AND app_key = 'vet' AND work_date = %s AND cow_number = ANY(%s);
+    """, (farm_id, vdate, clean_tags))
+    cur.execute("""
+        SELECT COUNT(*) AS cnt
+        FROM vet_visit_cows
+        WHERE farm_id = %s AND visit_date = %s AND COALESCE(is_deleted, FALSE) = FALSE;
+    """, (farm_id, vdate))
+    rem = int(cur.fetchone()["cnt"])
+    return deleted_cnt, rem
+
+
+@router.delete("/visits/{visit_date}/cows/{cow_number}")
+@router.post("/visits/{visit_date}/cows/{cow_number}/delete")
+def delete_vet_cow(farm_id: str, visit_date: str, cow_number: str, request: Request):
+    require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(visit_date)
+    cow = _clean_text(cow_number)
+    if not cow:
+        raise HTTPException(status_code=400, detail="cow_number required")
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            deleted_cnt, remaining = _soft_delete_visit_cows(cur, farm_id, vdate, [cow])
+            if not deleted_cnt:
+                raise HTTPException(status_code=404, detail="הפרה לא נמצאה בביקור")
+            ver = _bump_version(cur, farm_id, "vet")
+        conn.commit()
+        return {"ok": True, "deleted": deleted_cnt, "remaining_cows": remaining, "version": ver}
+    finally:
+        conn.close()
+
+
+@router.post("/visits/{visit_date}/cows/bulk-delete")
+def bulk_delete_vet_cows(farm_id: str, visit_date: str, body: BulkDeleteCowsBody, request: Request):
+    require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(visit_date)
+    clean_tags = [_clean_text(c) for c in (body.cow_numbers or []) if _clean_text(c)]
+    if not clean_tags:
+        raise HTTPException(status_code=400, detail="יש לבחור לפחות פרה אחת למחיקה")
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            deleted_cnt, remaining = _soft_delete_visit_cows(cur, farm_id, vdate, clean_tags)
+            ver = _bump_version(cur, farm_id, "vet")
+        conn.commit()
+        return {"ok": True, "deleted": deleted_cnt, "remaining_cows": remaining, "version": ver}
+    finally:
+        conn.close()
+
+
+@router.delete("/visits/{visit_date}")
+@router.post("/visits/{visit_date}/delete")
+def delete_empty_vet_visit(farm_id: str, visit_date: str, request: Request):
+    """Delete an empty vet visit (only allowed when 0 non-deleted cows remain)."""
+    require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(visit_date)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT visit_id::text AS visit_id FROM vet_visits WHERE farm_id=%s AND visit_date=%s;", (farm_id, vdate))
+            vrow = cur.fetchone()
+            if not vrow:
+                raise HTTPException(status_code=404, detail="הביקור לא נמצא")
+            vid = vrow["visit_id"]
+            cur.execute("""
+                SELECT COUNT(*) AS cnt
+                FROM vet_visit_cows
+                WHERE visit_id = %s::uuid AND COALESCE(is_deleted, FALSE) = FALSE;
+            """, (vid,))
+            active_cnt = int(cur.fetchone()["cnt"])
+            if active_cnt > 0:
+                raise HTTPException(status_code=400, detail=f"לא ניתן למחוק ביקור עם {active_cnt} פרות פעילות — מחק קודם את הפרות")
+            cur.execute("DELETE FROM vet_visit_cows WHERE visit_id = %s::uuid;", (vid,))
+            cur.execute("DELETE FROM cow_work_claims WHERE farm_id=%s AND app_key='vet' AND work_date=%s;", (farm_id, vdate))
+            cur.execute("DELETE FROM vet_visits WHERE visit_id = %s::uuid;", (vid,))
+            ver = _bump_version(cur, farm_id, "vet")
+        conn.commit()
+        return {"ok": True, "deleted_visit": vdate.isoformat(), "version": ver}
     finally:
         conn.close()
 

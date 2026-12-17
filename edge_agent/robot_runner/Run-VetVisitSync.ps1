@@ -120,9 +120,16 @@ foreach ($v in $visits) {
     } else {
         if ($v.row -gt $WatchTopRows) { break }
     }
-    if ($v.cow_count -le 0) { continue }
-
     $prev = $done[$v.date_iso]
+    if ($v.cow_count -le 0) {
+        if ($prev -and [int]$prev.cow_count -gt 0) {
+            Log-Vet "[CLEAR] date=$($v.date_iso) NOA cow_count dropped from $($prev.cow_count) to 0"
+            $done[$v.date_iso] = @{ cow_count = 0; visit_type = $v.visit_type; row = [int]$v.row; synced_at = (Get-Date).ToString('s') }
+            Save-VetState
+        }
+        continue
+    }
+
     $reason = ""
     if (-not $prev) {
         $reason = "new_visit"
@@ -131,7 +138,7 @@ foreach ($v in $visits) {
     } elseif ($v.date_iso -ge $todayIso -and $prev.synced_at) {
         try {
             $lastDt = [datetime]::Parse($prev.synced_at)
-            if (((Get-Date) - $lastDt).TotalHours -ge 6) { $reason = "upcoming_refresh" }
+            if (((Get-Date) - $lastDt).TotalMinutes -ge 30) { $reason = "upcoming_refresh" }
         } catch {}
     }
 

@@ -39,6 +39,7 @@ def sync_vet_history(
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS catch_irrelevant BOOLEAN NOT NULL DEFAULT FALSE;
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS catch_irrelevant_reason TEXT;
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS added_in_app BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS deleted_in_app BOOLEAN NOT NULL DEFAULT FALSE;
 
         CREATE TABLE IF NOT EXISTS vet_followup_summons (
             summon_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -126,17 +127,45 @@ def sync_vet_history(
         visits_done += 1
 
         cur.execute("""
-            SELECT
-                a.farm_tag, e.payload->'fields' AS f
+            SELECT e.ingestion_id
             FROM events_ledger e
-            JOIN animals a ON a.animal_uuid = e.animal_uuid
+            LEFT JOIN ingestions_log il ON il.ingestion_id = e.ingestion_id
             WHERE e.event_category = 'VET_VISIT_DETAIL'
               AND COALESCE(
                   NULLIF(SUBSTRING(e.payload->'fields'->>'תאריך ביקור' FROM 1 FOR 10), '')::date,
                   (e.event_date AT TIME ZONE 'Asia/Jerusalem')::date
               ) = %s
-            ORDER BY a.farm_tag, e.event_date DESC;
+            ORDER BY COALESCE(il.ingested_at, e.event_date) DESC
+            LIMIT 1;
         """, (vd,))
+        ing_row = cur.fetchone()
+        latest_ing_id = ing_row[0] if ing_row else None
+
+        if latest_ing_id is not None:
+            cur.execute("""
+                SELECT a.farm_tag, e.payload->'fields' AS f
+                FROM events_ledger e
+                JOIN animals a ON a.animal_uuid = e.animal_uuid
+                WHERE e.event_category = 'VET_VISIT_DETAIL'
+                  AND e.ingestion_id = %s
+                  AND COALESCE(
+                      NULLIF(SUBSTRING(e.payload->'fields'->>'תאריך ביקור' FROM 1 FOR 10), '')::date,
+                      (e.event_date AT TIME ZONE 'Asia/Jerusalem')::date
+                  ) = %s
+                ORDER BY a.farm_tag, e.event_date DESC;
+            """, (latest_ing_id, vd))
+        else:
+            cur.execute("""
+                SELECT a.farm_tag, e.payload->'fields' AS f
+                FROM events_ledger e
+                JOIN animals a ON a.animal_uuid = e.animal_uuid
+                WHERE e.event_category = 'VET_VISIT_DETAIL'
+                  AND COALESCE(
+                      NULLIF(SUBSTRING(e.payload->'fields'->>'תאריך ביקור' FROM 1 FOR 10), '')::date,
+                      (e.event_date AT TIME ZONE 'Asia/Jerusalem')::date
+                  ) = %s
+                ORDER BY a.farm_tag, e.event_date DESC;
+            """, (vd,))
         by_cow: dict[str, list[dict]] = {}
         for ftag, f in cur.fetchall():
             by_cow.setdefault(ftag, []).append(f or {})
@@ -193,6 +222,7 @@ def sync_vet_history(
                     treatments_json = CASE WHEN jsonb_array_length(EXCLUDED.treatments_json) > 0 THEN EXCLUDED.treatments_json ELSE vet_visit_cows.treatments_json END,
                     status = CASE WHEN vet_visit_cows.status = 'completed' THEN 'completed' ELSE EXCLUDED.status END,
                     caught = vet_visit_cows.caught OR EXCLUDED.caught,
+                    is_deleted = CASE WHEN COALESCE(vet_visit_cows.deleted_in_app, FALSE) THEN TRUE ELSE FALSE END,
                     external_key = EXCLUDED.external_key;
             """, (
                 vid, farm_id, vd, ftag, grp, reason, vtype,
@@ -202,6 +232,65 @@ def sync_vet_history(
                 done_yn,
             ))
             cows_done += 1
+
+        # Remove cows that were deleted from the visit in NOA (never touching cows manually added in the app)
+        latest_noa_tags = list(by_cow.keys())
+        cur.execute("""
+            UPDATE vet_visit_cows
+            SET is_deleted = TRUE,
+                deleted_in_app = FALSE,
+                updated_at = NOW()
+            WHERE farm_id = %s
+              AND visit_date = %s
+              AND COALESCE(added_in_app, FALSE) = FALSE
+              AND COALESCE(is_deleted, FALSE) = FALSE
+              AND cow_number <> ALL(%s)
+              AND status <> 'completed'
+              AND jsonb_array_length(COALESCE(diagnoses_json, '[]'::jsonb)) = 0;
+        """, (farm_id, vd, latest_noa_tags))
+
+    # Also reconcile active/upcoming visits that dropped to 0 cows in the latest NOA_VETVISITS_LIST snapshot
+    cur.execute("""
+        SELECT coverage_report->'rows'
+        FROM ingestions_log
+        WHERE file_type = 'NOA_VETVISITS_LIST' AND status = 'VERIFIED'
+        ORDER BY ingested_at DESC
+        LIMIT 1;
+    """)
+    list_row = cur.fetchone()
+    if list_row and isinstance(list_row[0], list):
+        from datetime import datetime as _dt
+        zero_dates: list[date] = []
+        for item in list_row[0]:
+            if not isinstance(item, dict):
+                continue
+            cnt_s = str(item.get("מס בני בקר") or "0").strip()
+            try:
+                cnt_val = int(float(cnt_s))
+            except ValueError:
+                cnt_val = 0
+            if cnt_val > 0:
+                continue
+            ds = str(item.get("תאריך ביקור") or "").strip()[:10]
+            for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d/%m/%y"):
+                try:
+                    pdt = _dt.strptime(ds, fmt).date()
+                    if pdt >= date.today():
+                        zero_dates.append(pdt)
+                    break
+                except ValueError:
+                    pass
+        if zero_dates:
+            cur.execute("""
+                UPDATE vet_visit_cows
+                SET is_deleted = TRUE, deleted_in_app = FALSE, updated_at = NOW()
+                WHERE farm_id = %s
+                  AND visit_date = ANY(%s)
+                  AND COALESCE(added_in_app, FALSE) = FALSE
+                  AND COALESCE(is_deleted, FALSE) = FALSE
+                  AND status <> 'completed'
+                  AND jsonb_array_length(COALESCE(diagnoses_json, '[]'::jsonb)) = 0;
+            """, (farm_id, zero_dates))
 
     # Import repeat-followup summons (VET_VISIT where target_date >= max past date or סוג זימון = 'חוזר')
     cur.execute("""

@@ -246,7 +246,7 @@
     let ROSTER_FILTER = { source: 'all', done: 'all', search: '' };
     let CATCH_FILTER = 'all';
     let ACTIVE_EXAM = null;
-    let mediaRecorder = null, audioChunks = [], recTimer = null, recSeconds = 0, REC_STATE = 'idle', REC_ERROR = '', LAST_AUDIO_PAYLOAD = null, OPEN_DRUG_DROP = -1, SPEECH_STOP_FN = null, ANALYZING_NOTES = false;
+    let mediaRecorder = null, audioChunks = [], recTimer = null, recSeconds = 0, REC_STATE = 'idle', REC_ERROR = '', LAST_AUDIO_PAYLOAD = null, OPEN_DRUG_DROP = -1, SPEECH_STOP_FN = null, ANALYZING_NOTES = false, MULTI_SELECT_MODE = false, SELECTED_COWS = new Set();
 
     function cacheRead(k) {
       try { const s = localStorage.getItem(`bakai_vet_${FARM_ID}_${k}`); return s ? JSON.parse(s) : null; } catch { return null; }
@@ -354,6 +354,8 @@
       ROUTE = { view: 'visit', visitDate, visitTab };
       saveVetRoute();
       ACTIVE_EXAM = null;
+      MULTI_SELECT_MODE = false;
+      SELECTED_COWS = new Set();
       const cached = VISIT_CACHE[visitDate] || cacheRead('visit_' + visitDate);
       if (cached && Array.isArray(cached.cows)) {
         VISIT_DATA = cached;
@@ -501,6 +503,7 @@
                         ${expCows ? 'הסתר פרות ^' : 'הצג פרות v'}
                       </button>
                       <button class="btn btn-outline-mint" style="border-radius:999px;" onclick="openVisit('${v.visit_date}', 'roster')">✏️ פתח וערוך</button>
+                      ${Number(v.total_cows) === 0 ? `<button class="btn btn-danger" style="border-radius:999px;" onclick="deleteEmptyVisit('${v.visit_date}')">🗑️ מחק</button>` : ''}
                     </td>
                   </tr>
                   ${expCows ? `
@@ -576,6 +579,7 @@
               <div style="font-size:22px;font-weight:900;margin-top:2px;">${av.total_cows} פרות · ${av.caught_cows || 0} נתפסו · ${av.completed_cows} טופלו</div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              ${Number(av.total_cows) === 0 ? `<button class="btn btn-danger" style="font-size:14px;padding:9px 14px;" onclick="deleteEmptyVisit('${av.visit_date}')">🗑️ מחק ביקור ריק</button>` : ''}
               <button class="btn" style="background:#ecfdf5;color:#065f46;font-size:14px;padding:9px 14px;" onclick="openVisit('${av.visit_date}','catching')">קשירה</button>
               <button class="btn" style="background:#fff;color:#065f46;font-size:15px;padding:10px 18px;font-weight:900;" onclick="openVisit('${av.visit_date}','roster')">היכנס לביקור ←</button>
             </div>
@@ -907,6 +911,7 @@
               <button type="button" class="bakai1-hero-btn" onclick="refreshActiveCowData()" title="רענן נתוני פרה">🔄</button>
               <button type="button" class="bakai1-hero-btn" onclick="openCowCard('${esc(ex.cow_number)}')">🪪 כרטיס פרה</button>
               <button type="button" class="bakai1-hero-btn" onclick="speakText(${JSON.stringify(`פרה ${ex.cow_number}. ${ex.reason || ''}. ${ex.smart_brief || ''}`)})">🔊 הקרא</button>
+              <button type="button" class="bakai1-hero-btn" style="background:rgba(220,38,38,0.45);" onclick="deleteSingleCow('${esc(ex.cow_number)}')" title="מחק פרה מהביקור">🗑️</button>
             </div>
           </div>
           ${ex.reason ? `<div class="bakai1-reason-pill">${esc(ex.reason)}</div>` : ''}
@@ -1411,16 +1416,83 @@
       const cow = document.getElementById('addCowNum').value.trim();
       const reason = document.getElementById('addCowReason').value.trim() || 'בדיקה כללית';
       const notes = document.getElementById('addCowNotes').value.trim();
-      if (!cow) return;
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ visit_date: ROUTE.visitDate, cow_number: cow, reason, vet_notes: notes }),
-      });
-      document.getElementById('addCowNum').value = '';
-      document.getElementById('addCowNotes').value = '';
-      document.getElementById('addCowModal').classList.remove('open');
-      await Promise.all([loadVisitCows(ROUTE.visitDate), loadOverview()]);
+      if (!cow) { alert('נא להזין מספר פרה'); return; }
+      try {
+        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ visit_date: ROUTE.visitDate, cow_number: cow, reason, vet_notes: notes }),
+        });
+        document.getElementById('addCowNum').value = '';
+        document.getElementById('addCowReason').value = '';
+        document.getElementById('addCowNotes').value = '';
+        document.getElementById('addCowModal').classList.remove('open');
+        await Promise.all([loadVisitCows(ROUTE.visitDate), loadOverview()]);
+        render();
+      } catch (e) { alert('שגיאה בהוספת פרה: ' + (e.message || '')); }
+    }
+
+    async function deleteSingleCow(cowNum) {
+      if (!ROUTE.visitDate || !cowNum) return;
+      if (!confirm(`למחוק את פרה ${cowNum} מהביקור?`)) return;
+      try {
+        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/visits/${encodeURIComponent(ROUTE.visitDate)}/cows/${encodeURIComponent(cowNum)}`, { method: 'DELETE' });
+        SELECTED_COWS.delete(cowNum);
+        if (ACTIVE_EXAM && ACTIVE_EXAM.cow_number === cowNum) {
+          ACTIVE_EXAM = null;
+          ROUTE.view = 'visit';
+          saveVetRoute();
+        }
+        await Promise.all([loadVisitCows(ROUTE.visitDate), loadOverview()]);
+        render();
+      } catch (e) { alert('שגיאה במחיקת פרה: ' + (e.message || '')); }
+    }
+
+    function toggleMultiSelectMode() {
+      MULTI_SELECT_MODE = !MULTI_SELECT_MODE;
+      SELECTED_COWS = new Set();
       render();
+    }
+    function toggleSelectCow(cowNum) {
+      if (SELECTED_COWS.has(cowNum)) SELECTED_COWS.delete(cowNum);
+      else SELECTED_COWS.add(cowNum);
+      render();
+    }
+    function toggleSelectAllCows(cowNums) {
+      const allSelected = cowNums.length > 0 && cowNums.every(n => SELECTED_COWS.has(n));
+      if (allSelected) cowNums.forEach(n => SELECTED_COWS.delete(n));
+      else cowNums.forEach(n => SELECTED_COWS.add(n));
+      render();
+    }
+    async function bulkDeleteSelectedCows() {
+      const list = Array.from(SELECTED_COWS);
+      if (!list.length || !ROUTE.visitDate) return;
+      if (!confirm(`למחוק ${list.length} פרות מסומנות מהביקור?`)) return;
+      try {
+        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/visits/${encodeURIComponent(ROUTE.visitDate)}/cows/bulk-delete`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ cow_numbers: list }),
+        });
+        MULTI_SELECT_MODE = false;
+        SELECTED_COWS = new Set();
+        await Promise.all([loadVisitCows(ROUTE.visitDate), loadOverview()]);
+        render();
+      } catch (e) { alert('שגיאה במחיקת פרות: ' + (e.message || '')); }
+    }
+    async function deleteEmptyVisit(vdate) {
+      if (!vdate) return;
+      if (!confirm(`למחוק את הביקור הריק בתאריך ${fmtD(vdate)}?`)) return;
+      try {
+        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/visits/${encodeURIComponent(vdate)}`, { method: 'DELETE' });
+        delete VISIT_CACHE[vdate];
+        try { localStorage.removeItem(`bakai_vet_${FARM_ID}_visit_${vdate}`); } catch {}
+        if (ROUTE.visitDate === vdate) {
+          ACTIVE_EXAM = null;
+          ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' };
+          saveVetRoute();
+        }
+        await loadOverview();
+        render();
+      } catch (e) { alert('שגיאה במחיקת הביקור: ' + (e.message || '')); }
     }
 
     function renderVisitPage() {
@@ -1519,14 +1591,30 @@
         return true;
       });
       const sorted = sortVisitCowsList(filtered);
+      const visibleNums = sorted.map(c => c.cow_number);
+      const allSel = visibleNums.length > 0 && visibleNums.every(n => SELECTED_COWS.has(n));
 
       return `${examHtml}
         <div class="action-row no-print">
           <button class="btn btn-outline-mint" onclick="window.print()">🖨️ הדפסה</button>
           <button class="btn btn-primary" onclick="document.getElementById('addCowModal').classList.add('open')">+ הוסף פרה לביקור</button>
+          ${cows.length > 0 ? `<button class="btn ${MULTI_SELECT_MODE?'btn-danger':'btn-outline-mint'}" onclick="toggleMultiSelectMode()">${MULTI_SELECT_MODE ? '✕ סגור בחירה למחיקה' : '☑️ בחר למחיקה'}</button>` : ''}
+          ${cows.length === 0 ? `<button class="btn btn-danger" onclick="deleteEmptyVisit('${vd}')">🗑️ מחק ביקור ריק</button>` : ''}
           <a class="btn btn-outline-mint" href="/app/noa-outbox/">📋 הזנה לנעה</a>
           ${VISIT_DATA.visit_status==='active' ? `<button class="btn btn-outline-mint" onclick="finishVisit('${vd}')">🔒 סיים ביקור</button>` : ''}
         </div>
+
+        ${MULTI_SELECT_MODE ? `
+          <div class="card no-print" style="background:#fef2f2;border-color:#fca5a5;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <button type="button" class="btn" onclick='toggleSelectAllCows(${JSON.stringify(visibleNums)})'>${allSel ? 'בטל בחירת הכל' : `בחר הכל (${visibleNums.length})`}</button>
+              <strong style="color:#991b1b;">נבחרו ${SELECTED_COWS.size} פרות למחיקה</strong>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-danger" ${SELECTED_COWS.size===0?'disabled':''} onclick="bulkDeleteSelectedCows()">🗑️ מחק מסומנות (${SELECTED_COWS.size})</button>
+              <button type="button" class="btn" onclick="toggleMultiSelectMode()">ביטול</button>
+            </div>
+          </div>` : ''}
 
         <div class="visit-banner">
           <div style="font-weight:900;font-size:16px;">${vt==='walk' ? 'ליווי רופא' : 'פרות לביקור'} · ${fmtD(vd)}</div>
@@ -1543,9 +1631,21 @@
           </span>
         </div>
 
+        ${cows.length === 0 ? `
+          <div class="empty-visit-box">
+            <div>
+              <div style="font-weight:900;font-size:16px;color:var(--primary-dark);">ביקור ריק — אין פרות בביקור זה</div>
+              <div style="font-size:13px;color:var(--muted);">ניתן להוסיף פרות או למחוק את הביקור הריק.</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-primary" onclick="document.getElementById('addCowModal').classList.add('open')">+ הוסף פרה</button>
+              <button class="btn btn-danger" onclick="deleteEmptyVisit('${vd}')">🗑️ מחק ביקור ריק</button>
+            </div>
+          </div>` : `
         <div class="table-wrap">
           <table>
             <thead><tr>
+              ${MULTI_SELECT_MODE ? `<th style="width:36px;"><input type="checkbox" ${allSel?'checked':''} onchange='toggleSelectAllCows(${JSON.stringify(visibleNums)})' /></th>` : ''}
               <th>סידורי</th>
               <th onclick="toggleTableSort('cow_number')">מספר פרה ↕</th>
               <th onclick="toggleTableSort('group')">קבוצה ↕</th>
@@ -1557,10 +1657,12 @@
               ${vt==='walk' ? '<th>קשירה</th>' : ''}
               <th>סטטוס</th>
               <th>בדיקה</th>
+              <th class="no-print" style="width:40px;">מחק</th>
             </tr></thead>
             <tbody>
               ${sorted.map((c, idx) => `
                 <tr class="${c.status==='completed'?'row-done':''}">
+                  ${MULTI_SELECT_MODE ? `<td><input type="checkbox" style="width:18px;height:18px;cursor:pointer;" ${SELECTED_COWS.has(c.cow_number)?'checked':''} onchange="toggleSelectCow('${esc(c.cow_number)}')" /></td>` : ''}
                   <td style="color:var(--muted);">${idx + 1}</td>
                   <td style="white-space:nowrap;">
                     <button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}')">${esc(c.cow_number)}</button>
@@ -1575,10 +1677,11 @@
                   ${vt==='walk' ? `<td><button class="btn" style="padding:3px 7px;" onclick="toggleCatch('${esc(c.cow_number)}')">${c.caught?'☑️':'☐'}</button></td>` : ''}
                   <td>${c.status==='completed' ? '✅' : (c.claimed_by ? '🔒' : '⭕')}</td>
                   <td><button class="btn btn-mint" style="padding:4px 10px;font-size:12px;" onclick="startExam('${esc(c.cow_number)}')">${c.status==='completed'?'עדכן':'🩺 בדוק'}</button></td>
+                  <td class="no-print"><button type="button" class="btn btn-danger" style="padding:3px 7px;font-size:12px;" onclick="deleteSingleCow('${esc(c.cow_number)}')" title="מחק מהביקור">🗑️</button></td>
                 </tr>`).join('')}
             </tbody>
           </table>
-        </div>`;
+        </div>`}`;
     }
 
     function render() {

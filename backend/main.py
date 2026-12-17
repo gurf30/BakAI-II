@@ -3479,15 +3479,20 @@ _BG_INGEST_LOCK = threading.Lock()
 
 
 def _maybe_sync_vet_visit_detail(farm_id: str, rtype: str, filename: str) -> None:
-    """Sync NOA vet visit detail uploads immediately into live vet tables and clear cache."""
+    """Sync NOA vet visit detail/list uploads immediately into live vet tables and clear cache."""
     with _DAILY_TASKS_CACHE_LOCK:
         _DAILY_TASKS_CACHE.clear()
-    if rtype != "noa_vetvisit_detail" and not filename.lower().startswith("noa_vetvisit_detail_"):
+    fname_l = filename.lower()
+    if (
+        rtype not in ("noa_vetvisit_detail", "noa_vetvisits_list")
+        and not fname_l.startswith("noa_vetvisit_detail_")
+        and not fname_l.startswith("noa_vetvisits_list_")
+    ):
         return
     try:
         from ingestion.sync_vet_history_and_followups import sync_vet_history
         from backend.vet_api import _invalidate_vet_cache
-        sync_vet_history(farm_id, limit_dates=3, ensure_schema=False)
+        sync_vet_history(farm_id, limit_dates=5, ensure_schema=False)
         _invalidate_vet_cache(farm_id)
     except Exception:
         logger.exception("[INGEST_BG] Vet follow-up auto-sync failed for %s", filename)
