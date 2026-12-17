@@ -1578,8 +1578,8 @@
       // 2. Pregnancy / embryos
       const isNegPreg = /(?:לא\s+הרה|הריון\s+שלילי|שלילי\s+להריון|(?:^|[^\u0590-\u05FF])ריקה(?=$|[^\u0590-\u05FF]))/.test(cleanNotes);
       const isDoubtPreg = /(?:ספק\s+(?:הריון|בהריון)|הריון\s+ב?ספק|ב\.?ה\.?\s+ב?ספק)/.test(cleanNotes);
-      const hasTwins = /תאומים/.test(cleanNotes);
-      const hasSingleEmbryo = /(?:עובר\s*(?:יחיד|אחד)|(?:^|[^\u0590-\u05FF])יחיד(?=$|[^\u0590-\u05FF]))/.test(cleanNotes) && !hasTwins;
+      const hasTwins = /(?:תאומים|(?:^|[^\d])2\s*עוברים|עוברים\s*2(?=$|[^\d]))/.test(cleanNotes);
+      const hasSingleEmbryo = /(?:עובר\s*(?:יחיד|אחד|1)(?=$|[^\u0590-\u05FF0-9])|(?:^|[^\d])1\s*עובר(?=$|[^\u0590-\u05FF])|(?:^|[^\u0590-\u05FF])יחיד(?=$|[^\u0590-\u05FF]))/.test(cleanNotes) && !hasTwins;
       const hasPosPreg = /(?:^|[^\u0590-\u05FF])(?:הרה|הריון\s+חיובי|חיובית?\s+להריון|הריון)(?=$|[^\u0590-\u05FF])/.test(cleanNotes);
       if (isNegPreg) addD('הריון שלילי');
       else if (isDoubtPreg) addD('הריון בספק');

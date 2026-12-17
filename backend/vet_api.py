@@ -1284,7 +1284,10 @@ def _canonicalize_noa_diagnoses(
 
     is_neg_preg = bool(re.search(r"(?:לא\s+הרה|הריון\s+שלילי|שלילי\s+להריון|(?<![\u0590-\u05ff])ריקה(?![\u0590-\u05ff]))", notes_l))
     is_doubt_preg = ("ספק" in notes_l and ("הריון" in notes_l or "ב.ה" in notes_l or "הרה" in notes_l))
-    has_single_embryo = bool(re.search(r"(?:עובר\s*(?:יחיד|אחד)|(?<![\u0590-\u05ff])יחיד(?![\u0590-\u05ff]))", notes_l)) and "תאומים" not in notes_l
+    has_twins_notes = bool(re.search(r"(?:תאומים|(?<!\d)2\s*עוברים|עוברים\s*2(?!\d))", notes_l))
+    has_single_embryo = bool(
+        re.search(r"(?:עובר\s*(?:יחיד|אחד|1)(?![\u0590-\u05ff0-9])|(?<!\d)1\s*עובר(?![\u0590-\u05ff])|(?<![\u0590-\u05ff])יחיד(?![\u0590-\u05ff]))", notes_l)
+    ) and not has_twins_notes
     is_postpartum_ctx = any(k in (reason_l + " " + notes_l) for k in ("המלט", "הפלה", "דלקת רחם", "רחם", "א.מין", "א. מין", "שליה"))
     has_clean_genital = bool(
         re.search(r"(?<![\u0590-\u05ff])(?:נקייה|נקיה|רחם\s+נקי|ב\.?\s*א\.?\s*(?:מין\s*)?תקינ\S*|אברי\s*מין\s*תקינים?)(?![\u0590-\u05ff])", notes_l)
@@ -1298,7 +1301,7 @@ def _canonicalize_noa_diagnoses(
             _add(known_upper[d.upper()])
             continue
 
-        if "עובר יחיד" in d or "עובר אחד" in d:
+        if "עובר יחיד" in d or "עובר אחד" in d or "עובר 1" in d:
             if not is_neg_preg and "הריון חיובי" not in out:
                 _add("הריון חיובי")
             _add("עובר יחיד")
@@ -1371,7 +1374,7 @@ def _canonicalize_noa_diagnoses(
 
     # Deterministic notes recovery / enrichment (e.g. single embryo "עובר יחיד" or "הרה" when AI omits it)
     if notes_l:
-        if "תאומים" in notes_l and not is_neg_preg:
+        if has_twins_notes and not is_neg_preg:
             _add("הריון חיובי")
             _add("הריון תאומים")
         elif has_single_embryo and not is_neg_preg:
@@ -1510,7 +1513,7 @@ def _gemini_vet_parse(
 חוקים מחייבים:
 - תקן אוטומטית טעויות זיהוי דיבור/הקלדה בהערות לפי הקשר של רפואת בקר (למשל "שרה"/"ערה" -> "הרה", "רכב" -> "רחם", "שיסטה" -> "ציסטה", "כתוזיס" -> "קטוזיס").
 - אל תחזיר "הריון" בלבד — בחר תמיד "הריון חיובי", "הריון שלילי", "הריון בספק" או "הריון תאומים".
-- אם צוין עובר יחיד / עובר אחד בהקשר הריון, החזר גם "עובר יחיד" בנוסף ל"הריון חיובי" (כלומר ["הריון חיובי", "עובר יחיד"]).
+- אם צוין עובר יחיד / עובר אחד / עובר 1 בהקשר הריון, החזר גם "עובר יחיד" בנוסף ל"הריון חיובי" (כלומר ["הריון חיובי", "עובר יחיד"]).
 - בפרה לאחר המלטה/הפלה או במעקב דלקת רחם, אם צוין "נקייה" / "נקיה" / "רחם נקי" / "אברי מין תקינים" / "ב.א. תקינה" (ללא "לא נקייה"), החזר "ב.א. מין תקינה".
 - אל תשמיט חומרה בדלקת רחם — בחר "דלקת רחם קלה", "דלקת רחם מתונה" או "דלקת רחם חמורה".
 - אם הרופא לא ציין מינון מספרי בהערות, השאר "dose": "" (ריק) — השרת משלים את המינון המומלץ מקטלוג התרופות!
