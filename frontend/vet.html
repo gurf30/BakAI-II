@@ -1489,9 +1489,9 @@
       MIC_PTT_HOLDING = true;
       MIC_PTT_ABORT_IF_RELEASED = false;
       MIC_PRESS_AT = Date.now();
-      const onUp = () => {
-        window.removeEventListener('pointerup', onUp, true);
-        window.removeEventListener('pointercancel', onCancel, true);
+      const finishHold = () => {
+        window.removeEventListener('pointerup', finishHold, true);
+        window.removeEventListener('pointercancel', finishHold, true);
         const heldMs = Date.now() - MIC_PRESS_AT;
         MIC_PTT_HOLDING = false;
         if (heldMs >= 320) {
@@ -1501,13 +1501,8 @@
           updateMicUi();
         }
       };
-      const onCancel = () => {
-        window.removeEventListener('pointerup', onUp, true);
-        window.removeEventListener('pointercancel', onCancel, true);
-        MIC_PTT_HOLDING = false;
-      };
-      window.addEventListener('pointerup', onUp, true);
-      window.addEventListener('pointercancel', onCancel, true);
+      window.addEventListener('pointerup', finishHold, true);
+      window.addEventListener('pointercancel', finishHold, true);
       toggleRecording();
     }
     function onMicClick() {
@@ -1536,7 +1531,10 @@
       let lastInterim = '';
       let delivered = 0;
       let stopped = false;
+      let abortedByUser = false;
       let failed = false;
+      let permDenied = false;
+      const recStartedAt = Date.now();
       let lastActivityAt = Date.now();
       let hasHeardSpeech = false;
 
@@ -1592,6 +1590,7 @@
         updateMicUi();
       };
       rec.onresult = (ev) => {
+        if (stopped || abortedByUser || failed) return;
         lastActivityAt = Date.now();
         hasHeardSpeech = true;
         armSilenceStop(3000);
@@ -1608,9 +1607,10 @@
         pushLiveToBox(live);
       };
       rec.onerror = (ev) => {
-        if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(ev.error)) {
-          failed = true; REC_ERROR = 'מיקרופון חסום';
-        } else if (ev.error === 'network' || ev.error === 'language-not-supported') {
+        if (stopped || abortedByUser) return;
+        if (ev.error === 'not-allowed') {
+          failed = true; permDenied = true; REC_ERROR = 'מיקרופון חסום בהרשאות הדפדפן';
+        } else if (['service-not-allowed', 'audio-capture', 'network', 'language-not-supported'].includes(ev.error)) {
           failed = true;
         } else if (ev.error === 'aborted') {
           stopped = true;
@@ -1623,13 +1623,20 @@
         if (!stopped && !failed && !MIC_PTT_HOLDING && ((hasHeardSpeech && silentMs >= 2600) || silentMs >= 5000)) {
           stopped = true;
         }
-        if (stopped || failed) {
+        if (stopped || abortedByUser || failed) {
           _clearMicSilenceTimer();
-          SPEECH_STOP_FN = null; REC_STATE = 'idle'; MIC_PTT_HOLDING = false;
-          if (failed && !sessionText && !lastInterim) {
+          SPEECH_STOP_FN = null; REC_STATE = 'idle';
+          const canFallback = failed && !stopped && !abortedByUser && !permDenied && !MIC_PTT_ABORT_IF_RELEASED
+            && !sessionText && !lastInterim && ((Date.now() - recStartedAt) < 1800 || MIC_PTT_HOLDING);
+          if (canFallback) {
             updateMicUi();
             startAudioFallbackRecording();
             return;
+          }
+          MIC_PTT_HOLDING = false;
+          MIC_PTT_ABORT_IF_RELEASED = false;
+          if (failed && !permDenied && !stopped && !abortedByUser && !sessionText && !lastInterim) {
+            REC_ERROR = 'זיהוי הדיבור הופסק — נסה שוב';
           }
           if (lastInterim) { mergeChunk(lastInterim); lastInterim = ''; }
           if (ACTIVE_EXAM) {
@@ -1638,13 +1645,14 @@
             const box = document.getElementById('vetNotesTextarea');
             if (box) box.value = ACTIVE_EXAM.vet_notes;
           }
-          updateMicUi('');
+          updateMicUi(REC_ERROR ? undefined : '');
           return;
         }
         try { rec.start(); } catch { _clearMicSilenceTimer(); SPEECH_STOP_FN = null; REC_STATE = 'idle'; MIC_PTT_HOLDING = false; updateMicUi(''); }
       };
       SPEECH_STOP_FN = () => {
         stopped = true;
+        abortedByUser = true;
         _clearMicSilenceTimer();
         if (lastInterim) { mergeChunk(lastInterim); lastInterim = ''; }
         try { rec.stop(); } catch {}
@@ -1687,11 +1695,13 @@
         mediaRecorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
 
         let audioCtx = null, vadTimer = null;
-        let lastLoudAt = Date.now(), heardVoice = false;
+        let lastLoudAt = Date.now(), heardVoice = false, maxRms = 0, audioMeterOk = false;
+        const recStartedAt = Date.now();
         try {
           const AC = window.AudioContext || window.webkitAudioContext;
           if (AC) {
             audioCtx = new AC();
+            if (audioCtx.state === 'suspended') { try { audioCtx.resume(); } catch {} }
             const src = audioCtx.createMediaStreamSource(stream);
             const analyser = audioCtx.createAnalyser();
             analyser.fftSize = 512;
@@ -1703,12 +1713,14 @@
               let sum = 0;
               for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
               const rms = Math.sqrt(sum / buf.length);
-              if (rms > 0.025) { heardVoice = true; lastLoudAt = Date.now(); }
+              if (rms > maxRms) maxRms = rms;
+              if (audioCtx && audioCtx.state === 'running' && maxRms > 0.0005) audioMeterOk = true;
+              if (rms > 0.015) { heardVoice = true; lastLoudAt = Date.now(); }
               const silentMs = Date.now() - lastLoudAt;
               if (!MIC_PTT_HOLDING && ((heardVoice && silentMs >= 2800) || silentMs >= 5000)) {
                 stopActiveRecording();
               }
-            }, 180);
+            }, 150);
           }
         } catch {}
 
@@ -1718,20 +1730,27 @@
           if (audioCtx) { try { audioCtx.close(); } catch {} }
           clearInterval(recTimer);
           MIC_PTT_HOLDING = false;
+          MIC_PTT_ABORT_IF_RELEASED = false;
           stream.getTracks().forEach(t => t.stop());
           const actualMime = mediaRecorder.mimeType || mime || 'audio/webm';
           const blob = new Blob(audioChunks, { type: actualMime });
-          if (!blob.size) { REC_STATE = 'idle'; REC_ERROR = 'הקלטה ריקה — נסה שוב'; render(); return; }
-          REC_STATE = 'transcribing'; render();
+          const elapsedMs = Date.now() - recStartedAt;
+          if (!blob.size || elapsedMs < 400) {
+            REC_STATE = 'idle'; REC_ERROR = 'הקלטה קצרה מדי — לחץ ודבר'; updateMicUi(); return;
+          }
+          if (audioMeterOk && !heardVoice && maxRms < 0.012) {
+            REC_STATE = 'idle'; REC_ERROR = 'לא נשמע דיבור בהקלטה — נסה שוב'; updateMicUi(); return;
+          }
+          REC_STATE = 'transcribing'; updateMicUi();
           const r = new FileReader();
           r.onloadend = () => {
-            LAST_AUDIO_PAYLOAD = { audio_base64: r.result, mime_type: actualMime, duration_sec: recSeconds };
+            LAST_AUDIO_PAYLOAD = { audio_base64: r.result, mime_type: actualMime, duration_sec: Math.max(recSeconds, Math.round(elapsedMs / 1000)) };
             sendTranscribeAudio(LAST_AUDIO_PAYLOAD);
           };
           r.readAsDataURL(blob);
         };
         recSeconds = 0; REC_STATE = 'recording';
-        mediaRecorder.start(1000);
+        mediaRecorder.start(500);
         updateMicUi();
         recTimer = setInterval(() => {
           recSeconds++;
@@ -1766,13 +1785,13 @@
         });
         if (res.recording_url) ex.recording_url = res.recording_url;
         const spoken = String(res.text || res.transcript || '').trim();
-        if (spoken || res.vet_notes !== undefined) {
+        if (spoken) {
           const cmd = parseVoiceResetCommand(spoken);
           if (res.vet_notes !== undefined && cmd.reset) {
             ex.vet_notes = String(res.vet_notes || '').trim();
           } else if (cmd.reset) {
             ex.vet_notes = cmd.after;
-          } else if (spoken) {
+          } else {
             const prev = String(ex.vet_notes || '').trim();
             ex.vet_notes = prev ? `${prev} ${spoken}` : spoken;
           }

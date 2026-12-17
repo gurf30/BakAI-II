@@ -1231,14 +1231,26 @@ def _normalize_vet_hebrew_text(text: str | None) -> str:
     return _clean_text(s)
 
 
+_SILENT_TRANSCRIPT_MARKERS = {
+    "", "silent", "[silent]", "(silent)", "no_speech", "[no_speech]", "no speech",
+    "אין דיבור", "[אין דיבור]", "(אין דיבור)", "אין דיבור בהקלטה",
+    "הקלטה ריקה", "הקלטה שקטה", "לא נשמע דיבור", "לא זוהה דיבור",
+    "שקט", "[שקט]", "(שקט)", "...", "…", "-", "--", "---",
+}
+
+
 def _postprocess_vet_transcript(text: str) -> str:
     s = re.sub(r"^\s*(?:\[\s*)?\d{1,2}:\d{2}(?::\d{2})?(?:\s*\])?\s*[-–:]?\s*", "", (text or "").strip())
     s = s.strip().strip('"').strip("'").strip()
+    if not s or s.lower().rstrip(".") in _SILENT_TRANSCRIPT_MARKERS:
+        return ""
+    if "silent" in s.lower() and re.fullmatch(r"[\[\(\s\]\)a-zA-Z_.-]+", s):
+        return ""
     return _normalize_vet_hebrew_text(s)
 
 
 def _store_vet_recording(
-    cur, conn, farm_id: str, vdate: dt.date, cow: str, mime_type: str | None, raw_bytes: bytes, duration_sec: float | None, actor: str
+    cur, conn, farm_id: str, vdate: dt.date, cow: str, mime_type: str | None, raw_bytes: bytes, duration_sec: float | None, actor: str, set_primary: bool = True
 ) -> str:
     cur.execute("""
         INSERT INTO vet_voice_recordings (
@@ -1247,12 +1259,13 @@ def _store_vet_recording(
         RETURNING recording_id::text;
     """, (farm_id, vdate, cow, _clean_text(mime_type) or "audio/webm", raw_bytes, duration_sec, actor))
     rec_id = cur.fetchone()["recording_id"]
-    cur.execute("""
-        UPDATE vet_visit_cows
-        SET primary_recording_id = %s::uuid,
-            updated_at = NOW()
-        WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;
-    """, (rec_id, farm_id, vdate, cow))
+    if set_primary:
+        cur.execute("""
+            UPDATE vet_visit_cows
+            SET primary_recording_id = %s::uuid,
+                updated_at = NOW()
+            WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;
+        """, (rec_id, farm_id, vdate, cow))
     conn.commit()
     return rec_id
 
@@ -1262,11 +1275,10 @@ def _gemini_vet_transcribe(audio_b64: str, mime_type: str | None) -> tuple[str, 
     if not api_key:
         return "", None, "GEMINI_API_KEY missing"
     prompt = (
-        "תמלל במדויק לעברית בלבד את מה שנאמר בהקלטה של וטרינר ברפת חלב בישראל "
-        "(מונחים נפוצים: הריון חיובי, שלילי, עובר יחיד, תאומים, קטוזיס, דלקת רחם, ציסטה, "
-        "גוף צהוב, זקיק, צ.ג., בעיות עיכול, רימדיל, וטרימוקסין, מטריקור). "
-        "החזר רק את טקסט התמלול הנקי ללא חותמות זמן (בלי 00:00), ללא גרשיים וללא הקדמות. "
-        "אם אין דיבור בהקלטה החזר מחרוזת ריקה."
+        "תמלל אך ורק מילים בעברית שנשמעות בבירור בהקלטת האודיו של בדיקה וטרינרית ברפת חלב. "
+        "אל תמציא, אל תשלים, ואל תנחש מילים, אבחנות או ממצאים שאינם נשמעים בבירור באודיו. "
+        "אם ההקלטה שקטה, קצרה מדי, או מכילה רק רעשי רקע ללא דיבור אנושי ברור — החזר בדיוק: [SILENT]. "
+        "אם יש דיבור ברור, החזר רק את טקסט התמלול הנקי בעברית ללא חותמות זמן (בלי 00:00), ללא גרשיים וללא הסברים."
     )
     payload = {
         "contents": [{"role": "user", "parts": [
@@ -1665,12 +1677,24 @@ def transcribe_vet_recording(farm_id: str, body: TranscribeBody, request: Reques
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Empty audio recording")
 
+    if len(raw_bytes) < 1200:
+        return {
+            "ok": False,
+            "text": "",
+            "transcript": "",
+            "vet_notes": _clean_text(body.existing_notes or ""),
+            "recording_id": None,
+            "recording_url": None,
+            "ai_model": None,
+            "ai_error": None,
+        }
+
     conn = resolve_farm_db_conn(farm_id)
     try:
         with conn.cursor() as cur:
             actor = sess.get("label") or "vet_app"
             recording_id = _store_vet_recording(
-                cur, conn, farm_id, vdate, cow, body.mime_type, raw_bytes, body.duration_sec, actor,
+                cur, conn, farm_id, vdate, cow, body.mime_type, raw_bytes, body.duration_sec, actor, set_primary=False,
             )
             transcript, used_model, ai_err = _gemini_vet_transcribe(b64_clean, body.mime_type)
 
@@ -1694,6 +1718,7 @@ def transcribe_vet_recording(farm_id: str, body: TranscribeBody, request: Reques
                 WHERE recording_id = %s::uuid;
             """, (transcript, Json({"error": ai_err} if ai_err else {"transcribe_only": True, "voice_reset": did_reset}), used_model, recording_id))
 
+            attach_recording = bool(transcript) or bool(ai_err)
             if transcript:
                 cur.execute("""
                     UPDATE vet_visit_cows
@@ -1703,9 +1728,17 @@ def transcribe_vet_recording(farm_id: str, body: TranscribeBody, request: Reques
                             ELSE raw_transcript || ' ' || %s
                         END,
                         vet_notes = NULLIF(%s, ''),
+                        primary_recording_id = %s::uuid,
                         updated_at = NOW()
                     WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;
-                """, (did_reset, combined_notes, transcript, transcript, combined_notes, farm_id, vdate, cow))
+                """, (did_reset, combined_notes, transcript, transcript, combined_notes, recording_id, farm_id, vdate, cow))
+            elif ai_err:
+                cur.execute("""
+                    UPDATE vet_visit_cows
+                    SET primary_recording_id = %s::uuid,
+                        updated_at = NOW()
+                    WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;
+                """, (recording_id, farm_id, vdate, cow))
             conn.commit()
             _invalidate_vet_cache(farm_id)
 
@@ -1714,8 +1747,8 @@ def transcribe_vet_recording(farm_id: str, body: TranscribeBody, request: Reques
                 "text": transcript,
                 "transcript": transcript,
                 "vet_notes": combined_notes,
-                "recording_id": recording_id,
-                "recording_url": f"/api/farms/{farm_id}/vet/recordings/{recording_id}",
+                "recording_id": recording_id if attach_recording else None,
+                "recording_url": f"/api/farms/{farm_id}/vet/recordings/{recording_id}" if attach_recording else None,
                 "ai_model": used_model,
                 "ai_error": ai_err,
             }
