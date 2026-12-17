@@ -242,6 +242,13 @@
     let VISIT_CACHE = {}; // visit_date -> full cows payload (instant switch + prefetch!)
     let EXPANDED_PAST = {}; // visit_date -> array of cows
     let PREFETCH_STATUS = ''; // live indicator badge while warming cache
+    let SYNC_STATUS = ''; // background write status
+    let SAVE_QUEUE = []; // queued save-exam mutations flushed async
+    let SAVE_FLUSHING = false;
+    try {
+      const sq = localStorage.getItem(`bakai_vet_${FARM_ID}_saveq`);
+      if (sq) SAVE_QUEUE = JSON.parse(sq) || [];
+    } catch {}
     let TABLE_SORT = { key: 'group', dir: 'asc' };
     let ROSTER_FILTER = { source: 'all', done: 'all', search: '' };
     let CATCH_FILTER = 'all';
@@ -326,27 +333,126 @@
       for (const vd of targets) {
         await prefetchVisitSilent(vd);
       }
+      if (OVERVIEW.active_visit && VISIT_CACHE[OVERVIEW.active_visit.visit_date]?.cows) {
+        warmupVisitCowCards(VISIT_CACHE[OVERVIEW.active_visit.visit_date].cows);
+      }
     }
 
     async function warmupVisitCowCards(cows) {
-      const list = (cows || []).slice(0, 35);
+      const list = (cows || []).slice(0, 60);
       if (!list.length) return;
-      let done = 0;
-      PREFETCH_STATUS = `ממלא מטמון פרות (0/${list.length})...`;
-      if (ROUTE.view === 'visit') renderStageTabs();
-      const batchSize = 4;
-      for (let i = 0; i < list.length; i += batchSize) {
-        if (ROUTE.view !== 'visit') break;
-        const batch = list.slice(i, i + batchSize);
-        await Promise.all(batch.map(async (c) => {
+      const now = Date.now();
+      const needTags = [];
+      for (const c of list) {
+        const key = `bakai_cowcard_cache_${FARM_ID}_${c.cow_number}`;
+        let fresh = false;
+        try {
+          const raw = localStorage.getItem(key) || sessionStorage.getItem(key);
+          if (raw) {
+            const obj = JSON.parse(raw);
+            if (obj && obj.cow && obj._cached_at && (now - Number(obj._cached_at)) < 180000) fresh = true;
+          }
+        } catch {}
+        if (!fresh) needTags.push(String(c.cow_number));
+      }
+      if (!needTags.length) {
+        PREFETCH_STATUS = `✓ מטמון מוכן (${list.length} כרטיסים)`;
+        renderStageTabs();
+        return;
+      }
+      PREFETCH_STATUS = `מוריד ${needTags.length} כרטיסי פרה למטמון...`;
+      renderStageTabs();
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/animals/batch-cards`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ cow_tags: needTags }),
+        });
+        const cards = (res && res.cards) || {};
+        const stampedAt = Date.now();
+        let savedCnt = 0;
+        for (const [tag, card] of Object.entries(cards)) {
+          const key = `bakai_cowcard_cache_${FARM_ID}_${tag}`;
+          const payload = JSON.stringify({ ...card, _cached_at: stampedAt });
+          try { sessionStorage.setItem(key, payload); } catch {}
           try {
-            const card = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/animals/${encodeURIComponent(c.cow_number)}`);
-            try { sessionStorage.setItem(`bakai_cowcard_cache_${FARM_ID}_${c.cow_number}`, JSON.stringify(card)); } catch {}
-          } catch {}
-        }));
-        done += batch.length;
-        PREFETCH_STATUS = done >= list.length ? `✓ מטמון מוכן (${list.length} פרות)` : `ממלא מטמון (${done}/${list.length})...`;
-        if (ROUTE.view === 'visit') renderStageTabs();
+            localStorage.setItem(key, payload);
+            savedCnt++;
+          } catch {
+            try {
+              Object.keys(localStorage).filter(k => k.startsWith('bakai_cowcard_cache_')).slice(0, 20).forEach(k => localStorage.removeItem(k));
+              localStorage.setItem(key, payload);
+              savedCnt++;
+            } catch {}
+          }
+        }
+        PREFETCH_STATUS = `✓ מטמון מוכן (${list.length} פרות)`;
+      } catch {
+        PREFETCH_STATUS = '';
+      }
+      renderStageTabs();
+    }
+
+    function _persistSaveQueue() {
+      try { localStorage.setItem(`bakai_vet_${FARM_ID}_saveq`, JSON.stringify(SAVE_QUEUE)); } catch {}
+    }
+
+    function _applyPendingSavesToVisitData(visitDate, cows) {
+      if (!Array.isArray(cows)) return cows;
+      const pending = SAVE_QUEUE.filter(q => q.visitDate === visitDate);
+      if (!pending.length) return cows;
+      return cows.map(c => {
+        const latest = [...pending].reverse().find(q => q.cowNumber === c.cow_number);
+        if (!latest || !latest.optimistic) return c;
+        return { ...c, ...latest.optimistic };
+      });
+    }
+
+    async function flushVetSaveQueue() {
+      if (SAVE_FLUSHING || !SAVE_QUEUE.length) {
+        if (!SAVE_QUEUE.length) { SYNC_STATUS = ''; renderStageTabs(); }
+        return;
+      }
+      SAVE_FLUSHING = true;
+      SYNC_STATUS = `⏳ מסנכרן ברקע (${SAVE_QUEUE.length})...`;
+      renderStageTabs();
+      try {
+        while (SAVE_QUEUE.length > 0) {
+          const job = SAVE_QUEUE[0];
+          SYNC_STATUS = `⏳ מסנכרן ברקע (${SAVE_QUEUE.length})...`;
+          renderStageTabs();
+          try {
+            await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows/${encodeURIComponent(job.cowNumber)}/save-exam`, {
+              method: 'POST', headers: {'Content-Type':'application/json'},
+              body: JSON.stringify(job.body),
+            });
+            SAVE_QUEUE.shift();
+            _persistSaveQueue();
+          } catch (err) {
+            // Hard 400/404 failure: drop broken job so queue doesn't wedge forever, notify user softly
+            if (err && /400|404|לא נמצאה|חייב להיות/.test(String(err.message))) {
+              SAVE_QUEUE.shift();
+              _persistSaveQueue();
+              SYNC_STATUS = `⚠️ שגיאת שמירה (${job.cowNumber}): ${err.message}`;
+              renderStageTabs();
+              break;
+            }
+            // Transient network error: keep queued in localStorage and retry later
+            SYNC_STATUS = `⚠️ ממתין לרשת (${SAVE_QUEUE.length} לשמירה)`;
+            renderStageTabs();
+            setTimeout(() => { flushVetSaveQueue(); }, 5000);
+            break;
+          }
+        }
+        if (!SAVE_QUEUE.length) {
+          SYNC_STATUS = '✓ סונכרן';
+          renderStageTabs();
+          setTimeout(() => { if (!SAVE_QUEUE.length) { SYNC_STATUS = ''; renderStageTabs(); } }, 2500);
+          // Quietly refresh visit/overview in background without interrupting active cow exam
+          if (ROUTE.visitDate) loadVisitCows(ROUTE.visitDate).catch(() => {});
+          loadOverview().catch(() => {});
+        }
+      } finally {
+        SAVE_FLUSHING = false;
       }
     }
 
@@ -358,8 +464,10 @@
       SELECTED_COWS = new Set();
       const cached = VISIT_CACHE[visitDate] || cacheRead('visit_' + visitDate);
       if (cached && Array.isArray(cached.cows)) {
+        cached.cows = _applyPendingSavesToVisitData(visitDate, cached.cows);
         VISIT_DATA = cached;
         render(); // Instant paint (< 10ms) from cache!
+        warmupVisitCowCards(VISIT_DATA.cows);
       }
       await loadVisitCows(visitDate);
       render();
@@ -368,6 +476,7 @@
 
     async function loadVisitCows(visitDate) {
       const d = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/visits/${encodeURIComponent(visitDate)}/cows`);
+      d.cows = _applyPendingSavesToVisitData(visitDate, d.cows || []);
       VISIT_DATA = d;
       VISIT_CACHE[visitDate] = d;
       cacheWrite('visit_' + visitDate, d);
@@ -406,9 +515,12 @@
     function renderStageTabs() {
       const bar = document.getElementById('stageTabsBar');
       const titleEl = document.querySelector('.app-title');
+      const statusBadge = (SYNC_STATUS || PREFETCH_STATUS)
+        ? `<span style="align-self:center;font-size:11px;font-weight:700;color:${SYNC_STATUS.includes('⚠️')?'#b91c1c':'var(--primary-dark)'};padding:0 6px;white-space:nowrap;">${esc(SYNC_STATUS || PREFETCH_STATUS)}</span>`
+        : '';
       if (ROUTE.view === 'cow' && ACTIVE_EXAM) {
         if (titleEl) titleEl.textContent = `פרה ${ACTIVE_EXAM.cow_number} · ${fmtD(ROUTE.visitDate)}`;
-        bar.innerHTML = `<button type="button" class="stage-tab" onclick="handleBack()">← חזרה לביקור (${fmtD(ROUTE.visitDate)})</button>`;
+        bar.innerHTML = `<button type="button" class="stage-tab" onclick="handleBack()">← חזרה לביקור (${fmtD(ROUTE.visitDate)})</button>${statusBadge}`;
         return;
       }
       if (ROUTE.view === 'visit') {
@@ -427,8 +539,7 @@
         bar.innerHTML = tabs.map(([k, lbl, img]) => `
           <button type="button" class="stage-tab ${vt === k ? 'active' : ''}" onclick="switchVisitTab('${k}')">
             ${img ? `<img src="${img}" alt="">` : ''}${esc(lbl)}
-          </button>`).join('')
-          + (PREFETCH_STATUS ? `<span style="align-self:center;font-size:11px;font-weight:700;color:var(--primary-dark);padding:0 6px;white-space:nowrap;">${esc(PREFETCH_STATUS)}</span>` : '');
+          </button>`).join('') + statusBadge;
       } else {
         if (titleEl) titleEl.textContent = ROUTE.view === 'done' ? 'היסטוריית ביקורים' : (ROUTE.view === 'followups' ? 'זימון חוזר' : (ROUTE.view === 'distress' ? 'פרות במצוקה' : 'ביקור וטרינר'));
         const homeTabs = [
@@ -667,6 +778,10 @@
     function matchSdReasonSet(reason) {
       const bare = String(reason || '').replace(/\s*\(\s*[\d.]+\s*\)\s*$/, '').trim();
       if (!bare) return null;
+      const preg = SD_REASON_SETS.find(s => s.key === 'pregnancy');
+      if (preg && preg.reasons.some(p => bare.startsWith(p) || bare.includes(p))) return preg;
+      const post = SD_REASON_SETS.find(s => s.key === 'postpartum');
+      if (post && (post.reasons.some(p => bare.startsWith(p) || bare.includes(p)) || bare.includes('דלקת רחם'))) return post;
       return SD_REASON_SETS.find(s => s.reasons.some(p => bare.startsWith(p) || bare.includes(p))) || null;
     }
 
@@ -711,7 +826,7 @@
           if (part === 'דלקת רחם חמורה') { out.metritis = 'חריפה'; return; }
           if (part === 'רחם הטבה') { out.metritis = 'הטבה'; return; }
           if (part === 'עצירת שליה') { out.retained = 'יש'; return; }
-          if (part === 'ב.א. מין תקינה') { out.genital_normal = 'כן'; return; }
+          if (part === 'ב.א. מין תקינה' || part === 'ב.א. תקינה' || part === 'נקייה' || part === 'נקיה') { out.genital_normal = 'כן'; return; }
         }
         if (!freeList.includes(part)) freeList.push(part);
       });
@@ -759,23 +874,48 @@
       return false;
     }
 
+    function claimVetCowBg(cowNum, force = false) {
+      const vd = ROUTE.visitDate;
+      api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows/${encodeURIComponent(cowNum)}/claim`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ visit_date: vd, device_id: DEVICE_ID, force: !!force }),
+      }).then(res => {
+        const c = (VISIT_DATA.cows || []).find(x => x.cow_number === cowNum);
+        if (c && res && res.claimed_by) {
+          c.claimed_by = res.claimed_by;
+          c.claim_device_id = DEVICE_ID;
+          if (res.version) VISIT_DATA.version = res.version;
+          VISIT_CACHE[vd] = VISIT_DATA;
+          cacheWrite('visit_' + vd, VISIT_DATA);
+        }
+      }).catch(e => {
+        if (String(e.message || '').includes('תפוסה') && ACTIVE_EXAM && ACTIVE_EXAM.cow_number === cowNum) {
+          if (confirm(`${e.message}\n\nלהשתלט על הבדיקה בכל זאת?`)) {
+            claimVetCowBg(cowNum, true);
+          } else {
+            ACTIVE_EXAM = null; ROUTE.view = 'visit'; saveVetRoute(); render();
+          }
+        }
+      });
+    }
+
     async function startExam(cowNum) {
-      try {
-        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows/${encodeURIComponent(cowNum)}/claim`, {
-          method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ visit_date: ROUTE.visitDate, device_id: DEVICE_ID }),
-        });
-      } catch (e) {
-        if (e.message.includes('תפוסה')) {
-          if (!confirm(`${e.message}\n\nלהשתלט על הבדיקה בכל זאת?`)) return;
-          await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows/${encodeURIComponent(cowNum)}/claim`, {
-            method: 'POST', headers: {'Content-Type':'application/json'},
-            body: JSON.stringify({ visit_date: ROUTE.visitDate, device_id: DEVICE_ID, force: true }),
-          });
-        } else { alert(e.message); return; }
+      const existing = (VISIT_DATA.cows || []).find(x => x.cow_number === cowNum);
+      let force = false;
+      if (existing) {
+        if (existing.claimed_by && existing.claim_device_id && existing.claim_device_id !== DEVICE_ID) {
+          if (!confirm(`הפרה תפוסה כרגע ע"י ${existing.claimed_by}\n\nלהשתלט על הבדיקה בכל זאת?`)) return;
+          force = true;
+        }
+        existing.claimed_by = existing.claimed_by || 'בעבודה';
+        existing.claim_device_id = DEVICE_ID;
+        openCowExamRecord(cowNum);
+        claimVetCowBg(cowNum, force);
+        return;
       }
       await loadVisitCows(ROUTE.visitDate);
       openCowExamRecord(cowNum);
+      claimVetCowBg(cowNum, false);
     }
 
     function openCowExamRecord(cowNum) {
@@ -939,9 +1079,14 @@
             </div>
             ${ex.recording_url ? `<div style="margin-bottom:6px;"><audio controls src="${esc(ex.recording_url)}" style="height:32px;max-width:100%;"></audio></div>` : ''}
             <textarea id="vetNotesTextarea" rows="2" style="width:100%;" placeholder="הערות וטרינר (תמלול בזמן אמת — הקלטה נוספת מתווספת בסוף המלל)" oninput="ACTIVE_EXAM.vet_notes=this.value">${esc(ex.vet_notes)}</textarea>
-            <button type="button" id="analyzeNotesBtn" class="followup-toggle-btn" style="height:38px;font-size:13px;margin-top:6px;margin-bottom:0;" ${ANALYZING_NOTES?'disabled':''} onclick="analyzeNotesOnly()">
-              ${ANALYZING_NOTES ? '⏳ מפרק לאבחנות רשמיות וטיפול...' : '✨ פרק הערות לאבחנות רשמיות וטיפול'}
-            </button>
+            <div style="display:flex;gap:6px;margin-top:6px;">
+              <button type="button" id="analyzeNotesBtn" class="followup-toggle-btn" style="flex:1;height:38px;font-size:13px;margin-bottom:0;" onclick="analyzeNotesOnly()">
+                ⚡ פרק הערות (מיידי במכשיר)
+              </button>
+              <button type="button" class="btn btn-outline-mint" style="height:38px;padding:0 10px;font-size:12px;" ${ANALYZING_NOTES?'disabled':''} onclick="analyzeNotesCloudAI()" title="פירוק עמוק בענן (Gemini AI)">
+                ${ANALYZING_NOTES ? '⏳...' : '🤖 AI'}
+              </button>
+            </div>
           </div>
 
           <div style="margin-bottom:12px;">
@@ -964,7 +1109,7 @@
               </div>`).join('')}
           </div>
 
-          ${ex.is_bcs_reason ? `
+          ${(ex.is_bcs_reason || ex.vet_bcs != null) ? `
             <div style="margin-bottom:12px;">
               <label style="display:block;font-size:13px;font-weight:700;color:var(--muted);margin-bottom:5px;">צ.ג. וטרינר</label>
               <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
@@ -1308,7 +1453,219 @@
         render();
       }
     }
-    async function analyzeNotesOnly() {
+    const DEFAULT_DRUG_ALIASES = {
+      'רימדיל':'rimadyl','וטרימוקסין':'vetrimoxin','וטרימוקס':'vetrimoxin','קטופרוסול':'ketoprosol',
+      'מרבוציל':'marbocyl','מרבוסיל':'marbocyl','אקסאנל':'excenel','אקסנל':'excenel',
+      'נורודין':'norodine','נורוצילין':'norocillin','אקטיוניס':'actionis','אלמיצין':'alamaycin',
+      'אמוקסי':'amoxy la','אלקטרוליט':'electrolit','פרופילן גליקול':'propylene glycol','פרופילן':'propylene glycol',
+      'רקוקאם':'recocam','סודיום':'sodium bicarbonara','ביקרבונט':'sodium bicarbonara',
+      'טרקסין':'terrexine','קובקטן':'cobactan','דקסאקל':'dexakal','בוסקוסול':'buscosol',
+      'קלצימיפ':'calcimip','גנטא':'genta','לוקסיקום':'loxicom','פלוניקסין':'flunixin','אוקסיווט':'oxivet',
+      'מטריקור':'metricure','אובלטים':'metricure','סודה':'sodium bicarbonara'
+    };
+
+    function parseVetNotesOnDevice(rawTxt, reason, sdSet) {
+      const cleanNotes = correctVoiceHeb(rawTxt || '');
+      const reasonStr = String(reason || '');
+      const ctxStr = `${reasonStr} ${cleanNotes}`;
+      const diags = [];
+      const addD = (d) => { if (d && !diags.includes(d)) diags.push(d); };
+
+      // 1. Body condition score (צ.ג. / ציון גופני / BCS)
+      let vetBcs = null;
+      const mBcs = cleanNotes.match(/(?:צ\.?\s*ג\.?|ציון\s*גופני|ציון\s*גוף|bcs)\s*(?::|=|-|של)?\s*([1-5](?:[.,]\d{1,2})?)/i);
+      if (mBcs) {
+        const num = Number(mBcs[1].replace(',', '.'));
+        if (!Number.isNaN(num) && num >= 1.0 && num <= 5.0) {
+          vetBcs = Math.round(num * 4) / 4;
+        }
+      }
+
+      // 2. Pregnancy / embryos
+      const isNegPreg = /(?:לא\s+הרה|הריון\s+שלילי|שלילי\s+להריון|(?:^|[^\u0590-\u05FF])ריקה(?=$|[^\u0590-\u05FF]))/.test(cleanNotes);
+      const isDoubtPreg = /(?:ספק\s+(?:הריון|בהריון)|הריון\s+ב?ספק|ב\.?ה\.?\s+ב?ספק)/.test(cleanNotes);
+      const hasTwins = /תאומים/.test(cleanNotes);
+      const hasSingleEmbryo = /(?:עובר\s*(?:יחיד|אחד)|(?:^|[^\u0590-\u05FF])יחיד(?=$|[^\u0590-\u05FF]))/.test(cleanNotes) && !hasTwins;
+      const hasPosPreg = /(?:^|[^\u0590-\u05FF])(?:הרה|הריון\s+חיובי|חיובית?\s+להריון|הריון)(?=$|[^\u0590-\u05FF])/.test(cleanNotes);
+      if (isNegPreg) addD('הריון שלילי');
+      else if (isDoubtPreg) addD('הריון בספק');
+      else if (hasTwins) { addD('הריון חיובי'); addD('הריון תאומים'); }
+      else if (hasSingleEmbryo) { addD('הריון חיובי'); addD('עובר יחיד'); }
+      else if (hasPosPreg && !/דלקת\s*רחם/.test(cleanNotes)) addD('הריון חיובי');
+
+      // 3. Ketosis
+      const mKeto = cleanNotes.match(/קטוזיס(?:\s+(שלילי|ללא|אין|תקין|חמור|חזק|בינוני|חיובי|קל|חלש))?|(?:שלילי|ללא|אין)\s+קטוזיס/);
+      if (mKeto) {
+        const seg = mKeto[0];
+        if (/שלילי|ללא|אין|תקין/.test(seg)) addD('קטוזיס שלילי');
+        else if (/חמור|חזק|\+3/.test(seg)) addD('קטוזיס חזק >= 8');
+        else if (/בינוני|חיובי|\+2/.test(seg)) addD('קטוזיס בינוני');
+        else addD('קטוזיס חלש =<1.5');
+      }
+
+      // 4. Uterus / Postpartum / Metritis / "נקייה" -> "ב.א. מין תקינה"
+      const isNotClean = /(?:לא\s+נקי|אינה\s+נקי|מלוכלכ)/.test(cleanNotes);
+      const isCleanGenital = !isNotClean && /(?:^|[^\u0590-\u05FF])(?:נקייה|נקיה|רחם\s+נקי|ב\.?\s*א\.?\s*(?:מין\s*)?תקינ\S*|אברי\s*מין\s*תקינים?)(?=$|[^\u0590-\u05FF])/.test(cleanNotes);
+      const isPostpartumCtx = (sdSet && sdSet.key === 'postpartum') || /המלט|הפלה|דלקת\s*רחם|רחם|א\.?\s*מין|שליה/.test(ctxStr);
+      if (isCleanGenital && (isPostpartumCtx || (!isNegPreg && !isDoubtPreg && !hasPosPreg))) {
+        addD('ב.א. מין תקינה');
+      }
+      if (/רחם\s+(?:ב?הטבה)|הטבה\s+ברחם/.test(cleanNotes)) addD('רחם הטבה');
+      else if (/ללא\s+דלקת\s+רחם|אין\s+דלקת\s+רחם/.test(cleanNotes)) addD('__NO_METRITIS__');
+      else if (/דלקת\s*רחם|מטריטיס/.test(cleanNotes)) {
+        if (/חמור|חריפ|קשה/.test(cleanNotes)) addD('דלקת רחם חמורה');
+        else if (/בינונ|מתונ/.test(cleanNotes)) addD('דלקת רחם מתונה');
+        else addD('דלקת רחם קלה');
+      }
+      if (/שליה|שלייה/.test(cleanNotes) && !/ללא\s+שליה|אין\s+שליה/.test(cleanNotes)) addD('עצירת שליה');
+
+      // 5. Ovaries, digestion, mastitis, hoof
+      if (/ציסטה/.test(cleanNotes)) {
+        if (/שתי/.test(cleanNotes)) { addD('ציסטה ימין'); addD('ציסטה שמאל'); }
+        else if (/ימין/.test(cleanNotes)) addD('ציסטה ימין');
+        else if (/שמאל/.test(cleanNotes)) addD('ציסטה שמאל');
+        else addD('ציסטה בשחלה');
+      }
+      if (/זקיק/.test(cleanNotes)) {
+        if (/ימין/.test(cleanNotes)) addD('זקיק ימין');
+        if (/שמאל/.test(cleanNotes)) addD('זקיק שמאל');
+      }
+      if (/גוף\s*צהוב|ג\.?\s*צ\.?/.test(cleanNotes)) {
+        const sides = [];
+        if (/ימין/.test(cleanNotes)) sides.push('ימין');
+        if (/שמאל/.test(cleanNotes)) sides.push('שמאל');
+        if (sides.length) addD(`גוף צהוב: ${sides.join(', ')}`);
+      }
+      if (/עיכול/.test(cleanNotes)) addD('הפרעת עיכול');
+      if (/שלשול/.test(cleanNotes)) addD('שלשול');
+      if (/כיב\s*סוליה/.test(cleanNotes)) addD('כיב סוליה');
+
+      // Check direct matches in official catalog if not already matched
+      (CATALOGS.diagnoses || []).forEach(catD => {
+        const nm = (catD.name || '').trim();
+        if (nm.length >= 4 && !['הריון', 'דלקת רחם'].includes(nm) && cleanNotes.includes(nm)) {
+          addD(nm);
+        }
+      });
+
+      // 6. Drugs & Treatments from farm catalog on-device
+      const treatments = [];
+      const seenDrugs = new Set();
+      const aliases = (CATALOGS && CATALOGS.drug_aliases) || DEFAULT_DRUG_ALIASES;
+      const catalogDrugs = CATALOGS.drugs || [];
+      const pushDrugMatch = (hebToken, dc) => {
+        if (!dc) return;
+        const dKey = (dc.name || '').toLowerCase();
+        if (seenDrugs.has(dKey)) return;
+        seenDrugs.add(dKey);
+        let dose = '';
+        if (hebToken) {
+          const rxDose = new RegExp(`${_escRe(hebToken)}\\s+(\\d+(?:[.,]\\d+)?\\s*(?:cc|סמ"?ק|מ"?ל|גרם)?)`, 'i');
+          const dm = cleanNotes.match(rxDose);
+          if (dm && dm[1]) dose = dm[1].trim();
+        }
+        if (!dose && dc.default_dose) dose = String(dc.default_dose).trim();
+        treatments.push({
+          treatment: dc.method ? String(dc.method).trim() : 'טיפול תרופתי',
+          drug: dc.name,
+          dose: dose || '',
+          days: Number(dc.default_days) > 0 ? Math.min(30, Number(dc.default_days)) : 1,
+          times_per_day: String(dc.times_per_day || '1'),
+        });
+      };
+
+      for (const [heb, eng] of Object.entries(aliases)) {
+        if (cleanNotes.includes(heb)) {
+          const dc = catalogDrugs.find(r =>
+            (r.name || '').toLowerCase().includes(eng) || (r.noa_drug_name || '').toLowerCase().includes(eng)
+          );
+          if (dc) pushDrugMatch(heb, dc);
+        }
+      }
+      catalogDrugs.forEach(dc => {
+        const nm = (dc.name || '').trim();
+        if (nm.length >= 4 && cleanNotes.toLowerCase().includes(nm.toLowerCase())) {
+          pushDrugMatch(nm, dc);
+        }
+      });
+      if (/שטיפת\s*רחם/.test(cleanNotes) && !treatments.some(t => t.treatment === 'שטיפת רחם')) {
+        treatments.push({ treatment: 'שטיפת רחם', drug: '', dose: '', days: 1, times_per_day: '1' });
+      }
+
+      const needsFollowup = /לזמן\s*(?:שוב|חוזר)|זימון\s*חוזר|בספק/.test(cleanNotes);
+      return { clean_notes: cleanNotes, diagnoses: diags, treatments, vet_bcs: vetBcs, needs_followup: needsFollowup };
+    }
+
+    function applyParsedExamResult(ex, res) {
+      if (res.clean_notes && String(res.clean_notes).trim()) ex.vet_notes = String(res.clean_notes).trim();
+      const newDiags = res.diagnoses || [];
+      const leftover = [];
+      const addMultiChoice = (key, val) => {
+        const cur = String(ex.sdValues[key] || '').split(',').map(x => x.trim()).filter(Boolean);
+        if (!cur.includes(val)) ex.sdValues[key] = [...cur, val].join(', ');
+      };
+      newDiags.forEach(d => {
+        if (d === '__NO_METRITIS__') { if (ex.sdSet && ex.sdSet.key === 'postpartum') ex.sdValues.metritis = 'אין'; return; }
+        if (ex.sdSet && ex.sdSet.key === 'pregnancy') {
+          if (d === 'הריון חיובי') { ex.sdValues.pregnancy_state = 'חיובי'; return; }
+          if (d === 'הריון שלילי') { ex.sdValues.pregnancy_state = 'שלילי'; return; }
+          if (d === 'הריון בספק') { ex.sdValues.pregnancy_state = 'בספק - לזמן שוב'; return; }
+          if (d === 'הריון תאומים') { ex.sdValues.embryos = 'תאומים'; return; }
+          if (d === 'עובר יחיד') { ex.sdValues.embryos = 'יחיד'; return; }
+          if (d === 'ציסטה ימין') { addMultiChoice('cyst', 'ימין'); return; }
+          if (d === 'ציסטה שמאל') { addMultiChoice('cyst', 'שמאל'); return; }
+          if (d === 'זקיק ימין') { addMultiChoice('follicle', 'ימין'); return; }
+          if (d === 'זקיק שמאל') { addMultiChoice('follicle', 'שמאל'); return; }
+          if (d.startsWith('גוף צהוב:')) { ex.sdValues.corpus_luteum = d.split(':')[1].trim(); return; }
+        }
+        if (ex.sdSet && ex.sdSet.key === 'postpartum') {
+          if (d === 'קטוזיס שלילי') { ex.sdValues.keto = 'שלילי'; return; }
+          if (/^קטוזיס חלש/.test(d)) { ex.sdValues.keto = 'קל'; return; }
+          if (d === 'קטוזיס בינוני') { ex.sdValues.keto = 'חיובי'; return; }
+          if (/^קטוזיס חזק/.test(d)) { ex.sdValues.keto = 'חמור'; return; }
+          if (d === 'דלקת רחם קלה') { ex.sdValues.metritis = 'קלה'; return; }
+          if (d === 'דלקת רחם מתונה') { ex.sdValues.metritis = 'בינונית'; return; }
+          if (d === 'דלקת רחם חמורה') { ex.sdValues.metritis = 'חריפה'; return; }
+          if (d === 'רחם הטבה') { ex.sdValues.metritis = 'הטבה'; return; }
+          if (d === 'עצירת שליה') { ex.sdValues.retained = 'יש'; return; }
+          if (d === 'ב.א. מין תקינה') { ex.sdValues.genital_normal = 'כן'; return; }
+        }
+        leftover.push(d);
+      });
+      const existingDiags = ex.diagnoses.map(x => x.trim()).filter(Boolean);
+      leftover.forEach(d => { if (!existingDiags.includes(d)) existingDiags.push(d); });
+      ex.diagnoses = [...existingDiags, ''];
+
+      const freeTreats = (res.treatments || []).filter(t => !(t.drug || '').trim()).map(t => t.treatment).filter(Boolean);
+      if (freeTreats.length) {
+        const curFt = (ex.treatment_text || '').trim();
+        freeTreats.forEach(ft => { if (!curFt.includes(ft)) ex.treatment_text = curFt ? `${curFt}\n${ft}` : ft; });
+      }
+      const existingTreats = ex.treatments.filter(t => (t.treatment||'').trim() || (t.drug||'').trim());
+      (res.treatments || []).filter(t => (t.drug || '').trim()).forEach(nt => {
+        const dup = existingTreats.some(et => (et.drug||'').toLowerCase() === (nt.drug||'').toLowerCase() && (et.treatment||'') === (nt.treatment||''));
+        if (!dup) existingTreats.push(nt);
+      });
+      if (!existingTreats.length) existingTreats.push({ treatment: '', drug: '', dose: '', days: 1, times_per_day: '1' });
+      ex.treatments = existingTreats;
+      if (res.vet_bcs != null) ex.vet_bcs = res.vet_bcs;
+      if (res.needs_followup) ex.needs_followup = true;
+    }
+
+    function analyzeNotesOnly() {
+      const ex = ACTIVE_EXAM; if (!ex) return;
+      const rawTxt = String(ex.vet_notes || '').trim();
+      if (!rawTxt) { alert('נא להזין או להקליט הערות וטרינר קודם'); return; }
+      const localRes = parseVetNotesOnDevice(rawTxt, ex.reason || '', ex.sdSet);
+      applyParsedExamResult(ex, localRes);
+      render();
+      if (!localRes.diagnoses.length && !localRes.treatments.length && localRes.vet_bcs == null) {
+        // Nothing recognized locally — escalate automatically to Gemini AI without blocking button manually
+        analyzeNotesCloudAI();
+      }
+    }
+
+    async function analyzeNotesCloudAI() {
       const ex = ACTIVE_EXAM; if (!ex) return;
       const rawTxt = String(ex.vet_notes || '').trim();
       if (!rawTxt) { alert('נא להזין או להקליט הערות וטרינר קודם'); return; }
@@ -1320,53 +1677,9 @@
           method: 'POST', headers: {'Content-Type':'application/json'},
           body: JSON.stringify({ visit_date: ROUTE.visitDate, cow_number: ex.cow_number, reason: ex.reason || '', notes_text: txt }),
         });
-        if (res.clean_notes && String(res.clean_notes).trim()) ex.vet_notes = String(res.clean_notes).trim();
-        const newDiags = res.diagnoses || [];
-        const leftover = [];
-        const addMultiChoice = (key, val) => {
-          const cur = String(ex.sdValues[key] || '').split(',').map(x => x.trim()).filter(Boolean);
-          if (!cur.includes(val)) ex.sdValues[key] = [...cur, val].join(', ');
-        };
-        newDiags.forEach(d => {
-          if (ex.sdSet && ex.sdSet.key === 'pregnancy') {
-            if (d === 'הריון חיובי') { ex.sdValues.pregnancy_state = 'חיובי'; return; }
-            if (d === 'הריון שלילי') { ex.sdValues.pregnancy_state = 'שלילי'; return; }
-            if (d === 'הריון בספק') { ex.sdValues.pregnancy_state = 'בספק - לזמן שוב'; return; }
-            if (d === 'הריון תאומים') { ex.sdValues.embryos = 'תאומים'; return; }
-            if (d === 'עובר יחיד') { ex.sdValues.embryos = 'יחיד'; return; }
-            if (d === 'ציסטה ימין') { addMultiChoice('cyst', 'ימין'); return; }
-            if (d === 'ציסטה שמאל') { addMultiChoice('cyst', 'שמאל'); return; }
-            if (d === 'זקיק ימין') { addMultiChoice('follicle', 'ימין'); return; }
-            if (d === 'זקיק שמאל') { addMultiChoice('follicle', 'שמאל'); return; }
-          }
-          if (ex.sdSet && ex.sdSet.key === 'postpartum') {
-            if (d === 'קטוזיס שלילי') { ex.sdValues.keto = 'שלילי'; return; }
-            if (/^קטוזיס חלש/.test(d)) { ex.sdValues.keto = 'קל'; return; }
-            if (d === 'קטוזיס בינוני') { ex.sdValues.keto = 'חיובי'; return; }
-            if (/^קטוזיס חזק/.test(d)) { ex.sdValues.keto = 'חמור'; return; }
-            if (d === 'דלקת רחם קלה') { ex.sdValues.metritis = 'קלה'; return; }
-            if (d === 'דלקת רחם מתונה') { ex.sdValues.metritis = 'בינונית'; return; }
-            if (d === 'דלקת רחם חמורה') { ex.sdValues.metritis = 'חריפה'; return; }
-            if (d === 'רחם הטבה') { ex.sdValues.metritis = 'הטבה'; return; }
-            if (d === 'עצירת שליה') { ex.sdValues.retained = 'יש'; return; }
-            if (d === 'ב.א. מין תקינה') { ex.sdValues.genital_normal = 'כן'; return; }
-          }
-          leftover.push(d);
-        });
-        const existingDiags = ex.diagnoses.map(x => x.trim()).filter(Boolean);
-        leftover.forEach(d => { if (!existingDiags.includes(d)) existingDiags.push(d); });
-        ex.diagnoses = [...existingDiags, ''];
-
-        const existingTreats = ex.treatments.filter(t => (t.treatment||'').trim() || (t.drug||'').trim());
-        (res.treatments || []).forEach(nt => {
-          const dup = existingTreats.some(et => (et.drug||'').toLowerCase() === (nt.drug||'').toLowerCase() && (et.treatment||'') === (nt.treatment||''));
-          if (!dup) existingTreats.push(nt);
-        });
-        if (!existingTreats.length) existingTreats.push({ treatment: '', drug: '', dose: '', days: 1, times_per_day: '1' });
-        ex.treatments = existingTreats;
-        if (ex.is_bcs_reason && res.vet_bcs != null) ex.vet_bcs = res.vet_bcs;
+        applyParsedExamResult(ex, res);
       } catch (e) {
-        alert('שגיאה בפירוק הערות: ' + (e.message || ''));
+        alert('שגיאה בפירוק הערות AI: ' + (e.message || ''));
       } finally {
         ANALYZING_NOTES = false;
         render();
@@ -1386,8 +1699,9 @@
         alert(act === 'injections' ? 'נשלח להזרקות' : 'נשמר בהצלחה');
       } catch (e) { alert(e.message); }
     }
-    async function saveExam(done, nextCowNum = null) {
+    function saveExam(done, nextCowNum = null) {
       const ex = ACTIVE_EXAM; if (!ex) return;
+      const vd = ROUTE.visitDate;
       const sdDiags = ex.sdSet ? sdValuesToOfficialNoa(ex.sdSet, ex.sdValues) : [];
       const freeDiags = ex.diagnoses.map(x => x.trim()).filter(Boolean);
       const diags = [...sdDiags, ...freeDiags];
@@ -1396,24 +1710,42 @@
       if ((ex.treatment_text || '').trim()) {
         treats.unshift({ treatment: ex.treatment_text.trim(), drug: '', dose: '', days: 1, times_per_day: '1' });
       }
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows/${encodeURIComponent(ex.cow_number)}/save-exam`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({
-          visit_date: ROUTE.visitDate,
-          diagnoses: diags,
-          treatments: treats,
-          vet_bcs: ex.is_bcs_reason ? ex.vet_bcs : null,
-          vet_notes: ex.vet_notes || '',
-          mark_completed: !!done,
-          needs_followup: !!ex.needs_followup,
-          send_to_trim: !!ex.send_to_trim,
-          sync_candidate: !!ex.sync_candidate,
-          device_id: DEVICE_ID,
-        }),
-      });
-      await Promise.all([loadVisitCows(ROUTE.visitDate), loadOverview()]);
+      const bcsOut = ex.vet_bcs != null ? Number(ex.vet_bcs) : null;
+      const bodyPayload = {
+        visit_date: vd,
+        diagnoses: diags,
+        treatments: treats,
+        vet_bcs: bcsOut,
+        vet_notes: ex.vet_notes || '',
+        mark_completed: !!done,
+        needs_followup: !!ex.needs_followup,
+        send_to_trim: !!ex.send_to_trim,
+        sync_candidate: !!ex.sync_candidate,
+        device_id: DEVICE_ID,
+      };
+      const optimistic = {
+        diagnoses_json: diags,
+        treatments_json: treats,
+        vet_bcs: bcsOut,
+        vet_notes: ex.vet_notes || '',
+        status: done ? 'completed' : 'in_progress',
+        needs_followup: !!ex.needs_followup,
+        send_to_trim: !!ex.send_to_trim,
+        sync_candidate: !!ex.sync_candidate,
+        claimed_by: null,
+        claim_device_id: null,
+      };
+      const row = (VISIT_DATA.cows || []).find(x => x.cow_number === ex.cow_number);
+      if (row) Object.assign(row, optimistic);
+      VISIT_CACHE[vd] = VISIT_DATA;
+      cacheWrite('visit_' + vd, VISIT_DATA);
+
+      SAVE_QUEUE.push({ visitDate: vd, cowNumber: ex.cow_number, body: bodyPayload, optimistic });
+      _persistSaveQueue();
+      flushVetSaveQueue();
+
       if (nextCowNum) {
-        await startExam(nextCowNum);
+        startExam(nextCowNum);
       } else {
         ACTIVE_EXAM = null;
         ROUTE.view = 'visit';
@@ -1795,7 +2127,10 @@
         if (cachedCats) applyCatalogDatalists(cachedCats);
         if ((ROUTE.view === 'visit' || ROUTE.view === 'cow') && ROUTE.visitDate) {
           const cv = VISIT_CACHE[ROUTE.visitDate] || cacheRead('visit_' + ROUTE.visitDate);
-          if (cv && Array.isArray(cv.cows)) { VISIT_DATA = cv; VISIT_CACHE[ROUTE.visitDate] = cv; }
+          if (cv && Array.isArray(cv.cows)) {
+            cv.cows = _applyPendingSavesToVisitData(ROUTE.visitDate, cv.cows);
+            VISIT_DATA = cv; VISIT_CACHE[ROUTE.visitDate] = cv;
+          }
         }
         showApp();
         render(); // Paint immediately from local cache (< 10ms) with zero refresh blanking!
@@ -1811,8 +2146,10 @@
       applyCatalogDatalists(cats);
       if ((ROUTE.view === 'visit' || ROUTE.view === 'cow') && ROUTE.visitDate) {
         await loadVisitCows(ROUTE.visitDate);
+        warmupVisitCowCards(VISIT_DATA.cows);
       }
-      render();
+      if (!ACTIVE_EXAM) render();
+      if (SAVE_QUEUE.length) flushVetSaveQueue();
       if (window.initBakaiFabs) {
         window.initBakaiFabs({
           isHome: ROUTE.view === 'home',

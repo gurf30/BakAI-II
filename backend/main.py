@@ -1068,19 +1068,22 @@ _ANIMAL_CARD_CACHE: dict[tuple[str, str], tuple[float, dict]] = {}
 _ANIMAL_CARD_LOCK = threading.Lock()
 
 
-@app.get("/api/farms/{farm_id}/animals/{farm_tag}")
-def get_animal_card(farm_id: str, farm_tag: str, request: Request):
-    require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
-    ck = (farm_id, str(farm_tag).strip())
+class BatchAnimalCardsBody(BaseModel):
+    cow_tags: list[str] = []
+
+
+def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
+    """Build or serve cached cow card payload for a single animal using an open cursor."""
+    tag = str(farm_tag or "").strip()
+    if not tag:
+        return None
+    ck = (farm_id, tag)
     now_m = time.monotonic()
     with _ANIMAL_CARD_LOCK:
         hit = _ANIMAL_CARD_CACHE.get(ck)
         if hit and (now_m - hit[0]) < 30.0:
             return hit[1]
-    conn = get_db_conn(farm_id)
-    try:
-        cur = conn.cursor()
-        cur.execute("""
+    cur.execute("""
             SELECT
                 a.animal_uuid::text AS animal_uuid,
                 a.gov_id,
@@ -1106,10 +1109,12 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
             WHERE a.farm_tag = %s
             ORDER BY (cms.herd_status = 'ACTIVE') DESC, a.updated_at DESC
             LIMIT 1
-        """, (farm_tag.strip(),))
-        cow = cur.fetchone()
-        if not cow:
-            raise HTTPException(status_code=404, detail=f"Cow {farm_tag} not found in farm {farm_id}")
+        """, (tag,))
+    cow = cur.fetchone()
+    if not cow:
+        return None
+
+    if True:
 
         cow_dict = dict(cow)
         cur.execute("""
@@ -1574,10 +1579,64 @@ def get_animal_card(farm_id: str, farm_tag: str, request: Request):
                 "warning": stale_warning,
             },
         }
-        with _ANIMAL_CARD_LOCK:
-            if len(_ANIMAL_CARD_CACHE) > 400:
-                _ANIMAL_CARD_CACHE.clear()
-            _ANIMAL_CARD_CACHE[ck] = (time.monotonic(), card_resp)
+    with _ANIMAL_CARD_LOCK:
+        if len(_ANIMAL_CARD_CACHE) > 400:
+            _ANIMAL_CARD_CACHE.clear()
+        _ANIMAL_CARD_CACHE[ck] = (time.monotonic(), card_resp)
+    return card_resp
+
+
+@app.post("/api/farms/{farm_id}/animals/batch-cards")
+def get_animal_cards_batch(farm_id: str, body: BatchAnimalCardsBody, request: Request):
+    """Preload multiple cow cards in one DB connection for instant offline/mobile visit navigation."""
+    require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
+    tags: list[str] = []
+    seen: set[str] = set()
+    for raw in body.cow_tags[:60]:
+        s = str(raw or "").strip()
+        if s and s not in seen:
+            seen.add(s)
+            tags.append(s)
+
+    cards: dict[str, Any] = {}
+    missing: list[str] = []
+    now_m = time.monotonic()
+    with _ANIMAL_CARD_LOCK:
+        for s in tags:
+            hit = _ANIMAL_CARD_CACHE.get((farm_id, s))
+            if hit and (now_m - hit[0]) < 30.0:
+                cards[s] = hit[1]
+            else:
+                missing.append(s)
+
+    if missing:
+        conn = get_db_conn(farm_id)
+        try:
+            cur = conn.cursor()
+            for s in missing:
+                card = _build_animal_card_data(cur, farm_id, s)
+                if card is not None:
+                    cards[s] = card
+        finally:
+            conn.close()
+    return {"farm_id": farm_id, "cards": cards}
+
+
+@app.get("/api/farms/{farm_id}/animals/{farm_tag}")
+def get_animal_card(farm_id: str, farm_tag: str, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
+    ck = (farm_id, str(farm_tag).strip())
+    now_m = time.monotonic()
+    with _ANIMAL_CARD_LOCK:
+        hit = _ANIMAL_CARD_CACHE.get(ck)
+        if hit and (now_m - hit[0]) < 30.0:
+            return hit[1]
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        card_resp = _build_animal_card_data(cur, farm_id, farm_tag)
+        if card_resp is None:
+            raise HTTPException(status_code=404, detail=f"Cow {farm_tag} not found in farm {farm_id}")
         return card_resp
     finally:
         conn.close()

@@ -205,26 +205,54 @@
       window.speechSynthesis.speak(u);
     }
 
+    function _readCowCardCache(cacheKey) {
+      try {
+        const ls = localStorage.getItem(cacheKey);
+        if (ls) return JSON.parse(ls);
+      } catch {}
+      try {
+        const ss = sessionStorage.getItem(cacheKey);
+        if (ss) return JSON.parse(ss);
+      } catch {}
+      return null;
+    }
+    function _writeCowCardCache(cacheKey, data) {
+      const payload = JSON.stringify({ ...data, _cached_at: Date.now() });
+      try { sessionStorage.setItem(cacheKey, payload); } catch {}
+      try {
+        localStorage.setItem(cacheKey, payload);
+      } catch {
+        // Evict older cowcard cache entries on tight mobile storage and retry once
+        try {
+          Object.keys(localStorage).filter(k => k.startsWith('bakai_cowcard_cache_')).slice(0, 15).forEach(k => localStorage.removeItem(k));
+          localStorage.setItem(cacheKey, payload);
+        } catch {}
+      }
+    }
+
     async function loadCow(cowTag) {
       const host = document.getElementById('mainWrap');
       const cacheKey = `bakai_cowcard_cache_${FARM_ID}_${cowTag}`;
       let paintedCached = false;
+      let cacheAgeMs = Infinity;
       try {
-        const rawCached = sessionStorage.getItem(cacheKey);
-        if (rawCached) {
-          const cachedObj = JSON.parse(rawCached);
-          if (cachedObj && cachedObj.cow) {
-            cachedObj._treatments = cachedObj._treatments || [];
-            CUR_DATA = cachedObj;
-            document.getElementById('cardTitle').textContent = `BakAI-II | כרטיס פרה #${cowTag}`;
-            document.getElementById('cowInput').value = cowTag;
-            document.getElementById('speakBtn').style.display = 'inline-block';
-            renderCard(cachedObj);
-            paintedCached = true;
-          }
+        const cachedObj = _readCowCardCache(cacheKey);
+        if (cachedObj && cachedObj.cow) {
+          cachedObj._treatments = cachedObj._treatments || [];
+          CUR_DATA = cachedObj;
+          cacheAgeMs = cachedObj._cached_at ? (Date.now() - Number(cachedObj._cached_at)) : Infinity;
+          document.getElementById('cardTitle').textContent = `BakAI-II | כרטיס פרה #${cowTag}`;
+          document.getElementById('cowInput').value = cowTag;
+          document.getElementById('speakBtn').style.display = 'inline-block';
+          renderCard(cachedObj);
+          paintedCached = true;
         }
       } catch {}
       if (!paintedCached) host.innerHTML = '<div class="empty-state">טוען כרטיס פרה רשמי מ-Neon...</div>';
+      // If preloaded in embed mode < 90s ago, keep instant paint without redundant fetch roundtrip unless full mode
+      if (paintedCached && IS_EMBED && MODE !== 'treatments' && cacheAgeMs < 90000) {
+        return;
+      }
       try {
         const [data, txData] = await Promise.all([
           fetchJson(`/api/farms/${FARM_ID}/animals/${encodeURIComponent(cowTag)}`),
@@ -237,7 +265,7 @@
         ]);
         data._treatments = Array.isArray(txData) ? txData : [];
         CUR_DATA = data;
-        try { sessionStorage.setItem(cacheKey, JSON.stringify(data)); } catch {}
+        _writeCowCardCache(cacheKey, data);
         document.getElementById('cardTitle').textContent = `BakAI-II | כרטיס פרה #${cowTag}`;
         document.getElementById('cowInput').value = cowTag;
         document.getElementById('speakBtn').style.display = 'inline-block';

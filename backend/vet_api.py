@@ -321,6 +321,7 @@ def vet_catalogs(farm_id: str, request: Request):
                 "treatments": treatments,
                 "drugs": drugs,
                 "reasons": reasons,
+                "drug_aliases": _DRUG_HEB_ALIASES,
                 "voice_dict": {
                     "phrases": _VET_VOICE_PHRASES,
                     "words": _VET_VOICE_WORDS,
@@ -1267,10 +1268,13 @@ _DRUG_HEB_ALIASES = {
 }
 
 
-def _canonicalize_noa_diagnoses(diags: list[str], notes_text: str, known_diags: list[str]) -> list[str]:
+def _canonicalize_noa_diagnoses(
+    diags: list[str], notes_text: str, known_diags: list[str], reason: str = ""
+) -> list[str]:
     """Map clinical diagnosis terms deterministically to official NOA catalog names (table 875) + embryo count."""
     known_upper = {d.upper(): d for d in known_diags}
     notes_l = _normalize_vet_hebrew_text(notes_text)
+    reason_l = _clean_text(reason)
     out: list[str] = []
 
     def _add(name: str) -> None:
@@ -1281,6 +1285,10 @@ def _canonicalize_noa_diagnoses(diags: list[str], notes_text: str, known_diags: 
     is_neg_preg = bool(re.search(r"(?:לא\s+הרה|הריון\s+שלילי|שלילי\s+להריון|(?<![\u0590-\u05ff])ריקה(?![\u0590-\u05ff]))", notes_l))
     is_doubt_preg = ("ספק" in notes_l and ("הריון" in notes_l or "ב.ה" in notes_l or "הרה" in notes_l))
     has_single_embryo = bool(re.search(r"(?:עובר\s*(?:יחיד|אחד)|(?<![\u0590-\u05ff])יחיד(?![\u0590-\u05ff]))", notes_l)) and "תאומים" not in notes_l
+    is_postpartum_ctx = any(k in (reason_l + " " + notes_l) for k in ("המלט", "הפלה", "דלקת רחם", "רחם", "א.מין", "א. מין", "שליה"))
+    has_clean_genital = bool(
+        re.search(r"(?<![\u0590-\u05ff])(?:נקייה|נקיה|רחם\s+נקי|ב\.?\s*א\.?\s*(?:מין\s*)?תקינ\S*|אברי\s*מין\s*תקינים?)(?![\u0590-\u05ff])", notes_l)
+    ) and not re.search(r"(?:לא\s+נקי|אינה\s+נקי)", notes_l)
 
     for raw in diags:
         d = _normalize_vet_hebrew_text(raw)
@@ -1335,7 +1343,7 @@ def _canonicalize_noa_diagnoses(diags: list[str], notes_text: str, known_diags: 
         if "שליה" in d or "שלייה" in d:
             _add("עצירת שליה")
             continue
-        if "מין" in d and "תקינ" in d:
+        if ("מין" in d and "תקינ" in d) or d in ("נקייה", "נקיה", "רחם נקי", "ב.א. תקינה", "ב.א תקינה"):
             _add("ב.א. מין תקינה")
             continue
         if "עיכול" in d:
@@ -1377,6 +1385,19 @@ def _canonicalize_noa_diagnoses(diags: list[str], notes_text: str, known_diags: 
                 _add("הריון בספק")
             elif re.search(r"(?<![\u0590-\u05ff])(?:הרה|הריון\s+חיובי)(?![\u0590-\u05ff])", notes_l):
                 _add("הריון חיובי")
+
+        if has_clean_genital and (is_postpartum_ctx or not any(x in out for x in ("הריון חיובי", "הריון שלילי", "הריון בספק"))):
+            _add("ב.א. מין תקינה")
+
+        if not any("קטוזיס" in x for x in out) and "קטוז" in notes_l:
+            if any(w in notes_l for w in ("קטוזיס שלילי", "ללא קטוזיס", "אין קטוזיס")):
+                _add("קטוזיס שלילי")
+            elif any(w in notes_l for w in ("קטוזיס חמור", "קטוזיס חזק")):
+                _add("קטוזיס חזק >= 8")
+            elif any(w in notes_l for w in ("קטוזיס בינוני", "קטוזיס חיובי")):
+                _add("קטוזיס בינוני")
+            elif any(w in notes_l for w in ("קטוזיס קל", "קטוזיס חלש")):
+                _add("קטוזיס חלש =<1.5")
 
     return out
 
@@ -1490,6 +1511,7 @@ def _gemini_vet_parse(
 - תקן אוטומטית טעויות זיהוי דיבור/הקלדה בהערות לפי הקשר של רפואת בקר (למשל "שרה"/"ערה" -> "הרה", "רכב" -> "רחם", "שיסטה" -> "ציסטה", "כתוזיס" -> "קטוזיס").
 - אל תחזיר "הריון" בלבד — בחר תמיד "הריון חיובי", "הריון שלילי", "הריון בספק" או "הריון תאומים".
 - אם צוין עובר יחיד / עובר אחד בהקשר הריון, החזר גם "עובר יחיד" בנוסף ל"הריון חיובי" (כלומר ["הריון חיובי", "עובר יחיד"]).
+- בפרה לאחר המלטה/הפלה או במעקב דלקת רחם, אם צוין "נקייה" / "נקיה" / "רחם נקי" / "אברי מין תקינים" / "ב.א. תקינה" (ללא "לא נקייה"), החזר "ב.א. מין תקינה".
 - אל תשמיט חומרה בדלקת רחם — בחר "דלקת רחם קלה", "דלקת רחם מתונה" או "דלקת רחם חמורה".
 - אם הרופא לא ציין מינון מספרי בהערות, השאר "dose": "" (ריק) — השרת משלים את המינון המומלץ מקטלוג התרופות!
 - אל תמציא אבחנות או תרופות שלא הופיעו בהערות."""
@@ -1667,7 +1689,7 @@ def voice_analyze_vet(farm_id: str, body: VoiceAnalyzeBody, request: Request):
             raw_notes_for_norm = transcript or norm_input_notes or ""
             clean_notes = _clean_text(norm_input_notes or transcript or "")
             raw_diags = [str(x).strip() for x in (parsed.get("diagnoses") or []) if str(x).strip()]
-            diags = _canonicalize_noa_diagnoses(raw_diags, raw_notes_for_norm, known_diags)
+            diags = _canonicalize_noa_diagnoses(raw_diags, raw_notes_for_norm, known_diags, reason=body.reason or "")
             raw_treats = [t for t in (parsed.get("treatments") or []) if isinstance(t, dict) and (t.get("treatment") or t.get("drug"))]
             treats = _resolve_drug_defaults(cur, farm_id, raw_treats)
 
