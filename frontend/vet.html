@@ -119,12 +119,9 @@
     .drug-suggest-menu { position: absolute; z-index: 50; inset-inline: 0; top: 100%; margin-top: 2px; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.14); max-height: 220px; overflow-y: auto; }
     .drug-suggest-item { width: 100%; text-align: right; padding: 8px 12px; border: none; background: transparent; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid #f1f5f9; font-family: inherit; font-size: 14px; }
     .drug-suggest-item:hover { background: #f0fdf4; }
-    .agent-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; margin-bottom: 92px; }
+    .agent-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; margin-bottom: 76px; }
     .agent-btn { height: 48px; border-radius: 12px; border: none; background: #e6f4ef; color: var(--primary-dark); font-weight: 800; font-size: 11px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
     .agent-btn.active { background: var(--primary); color: #fff; }
-    .cow-bottom-bar { position: fixed; left: 0; right: 0; width: 100%; max-width: 100vw; bottom: 0; z-index: 46; background: rgba(255,255,255,0.97); backdrop-filter: blur(6px); border-top: 1px solid var(--border); padding: 8px 70px calc(8px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 14px rgba(15,23,42,0.08); }
-    .cow-bottom-grid { width: 100%; max-width: 780px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 6px; align-items: stretch; }
-    .cow-bottom-btn { width: 100%; min-width: 0; height: 44px; border-radius: 10px; border: none; font-weight: 800; font-size: clamp(11.5px, 3.1vw, 14px); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 3px; padding: 0 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: inherit; }
     .brief-box { background: linear-gradient(135deg, #ecfdf5 0%, #f0fdfa 100%); border: 1px solid #99f6e4; border-radius: 10px; padding: 9px 12px; margin: 8px 0; line-height: 1.5; }
     .expected-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
     .exp-chip { border: 1px solid #99f6e4; background: #f0fdfa; color: #0f766e; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
@@ -345,10 +342,23 @@
     function _isExamDirty(ex) {
       return !!(ex && ex._initSig && _examSig(ex) !== ex._initSig);
     }
+    function _hasExamClinicalData(ex) {
+      if (!ex) return false;
+      return !!(
+        (ex.diagnoses || []).some(x => String(x || '').trim()) ||
+        Object.values(ex.sdValues || {}).some(v => String(v || '').trim()) ||
+        String(ex.treatment_text || '').trim() ||
+        (ex.treatments || []).some(t => (t.drug || '').trim() || (t.treatment || '').trim()) ||
+        ex.vet_bcs != null ||
+        String(ex.vet_notes || '').trim() ||
+        !!ex.needs_followup
+      );
+    }
 
     function switchCowWithAutoSave(targetCowNum) {
       if (ACTIVE_EXAM && _isExamDirty(ACTIVE_EXAM)) {
-        saveExam(ACTIVE_EXAM.status === 'completed', targetCowNum || null);
+        const markDone = ACTIVE_EXAM.status === 'completed' || _hasExamClinicalData(ACTIVE_EXAM);
+        saveExam(markDone, targetCowNum || null);
         return;
       }
       if (targetCowNum) startExam(targetCowNum);
@@ -357,7 +367,8 @@
 
     function goHomeWithAutoSave() {
       if (ACTIVE_EXAM && _isExamDirty(ACTIVE_EXAM)) {
-        saveExam(ACTIVE_EXAM.status === 'completed', null);
+        const markDone = ACTIVE_EXAM.status === 'completed' || _hasExamClinicalData(ACTIVE_EXAM);
+        saveExam(markDone, null);
       }
       ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' };
       ACTIVE_EXAM = null;
@@ -368,7 +379,8 @@
     function handleBack() {
       if (ROUTE.view === 'cow') {
         if (ACTIVE_EXAM && _isExamDirty(ACTIVE_EXAM)) {
-          saveExam(ACTIVE_EXAM.status === 'completed', null);
+          const markDone = ACTIVE_EXAM.status === 'completed' || _hasExamClinicalData(ACTIVE_EXAM);
+          saveExam(markDone, null);
           return;
         }
         ACTIVE_EXAM = null; ROUTE.view = 'visit'; saveVetRoute(); render(); return;
@@ -1092,9 +1104,6 @@
       const idx = ordered.findIndex(c => c.cow_number === ex.cow_number);
       const prevCow = ordered.length > 1 && idx >= 0 ? ordered[(idx - 1 + ordered.length) % ordered.length] : null;
       const nextCow = ordered.length > 1 && idx >= 0 ? ordered[(idx + 1) % ordered.length] : null;
-      const nextSaveCow = ordered.slice(Math.max(0, idx + 1)).find(c => c.status !== 'completed')
-        || ordered.find(c => c.cow_number !== ex.cow_number && c.status !== 'completed')
-        || nextCow;
 
       const activeSet = new Set(ex.diagnoses.map(x => x.trim()).filter(Boolean));
       const expChips = !ex.sdSet ? (ex.expected_diagnoses || []).map(ed =>
@@ -1261,17 +1270,6 @@
             <button type="button" class="agent-btn ${ex.sync_candidate?'active':''}" onclick="runCowAgentAction('sync')">🔄<span>סינכרון</span></button>
             <button type="button" class="agent-btn ${ex.needs_followup?'active':''}" onclick="runCowAgentAction('followup')">📅<span>לזמן שוב</span></button>
             <button type="button" class="agent-btn" onclick="runCowAgentAction('injections')">💉<span>הזרקות</span></button>
-          </div>
-        </div>
-
-        <div class="cow-bottom-bar no-print">
-          <div class="cow-bottom-grid">
-            ${ex.status === 'completed' ? `
-              <button type="button" class="cow-bottom-btn" style="background:#d1fae5;color:#065f46;" onclick="saveExam(false, null)" title="לחץ לביטול סימון טופל">✓ טופל (בטל)</button>` : `
-              <button type="button" class="cow-bottom-btn" style="background:var(--primary);color:#fff;" onclick="saveExam(true, null)">✓ אשר טופל</button>`}
-            <button type="button" class="cow-bottom-btn" style="background:#004d40;color:#fff;" onclick="saveExam(true, ${nextSaveCow ? `'${esc(nextSaveCow.cow_number)}'` : 'null'})">
-              ${nextSaveCow ? `שמור והבא ${esc(nextSaveCow.cow_number)} ◀` : 'שמור וחזור ◀'}
-            </button>
           </div>
         </div>`;
     }
