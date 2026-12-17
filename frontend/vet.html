@@ -1800,43 +1800,55 @@
       'מטריקור':'metricure','אובלטים':'metricure','סודה':'sodium bicarbonara'
     };
 
-    function _parseBcsNumStr(raw) {
-      const m = String(raw || '').trim().match(/^([1-5](?:[.,]\d{1,2})?)\s*\.?$/);
-      if (!m) return null;
-      const num = Number(m[1].replace(',', '.'));
-      if (Number.isNaN(num) || num < 1.0 || num > 5.0) return null;
-      return Math.round(num * 4) / 4;
+    function _parseBcsToken(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return null;
+      const mDec = s.match(/^([1-5](?:[.,]\d{1,2})?)\s*\.?$/);
+      if (mDec) {
+        const num = Number(mDec[1].replace(',', '.'));
+        return (!Number.isNaN(num) && num >= 1.0 && num <= 5.0) ? Math.round(num * 4) / 4 : null;
+      }
+      const clean = s.replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
+      const baseMap = {
+        'אחת': 1, 'אחד': 1,
+        'שתים': 2, 'שתיים': 2, 'שניים': 2, 'שתי': 2,
+        'שלוש': 3, 'שלושה': 3,
+        'ארבע': 4, 'ארבעה': 4,
+        'חמש': 5, 'חמישה': 5,
+      };
+      const fracMap = {
+        'ורבע': 0.25, 'רבע': 0.25, '25': 0.25,
+        'וחצי': 0.5, 'חצי': 0.5, '50': 0.5, '5': 0.5,
+        'ושלושה רבעים': 0.75, 'ושלושת רבעי': 0.75, 'שלושה רבעים': 0.75, '75': 0.75,
+      };
+      if (baseMap[clean] !== undefined) return baseMap[clean];
+      const parts = clean.split(' ');
+      if (parts.length >= 2) {
+        const bVal = baseMap[parts[0]] !== undefined ? baseMap[parts[0]] : (/^[1-5]$/.test(parts[0]) ? Number(parts[0]) : null);
+        if (bVal !== null) {
+          const rest = parts.slice(1).join(' ');
+          if (fracMap[rest] !== undefined) {
+            const tot = bVal + fracMap[rest];
+            return (tot >= 1.0 && tot <= 5.0) ? tot : null;
+          }
+        }
+      }
+      return null;
     }
 
     function extractBcsFromNotes(rawTxt, reason, isBcsFlag = false) {
       const clean = String(rawTxt || '').trim();
       if (!clean) return null;
-      const mExp = clean.match(/(?:צ\.?\s*ג\.?|ציון\s*גופני|ציון\s*גוף|bcs)\s*(?::|=|-|של)?\s*([1-5](?:[.,]\d{1,2})?)/i);
+      const mExp = clean.match(/(?:צ\.?\s*ג\.?|ציון\s*גופני|ציון\s*גוף|bcs)\s*(?::|=|-|של)?\s*([^\n,;]+?)(?=$|[,;\n])/i);
       if (mExp) {
-        const v = _parseBcsNumStr(mExp[1]);
-        if (v !== null) return v;
+        const tok = mExp[1].trim().split(/\s+/).slice(0, 3).join(' ');
+        const v3 = _parseBcsToken(tok) ?? _parseBcsToken(mExp[1].trim().split(/\s+/).slice(0, 2).join(' ')) ?? _parseBcsToken(mExp[1].trim().split(/\s+/)[0]);
+        if (v3 !== null) return v3;
       }
       const rNorm = String(reason || '').replace(/["״׳]/g, '');
       const isBcsCtx = !!isBcsFlag || /(?:צ\.?ג|צג|ציון\s*גופני|שיא\s*חלב|לאחר\s*המלטה|אחרי\s*המלטה|לפני\s*יבוש|לפני\s*יובש)/.test(rNorm);
       if (!isBcsCtx) return null;
-      const direct = _parseBcsNumStr(clean);
-      if (direct !== null) return direct;
-      // Support spoken Hebrew numbers when only a number is dictated on a BCS cow
-      const heClean = clean.replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
-      const baseMap = { 'אחת': 1, 'אחד': 1, 'שתיים': 2, 'שניים': 2, 'שתי': 2, 'שלוש': 3, 'שלושה': 3, 'ארבע': 4, 'ארבעה': 4, 'חמש': 5, 'חמישה': 5 };
-      const fracMap = { 'ורבע': 0.25, 'וחצי': 0.5, 'ושלושה רבעים': 0.75, 'ושלושת רבעי': 0.75 };
-      for (const [bw, bv] of Object.entries(baseMap)) {
-        if (heClean === bw) return bv;
-        for (const [fw, fv] of Object.entries(fracMap)) {
-          if (heClean === `${bw} ${fw}`) return bv + fv <= 5 ? bv + fv : null;
-        }
-      }
-      const mSpokenNum = heClean.match(/^([1-5])\s+(ורבע|וחצי|ושלושה רבעים|ושלושת רבעי)$/);
-      if (mSpokenNum && fracMap[mSpokenNum[2]] !== undefined) {
-        const tot = Number(mSpokenNum[1]) + fracMap[mSpokenNum[2]];
-        return tot <= 5 ? tot : null;
-      }
-      return null;
+      return _parseBcsToken(clean);
     }
 
     function parseVetNotesOnDevice(rawTxt, reason, sdSet, isBcsFlag = false) {

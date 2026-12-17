@@ -122,21 +122,56 @@ def _is_bcs_reason(reason: str | None) -> bool:
     return any(tok in r for tok in ("צ.ג", "צג", "ציון גופני", "שיא חלב", "לאחר המלטה", "אחרי המלטה", "לפני יבוש", "לפני יובש"))
 
 
+def _parse_bcs_token(raw: str | None) -> float | None:
+    s = _clean_text(raw or "")
+    if not s:
+        return None
+    m_dec = re.match(r"^([1-5](?:[.,]\d{1,2})?)\s*\.?$", s)
+    if m_dec:
+        val = float(m_dec.group(1).replace(",", "."))
+        return round(val * 4) / 4 if 1.0 <= val <= 5.0 else None
+    clean = re.sub(r"\s+", " ", re.sub(r"[.,!?]", " ", s)).strip()
+    base_map = {
+        "אחת": 1.0, "אחד": 1.0,
+        "שתים": 2.0, "שתיים": 2.0, "שניים": 2.0, "שתי": 2.0,
+        "שלוש": 3.0, "שלושה": 3.0,
+        "ארבע": 4.0, "ארבעה": 4.0,
+        "חמש": 5.0, "חמישה": 5.0,
+    }
+    frac_map = {
+        "ורבע": 0.25, "רבע": 0.25, "25": 0.25,
+        "וחצי": 0.5, "חצי": 0.5, "50": 0.5, "5": 0.5,
+        "ושלושה רבעים": 0.75, "ושלושת רבעי": 0.75, "שלושה רבעים": 0.75, "75": 0.75,
+    }
+    if clean in base_map:
+        return base_map[clean]
+    parts = clean.split(" ")
+    if len(parts) >= 2:
+        bval = base_map.get(parts[0])
+        if bval is None and parts[0] in ("1", "2", "3", "4", "5"):
+            bval = float(parts[0])
+        if bval is not None:
+            rest = " ".join(parts[1:])
+            if rest in frac_map:
+                tot = bval + frac_map[rest]
+                return tot if 1.0 <= tot <= 5.0 else None
+    return None
+
+
 def _extract_vet_bcs(notes_text: str | None, reason: str | None) -> float | None:
     s = _clean_text(notes_text or "")
     if not s:
         return None
-    m_exp = re.search(r"(?:צ\.?\s*ג\.?|ציון\s*גופני|ציון\s*גוף|bcs)\s*(?::|=|-|של)?\s*([1-5](?:[.,]\d{1,2})?)", s, re.I)
+    m_exp = re.search(r"(?:צ\.?\s*ג\.?|ציון\s*גופני|ציון\s*גוף|bcs)\s*(?::|=|-|של)?\s*([^\n,;]+?)(?=$|[,;\n])", s, re.I)
     if m_exp:
-        val = float(m_exp.group(1).replace(",", "."))
-        if 1.0 <= val <= 5.0:
-            return round(val * 4) / 4
+        words = m_exp.group(1).strip().split()
+        for k in (3, 2, 1):
+            if len(words) >= k:
+                v = _parse_bcs_token(" ".join(words[:k]))
+                if v is not None:
+                    return v
     if _is_bcs_reason(reason):
-        m_bare = re.match(r"^\s*([1-5](?:[.,]\d{1,2})?)\s*\.?\s*$", s)
-        if m_bare:
-            val = float(m_bare.group(1).replace(",", "."))
-            if 1.0 <= val <= 5.0:
-                return round(val * 4) / 4
+        return _parse_bcs_token(s)
     return None
 
 
