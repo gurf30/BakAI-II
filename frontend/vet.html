@@ -695,6 +695,7 @@
           if (part === 'הריון שלילי' || part === 'ב.א.ס. הריון שלילי') { out.pregnancy_state = 'שלילי'; return; }
           if (part === 'הריון בספק') { out.pregnancy_state = 'בספק - לזמן שוב'; return; }
           if (part === 'הריון תאומים') { out.embryos = 'תאומים'; return; }
+          if (part === 'עובר יחיד') { out.embryos = 'יחיד'; return; }
           if (part === 'ציסטה ימין') { setChoice('cyst', 'ימין'); return; }
           if (part === 'ציסטה שמאל') { setChoice('cyst', 'שמאל'); return; }
           if (part === 'זקיק ימין') { setChoice('follicle', 'ימין'); return; }
@@ -1076,9 +1077,51 @@
     function removeTreat(i) { ACTIVE_EXAM.treatments.splice(i,1); if (!ACTIVE_EXAM.treatments.length) ACTIVE_EXAM.treatments.push({treatment:'',drug:'',dose:'',days:1,times_per_day:'1'}); render(); }
 
     const SpeechRecognitionCls = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+    const DEFAULT_VOICE_DICT = {
+      phrases: [
+        ['דלקת רכב','דלקת רחם'],['דלקת רכם','דלקת רחם'],['דלקת רכבים','דלקת רחם'],['דלקת רחב','דלקת רחם'],
+        ['שטיפת רכב','שטיפת רחם'],['שתיפת רחם','שטיפת רחם'],['שתיפת רכב','שטיפת רחם'],
+        ['לא שרה','לא הרה'],['לא ערה','לא הרה'],['לא ארה','לא הרה'],['לא חרה','לא הרה'],['לא הראה','לא הרה'],
+        ['הראה עובר','הרה עובר'],['ערה עובר','הרה עובר'],['ארה עובר','הרה עובר'],
+        ['עובר יכיד','עובר יחיד'],['אובר יחיד','עובר יחיד'],['אוור יחיד','עובר יחיד'],['עבר יחיד','עובר יחיד'],
+        ['אובר אחד','עובר אחד'],['אוור אחד','עובר אחד'],['עבר אחד','עובר אחד'],
+        ['דלקת עטים','דלקת עטין'],['דלקת אתין','דלקת עטין'],['דלקת עתים','דלקת עטין'],
+        ['בא מין','ב.א. מין'],['ב.ה. מין','ב.א. מין'],['מין תקנה','מין תקינה'],['מין תכינה','מין תקינה'],
+        ['גוף צאוב','גוף צהוב'],['גוץ ימין','ג.צ. ימין'],['גוץ שמאל','ג.צ. שמאל'],
+        ['דקיק ימין','זקיק ימין'],['דקיק שמאל','זקיק שמאל'],
+        ['מטרי קור','מטריקור'],['וטרי מוקסין','וטרימוקסין'],['קטו פרוסול','קטופרוסול'],['קטו פורסול','קטופרוסול']
+      ],
+      words: [
+        ['שרה','הרה'],['אהרה','הרה'],['הריום','הריון'],['עריון','הריון'],['אריון','הריון'],
+        ['תאומיים','תאומים'],['טאומים','תאומים'],
+        ['שיסטה','ציסטה'],['סיסטה','ציסטה'],['ציסטא','ציסטה'],['כיסטה','ציסטה'],['חיסטה','ציסטה'],
+        ['זקית','זקיק'],['זקיף','זקיק'],['לוטלית','לוטאלית'],
+        ['רכב','רחם'],['רכם','רחם'],['רקם','רחם'],
+        ['כתוזיס','קטוזיס'],['כטוזיס','קטוזיס'],['קטוזי','קטוזיס'],['קיטוזיס','קטוזיס'],['קיתוזיס','קטוזיס'],['קטוסיס','קטוזיס'],['קטוזה','קטוזיס'],['קטוז','קטוזיס'],
+        ['רימאדיל','רימדיל'],['רמדיל','רימדיל'],['לימדיל','רימדיל'],['מרבוזיל','מרבוציל']
+      ]
+    };
+    const VOICE_PREFIX_SAFE = new Set([
+      'שיסטה','סיסטה','ציסטא','כיסטה','חיסטה','זקית','זקיף',
+      'מדריטיס','מתריטיס','מטרידיס','שליאה','אורומטרא','פיומטרא',
+      'כתוזיס','כטוזיס','קטוזי','קיטוזיס','קיתוזיס','קטוסיס','קטוזה','קטוז',
+      'למניטיס','טלוף','צליאה','שילשול','רימאדיל','רמדיל','לימדיל',
+      'וטרימוקס','וטרמוקסין','מרבוזיל','מרבוסיווה','אקסמל','קטופרוזול','קטופרסול',
+      'נורוצלין','פרופילין','בוסקוזול','קלצימיף','לוקסיקם'
+    ]);
+    function _escRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
     function correctVoiceHeb(text) {
       let s = String(text || '');
-      [['שיסטה','ציסטה'],['סיסטה','ציסטה'],['מטרי קור','מטריקור'],['וטרי מוקסין','וטרימוקסין'],['רכב','רחם'],['רכם','רחם']].forEach(([a,b]) => { s = s.split(a).join(b); });
+      const dict = (CATALOGS && CATALOGS.voice_dict && Array.isArray(CATALOGS.voice_dict.phrases))
+        ? CATALOGS.voice_dict
+        : DEFAULT_VOICE_DICT;
+      const rules = [...(dict.phrases || []), ...(dict.words || [])];
+      for (const [src, dst] of rules) {
+        if (!src) continue;
+        const pfx = VOICE_PREFIX_SAFE.has(src) ? '([ובלשכמה]?)' : (!src.includes(' ') && (src === 'שרה' || src === 'רכב' || src === 'רכם') ? '(ו?)' : '()');
+        const re = new RegExp(`(^|[^\\u0590-\\u05FF0-9A-Za-z])${pfx}${_escRe(src)}(?=$|[^\\u0590-\\u05FF0-9A-Za-z])`, 'g');
+        s = s.replace(re, (_, lead, p) => lead + (p || '') + dst);
+      }
       return s.replace(/\s+/g, ' ').trim();
     }
     function dedupeWords(text) {
@@ -1267,22 +1310,34 @@
     }
     async function analyzeNotesOnly() {
       const ex = ACTIVE_EXAM; if (!ex) return;
-      const txt = String(ex.vet_notes || '').trim();
-      if (!txt) { alert('נא להזין או להקליט הערות וטרינר קודם'); return; }
+      const rawTxt = String(ex.vet_notes || '').trim();
+      if (!rawTxt) { alert('נא להזין או להקליט הערות וטרינר קודם'); return; }
+      const txt = correctVoiceHeb(rawTxt) || rawTxt;
+      if (txt !== rawTxt) ex.vet_notes = txt;
       ANALYZING_NOTES = true; render();
       try {
         const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/voice-analyze`, {
           method: 'POST', headers: {'Content-Type':'application/json'},
           body: JSON.stringify({ visit_date: ROUTE.visitDate, cow_number: ex.cow_number, reason: ex.reason || '', notes_text: txt }),
         });
+        if (res.clean_notes && String(res.clean_notes).trim()) ex.vet_notes = String(res.clean_notes).trim();
         const newDiags = res.diagnoses || [];
         const leftover = [];
+        const addMultiChoice = (key, val) => {
+          const cur = String(ex.sdValues[key] || '').split(',').map(x => x.trim()).filter(Boolean);
+          if (!cur.includes(val)) ex.sdValues[key] = [...cur, val].join(', ');
+        };
         newDiags.forEach(d => {
           if (ex.sdSet && ex.sdSet.key === 'pregnancy') {
             if (d === 'הריון חיובי') { ex.sdValues.pregnancy_state = 'חיובי'; return; }
             if (d === 'הריון שלילי') { ex.sdValues.pregnancy_state = 'שלילי'; return; }
             if (d === 'הריון בספק') { ex.sdValues.pregnancy_state = 'בספק - לזמן שוב'; return; }
             if (d === 'הריון תאומים') { ex.sdValues.embryos = 'תאומים'; return; }
+            if (d === 'עובר יחיד') { ex.sdValues.embryos = 'יחיד'; return; }
+            if (d === 'ציסטה ימין') { addMultiChoice('cyst', 'ימין'); return; }
+            if (d === 'ציסטה שמאל') { addMultiChoice('cyst', 'שמאל'); return; }
+            if (d === 'זקיק ימין') { addMultiChoice('follicle', 'ימין'); return; }
+            if (d === 'זקיק שמאל') { addMultiChoice('follicle', 'שמאל'); return; }
           }
           if (ex.sdSet && ex.sdSet.key === 'postpartum') {
             if (d === 'קטוזיס שלילי') { ex.sdValues.keto = 'שלילי'; return; }

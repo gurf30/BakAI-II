@@ -321,6 +321,10 @@ def vet_catalogs(farm_id: str, request: Request):
                 "treatments": treatments,
                 "drugs": drugs,
                 "reasons": reasons,
+                "voice_dict": {
+                    "phrases": _VET_VOICE_PHRASES,
+                    "words": _VET_VOICE_WORDS,
+                },
             }
             _cache_set(farm_id, "catalogs", res_obj)
             return res_obj
@@ -991,12 +995,173 @@ def _clean_audio_mime(mime_type: str | None) -> str:
     return base if base.startswith("audio/") else "audio/webm"
 
 
+_VET_VOICE_PHRASES: list[tuple[str, str]] = [
+    ("דלקת רכב", "דלקת רחם"),
+    ("דלקת רכם", "דלקת רחם"),
+    ("דלקת רכבים", "דלקת רחם"),
+    ("דלקת רחב", "דלקת רחם"),
+    ("שטיפת רכב", "שטיפת רחם"),
+    ("שתיפת רחם", "שטיפת רחם"),
+    ("שתיפת רכב", "שטיפת רחם"),
+    ("רכב נקי", "רחם נקי"),
+    ("רכם נקי", "רחם נקי"),
+    ("רכב קטן", "רחם קטן"),
+    ("רכב מוגדל", "רחם מוגדל"),
+    ("רכב בטונוס", "רחם בטונוס"),
+    ("לא שרה", "לא הרה"),
+    ("לא ערה", "לא הרה"),
+    ("לא ארה", "לא הרה"),
+    ("לא חרה", "לא הרה"),
+    ("לא הראה", "לא הרה"),
+    ("הראה עובר", "הרה עובר"),
+    ("ערה עובר", "הרה עובר"),
+    ("ארה עובר", "הרה עובר"),
+    ("עובר יכיד", "עובר יחיד"),
+    ("אובר יחיד", "עובר יחיד"),
+    ("אוור יחיד", "עובר יחיד"),
+    ("עבר יחיד", "עובר יחיד"),
+    ("אובר אחד", "עובר אחד"),
+    ("אוור אחד", "עובר אחד"),
+    ("עבר אחד", "עובר אחד"),
+    ("צמד עוברים", "תאומים"),
+    ("שני עוברים", "תאומים"),
+    ("דלקת עטים", "דלקת עטין"),
+    ("דלקת אתין", "דלקת עטין"),
+    ("דלקת עתים", "דלקת עטין"),
+    ("דלקת עתיים", "דלקת עטין"),
+    ("בא מין", "ב.א. מין"),
+    ("ב.ה. מין", "ב.א. מין"),
+    ("ב ה מין", "ב.א. מין"),
+    ("בי איי מין", "ב.א. מין"),
+    ("בריאות מין", "ב.א. מין"),
+    ("מין תקנה", "מין תקינה"),
+    ("מין תכינה", "מין תקינה"),
+    ("מין טקינה", "מין תקינה"),
+    ("דלקת רחם התבה", "דלקת רחם הטבה"),
+    ("רחם אתבה", "רחם הטבה"),
+    ("רחם התבה", "רחם הטבה"),
+    ("רחם הטווה", "רחם הטבה"),
+    ("גוף צאוב", "גוף צהוב"),
+    ("גוך צהוב", "גוף צהוב"),
+    ("גוף זאוב", "גוף צהוב"),
+    ("גו צהוב", "גוף צהוב"),
+    ("גוץ ימין", "ג.צ. ימין"),
+    ("גוץ שמאל", "ג.צ. שמאל"),
+    ("דקיק ימין", "זקיק ימין"),
+    ("דקיק שמאל", "זקיק שמאל"),
+    ("עצירת שליח", "עצירת שליה"),
+    ("עצירת שליאה", "עצירת שליה"),
+    ("הפרעת איכול", "הפרעת עיכול"),
+    ("הפרעות איכול", "הפרעת עיכול"),
+    ("כיב סולייה", "כיב סוליה"),
+    ("קיו סוליה", "כיב סוליה"),
+    ("כיב צוליה", "כיב סוליה"),
+    ("היסת קיבה", "היסט קיבה"),
+    ("הסט קיבה", "היסט קיבה"),
+    ("אסת קיבה", "היסט קיבה"),
+    ("מטרי קור", "מטריקור"),
+    ("וטרי מוקסין", "וטרימוקסין"),
+    ("קטו פרוסול", "קטופרוסול"),
+    ("קטו פורסול", "קטופרוסול"),
+    ("פרופילין גליקול", "פרופילן גליקול"),
+    ("זימון כוזר", "זימון חוזר"),
+    ("צ ג", "צ.ג."),
+    ("בי סי אס", "צ.ג."),
+]
+
+_VET_VOICE_WORDS: list[tuple[str, str]] = [
+    ("שרה", "הרה"),
+    ("אהרה", "הרה"),
+    ("הריום", "הריון"),
+    ("עריון", "הריון"),
+    ("אריון", "הריון"),
+    ("הריו", "הריון"),
+    ("תאומיים", "תאומים"),
+    ("טאומים", "תאומים"),
+    ("שיסטה", "ציסטה"),
+    ("סיסטה", "ציסטה"),
+    ("ציסטא", "ציסטה"),
+    ("כיסטה", "ציסטה"),
+    ("חיסטה", "ציסטה"),
+    ("זקית", "זקיק"),
+    ("זקיף", "זקיק"),
+    ("לוטלית", "לוטאלית"),
+    ("לוטאלי", "לוטאלית"),
+    ("רכב", "רחם"),
+    ("רכם", "רחם"),
+    ("רקם", "רחם"),
+    ("מדריטיס", "מטריטיס"),
+    ("מתריטיס", "מטריטיס"),
+    ("מטרידיס", "מטריטיס"),
+    ("שליאה", "שליה"),
+    ("אורומטרא", "אורומטרה"),
+    ("פיומטרא", "פיומטרה"),
+    ("כתוזיס", "קטוזיס"),
+    ("כטוזיס", "קטוזיס"),
+    ("קטוזי", "קטוזיס"),
+    ("קיטוזיס", "קטוזיס"),
+    ("קיתוזיס", "קטוזיס"),
+    ("קטוסיס", "קטוזיס"),
+    ("קטוזה", "קטוזיס"),
+    ("קטוז", "קטוזיס"),
+    ("למניטיס", "למיניטיס"),
+    ("טלוף", "טילוף"),
+    ("צליאה", "צליעה"),
+    ("שילשול", "שלשול"),
+    ("רימאדיל", "רימדיל"),
+    ("רמדיל", "רימדיל"),
+    ("לימדיל", "רימדיל"),
+    ("וטרימוקס", "וטרימוקסין"),
+    ("וטרמוקסין", "וטרימוקסין"),
+    ("מרבוזיל", "מרבוציל"),
+    ("מרבוסיווה", "מרבוציל"),
+    ("אקסמל", "אקסנל"),
+    ("קטופרוזול", "קטופרוסול"),
+    ("קטופרסול", "קטופרוסול"),
+    ("נורוצלין", "נורוצילין"),
+    ("פרופילין", "פרופילן"),
+    ("בוסקוזול", "בוסקוסול"),
+    ("קלצימיף", "קלצימיפ"),
+    ("לוקסיקם", "לוקסיקום"),
+]
+
+_VET_VOICE_PREFIX_SAFE = {
+    "שיסטה", "סיסטה", "ציסטא", "כיסטה", "חיסטה", "זקית", "זקיף",
+    "מדריטיס", "מתריטיס", "מטרידיס", "שליאה", "אורומטרא", "פיומטרא",
+    "כתוזיס", "כטוזיס", "קטוזי", "קיטוזיס", "קיתוזיס", "קטוסיס", "קטוזה", "קטוז",
+    "למניטיס", "טלוף", "צליאה", "שילשול",
+    "רימאדיל", "רמדיל", "לימדיל", "וטרימוקס", "וטרמוקסין",
+    "מרבוזיל", "מרבוסיווה", "אקסמל", "קטופרוזול", "קטופרסול",
+    "נורוצלין", "פרופילין", "בוסקוזול", "קלצימיף", "לוקסיקם",
+}
+
+def _build_voice_rule(src: str, dst: str) -> tuple[re.Pattern[str], str]:
+    if src in _VET_VOICE_PREFIX_SAFE:
+        pre = r"([ובלשכמה]?)"
+    elif " " not in src and src in ("שרה", "רכב", "רכם"):
+        pre = r"(ו?)"
+    else:
+        pre = r"()"
+    rx = re.compile(rf"(?<![\u0590-\u05ff0-9A-Za-z]){pre}{re.escape(src)}(?![\u0590-\u05ff0-9A-Za-z])")
+    return rx, dst
+
+_VET_VOICE_RULES = [_build_voice_rule(src, dst) for src, dst in (_VET_VOICE_PHRASES + _VET_VOICE_WORDS)]
+
+
+def _normalize_vet_hebrew_text(text: str | None) -> str:
+    """Correct common dairy/veterinary Hebrew ASR and typing confusions safely on word boundaries."""
+    s = _clean_text(text or "")
+    if not s:
+        return ""
+    for rx, dst in _VET_VOICE_RULES:
+        s = rx.sub(lambda m, d=dst: (m.group(1) or "") + d, s)
+    return _clean_text(s)
+
+
 def _postprocess_vet_transcript(text: str) -> str:
     s = re.sub(r"^\s*(?:\[\s*)?\d{1,2}:\d{2}(?::\d{2})?(?:\s*\])?\s*[-–:]?\s*", "", (text or "").strip())
     s = s.strip().strip('"').strip("'").strip()
-    for src, dst in (("שיסטה", "ציסטה"), ("סיסטה", "ציסטה"), ("מטרי קור", "מטריקור"), ("וטרי מוקסין", "וטרימוקסין")):
-        s = s.replace(src, dst)
-    return _clean_text(s)
+    return _normalize_vet_hebrew_text(s)
 
 
 def _store_vet_recording(
@@ -1103,9 +1268,9 @@ _DRUG_HEB_ALIASES = {
 
 
 def _canonicalize_noa_diagnoses(diags: list[str], notes_text: str, known_diags: list[str]) -> list[str]:
-    """Map clinical diagnosis terms deterministically to official NOA catalog names (table 875)."""
+    """Map clinical diagnosis terms deterministically to official NOA catalog names (table 875) + embryo count."""
     known_upper = {d.upper(): d for d in known_diags}
-    notes_l = (notes_text or "").strip()
+    notes_l = _normalize_vet_hebrew_text(notes_text)
     out: list[str] = []
 
     def _add(name: str) -> None:
@@ -1113,24 +1278,35 @@ def _canonicalize_noa_diagnoses(diags: list[str], notes_text: str, known_diags: 
         if canon and canon not in out:
             out.append(canon)
 
+    is_neg_preg = bool(re.search(r"(?:לא\s+הרה|הריון\s+שלילי|שלילי\s+להריון|(?<![\u0590-\u05ff])ריקה(?![\u0590-\u05ff]))", notes_l))
+    is_doubt_preg = ("ספק" in notes_l and ("הריון" in notes_l or "ב.ה" in notes_l or "הרה" in notes_l))
+    has_single_embryo = bool(re.search(r"(?:עובר\s*(?:יחיד|אחד)|(?<![\u0590-\u05ff])יחיד(?![\u0590-\u05ff]))", notes_l)) and "תאומים" not in notes_l
+
     for raw in diags:
-        d = _clean_text(raw)
+        d = _normalize_vet_hebrew_text(raw)
         if not d:
             continue
         if d.upper() in known_upper and d not in ("הריון", "דלקת רחם"):
             _add(known_upper[d.upper()])
             continue
 
+        if "עובר יחיד" in d or "עובר אחד" in d:
+            if not is_neg_preg and "הריון חיובי" not in out:
+                _add("הריון חיובי")
+            _add("עובר יחיד")
+            continue
         if "תאומים" in d:
+            if not is_neg_preg and "הריון חיובי" not in out:
+                _add("הריון חיובי")
             _add("הריון תאומים")
             continue
-        if "ספק" in d and ("הריון" in d or "ב.ה" in d):
+        if "ספק" in d and ("הריון" in d or "ב.ה" in d or "הרה" in d):
             _add("הריון בספק")
             continue
         if any(tok in d for tok in ("שלילי", "ריקה", "לא הרה")) and ("הריון" in d or "ריקה" in d or "הרה" in d):
             _add("הריון שלילי")
             continue
-        if "הריון" in d:
+        if "הריון" in d or re.search(r"(?<![\u0590-\u05ff])הרה(?![\u0590-\u05ff])", d):
             _add("הריון חיובי")
             continue
 
@@ -1184,6 +1360,23 @@ def _canonicalize_noa_diagnoses(diags: list[str], notes_text: str, known_diags: 
 
         hit = next((kd for kd in known_diags if d in kd or kd in d), None)
         _add(hit or d)
+
+    # Deterministic notes recovery / enrichment (e.g. single embryo "עובר יחיד" or "הרה" when AI omits it)
+    if notes_l:
+        if "תאומים" in notes_l and not is_neg_preg:
+            _add("הריון חיובי")
+            _add("הריון תאומים")
+        elif has_single_embryo and not is_neg_preg:
+            if not is_doubt_preg and "הריון בספק" not in out:
+                _add("הריון חיובי")
+            _add("עובר יחיד")
+        elif not any(x in out for x in ("הריון חיובי", "הריון שלילי", "הריון בספק")):
+            if is_neg_preg:
+                _add("הריון שלילי")
+            elif is_doubt_preg:
+                _add("הריון בספק")
+            elif re.search(r"(?<![\u0590-\u05ff])(?:הרה|הריון\s+חיובי)(?![\u0590-\u05ff])", notes_l):
+                _add("הריון חיובי")
 
     return out
 
@@ -1294,7 +1487,9 @@ def _gemini_vet_parse(
   "vet_bcs": null
 }}
 חוקים מחייבים:
+- תקן אוטומטית טעויות זיהוי דיבור/הקלדה בהערות לפי הקשר של רפואת בקר (למשל "שרה"/"ערה" -> "הרה", "רכב" -> "רחם", "שיסטה" -> "ציסטה", "כתוזיס" -> "קטוזיס").
 - אל תחזיר "הריון" בלבד — בחר תמיד "הריון חיובי", "הריון שלילי", "הריון בספק" או "הריון תאומים".
+- אם צוין עובר יחיד / עובר אחד בהקשר הריון, החזר גם "עובר יחיד" בנוסף ל"הריון חיובי" (כלומר ["הריון חיובי", "עובר יחיד"]).
 - אל תשמיט חומרה בדלקת רחם — בחר "דלקת רחם קלה", "דלקת רחם מתונה" או "דלקת רחם חמורה".
 - אם הרופא לא ציין מינון מספרי בהערות, השאר "dose": "" (ריק) — השרת משלים את המינון המומלץ מקטלוג התרופות!
 - אל תמציא אבחנות או תרופות שלא הופיעו בהערות."""
@@ -1462,14 +1657,15 @@ def voice_analyze_vet(farm_id: str, body: VoiceAnalyzeBody, request: Request):
                 for r in cur.fetchall() if r.get("name")
             ]
 
+            norm_input_notes = _normalize_vet_hebrew_text(body.notes_text or "")
             parsed, used_model, ai_err = _gemini_vet_parse(
-                b64_clean, body.mime_type, body.notes_text, cow, body.reason or "",
+                b64_clean, body.mime_type, norm_input_notes, cow, body.reason or "",
                 known_diags, known_treats, known_drugs,
             )
 
-            transcript = _clean_text(parsed.get("transcript") or "")
-            raw_notes_for_norm = transcript or body.notes_text or ""
-            clean_notes = _clean_text(body.notes_text or transcript or "")
+            transcript = _normalize_vet_hebrew_text(parsed.get("transcript") or "")
+            raw_notes_for_norm = transcript or norm_input_notes or ""
+            clean_notes = _clean_text(norm_input_notes or transcript or "")
             raw_diags = [str(x).strip() for x in (parsed.get("diagnoses") or []) if str(x).strip()]
             diags = _canonicalize_noa_diagnoses(raw_diags, raw_notes_for_norm, known_diags)
             raw_treats = [t for t in (parsed.get("treatments") or []) if isinstance(t, dict) and (t.get("treatment") or t.get("drug"))]
