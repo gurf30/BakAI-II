@@ -1595,7 +1595,7 @@
               <tbody>${sortVisitCowsList(shown).map(c => `
                 <tr class="${c.caught ? 'row-caught' : ''}">
                   <td><button type="button" class="tying-chk-btn ${c.caught?'checked':''}" onclick="toggleCatch('${esc(c.cow_number)}')" aria-pressed="${c.caught?'true':'false'}">${c.caught ? '✓' : ''}</button></td>
-                  <td><button class="cow-link" style="font-size:14px;padding:0 2px;" onclick="openCowCard('${esc(c.cow_number)}')">${esc(c.cow_number)}</button></td>
+                  <td><button class="cow-link" style="font-size:14px;padding:0 2px;" onclick="startExam('${esc(c.cow_number)}')">${esc(c.cow_number)}</button></td>
                   <td><span class="grp-pill" style="padding:1px 6px;font-size:11px;">${esc(c.group_num||'—')}</span></td>
                   <td class="tying-reason-cell" title="${esc(c.reason||'')}">${esc(c.reason||'—')}</td>
                   <td style="font-size:11px;color:var(--muted);">${c.caught ? esc(c.caught_by||'נתפס') : ''}</td>
@@ -1621,7 +1621,7 @@
               </tr></thead>
               <tbody>${sorted.map(c => `
                 <tr>
-                  <td><button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}')">${esc(c.cow_number)}</button></td>
+                  <td><button class="cow-link" onclick="startExam('${esc(c.cow_number)}')">${esc(c.cow_number)}</button></td>
                   <td>${esc(c.reason||'—')}</td>
                   <td>${esc((c.diagnoses_json||[]).join('; ')||'—')}</td>
                   <td>${esc((c.treatments_json||[]).map(t=>t.treatment).filter(Boolean).join(', ')||'—')}</td>
@@ -1720,7 +1720,7 @@
                   ${MULTI_SELECT_MODE ? `<td><input type="checkbox" style="width:18px;height:18px;cursor:pointer;" ${SELECTED_COWS.has(c.cow_number)?'checked':''} onchange="toggleSelectCow('${esc(c.cow_number)}')" /></td>` : ''}
                   <td style="color:var(--muted);">${idx + 1}</td>
                   <td style="white-space:nowrap;">
-                    <button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}')">${esc(c.cow_number)}</button>
+                    <button class="cow-link" onclick="startExam('${esc(c.cow_number)}')">${esc(c.cow_number)}</button>
                     <span class="src-badge ${c.added_in_app?'app':'noa'}">${c.added_in_app?'ידני':'נעה'}</span>
                   </td>
                   <td><span class="grp-pill">${esc(c.group_num||'—')}</span></td>
