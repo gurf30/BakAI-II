@@ -20,6 +20,7 @@
       --font-scale: 1;
     }
     * { box-sizing: border-box; }
+    html, body { max-width: 100%; overflow-x: hidden; }
     body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); color: var(--text); font-size: calc(14px * var(--font-scale)); }
     .sticky-header { position: sticky; top: 0; z-index: 40; background: var(--bg); border-bottom: 1px solid var(--border); padding: 6px 10px; }
     .hdr-inner, .main-wrap { max-width: 1120px; margin: 0 auto; }
@@ -45,7 +46,7 @@
     .stage-tab { height: 42px; padding: 0 13px; border-radius: 12px; border: none; background: var(--chip); color: var(--primary); font-weight: 800; font-size: 13px; white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
     .stage-tab.active { background: var(--mint); color: #fff; box-shadow: 0 2px 8px rgba(16,185,129,0.28); }
     .stage-tab img { width: 22px; height: 22px; border-radius: 6px; object-fit: cover; }
-    .main-wrap { padding: 12px 12px 70px; }
+    .main-wrap { padding: 12px 12px 104px; max-width: 100%; overflow-x: clip; }
     .action-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
     .stats-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
     .stat-tile { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; text-align: center; cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s, transform 0.1s; font-family: inherit; width: 100%; }
@@ -107,16 +108,18 @@
     .tying-reason-cell { max-width: 145px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tying-chk-btn { width: 34px; height: 28px; border-radius: 7px; border: 1.5px solid #cbd5e1; background: #fff; color: #047857; font-size: 15px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
     .tying-chk-btn.checked { border-color: #10b981; background: #d1fae5; color: #065f46; }
-    .drug-card { border: 1px solid var(--border); background: #fff; border-radius: 14px; padding: 10px; margin-bottom: 8px; position: relative; }
+    .drug-card { border: 1px solid var(--border); background: #fff; border-radius: 14px; padding: 10px; margin-bottom: 8px; position: relative; max-width: 100%; }
+    .drug-card-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1.1fr) minmax(0, 52px) minmax(0, 48px); gap: 6px; margin-top: 6px; }
+    .drug-card-grid input { width: 100%; min-width: 0; padding: 7px 6px; }
     .drug-suggest-menu { position: absolute; z-index: 50; inset-inline: 0; top: 100%; margin-top: 2px; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.14); max-height: 220px; overflow-y: auto; }
     .drug-suggest-item { width: 100%; text-align: right; padding: 8px 12px; border: none; background: transparent; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid #f1f5f9; font-family: inherit; font-size: 14px; }
     .drug-suggest-item:hover { background: #f0fdf4; }
     .agent-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; margin-bottom: 92px; }
     .agent-btn { height: 48px; border-radius: 12px; border: none; background: #e6f4ef; color: var(--primary-dark); font-weight: 800; font-size: 11px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
     .agent-btn.active { background: var(--primary); color: #fff; }
-    .cow-bottom-bar { position: fixed; inset-inline: 0; bottom: 0; z-index: 46; background: rgba(255,255,255,0.97); backdrop-filter: blur(6px); border-top: 1px solid var(--border); padding: 8px 72px calc(8px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 14px rgba(15,23,42,0.08); }
-    .cow-bottom-grid { max-width: 780px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1.25fr; gap: 6px; align-items: stretch; }
-    .cow-bottom-btn { height: 44px; border-radius: 10px; border: none; font-weight: 800; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: inherit; }
+    .cow-bottom-bar { position: fixed; left: 0; right: 0; width: 100%; max-width: 100vw; bottom: 0; z-index: 46; background: rgba(255,255,255,0.97); backdrop-filter: blur(6px); border-top: 1px solid var(--border); padding: 8px 70px calc(8px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 14px rgba(15,23,42,0.08); }
+    .cow-bottom-grid { width: 100%; max-width: 780px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 6px; align-items: stretch; }
+    .cow-bottom-btn { width: 100%; min-width: 0; height: 44px; border-radius: 10px; border: none; font-weight: 800; font-size: clamp(11.5px, 3.1vw, 14px); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 3px; padding: 0 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: inherit; }
     .brief-box { background: linear-gradient(135deg, #ecfdf5 0%, #f0fdfa 100%); border: 1px solid #99f6e4; border-radius: 10px; padding: 9px 12px; margin: 8px 0; line-height: 1.5; }
     .expected-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
     .exp-chip { border: 1px solid #99f6e4; background: #f0fdfa; color: #0f766e; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
@@ -124,7 +127,7 @@
     .rec-btn { background: #dc2626; color: #fff; border: none; border-radius: 10px; padding: 8px 14px; font-weight: 800; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
     .rec-btn.recording { animation: pulse 1s infinite; background: #991b1b; }
     @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(220,38,38,0.45); } 50% { box-shadow: 0 0 0 8px rgba(220,38,38,0); } }
-    textarea, input[type=text], input[type=date], input[type=number], select { border: 1px solid #cbd5e1; border-radius: 8px; padding: 7px 10px; font-family: inherit; font-size: 14px; background: #fff; }
+    textarea, input[type=text], input[type=date], input[type=number], select { border: 1px solid #cbd5e1; border-radius: 8px; padding: 7px 10px; font-family: inherit; font-size: 14px; background: #fff; max-width: 100%; min-width: 0; }
     .bcs-btn { border: 1px solid #cbd5e1; background: #fff; padding: 5px 9px; border-radius: 7px; font-weight: 700; font-size: 12px; cursor: pointer; }
     .bcs-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
     .gate-box { max-width: 360px; margin: 45px auto; background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 24px; text-align: center; }
@@ -1235,7 +1238,7 @@
                     </div>
                     ${ex.treatments.length > 1 ? `<button type="button" class="btn btn-danger" onclick="removeTreat(${i})">✕</button>` : ''}
                   </div>
-                  <div style="display:grid;grid-template-columns:2fr 1fr 72px 72px;gap:6px;margin-top:6px;">
+                  <div class="drug-card-grid">
                     <input type="text" list="treatCatalogList" value="${esc(t.treatment||'')}" placeholder="טיפול (אופצ׳)" oninput="ACTIVE_EXAM.treatments[${i}].treatment=this.value" />
                     <input type="text" value="${esc(t.dose||'')}" placeholder="מינון" oninput="ACTIVE_EXAM.treatments[${i}].dose=this.value" />
                     <input type="number" min="1" max="30" title="מס' ימים" value="${esc(t.days||1)}" oninput="ACTIVE_EXAM.treatments[${i}].days=Number(this.value)||1" />
