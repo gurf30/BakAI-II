@@ -249,6 +249,9 @@
     let ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' }; // home | done | followups | distress | rules | visit
     let VISIT_DATA = { visit_date: '', visit_status: 'active', cows: [], version: 0 };
     let VISIT_CACHE = {}; // visit_date -> full cows payload (instant switch + prefetch!)
+    let NOA_FEED_CACHE = {}; // visit_date -> expanded NOA feed rows & summary
+    let NOA_FEED_LOADING = false;
+    let NOA_FEED_FILTER = 'all'; // all | pending | done | review
     let EXPANDED_PAST = {}; // visit_date -> array of cows
     let PREFETCH_STATUS = ''; // live indicator badge while warming cache
     let SYNC_STATUS = ''; // background write status
@@ -546,6 +549,7 @@
           setTimeout(() => { if (!SAVE_QUEUE.length) { SYNC_STATUS = ''; renderStageTabs(); } }, 2500);
           // Quietly refresh visit/overview in background without interrupting active cow exam
           if (ROUTE.visitDate) loadVisitCows(ROUTE.visitDate).catch(() => {});
+          if (ROUTE.view === 'visit' && ROUTE.visitTab === 'noa' && ROUTE.visitDate) loadVisitNoaFeed(ROUTE.visitDate, false).catch(() => {});
           loadOverview().catch(() => {});
         }
       } finally {
@@ -555,6 +559,7 @@
 
     async function openVisit(visitDate, visitTab = 'roster') {
       ROUTE = { view: 'visit', visitDate, visitTab };
+      if (visitTab === 'noa') loadVisitNoaFeed(visitDate, !NOA_FEED_CACHE[visitDate]);
       saveVetRoute();
       ACTIVE_EXAM = null;
       MULTI_SELECT_MODE = false;
@@ -630,6 +635,7 @@
           ['catching', 'קשירה', '/app/vet/icon.png'],
           ['walk', '📝 ליווי רופא', null],
           ['summary', '☑️ סיכום', null],
+          ['noa', '📥 הזנה לנעה', null],
           ['followups', `✨ זימון חוזר (${pendFollow})`, null],
           ['distress', `⚠️ מצוקה (${(OVERVIEW.distress||[]).length})`, null],
         ];
@@ -664,7 +670,159 @@
       if (k === 'home') { ROUTE = { view: 'home', visitDate: null, visitTab: 'roster' }; ACTIVE_EXAM = null; saveVetRoute(); render(); return; }
       ROUTE.visitTab = k;
       saveVetRoute();
+      if (k === 'noa' && ROUTE.visitDate) loadVisitNoaFeed(ROUTE.visitDate, !NOA_FEED_CACHE[ROUTE.visitDate]);
       render();
+    }
+
+    async function loadVisitNoaFeed(vd, showLoading = false) {
+      if (!vd) return;
+      if (showLoading) NOA_FEED_LOADING = true;
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/visits/${encodeURIComponent(vd)}/noa-feed`);
+        NOA_FEED_CACHE[vd] = res;
+      } catch (e) {
+        if (!NOA_FEED_CACHE[vd]) NOA_FEED_CACHE[vd] = { error: e.message || 'שגיאה בטעינת טבלת נעה', rows: [], summary: {} };
+      } finally {
+        NOA_FEED_LOADING = false;
+        if (ROUTE.view === 'visit' && ROUTE.visitDate === vd && ROUTE.visitTab === 'noa') render();
+      }
+    }
+
+    async function markVisitNoaStatus(vd, cowNums, status) {
+      if (!vd) return;
+      try {
+        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/visits/${encodeURIComponent(vd)}/noa-feed/mark`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cow_numbers: cowNums, status }),
+        });
+        await loadVisitNoaFeed(vd, false);
+      } catch (e) {
+        alert('שגיאה בעדכון סטטוס נעה: ' + (e.message || ''));
+      }
+    }
+
+    async function exportVisitNoaCsv(vd) {
+      if (!vd) return;
+      try {
+        const tok = localStorage.getItem('bakai_session_token');
+        const headers = new Headers();
+        if (tok) headers.set('Authorization', 'Bearer ' + tok);
+        const res = await fetch(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/visits/${encodeURIComponent(vd)}/noa-feed?format=csv`, {
+          credentials: 'same-origin', headers,
+        });
+        if (!res.ok) throw new Error('שגיאה בייצוא CSV');
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `vet_noa_feed_${vd}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (e) {
+        alert(e.message || 'שגיאה בייצוא');
+      }
+    }
+
+    function renderVisitNoaFeed(vd, examHtml) {
+      const feed = NOA_FEED_CACHE[vd];
+      if (!feed && !NOA_FEED_LOADING) {
+        setTimeout(() => loadVisitNoaFeed(vd, true), 0);
+      }
+      if (!feed || NOA_FEED_LOADING) {
+        return `${examHtml}<div class="card" style="text-align:center;padding:30px;">⏳ מחשב טבלת הזנה לנעה וקודים (825/875/910/877)...</div>`;
+      }
+      if (feed.error && !(feed.rows || []).length) {
+        return `${examHtml}<div class="card" style="color:#b91c1c;padding:20px;">${esc(feed.error)} <button class="btn" onclick="loadVisitNoaFeed('${esc(vd)}', true)">🔄 נסה שוב</button></div>`;
+      }
+      const sm = feed.summary || {};
+      const allRows = feed.rows || [];
+      const rows = allRows.filter(r => {
+        if (NOA_FEED_FILTER === 'pending') return r.noa_status === 'pending';
+        if (NOA_FEED_FILTER === 'done') return r.noa_status === 'sent' || r.noa_status === 'verified';
+        if (NOA_FEED_FILTER === 'review') return !!r.needs_review;
+        return true;
+      });
+
+      let lastCow = '';
+      let cowStripe = false;
+      const trHtml = rows.map((r) => {
+        const isNewCow = r.cow_number !== lastCow;
+        if (isNewCow) {
+          cowStripe = !cowStripe;
+          lastCow = r.cow_number;
+        }
+        const sepStyle = isNewCow && r.row_num > 1 ? 'border-top:2px solid #99f6e4;' : '';
+        const bgStyle = cowStripe ? 'background:#ffffff;' : 'background:#f8fafc;';
+        const stBadge = r.noa_status === 'verified'
+          ? '<span class="pill-status done">✓ אומת בנעה</span>'
+          : (r.noa_status === 'sent'
+            ? '<span class="pill-status done" style="background:#dcfce7;color:#166534;">✓ סומן הוזן</span>'
+            : (r.noa_status === 'skipped'
+              ? '<span class="pill-status" style="background:#e2e8f0;color:#475569;">⏭️ דולג</span>'
+              : '<span class="pill-status open">⏳ להזנה</span>'));
+        const codeTag = (c, n) => c ? `<strong style="color:var(--primary-dark);">${esc(c)}</strong> · ${esc(n)}` : `<span style="color:#b45309;font-weight:800;">⚠ חסר קוד</span> · ${esc(n || '—')}`;
+        const rowBadge = r.cow_row_count > 1 ? `<div style="font-size:10px;color:#0f766e;font-weight:800;">שורה ${r.cow_row_index + 1}/${r.cow_row_count}</div>` : '';
+        const actBtn = r.noa_status === 'verified'
+          ? ''
+          : (r.noa_status === 'sent'
+            ? `<button type="button" class="btn" style="padding:3px 7px;font-size:11px;" onclick="markVisitNoaStatus('${esc(vd)}',['${esc(r.cow_number)}'],'pending')">↩ בטל</button>`
+            : `<button type="button" class="btn btn-mint" style="padding:3px 8px;font-size:11px;" onclick="markVisitNoaStatus('${esc(vd)}',['${esc(r.cow_number)}'],'sent')">✓ הוזן</button>`);
+        return `<tr style="${sepStyle}${bgStyle}">
+          <td style="font-size:11px;color:var(--muted);">${r.row_num}</td>
+          <td>
+            <button type="button" class="cow-link" onclick="startExam('${esc(r.cow_number)}')">${esc(r.cow_number)}</button>
+            ${rowBadge}
+          </td>
+          <td style="font-size:12px;">${codeTag(r.reason_code, r.reason_name)}</td>
+          <td style="font-size:12px;">${codeTag(r.diag_code, r.diag_name)}</td>
+          <td style="font-size:12px;">${codeTag(r.treat_code, r.treat_name)}</td>
+          <td style="font-size:12px;">${codeTag(r.drug_code, r.drug_name)}</td>
+          <td style="font-size:12px;white-space:nowrap;">${r.bcs != null ? `<strong>${esc(r.bcs)}</strong>${r.bcs_type ? ` <span style="color:var(--muted);">(${esc(r.bcs_type)})</span>` : ''}` : '—'}</td>
+          <td style="font-size:12px;">${esc(r.noa_note || '—')}</td>
+          <td class="no-print" style="white-space:nowrap;">${stBadge} ${isNewCow ? actBtn : ''}</td>
+        </tr>`;
+      }).join('');
+
+      return `${examHtml}
+        <div class="visit-banner" style="margin-bottom:10px;">
+          <div style="font-weight:900;font-size:16px;">📥 הזנה לנעה · ביקור ${fmtD(vd)}</div>
+          <div style="font-size:12px;">
+            ${sm.documented_cows || 0} מתוך ${sm.total_visit_cows || 0} פרות מתועדות ·
+            <strong>${sm.total_rows || 0} שורות להזנה</strong> (שורה לכל אבחנה/טיפול) ·
+            אומת בנעה: ${sm.verified_rows || 0} · הוזנו: ${sm.sent_rows || 0} · ממתינות: ${sm.pending_rows || 0}
+            ${sm.needs_review_rows ? ` · <span style="color:#fef08a;">⚠ חסר קוד: ${sm.needs_review_rows}</span>` : ''}
+          </div>
+        </div>
+
+        <div class="action-row no-print">
+          <button type="button" class="btn btn-primary" onclick="loadVisitNoaFeed('${esc(vd)}', true)">🔄 רענן מיפוי</button>
+          <button type="button" class="btn btn-outline-mint" onclick="exportVisitNoaCsv('${esc(vd)}')">📥 ייצא לאקסל / CSV</button>
+          <button type="button" class="btn btn-outline-mint" onclick="window.print()">🖨️ הדפסה</button>
+          ${(sm.pending_rows || 0) > 0 ? `<button type="button" class="btn btn-mint" onclick="if(confirm('לסמן את כל הפרות המתועדות בביקור כהוזנו בנעה?')) markVisitNoaStatus('${esc(vd)}', null, 'sent')">✓ סמן את כל הביקור כהוזן</button>` : ''}
+          <a class="btn btn-outline-mint" href="/app/noa-outbox/">🌐 תור נעה הכללי</a>
+        </div>
+
+        <div class="filter-chips no-print">
+          <button type="button" class="chip-btn ${NOA_FEED_FILTER==='all'?'active':''}" onclick="NOA_FEED_FILTER='all';render()">הכל (${allRows.length})</button>
+          <button type="button" class="chip-btn ${NOA_FEED_FILTER==='pending'?'active':''}" onclick="NOA_FEED_FILTER='pending';render()">⏳ ממתינות (${sm.pending_rows || 0})</button>
+          <button type="button" class="chip-btn ${NOA_FEED_FILTER==='done'?'active':''}" onclick="NOA_FEED_FILTER='done';render()">✓ הוזן / אומת (${(sm.sent_rows || 0) + (sm.verified_rows || 0)})</button>
+          ${sm.needs_review_rows ? `<button type="button" class="chip-btn ${NOA_FEED_FILTER==='review'?'active':''}" onclick="NOA_FEED_FILTER='review';render()">⚠ חסר קוד (${sm.needs_review_rows})</button>` : ''}
+        </div>
+
+        ${(feed.untreated_cows || []).length ? `<div class="card" style="padding:8px 12px;margin-bottom:10px;background:#fffbeb;border-color:#fde68a;font-size:12px;color:#92400e;">⏳ פרות בביקור שטרם תועדו (${feed.untreated_cows.length}): <strong>${esc(feed.untreated_cows.join(', '))}</strong></div>` : ''}
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>#</th><th>פרה</th><th>סיבת זימון (825)</th><th>אבחנה לנעה (875)</th>
+              <th>טיפול לנעה (910)</th><th>תרופה לנעה (877)</th><th>צ.ג. (סוג)</th><th>הערה לנעה</th><th class="no-print">סטטוס / פעולה</th>
+            </tr></thead>
+            <tbody>${rows.length ? trHtml : '<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--muted);">אין שורות תואמות בסינון זה.</td></tr>'}</tbody>
+          </table>
+        </div>`;
     }
 
     async function toggleExpandPast(vdate) {
@@ -2140,6 +2298,7 @@
       if (row) Object.assign(row, optimistic);
       VISIT_CACHE[vd] = VISIT_DATA;
       cacheWrite('visit_' + vd, VISIT_DATA);
+      delete NOA_FEED_CACHE[vd];
       _clearExamDraft(vd, ex.cow_number);
 
       SAVE_QUEUE.push({ visitDate: vd, cowNumber: ex.cow_number, body: bodyPayload, optimistic });
@@ -2291,6 +2450,7 @@
       const examHtml = renderActiveExamDrawer();
 
       if (vt === 'followups') return `${examHtml}${renderFollowupsBlock(vd)}`;
+      if (vt === 'noa') return renderVisitNoaFeed(vd, examHtml);
 
       if (vt === 'distress') {
         const dl = OVERVIEW.distress || [];
@@ -2345,7 +2505,7 @@
         return `${examHtml}
           <div class="action-row">
             <button class="btn btn-outline-mint" onclick="window.print()">🖨️ הדפסת דוח סיכום</button>
-            <a class="btn btn-outline-mint" href="/app/noa-outbox/">📋 הזנה לנעה</a>
+            <button type="button" class="btn btn-outline-mint" onclick="switchVisitTab('noa')">📋 הזנה לנעה</button>
             ${VISIT_DATA.visit_status === 'active' ? `<button class="btn btn-primary" onclick="finishVisit('${vd}')">✓ סיים וסגור ביקור</button>` : `<span class="pill-status done">הביקור הסתיים</span>`}
           </div>
           <div class="table-wrap">
@@ -2389,7 +2549,7 @@
           <button class="btn btn-primary" onclick="document.getElementById('addCowModal').classList.add('open')">+ הוסף פרה לביקור</button>
           ${cows.length > 0 ? `<button class="btn ${MULTI_SELECT_MODE?'btn-danger':'btn-outline-mint'}" onclick="toggleMultiSelectMode()">${MULTI_SELECT_MODE ? '✕ סגור בחירה למחיקה' : '☑️ בחר למחיקה'}</button>` : ''}
           ${cows.length === 0 ? `<button class="btn btn-danger" onclick="deleteEmptyVisit('${vd}')">🗑️ מחק ביקור ריק</button>` : ''}
-          <a class="btn btn-outline-mint" href="/app/noa-outbox/">📋 הזנה לנעה</a>
+          <button type="button" class="btn btn-outline-mint" onclick="switchVisitTab('noa')">📋 הזנה לנעה</button>
           ${VISIT_DATA.visit_status==='active' ? `<button class="btn btn-outline-mint" onclick="finishVisit('${vd}')">🔒 סיים ביקור</button>` : ''}
         </div>
 

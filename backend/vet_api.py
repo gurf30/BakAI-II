@@ -10,7 +10,9 @@ Implements all mobile + desktop Vet Visit endpoints:
 from __future__ import annotations
 
 import base64
+import csv
 import datetime as dt
+import io
 import json
 import os
 import re
@@ -2169,5 +2171,547 @@ def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Re
         conn.commit()
         _invalidate_vet_cache(farm_id)
         return {"ok": True, "cow_number": cow, "status": new_status, "queued_tasks": queued_tasks, "version": ver}
+    finally:
+        conn.close()
+
+
+_BENIGN_OR_NEGATIVE_DIAGS = {
+    "קטוזיס שלילי", "ב.א. מין תקינה", "ב.א.ס. רחם נקי", "בסדר",
+    "הריון שלילי", "הריון חיובי", "הריון תאומים", "רחם הטבה", "ב.א.ס. רחם הטבה",
+}
+
+
+def _norm_lookup_key(s: str | None) -> str:
+    return re.sub(r'[\s"\'״׳.\-_/]+', "", _clean_text(s or "")).lower()
+
+
+def _infer_bcs_type(reason: str | None, bcs: float | None) -> str | None:
+    if bcs is None:
+        return None
+    r = _clean_text(reason or "")
+    if "המלט" in r:
+        return "המלטה"
+    if "יבוש" in r or "ייבוש" in r:
+        return "ייבוש"
+    if "צ.ג" in r or 'צ"ג' in r or "שיא" in r:
+        return "שיא חלב"
+    return "אחר"
+
+
+def _diag_treat_affinity(diag: str, drug: str, treat: str) -> int:
+    """Score clinical match between a diagnosis and treatment/drug for multi-diagnosis pairing."""
+    d, dr, tr = diag.lower(), drug.lower(), treat.lower()
+    if "קטוז" in d and any(k in dr or k in tr for k in ("propyl", "פרופילן", "ketoprosol", "קטופרו", "הגמעה", "dextrose")):
+        return 3
+    if any(k in d for k in ("רחם", "שליה", "נרתיק", "בושת")) and any(
+        k in dr or k in tr for k in ("excenel", "אקסנל", "metricure", "מטריקור", "marbo", "מרבו", "אובלט", "קפסול", "רחם", "pg", "בושת")
+    ):
+        return 3
+    if any(k in d for k in ("צליע", "אבצס", "קרסול", "עטין")) and any(
+        k in dr or k in tr for k in ("rimadyl", "רימדיל", "flunixin", "פלוניקסין", "marbo", "מרבו", "amox", "טלוף", "סנדל", "ניקוז", "עטין", "רבע")
+    ):
+        return 3
+    if "עיכול" in d and any(k in dr or k in tr for k in ("paraffin", "פרפין", "bicarbon", "ביקרבונ", "buscosol", "בוסקוסול", "הגמעה")):
+        return 3
+    if any(k in d for k in ("ציסט", "זקיק", "ג.צ", "אין פעילות", "שחלות")) and any(
+        k in dr or k in tr for k in ("pg", "gb", "סינכרון", "ציסטה", "זקיק", "צהוב", "סידר", "עיסוי")
+    ):
+        return 3
+    return 0
+
+
+def _build_visit_noa_feed(cur, farm_id: str, vdate: dt.date) -> dict[str, Any]:
+    """Expand a vet visit's examined cows into NOA-ready rows (1 row per diagnosis/treatment pair) with codes 825/875/910/877."""
+    # 1. Load official NOA tables (825, 875, 910, 877) and farm catalogs
+    cur.execute("""
+        SELECT table_key, item_code, item_name
+        FROM farm_reference_rows
+        WHERE table_key IN ('vet_call_reasons', 'diagnoses', 'medical_treatments', 'medicines')
+          AND COALESCE(item_name, '') <> '';
+    """)
+    ref_exact: dict[str, dict[str, tuple[str, str]]] = {
+        "vet_call_reasons": {}, "diagnoses": {}, "medical_treatments": {}, "medicines": {},
+    }
+    ref_norm: dict[str, dict[str, tuple[str, str]]] = {
+        "vet_call_reasons": {}, "diagnoses": {}, "medical_treatments": {}, "medicines": {},
+    }
+    for r in cur.fetchall():
+        tk = r["table_key"]
+        code = str(r["item_code"] or "").strip()
+        name = _clean_text(r["item_name"])
+        if not name:
+            continue
+        ref_exact[tk][name.upper()] = (code, name)
+        nk = _norm_lookup_key(name)
+        if nk and nk not in ref_norm[tk]:
+            ref_norm[tk][nk] = (code, name)
+
+    # drug_catalog + drug_code_map + method_catalog
+    cur.execute("SELECT name, noa_code, noa_name, method, dose, default_injections FROM drug_catalog WHERE farm_id=%s;", (farm_id,))
+    drug_cat: dict[str, dict[str, Any]] = {}
+    for r in cur.fetchall():
+        drug_cat[str(r["name"] or "").strip().lower()] = dict(r)
+
+    cur.execute("SELECT app_drug, noa_code, noa_name FROM drug_code_map WHERE farm_id=%s;", (farm_id,))
+    drug_map: dict[str, dict[str, Any]] = {}
+    for r in cur.fetchall():
+        drug_map[str(r["app_drug"] or "").strip().lower()] = dict(r)
+
+    cur.execute("SELECT name, noa_treatment_code FROM method_catalog WHERE farm_id=%s;", (farm_id,))
+    method_code_map: dict[str, str] = {}
+    for r in cur.fetchall():
+        if r.get("noa_treatment_code") is not None:
+            method_code_map[str(r["name"] or "").strip().lower()] = str(r["noa_treatment_code"]).strip()
+
+    med910_by_code = {v[0]: v[1] for v in ref_exact["medical_treatments"].values() if v[0]}
+
+    def _lookup_reason(raw_reason: str | None) -> tuple[str | None, str]:
+        s = _clean_text(raw_reason or "")
+        if not s:
+            return None, ""
+        nk = _norm_lookup_key(s)
+        if nk in ("צג", "צגשיאחלב"):
+            return ref_exact["vet_call_reasons"].get('צ"ג שיא חלב', ("14", 'צ"ג שיא חלב'))
+        hit = ref_exact["vet_call_reasons"].get(s.upper()) or ref_norm["vet_call_reasons"].get(nk)
+        if hit:
+            return hit
+        return None, s
+
+    def _lookup_diag(name: str) -> tuple[str | None, str]:
+        s = _clean_text(name)
+        hit = ref_exact["diagnoses"].get(s.upper()) or ref_norm["diagnoses"].get(_norm_lookup_key(s))
+        if hit:
+            return hit
+        return None, s
+
+    def _lookup_treat(raw_t: str | None) -> tuple[str, str]:
+        s = _clean_text(raw_t or "")
+        if not s or s in ("כללי", "טיפול", "טיפול תרופתי"):
+            return "999", "כללי"
+        hit = ref_exact["medical_treatments"].get(s.upper()) or ref_norm["medical_treatments"].get(_norm_lookup_key(s))
+        if hit:
+            return hit
+        mc = method_code_map.get(s.lower())
+        if mc and mc in med910_by_code:
+            return mc, med910_by_code[mc]
+        if mc:
+            return mc, s
+        # Common phrasing fallback
+        if "הגמע" in s or "בקבוק" in s:
+            return "582", med910_by_code.get("582", "הגמעה בבקבוק")
+        if "וריד" in s:
+            return "593", med910_by_code.get("593", "הזרקה לוריד")
+        if "תת עור" in s:
+            return "592", med910_by_code.get("592", "הזרקה תת עורית")
+        if "שריר" in s or "הזרקה" in s:
+            return "591", med910_by_code.get("591", "הזרקה לשריר")
+        if "מקומי" in s or "ספריי" in s or "משחה" in s:
+            return "570", med910_by_code.get("570", "טפול מקומי")
+        if "טיובה" in s or "רבע" in s or "עטין" in s:
+            return "526", med910_by_code.get("526", "קפסולות לרחם")
+        return "", s
+
+    def _lookup_drug(raw_d: str | None) -> tuple[str, str, dict[str, Any] | None]:
+        s = _clean_text(raw_d or "")
+        if not s or s == "כללי":
+            return "999", "כללי", None
+        sl = s.lower()
+        alias_eng = next((v for k, v in _DRUG_HEB_ALIASES.items() if k in sl), None)
+        cands = ([alias_eng] if alias_eng else []) + [sl]
+        dc = None
+        for c in cands:
+            if c in drug_cat:
+                dc = drug_cat[c]
+                break
+        if dc is None:
+            for c in cands:
+                dc = next((v for k, v in drug_cat.items() if c in k or k in c), None)
+                if dc:
+                    break
+        dm = None
+        for c in cands:
+            if c in drug_map:
+                dm = drug_map[c]
+                break
+        if dm is None:
+            for c in cands:
+                dm = next((v for k, v in drug_map.items() if c in k or k in c), None)
+                if dm:
+                    break
+
+        if dc and dc.get("noa_code") and str(dc["noa_code"]).strip() not in ("", "0"):
+            return str(dc["noa_code"]).strip(), _clean_text(dc.get("noa_name") or dc.get("name") or s), dc
+        if dm and dm.get("noa_code") and str(dm["noa_code"]).strip() not in ("", "0"):
+            return str(dm["noa_code"]).strip(), _clean_text(dm.get("noa_name") or s), dc
+
+        # Fallback: match against table 877 medicines directly
+        heb_name = (dc or dm or {}).get("noa_name") or next((k for k, v in _DRUG_HEB_ALIASES.items() if v == alias_eng), s)
+        hit = ref_exact["medicines"].get(s.upper()) or ref_exact["medicines"].get(_clean_text(heb_name).upper())
+        if not hit and heb_name:
+            tok = _clean_text(heb_name).split()[0]
+            if len(tok) >= 3:
+                hit = next((v for v in ref_exact["medicines"].values() if tok in v[1]), None)
+        if hit:
+            return hit[0], hit[1], dc
+        return "", _clean_text((dc or dm or {}).get("noa_name") or s), dc
+
+    # 2. Load existing outbox statuses + verified NOA events for that date
+    cur.execute("""
+        SELECT cow_number, status
+        FROM noa_vet_outbox
+        WHERE farm_id=%s AND visit_date=%s
+        ORDER BY updated_at DESC;
+    """, (farm_id, vdate))
+    outbox_status: dict[str, str] = {}
+    for r in cur.fetchall():
+        cn = str(r["cow_number"]).strip()
+        if cn not in outbox_status:
+            outbox_status[cn] = r["status"]
+
+    cur.execute("""
+        SELECT DISTINCT a.farm_tag
+        FROM events_ledger e
+        JOIN animals a ON a.animal_uuid = e.animal_uuid
+        WHERE e.event_date::date = %s
+          AND e.event_category IN ('DIAG_TREAT', 'BCS')
+          AND COALESCE(e.source_system, '') = 'NOA_EVENTS'
+          AND COALESCE(e.payload->>'source_app', '') <> 'BakAI-II Vet';
+    """, (vdate,))
+    verified_in_noa = {str(r["farm_tag"]).strip() for r in cur.fetchall()}
+
+    # 3. Load all cows in this visit
+    cur.execute("""
+        SELECT cow_number, group_num, reason, status, diagnoses_json, treatments_json,
+               vet_bcs, vet_notes, needs_followup, send_to_trim, sync_candidate, added_in_app
+        FROM vet_visit_cows
+        WHERE farm_id=%s AND visit_date=%s AND COALESCE(is_deleted, FALSE)=FALSE
+        ORDER BY
+            CASE WHEN cow_number ~ '^[0-9]+$' THEN cow_number::bigint ELSE 999999 END,
+            cow_number;
+    """, (farm_id, vdate))
+    vcows = [dict(r) for r in cur.fetchall()]
+
+    feed_rows: list[dict[str, Any]] = []
+    untreated_cows: list[str] = []
+    cow_summary_done = 0
+
+    for vc in vcows:
+        cow = str(vc["cow_number"]).strip()
+        diags_raw = vc.get("diagnoses_json") or []
+        treats_raw = vc.get("treatments_json") or []
+        bcs_val = float(vc["vet_bcs"]) if vc.get("vet_bcs") is not None else None
+        raw_notes = _clean_text(vc.get("vet_notes") or "")
+        is_documented = (
+            vc.get("status") == "completed"
+            or bool(diags_raw)
+            or bool(treats_raw)
+            or bcs_val is not None
+            or bool(vc.get("needs_followup") or vc.get("send_to_trim") or vc.get("sync_candidate"))
+        )
+        if not is_documented:
+            untreated_cows.append(cow)
+            continue
+
+        cow_summary_done += 1
+        reason_code, reason_name = _lookup_reason(vc.get("reason"))
+        bcs_type = _infer_bcs_type(vc.get("reason"), bcs_val)
+
+        # --- Expand & canonicalize diagnoses per BakAI-1 -> NOA rules ---
+        note_tags: list[str] = []
+        raw_diag_tokens: list[str] = []
+        for item in diags_raw:
+            for part in re.split(r"[,;]+", str(item or "")):
+                p = _normalize_vet_hebrew_text(part)
+                if p:
+                    raw_diag_tokens.append(p)
+
+        has_single_embryo = any(t in ("עובר יחיד", "עובר אחד", "עובר 1") for t in raw_diag_tokens) or bool(
+            re.search(r"(?:עובר\s*(?:יחיד|אחד|1)(?![0-9])|(?<!\d)1\s*עובר)", raw_notes)
+        )
+        has_twins = any("תאומים" in t for t in raw_diag_tokens)
+        if has_single_embryo and not has_twins:
+            note_tags.append("עובר 1")
+
+        # Keep valid non-placeholder diagnoses
+        filtered_raw = [t for t in raw_diag_tokens if t not in ("עובר יחיד", "עובר אחד", "עובר 1", "נבדקה")]
+        known_diag_names = [v[1] for v in ref_exact["diagnoses"].values()]
+        canon_diags = _canonicalize_noa_diagnoses(filtered_raw, "", known_diag_names, reason=reason_name) if filtered_raw else []
+        if "הריון תאומים" in canon_diags and "הריון חיובי" in canon_diags:
+            canon_diags = [d for d in canon_diags if d != "הריון חיובי"]
+        canon_diags = [d for d in canon_diags if d not in ("עובר יחיד", "נבדקה")]
+
+        # --- Expand treatments (splitting comma-joined drugs like "Excenel, Rimadyl") ---
+        resolved_treats: list[dict[str, Any]] = []
+        for tr in treats_raw:
+            if not isinstance(tr, dict):
+                continue
+            raw_drug_str = _clean_text(tr.get("drug") or "")
+            raw_treat_str = _clean_text(tr.get("treatment") or "")
+            dose_str = _clean_text(tr.get("dose") or "")
+            days_val = int(tr.get("days") or 1) if str(tr.get("days") or "").isdigit() else 1
+
+            drug_parts = [p.strip() for p in re.split(r"[,;]+", raw_drug_str) if p.strip()]
+            treat_parts = [p.strip() for p in re.split(r"[,;]+", raw_treat_str) if p.strip()]
+
+            if len(drug_parts) > 1:
+                for idx_d, dp in enumerate(drug_parts):
+                    d_code, d_name, dc = _lookup_drug(dp)
+                    tp_cand = treat_parts[idx_d] if idx_d < len(treat_parts) else (dc.get("method") if dc and dc.get("method") else (treat_parts[0] if treat_parts else ""))
+                    if tp_cand in ("טיפול תרופתי", "טיפול", "") and dc and dc.get("method"):
+                        tp_cand = str(dc["method"])
+                    t_code, t_name = _lookup_treat(tp_cand)
+                    use_dose = dose_str or (str(dc.get("dose") or "").strip() if dc else "")
+                    use_days = days_val
+                    if use_days <= 1 and dc and dc.get("default_injections"):
+                        md = re.search(r"(\d+)", str(dc["default_injections"]))
+                        if md:
+                            use_days = int(md.group(1))
+                    resolved_treats.append({
+                        "treat_code": t_code, "treat_name": t_name,
+                        "drug_code": d_code, "drug_name": d_name,
+                        "app_drug": dp, "dose": use_dose, "days": use_days,
+                    })
+            elif len(drug_parts) == 1:
+                dp = drug_parts[0]
+                d_code, d_name, dc = _lookup_drug(dp)
+                tp_cand = treat_parts[0] if treat_parts else (dc.get("method") if dc and dc.get("method") else "")
+                if tp_cand in ("טיפול תרופתי", "טיפול", "") and dc and dc.get("method"):
+                    tp_cand = str(dc["method"])
+                t_code, t_name = _lookup_treat(tp_cand)
+                use_dose = dose_str or (str(dc.get("dose") or "").strip() if dc else "")
+                use_days = days_val
+                if use_days <= 1 and dc and dc.get("default_injections"):
+                    md = re.search(r"(\d+)", str(dc["default_injections"]))
+                    if md:
+                        use_days = int(md.group(1))
+                resolved_treats.append({
+                    "treat_code": t_code, "treat_name": t_name,
+                    "drug_code": d_code, "drug_name": d_name,
+                    "app_drug": dp, "dose": use_dose, "days": use_days,
+                })
+            elif treat_parts:
+                for tp in treat_parts:
+                    if tp in ("כללי", "טיפול תרופתי"):
+                        continue
+                    t_code, t_name = _lookup_treat(tp)
+                    resolved_treats.append({
+                        "treat_code": t_code, "treat_name": t_name,
+                        "drug_code": "999", "drug_name": "כללי",
+                        "app_drug": "", "dose": dose_str, "days": days_val,
+                    })
+
+        # Fallback diagnosis when none selected
+        if not canon_diags:
+            if bcs_val is not None and not resolved_treats:
+                canon_diags = ["בסדר"]
+            else:
+                canon_diags = ["כללי"]
+
+        # --- Pair diagnoses & treatments: 1 row per diagnosis/treatment ---
+        pairs: list[tuple[str, dict[str, Any] | None]] = []
+        if not resolved_treats:
+            pairs = [(d, None) for d in canon_diags]
+        elif len(canon_diags) == 1:
+            pairs = [(canon_diags[0], t) for t in resolved_treats]
+        else:
+            benign_d = [d for d in canon_diags if d in _BENIGN_OR_NEGATIVE_DIAGS]
+            path_d = [d for d in canon_diags if d not in _BENIGN_OR_NEGATIVE_DIAGS]
+            for bd in benign_d:
+                pairs.append((bd, None))
+            if not path_d:
+                # Attach treatments to first diagnosis as separate rows, rest standalone
+                for t in resolved_treats:
+                    pairs.append((canon_diags[0], t))
+                # avoid duplicating canon_diags[0] already emitted in benign_d
+                pairs = [(d, t) for (d, t) in pairs if not (d == canon_diags[0] and t is None)]
+            elif len(path_d) == 1:
+                for t in resolved_treats:
+                    pairs.append((path_d[0], t))
+            else:
+                bucket: dict[str, list[dict[str, Any]]] = {pd: [] for pd in path_d}
+                for t in resolved_treats:
+                    best_pd = max(path_d, key=lambda pd: _diag_treat_affinity(pd, t["drug_name"] + " " + t["app_drug"], t["treat_name"]))
+                    bucket[best_pd].append(t)
+                for pd in path_d:
+                    if bucket[pd]:
+                        for t in bucket[pd]:
+                            pairs.append((pd, t))
+                    else:
+                        pairs.append((pd, None))
+
+        if vc.get("needs_followup"):
+            note_tags.append("לזמן שוב")
+        if vc.get("send_to_trim"):
+            note_tags.append("לטלף")
+        if vc.get("sync_candidate"):
+            note_tags.append("סנכרון")
+
+        if cow in verified_in_noa:
+            cow_status = "verified"
+        else:
+            cow_status = outbox_status.get(cow) or "pending"
+
+        for r_idx, (diag_str, t_obj) in enumerate(pairs):
+            d_code, d_name = _lookup_diag(diag_str)
+            if t_obj:
+                t_code, t_name = t_obj["treat_code"], t_obj["treat_name"]
+                dr_code, dr_name = t_obj["drug_code"], t_obj["drug_name"]
+                t_meta = " · ".join(x for x in [
+                    t_obj["dose"],
+                    f"{t_obj['days']} ימים" if (t_obj["days"] or 1) > 1 else "",
+                ] if x)
+            else:
+                t_code, t_name = "999", "כללי"
+                dr_code, dr_name = "999", "כללי"
+                t_meta = ""
+
+            row_notes = list(note_tags)
+            if t_meta:
+                row_notes.append(t_meta)
+            # Include short clean vet note only when no specific tags already captured it or unknown diag
+            if not d_code and raw_notes:
+                row_notes.append(raw_notes[:60])
+
+            missing_codes = []
+            if not d_code:
+                missing_codes.append(f"אבחנה '{d_name}'")
+            if not t_code:
+                missing_codes.append(f"טיפול '{t_name}'")
+            if not dr_code:
+                missing_codes.append(f"תרופה '{dr_name}'")
+
+            feed_rows.append({
+                "row_num": len(feed_rows) + 1,
+                "cow_row_index": r_idx,
+                "cow_row_count": len(pairs),
+                "cow_number": cow,
+                "group_num": vc.get("group_num") or "",
+                "visit_date": vdate.isoformat(),
+                "reason_code": reason_code or "",
+                "reason_name": reason_name,
+                "diag_code": d_code or "",
+                "diag_name": d_name,
+                "treat_code": t_code,
+                "treat_name": t_name,
+                "drug_code": dr_code,
+                "drug_name": dr_name,
+                "bcs": bcs_val,
+                "bcs_type": bcs_type or "",
+                "noa_note": " | ".join(dict.fromkeys(x for x in row_notes if x)),
+                "vet_notes_raw": raw_notes,
+                "noa_status": cow_status,
+                "needs_review": bool(missing_codes),
+                "missing_note": ", ".join(missing_codes),
+            })
+
+    summary = {
+        "total_visit_cows": len(vcows),
+        "documented_cows": cow_summary_done,
+        "untreated_cows": len(untreated_cows),
+        "total_rows": len(feed_rows),
+        "verified_rows": sum(1 for r in feed_rows if r["noa_status"] == "verified"),
+        "sent_rows": sum(1 for r in feed_rows if r["noa_status"] == "sent"),
+        "pending_rows": sum(1 for r in feed_rows if r["noa_status"] == "pending"),
+        "needs_review_rows": sum(1 for r in feed_rows if r["needs_review"]),
+    }
+    return {
+        "farm_id": farm_id,
+        "visit_date": vdate.isoformat(),
+        "summary": summary,
+        "rows": feed_rows,
+        "untreated_cows": untreated_cows,
+    }
+
+
+@router.get("/visits/{visit_date}/noa-feed")
+def get_visit_noa_feed(farm_id: str, visit_date: str, request: Request, format: str = "json"):
+    """Return expanded NOA-ready visit table (1 row per diagnosis/treatment) with official codes 825/875/910/877."""
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    vdate = _parse_date(visit_date)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            data = _build_visit_noa_feed(cur, farm_id, vdate)
+        if format.lower() == "csv":
+            buf = io.StringIO()
+            w = csv.writer(buf)
+            w.writerow([
+                "#", "תאריך", "פרה", "קבוצה", "קוד סיבה 825", "סיבת זימון",
+                "קוד אבחנה 875", "אבחנה לנעה", "קוד טיפול 910", "טיפול לנעה",
+                "קוד תרופה 877", "תרופה לנעה", "צ.ג.", "סוג צ.ג.", "הערה לנעה", "סטטוס נעה",
+            ])
+            for r in data["rows"]:
+                w.writerow([
+                    r["row_num"], r["visit_date"], r["cow_number"], r["group_num"],
+                    r["reason_code"], r["reason_name"], r["diag_code"], r["diag_name"],
+                    r["treat_code"], r["treat_name"], r["drug_code"], r["drug_name"],
+                    "" if r["bcs"] is None else r["bcs"], r["bcs_type"], r["noa_note"], r["noa_status"],
+                ])
+            csv_bytes = ("\ufeff" + buf.getvalue()).encode("utf-8")
+            return Response(
+                content=csv_bytes,
+                media_type="text/csv; charset=utf-8",
+                headers={"Content-Disposition": f'attachment; filename="vet_noa_feed_{vdate.isoformat()}.csv"'},
+            )
+        return data
+    finally:
+        conn.close()
+
+
+class MarkNoaFeedBody(BaseModel):
+    cow_numbers: list[str] | None = None
+    status: str = "sent"
+
+
+@router.post("/visits/{visit_date}/noa-feed/mark")
+def mark_visit_noa_feed(farm_id: str, visit_date: str, body: MarkNoaFeedBody, request: Request):
+    """Mark one or all cows in a vet visit as entered/pending/skipped in NOA outbox."""
+    require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(visit_date)
+    st = _clean_text(body.status)
+    if st not in ("sent", "pending", "skipped"):
+        raise HTTPException(status_code=400, detail="Invalid status")
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            data = _build_visit_noa_feed(cur, farm_id, vdate)
+            target_cows = set(str(x).strip() for x in (body.cow_numbers or []))
+            if not target_cows:
+                target_cows = {r["cow_number"] for r in data["rows"]}
+            by_cow: dict[str, dict[str, Any]] = {}
+            for r in data["rows"]:
+                if r["cow_number"] in target_cows and r["cow_number"] not in by_cow:
+                    by_cow[r["cow_number"]] = r
+            updated = 0
+            for cow in target_cows:
+                cur.execute(
+                    "SELECT id::text AS id FROM vet_visit_cows WHERE farm_id=%s AND visit_date=%s AND cow_number=%s AND COALESCE(is_deleted,FALSE)=FALSE LIMIT 1;",
+                    (farm_id, vdate, cow),
+                )
+                vc_row = cur.fetchone()
+                if not vc_row:
+                    continue
+                cur.execute(
+                    "UPDATE noa_vet_outbox SET status=%s, updated_at=NOW() WHERE farm_id=%s AND visit_date=%s AND cow_number=%s;",
+                    (st, farm_id, vdate, cow),
+                )
+                if cur.rowcount == 0:
+                    rep = by_cow.get(cow) or {}
+                    cur.execute("""
+                        INSERT INTO noa_vet_outbox (
+                            farm_id, cow_visit_id, cow_number, visit_date, event_kind,
+                            diag_name, noa_diag_code, treat_name, noa_treat_code,
+                            drug_name, noa_drug_code, vet_bcs, notes, status
+                        ) VALUES (%s, %s::uuid, %s, %s, 'vet_exam', %s, %s, %s, %s, %s, %s, %s, %s, %s);
+                    """, (
+                        farm_id, vc_row["id"], cow, vdate,
+                        rep.get("diag_name"), int(rep["diag_code"]) if str(rep.get("diag_code") or "").isdigit() else None,
+                        rep.get("treat_name"), int(rep["treat_code"]) if str(rep.get("treat_code") or "").isdigit() else None,
+                        rep.get("drug_name"), str(rep.get("drug_code") or "").strip() or None,
+                        rep.get("bcs"), rep.get("noa_note"), st,
+                    ))
+                updated += 1
+        conn.commit()
+        return {"ok": True, "updated_cows": updated, "status": st}
     finally:
         conn.close()
