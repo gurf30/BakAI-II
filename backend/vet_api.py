@@ -122,6 +122,24 @@ def _is_bcs_reason(reason: str | None) -> bool:
     return any(tok in r for tok in ("צ.ג", "צג", "ציון גופני", "שיא חלב", "לאחר המלטה", "אחרי המלטה", "לפני יבוש", "לפני יובש"))
 
 
+def _extract_vet_bcs(notes_text: str | None, reason: str | None) -> float | None:
+    s = _clean_text(notes_text or "")
+    if not s:
+        return None
+    m_exp = re.search(r"(?:צ\.?\s*ג\.?|ציון\s*גופני|ציון\s*גוף|bcs)\s*(?::|=|-|של)?\s*([1-5](?:[.,]\d{1,2})?)", s, re.I)
+    if m_exp:
+        val = float(m_exp.group(1).replace(",", "."))
+        if 1.0 <= val <= 5.0:
+            return round(val * 4) / 4
+    if _is_bcs_reason(reason):
+        m_bare = re.match(r"^\s*([1-5](?:[.,]\d{1,2})?)\s*\.?\s*$", s)
+        if m_bare:
+            val = float(m_bare.group(1).replace(",", "."))
+            if 1.0 <= val <= 5.0:
+                return round(val * 4) / 4
+    return None
+
+
 def _expected_for_reason(reason: str | None) -> list[str]:
     r = (reason or "").strip()
     out: list[str] = []
@@ -1516,6 +1534,7 @@ def _gemini_vet_parse(
 - אם צוין עובר יחיד / עובר אחד / עובר 1 בהקשר הריון, החזר גם "עובר יחיד" בנוסף ל"הריון חיובי" (כלומר ["הריון חיובי", "עובר יחיד"]).
 - בפרה לאחר המלטה/הפלה או במעקב דלקת רחם, אם צוין "נקייה" / "נקיה" / "רחם נקי" / "אברי מין תקינים" / "ב.א. תקינה" (ללא "לא נקייה"), החזר "ב.א. מין תקינה".
 - אל תשמיט חומרה בדלקת רחם — בחר "דלקת רחם קלה", "דלקת רחם מתונה" או "דלקת רחם חמורה".
+- אם סיבת הזימון קשורה לציון גופני (צ.ג / שיא חלב / לאחר המלטה) ובהערות מופיע מספר בלבד (1.0 עד 5.0, למשל "2.75" או "3"), הצב אותו ב-"vet_bcs".
 - אם הרופא לא ציין מינון מספרי בהערות, השאר "dose": "" (ריק) — השרת משלים את המינון המומלץ מקטלוג התרופות!
 - אל תמציא אבחנות או תרופות שלא הופיעו בהערות."""
 
@@ -1715,6 +1734,9 @@ def voice_analyze_vet(farm_id: str, body: VoiceAnalyzeBody, request: Request):
                 """, (transcript, clean_notes, farm_id, vdate, cow))
             conn.commit()
 
+            parsed_bcs = parsed.get("vet_bcs")
+            if parsed_bcs is None:
+                parsed_bcs = _extract_vet_bcs(raw_notes_for_norm, body.reason)
             return {
                 "ok": True,
                 "recording_id": recording_id,
@@ -1726,7 +1748,7 @@ def voice_analyze_vet(farm_id: str, body: VoiceAnalyzeBody, request: Request):
                 "clean_notes": clean_notes,
                 "diagnoses": diags,
                 "treatments": treats,
-                "vet_bcs": parsed.get("vet_bcs"),
+                "vet_bcs": parsed_bcs,
             }
     finally:
         conn.close()

@@ -1561,22 +1561,54 @@
       'מטריקור':'metricure','אובלטים':'metricure','סודה':'sodium bicarbonara'
     };
 
-    function parseVetNotesOnDevice(rawTxt, reason, sdSet) {
+    function _parseBcsNumStr(raw) {
+      const m = String(raw || '').trim().match(/^([1-5](?:[.,]\d{1,2})?)\s*\.?$/);
+      if (!m) return null;
+      const num = Number(m[1].replace(',', '.'));
+      if (Number.isNaN(num) || num < 1.0 || num > 5.0) return null;
+      return Math.round(num * 4) / 4;
+    }
+
+    function extractBcsFromNotes(rawTxt, reason, isBcsFlag = false) {
+      const clean = String(rawTxt || '').trim();
+      if (!clean) return null;
+      const mExp = clean.match(/(?:צ\.?\s*ג\.?|ציון\s*גופני|ציון\s*גוף|bcs)\s*(?::|=|-|של)?\s*([1-5](?:[.,]\d{1,2})?)/i);
+      if (mExp) {
+        const v = _parseBcsNumStr(mExp[1]);
+        if (v !== null) return v;
+      }
+      const rNorm = String(reason || '').replace(/["״׳]/g, '');
+      const isBcsCtx = !!isBcsFlag || /(?:צ\.?ג|צג|ציון\s*גופני|שיא\s*חלב|לאחר\s*המלטה|אחרי\s*המלטה|לפני\s*יבוש|לפני\s*יובש)/.test(rNorm);
+      if (!isBcsCtx) return null;
+      const direct = _parseBcsNumStr(clean);
+      if (direct !== null) return direct;
+      // Support spoken Hebrew numbers when only a number is dictated on a BCS cow
+      const heClean = clean.replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
+      const baseMap = { 'אחת': 1, 'אחד': 1, 'שתיים': 2, 'שניים': 2, 'שתי': 2, 'שלוש': 3, 'שלושה': 3, 'ארבע': 4, 'ארבעה': 4, 'חמש': 5, 'חמישה': 5 };
+      const fracMap = { 'ורבע': 0.25, 'וחצי': 0.5, 'ושלושה רבעים': 0.75, 'ושלושת רבעי': 0.75 };
+      for (const [bw, bv] of Object.entries(baseMap)) {
+        if (heClean === bw) return bv;
+        for (const [fw, fv] of Object.entries(fracMap)) {
+          if (heClean === `${bw} ${fw}`) return bv + fv <= 5 ? bv + fv : null;
+        }
+      }
+      const mSpokenNum = heClean.match(/^([1-5])\s+(ורבע|וחצי|ושלושה רבעים|ושלושת רבעי)$/);
+      if (mSpokenNum && fracMap[mSpokenNum[2]] !== undefined) {
+        const tot = Number(mSpokenNum[1]) + fracMap[mSpokenNum[2]];
+        return tot <= 5 ? tot : null;
+      }
+      return null;
+    }
+
+    function parseVetNotesOnDevice(rawTxt, reason, sdSet, isBcsFlag = false) {
       const cleanNotes = correctVoiceHeb(rawTxt || '');
       const reasonStr = String(reason || '');
       const ctxStr = `${reasonStr} ${cleanNotes}`;
       const diags = [];
       const addD = (d) => { if (d && !diags.includes(d)) diags.push(d); };
 
-      // 1. Body condition score (צ.ג. / ציון גופני / BCS)
-      let vetBcs = null;
-      const mBcs = cleanNotes.match(/(?:צ\.?\s*ג\.?|ציון\s*גופני|ציון\s*גוף|bcs)\s*(?::|=|-|של)?\s*([1-5](?:[.,]\d{1,2})?)/i);
-      if (mBcs) {
-        const num = Number(mBcs[1].replace(',', '.'));
-        if (!Number.isNaN(num) && num >= 1.0 && num <= 5.0) {
-          vetBcs = Math.round(num * 4) / 4;
-        }
-      }
+      // 1. Body condition score (צ.ג. / ציון גופני / BCS / bare number on BCS cow)
+      const vetBcs = extractBcsFromNotes(cleanNotes, reasonStr, isBcsFlag);
 
       // 2. Pregnancy / embryos
       const isNegPreg = /(?:לא\s+הרה|הריון\s+שלילי|שלילי\s+להריון|(?:^|[^\u0590-\u05FF])ריקה(?=$|[^\u0590-\u05FF]))/.test(cleanNotes);
@@ -1753,7 +1785,7 @@
       const ex = ACTIVE_EXAM; if (!ex) return;
       const rawTxt = String(ex.vet_notes || '').trim();
       if (!rawTxt) { alert('נא להזין או להקליט הערות וטרינר קודם'); return; }
-      const localRes = parseVetNotesOnDevice(rawTxt, ex.reason || '', ex.sdSet);
+      const localRes = parseVetNotesOnDevice(rawTxt, ex.reason || '', ex.sdSet, !!ex.is_bcs_reason);
       applyParsedExamResult(ex, localRes);
       render();
       if (!localRes.diagnoses.length && !localRes.treatments.length && localRes.vet_bcs == null) {
@@ -1806,6 +1838,10 @@
       const treats = [...drugTreats];
       if ((ex.treatment_text || '').trim()) {
         treats.unshift({ treatment: ex.treatment_text.trim(), drug: '', dose: '', days: 1, times_per_day: '1' });
+      }
+      if (ex.vet_bcs == null) {
+        const autoBcs = extractBcsFromNotes(ex.vet_notes, ex.reason || '', !!ex.is_bcs_reason);
+        if (autoBcs != null) ex.vet_bcs = autoBcs;
       }
       const bcsOut = ex.vet_bcs != null ? Number(ex.vet_bcs) : null;
       const bodyPayload = {
