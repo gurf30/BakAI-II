@@ -863,7 +863,17 @@
                       <div style="font-weight:800;">${v.documented_cows || v.completed_cows}</div>
                       <div style="font-size:11px;color:var(--muted);">${v.completed_cows} נבדקו</div>
                     </td>
-                    <td><span class="pill-status">טרם נשלח / מוכן</span></td>
+                    <td>
+                      ${(() => {
+                        const doc = Number(v.noa_doc_cows || 0);
+                        const done = Number(v.noa_done_cows || 0);
+                        const pend = Number(v.noa_pending_cows || 0);
+                        if (!doc) return `<button type="button" class="pill-status" style="border:none;cursor:pointer;" onclick="openVisit('${v.visit_date}', 'noa')">ללא תיעוד</button>`;
+                        if (pend === 0) return `<button type="button" class="pill-status done" style="border:none;cursor:pointer;" onclick="openVisit('${v.visit_date}', 'noa')">✓ אומת (${done}/${doc})</button>`;
+                        if (done > 0) return `<button type="button" class="pill-status open" style="border:none;cursor:pointer;background:#fef3c7;color:#92400e;" onclick="openVisit('${v.visit_date}', 'noa')">חלקי (${done}/${doc})</button>`;
+                        return `<button type="button" class="pill-status open" style="border:none;cursor:pointer;background:#fef3c7;color:#92400e;" onclick="openVisit('${v.visit_date}', 'noa')">⏳ ממתין (${doc})</button>`;
+                      })()}
+                    </td>
                     <td style="white-space:nowrap;">
                       <button class="btn" style="background:#e6f4ef;color:var(--primary-dark);border:none;border-radius:999px;" onclick="toggleExpandPast('${v.visit_date}')">
                         ${expCows ? 'הסתר פרות ^' : 'הצג פרות v'}
@@ -2256,6 +2266,44 @@
         alert(act === 'injections' ? 'נשלח להזרקות' : 'נשמר בהצלחה');
       } catch (e) { alert(e.message); }
     }
+    function quickMarkHealthyCow(cowNum) {
+      const vd = ROUTE.visitDate;
+      const cows = VISIT_DATA.cows || [];
+      const row = cows.find(c => c.cow_number === cowNum);
+      if (!row || !vd) return;
+      const rsn = String(row.reason || '');
+      const diags = /(?:המלט|רחם|הפלה|שליה|נקי)/.test(rsn) ? ['ב.א. מין תקינה'] : ['בסדר'];
+      const bodyPayload = {
+        visit_date: vd,
+        diagnoses: diags,
+        treatments: [],
+        vet_bcs: row.vet_bcs ?? null,
+        vet_notes: row.vet_notes || '',
+        mark_completed: true,
+        needs_followup: false,
+        send_to_trim: !!row.send_to_trim,
+        sync_candidate: !!row.sync_candidate,
+        device_id: DEVICE_ID,
+      };
+      const optimistic = {
+        diagnoses_json: diags,
+        treatments_json: row.treatments_json || [],
+        status: 'completed',
+        needs_followup: false,
+        claimed_by: null,
+        claim_device_id: null,
+      };
+      Object.assign(row, optimistic);
+      VISIT_CACHE[vd] = VISIT_DATA;
+      cacheWrite('visit_' + vd, VISIT_DATA);
+      delete NOA_FEED_CACHE[vd];
+      _clearExamDraft(vd, cowNum);
+      SAVE_QUEUE.push({ visitDate: vd, cowNumber: cowNum, body: bodyPayload, optimistic });
+      _persistSaveQueue();
+      flushVetSaveQueue();
+      render();
+    }
+
     function saveExam(done, nextCowNum = null) {
       const ex = ACTIVE_EXAM; if (!ex) return;
       const vd = ROUTE.visitDate;
@@ -2627,7 +2675,10 @@
                   <td>${c.days_insem ?? '—'}</td>
                   ${vt==='walk' ? `<td><button class="btn" style="padding:3px 7px;" onclick="toggleCatch('${esc(c.cow_number)}')">${c.caught?'☑️':'☐'}</button></td>` : ''}
                   <td>${c.status==='completed' ? '✅' : (c.claimed_by ? '🔒' : '⭕')}</td>
-                  <td><button class="btn btn-mint" style="padding:4px 10px;font-size:12px;" onclick="startExam('${esc(c.cow_number)}')">${c.status==='completed'?'עדכן':'🩺 בדוק'}</button></td>
+                  <td style="white-space:nowrap;">
+                    <button class="btn btn-mint" style="padding:4px 10px;font-size:12px;" onclick="startExam('${esc(c.cow_number)}')">${c.status==='completed'?'עדכן':'🩺 בדוק'}</button>
+                    ${c.status!=='completed' ? `<button type="button" class="btn btn-outline-mint" style="padding:4px 8px;font-size:12px;" onclick="quickMarkHealthyCow('${esc(c.cow_number)}')" title="סמן נבדקה תקינה בלחיצה אחת">✓ תקינה</button>` : ''}
+                  </td>
                   <td class="no-print"><button type="button" class="btn btn-danger" style="padding:3px 7px;font-size:12px;" onclick="deleteSingleCow('${esc(c.cow_number)}')" title="מחק מהביקור">🗑️</button></td>
                 </tr>`).join('')}
             </tbody>

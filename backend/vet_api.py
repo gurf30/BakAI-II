@@ -450,6 +450,72 @@ def vet_home_overview(farm_id: str, request: Request):
             active_visit = active_visits[0] if active_visits else None
             past_visits = [v for v in visits if v["status"] != "active"]
 
+            # Batch compute live NOA reporting status for every listed visit
+            visit_dates = [dt.date.fromisoformat(v["visit_date"]) for v in visits if v.get("visit_date")]
+            noa_stats_map: dict[str, dict[str, int]] = {}
+            if visit_dates:
+                cur.execute("""
+                    WITH doc_cows AS (
+                        SELECT vc.visit_date, vc.cow_number,
+                               (jsonb_array_length(vc.diagnoses_json) = 1
+                                AND UPPER(COALESCE(vc.diagnoses_json->>0,'')) IN ('נבדקה', 'בסדר')
+                                AND jsonb_array_length(vc.treatments_json) = 0
+                                AND vc.vet_bcs IS NOT NULL) AS is_pure_bcs
+                        FROM vet_visit_cows vc
+                        WHERE vc.farm_id = %s
+                          AND vc.visit_date = ANY(%s)
+                          AND COALESCE(vc.is_deleted, FALSE) = FALSE
+                          AND (jsonb_array_length(vc.diagnoses_json) > 0
+                               OR jsonb_array_length(vc.treatments_json) > 0
+                               OR vc.vet_bcs IS NOT NULL
+                               OR vc.needs_followup OR vc.send_to_trim OR vc.sync_candidate)
+                    ),
+                    noa_ev AS (
+                        SELECT e.event_date::date AS vdate, a.farm_tag AS cow_number,
+                               BOOL_OR(e.event_category = 'DIAG_TREAT') AS has_dt,
+                               BOOL_OR(
+                                   e.event_category = 'BCS'
+                                   OR (e.event_category = 'NOA_EVENT'
+                                       AND COALESCE(e.payload->>'event_type', e.payload->'fields'->>'סוג ארוע', '') = 'מצב גופני')
+                               ) AS has_bcs
+                        FROM events_ledger e
+                        JOIN animals a ON a.animal_uuid = e.animal_uuid
+                        WHERE e.event_date::date = ANY(%s)
+                          AND COALESCE(e.source_system, '') = 'NOA_EVENTS'
+                          AND COALESCE(e.payload->>'source_app', '') <> 'BakAI-II Vet'
+                          AND (e.event_category IN ('DIAG_TREAT', 'BCS')
+                               OR (e.event_category = 'NOA_EVENT'
+                                   AND COALESCE(e.payload->>'event_type', e.payload->'fields'->>'סוג ארוע', '') = 'מצב גופני'))
+                        GROUP BY 1, 2
+                    ),
+                    ob AS (
+                        SELECT DISTINCT visit_date, cow_number
+                        FROM noa_vet_outbox
+                        WHERE farm_id = %s AND visit_date = ANY(%s) AND status IN ('sent', 'verified')
+                    )
+                    SELECT d.visit_date::text AS vd,
+                           COUNT(*) AS doc_cows,
+                           COUNT(*) FILTER (
+                               WHERE COALESCE(ne.has_dt, FALSE)
+                                  OR (d.is_pure_bcs AND COALESCE(ne.has_bcs, FALSE))
+                                  OR ob.cow_number IS NOT NULL
+                           ) AS done_cows
+                    FROM doc_cows d
+                    LEFT JOIN noa_ev ne ON ne.vdate = d.visit_date AND ne.cow_number = d.cow_number
+                    LEFT JOIN ob ON ob.visit_date = d.visit_date AND ob.cow_number = d.cow_number
+                    GROUP BY d.visit_date;
+                """, (farm_id, visit_dates, visit_dates, farm_id, visit_dates))
+                for sr in cur.fetchall():
+                    noa_stats_map[sr["vd"]] = {
+                        "doc": int(sr["doc_cows"] or 0),
+                        "done": int(sr["done_cows"] or 0),
+                    }
+            for v in visits:
+                st = noa_stats_map.get(v.get("visit_date") or "", {"doc": 0, "done": 0})
+                v["noa_doc_cows"] = st["doc"]
+                v["noa_done_cows"] = st["done"]
+                v["noa_pending_cows"] = max(0, st["doc"] - st["done"])
+
             cur.execute("""
                 SELECT summon_id::text AS summon_id, cow_number, target_date, source_diag_date,
                        reason, summon_kind, status, added_visit_date
@@ -2756,6 +2822,7 @@ def mark_visit_noa_feed(farm_id: str, visit_date: str, body: MarkNoaFeedBody, re
                     ))
                 updated += 1
         conn.commit()
+        _invalidate_vet_cache(farm_id)
         return {"ok": True, "updated_cows": updated, "status": st}
     finally:
         conn.close()

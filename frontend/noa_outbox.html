@@ -34,7 +34,7 @@
     .btn-ghost { background: rgba(255,255,255,0.16); color: #fff; border-color: rgba(255,255,255,0.3); }
     .wrap { max-width: 1320px; margin: 0 auto; padding: 14px 16px 60px; }
     .notice { background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; font-size: 13px; color: #92400e; font-weight: 600; }
-    .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+    .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
     .stat-box { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; text-align: center; }
     .stat-box .n { font-size: 22px; font-weight: 800; color: var(--brand); }
     .stat-box .l { font-size: 12px; color: var(--muted); font-weight: 700; }
@@ -94,6 +94,7 @@
           <button class="tab-btn active" data-q="treatments" onclick="setQueue('treatments')">💉 טיפולים והזרקות (<span id="cntT">0</span>)</button>
           <button class="tab-btn" data-q="vet" onclick="setQueue('vet')">🩺 ביקורי וטרינר (<span id="cntV">0</span>)</button>
           <button class="tab-btn" data-q="insem" onclick="setQueue('insem')">🧬 הזרעות (<span id="cntI">0</span>)</button>
+          <button class="tab-btn" data-q="backfill" onclick="setQueue('backfill')">📜 השלמות היסטוריה (<span id="cntB">0</span>)</button>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <select id="statusFilter" onchange="renderTable()" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;font-weight:700;">
@@ -116,6 +117,7 @@
     const QS = new URLSearchParams(window.location.search);
     const FARM_ID = QS.get('farm') || localStorage.getItem('bakai_active_farm') || '0320013';
     let DATA = { counts: {}, treatments: [], vet: [], insem: [] };
+    let BACKFILL_ITEMS = [];
     let ACTIVE_Q = 'treatments';
 
     function esc(s) {
@@ -153,20 +155,28 @@
     }
 
     async function loadQueues() {
-      DATA = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/queues`);
+      const [qData, bfData] = await Promise.all([
+        api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/queues`),
+        api(`/api/farms/${encodeURIComponent(FARM_ID)}/backfill-jobs`).catch(() => ({ items: [] })),
+      ]);
+      DATA = qData;
+      BACKFILL_ITEMS = (bfData && bfData.items) || [];
       try { localStorage.setItem(`bakai_noa_${FARM_ID}`, JSON.stringify(DATA)); } catch {}
       paintOutbox();
     }
     function paintOutbox() {
       const c = DATA.counts || {};
+      const bfPend = BACKFILL_ITEMS.filter(b => b.status === 'pending' || b.status === 'running').length;
       document.getElementById('cntT').textContent = c.treatments_pending || 0;
       document.getElementById('cntV').textContent = c.vet_pending || 0;
       document.getElementById('cntI').textContent = c.insem_pending || 0;
+      document.getElementById('cntB').textContent = bfPend;
       document.getElementById('statsRow').innerHTML = `
         <div class="stat-box"><div class="n" style="color:#b45309;">${c.total_pending || 0}</div><div class="l">סה"כ ממתינים להזנה בנעה</div></div>
         <div class="stat-box"><div class="n">${c.treatments_pending || 0}</div><div class="l">טיפולים ממתינים</div></div>
         <div class="stat-box"><div class="n">${c.vet_pending || 0}</div><div class="l">וטרינר ממתינים</div></div>
         <div class="stat-box"><div class="n">${c.insem_pending || 0}</div><div class="l">הזרעות ממתינות</div></div>
+        <div class="stat-box" style="cursor:pointer;" onclick="setQueue('backfill')"><div class="n" style="color:#0f766e;">${bfPend}</div><div class="l">פרות להשלמת היסטוריה</div></div>
       `;
       renderTable();
     }
@@ -202,6 +212,53 @@
     function renderTable() {
       const sf = document.getElementById('statusFilter').value;
       const tbl = document.getElementById('outboxTable');
+      if (ACTIVE_Q === 'backfill') {
+        let bRows = BACKFILL_ITEMS || [];
+        if (sf === 'pending') bRows = bRows.filter(r => r.status === 'pending' || r.status === 'running' || r.status === 'failed');
+        if (!bRows.length) {
+          tbl.innerHTML = '<tbody><tr><td style="text-align:center;padding:28px;color:var(--muted);">אין כרגע פרות הממתינות להשלמת היסטוריה מלידה.</td></tr></tbody>';
+          return;
+        }
+        const reasonLbl = {
+          pension_or_entry: 'חזרה מפנסיון / כניסה',
+          history_gap: 'פער היסטוריה מול נעה',
+          new_in_herd: 'חדשה בעדר ללא אירועים',
+        };
+        const stLbl = s => s === 'done'
+          ? '<span class="badge b-sent">✓ הושלם</span>'
+          : (s === 'running'
+            ? '<span class="badge b-pending">🔄 מוריד כעת</span>'
+            : (s === 'failed'
+              ? '<span class="badge" style="background:#fef2f2;color:#b91c1c;">⚠ נכשל</span>'
+              : '<span class="badge b-pending">⏳ ממתין לרובוט</span>'));
+        tbl.innerHTML = `
+          <thead><tr>
+            <th>פרה</th><th>סיבת זיהוי</th><th>טווח נדרש מלידה</th><th>פרטים (Snapshot מול מסד)</th><th>חלב יומי</th><th>סטטוס</th><th>פעולה</th>
+          </tr></thead>
+          <tbody>${bRows.map(r => {
+            const d = r.details_json || {};
+            const meta = [
+              d.birth_date ? `לידה: ${d.birth_date}` : (d.age_months != null ? `גיל: ${d.age_months} ח׳` : ''),
+              d.latest_entry_date ? `כניסה: ${d.latest_entry_date}` : '',
+              `הזרעות: ${d.recorded_insems ?? 0}/${d.snap_insem_no ?? 0}`,
+              `המלטות: ${d.recorded_calvings ?? 0}/${d.snap_lactation ?? 0}`,
+            ].filter(Boolean).join(' · ');
+            const act = r.status === 'done'
+              ? `<button class="btn" onclick="setBackfillStatus([${r.id}],'pending')">↩ סמן לממתין</button>`
+              : `<button class="btn btn-mint" onclick="setBackfillStatus([${r.id}],'done')">✓ סמן הושלם</button>`;
+            return `<tr>
+              <td>${cowBtn(r.farm_tag)}</td>
+              <td><strong>${esc(reasonLbl[r.trigger_reason] || r.trigger_reason)}</strong></td>
+              <td style="white-space:nowrap;">${esc(r.from_date)} → ${esc(r.to_date)}</td>
+              <td style="font-size:12px;">${esc(meta)}</td>
+              <td>${r.needs_milk_daily ? 'כן' : 'לא'}</td>
+              <td>${stLbl(r.status)}</td>
+              <td style="white-space:nowrap;">${act}</td>
+            </tr>`;
+          }).join('')}</tbody>`;
+        return;
+      }
+
       let rows = DATA[ACTIVE_Q] || [];
       if (sf === 'pending') rows = rows.filter(r => r.status === 'pending' || r.status === 'needs_review');
 
@@ -276,6 +333,15 @@
       alert(tot > 0
         ? `נמצאו ונוספו ${tot} רשומות שטרם דווחו לנעה מהשבוע האחרון (טיפולים: ${rec.treatments || 0}, וטרינר: ${rec.vet || 0}, הזרעות: ${rec.insem || 0}).`
         : 'הסריקה הושלמה: כל שאר האירועים מהשבוע האחרון כבר מדווחים בנעה או מופיעים בתור.');
+    }
+
+    async function setBackfillStatus(jobIds, status) {
+      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/backfill-jobs/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job_ids: jobIds, status }),
+      });
+      await loadQueues();
     }
 
     async function setStatus(queue, outboxId, status) {
