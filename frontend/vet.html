@@ -856,7 +856,7 @@
                 const expCows = EXPANDED_PAST[v.visit_date];
                 return `
                   <tr>
-                    <td style="font-weight:800;color:var(--primary-dark);">${fmtD(v.visit_date)}</td>
+                    <td><button type="button" class="cow-link" onclick="openVisit('${v.visit_date}', 'roster')">${fmtD(v.visit_date)}</button></td>
                     <td style="font-weight:700;">${v.total_cows}</td>
                     <td><span class="pill-status ${v.status==='completed' ? 'done' : 'open'}">${v.status==='completed' ? 'הסתיים' : 'פתוח'}</span></td>
                     <td>
@@ -941,7 +941,9 @@
         ${av ? `
           <div class="highlight-visit">
             <div>
-              <div style="font-size:12px;font-weight:800;opacity:0.9;">ביקור היום · ${fmtD(av.visit_date)}</div>
+              <div style="font-size:12px;font-weight:800;opacity:0.9;">
+                ביקור היום · <button type="button" style="background:none;border:none;color:inherit;font:inherit;font-weight:900;text-decoration:underline;cursor:pointer;padding:0;" onclick="openVisit('${av.visit_date}','roster')">${fmtD(av.visit_date)}</button>
+              </div>
               <div style="font-size:22px;font-weight:900;margin-top:2px;">${av.total_cows} פרות · ${av.caught_cows || 0} נתפסו · ${av.completed_cows} טופלו</div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
