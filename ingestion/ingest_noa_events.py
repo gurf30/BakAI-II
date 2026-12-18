@@ -448,6 +448,32 @@ def ingest_workbook(path: Path) -> dict:
                 """,
                 event_rows,
             )
+            if layout.category == "CALVING":
+                calf_updates: list[tuple[date, str, str | None]] = []
+                for row in rows:
+                    f = row.fields or {}
+                    dam_tag = str(row.farm_tag or "").strip()
+                    dam_gov = None
+                    if dam_tag:
+                        cur.execute("SELECT gov_id FROM animals WHERE farm_tag = %s ORDER BY updated_at DESC LIMIT 1", (dam_tag,))
+                        dr = cur.fetchone()
+                        dam_gov = dr[0] if dr else None
+                    for col_id, col_fate in (("זיהוי ולד1", "גורל 1"), ("זיהוי ולד 2", "גורל 2")):
+                        ctag = str(f.get(col_id) or "").strip()
+                        cfate = str(f.get(col_fate) or "").strip()
+                        if ctag and cfate != "מת":
+                            calf_updates.append((row.event_date, ctag, dam_gov))
+                for bd, ctag, dam_gov in calf_updates:
+                    cur.execute(
+                        """
+                        UPDATE animals
+                        SET birth_date = COALESCE(birth_date, %s),
+                            dam_gov_id = COALESCE(dam_gov_id, %s),
+                            updated_at = NOW()
+                        WHERE farm_tag = %s AND birth_date IS NULL;
+                        """,
+                        (bd, dam_gov, ctag),
+                    )
             if layout.file_type == "NOA_VETVISIT_DETAIL":
                 vdates = sorted({r.event_date.isoformat() for r in rows})
                 for vd_iso in vdates:

@@ -1128,6 +1128,38 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
         cow_dict["snapshot"] = snap["payload"] if snap else {}
         last_snap_date = snap["snap_date"] if snap else None
 
+        if not cow_dict.get("birth_date"):
+            cur.execute("""
+                SELECT e.event_date::date AS calv_dt, a_dam.gov_id AS dam_gov_id
+                FROM events_ledger e
+                JOIN animals a_dam ON a_dam.animal_uuid = e.animal_uuid
+                WHERE e.event_category = 'CALVING'
+                  AND (e.payload->'fields'->>'זיהוי ולד1' = %s OR e.payload->'fields'->>'זיהוי ולד 2' = %s)
+                ORDER BY e.event_date DESC LIMIT 1
+            """, (tag, tag))
+            cb = cur.fetchone()
+            if cb and cb.get("calv_dt"):
+                cow_dict["birth_date"] = cb["calv_dt"]
+                if not cow_dict.get("dam_gov_id") and cb.get("dam_gov_id"):
+                    cow_dict["dam_gov_id"] = cb["dam_gov_id"]
+            else:
+                cur.execute("""
+                    SELECT event_date::date AS exit_dt, payload->'fields'->>'גיל יציאה בימים' AS exit_days
+                    FROM events_ledger
+                    WHERE animal_uuid = %s::uuid AND event_category = 'EXIT'
+                    ORDER BY event_date DESC LIMIT 1
+                """, (cow_dict["animal_uuid"],))
+                exr = cur.fetchone()
+                if exr and exr.get("exit_dt") and str(exr.get("exit_days") or "").strip().isdigit():
+                    cow_dict["birth_date"] = exr["exit_dt"] - timedelta(days=int(str(exr["exit_days"]).strip()))
+                elif cow_dict["snapshot"].get("age_months") is not None and last_snap_date:
+                    try:
+                        age_d = round(float(cow_dict["snapshot"]["age_months"]) * 30.4375)
+                        if age_d > 0:
+                            cow_dict["birth_date"] = last_snap_date - timedelta(days=age_d)
+                    except Exception:
+                        pass
+
         cur.execute("""
             SELECT
                 event_id::text AS event_id,

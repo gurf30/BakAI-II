@@ -120,6 +120,20 @@
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const fmtNum = (n, d = 1) => (n === null || n === undefined || Number.isNaN(Number(n))) ? '—' : Number(n).toLocaleString('he-IL', { maximumFractionDigits: d });
+    const fmtDateIso = (d) => {
+      const m = String(d ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+      return m ? `${m[3]}/${m[2]}/${m[1]}` : (d ? String(d) : '—');
+    };
+    const calcAgeLabel = (birthIso, snapAgeMonths) => {
+      if (birthIso) {
+        const bd = new Date(String(birthIso).slice(0, 10) + 'T00:00:00');
+        if (!Number.isNaN(bd.getTime())) {
+          const days = Math.max(0, Math.floor((Date.now() - bd.getTime()) / 86400000));
+          return days < 60 ? `${days} ימים` : `${(days / 30.4375).toFixed(1)} חוד'`;
+        }
+      }
+      return snapAgeMonths != null ? `${Number(snapAgeMonths).toFixed(1)} חוד'` : '';
+    };
     const cleanEvVal = (v) => String(v ?? '').trim();
 
     if (EMBED) {
@@ -298,6 +312,21 @@
         const vm = ev.vet_meta || {};
         return `זימון: <strong>${esc(vm.reason || f['תאור סיבה'] || 'ביקור רופא')}</strong>`;
       }
+      if (ev.event_category === 'EXIT') {
+        return [
+          f['אופן יציאה'] && `אופן יציאה: <strong>${esc(f['אופן יציאה'])}</strong>`,
+          f['יעד'] && `יעד: <strong>${esc(f['יעד'])}</strong>`,
+          f['סיבת יציאה'] && `סיבה: ${esc(f['סיבת יציאה'])}`,
+          f['גיל יציאה בימים'] && `גיל ביציאה: ${esc(f['גיל יציאה בימים'])} ימים`,
+          f['שם קבוצה'] && `קבוצה: ${esc(f['שם קבוצה'])}`,
+          f['תעודת משלוח'] && `ת.משלוח: ${esc(f['תעודת משלוח'])}`,
+        ].filter(Boolean).join(' · ') || 'יציאה מהמשק';
+      }
+      if (ev.event_category === 'NOA_EVENT') {
+        const st = cleanEvVal(f['סוג ארוע']);
+        const desc = cleanEvVal(f['תאור הארוע']);
+        return [st && `<strong>${esc(st)}</strong>`, desc && esc(desc)].filter(Boolean).join(' · ') || 'אירוע נעה';
+      }
       return esc(f['תאור הארוע'] || ev.event_category);
     }
 
@@ -377,6 +406,7 @@
         ${MODE !== 'mating' && data.genetics_mating ? `<div style="margin:8px 0;"><button class="btn" onclick="setMode('mating')">🧬 פתח ניתוח גנטיקה ומצבי שידוכים מורחבים ←</button></div>` : ''}
         <div class="cow-stats-grid">
           <div class="stat-tile"><div class="lbl">מספר ממשלתי</div><div class="val">${esc(c.gov_id || '—')}</div></div>
+          <div class="stat-tile"><div class="lbl">תאריך לידה / גיל</div><div class="val">${esc(fmtDateIso(c.birth_date))}${calcAgeLabel(c.birth_date, s.age_months) ? ` · <span style="font-size:12px;color:var(--muted);">${esc(calcAgeLabel(c.birth_date, s.age_months))}</span>` : ''}</div></div>
           <div class="stat-tile"><div class="lbl">תחלובה / ימי חליבה</div><div class="val">${esc(s.lactation ?? '—')} / ${esc(s.days_in_milk ?? '—')}</div></div>
           <div class="stat-tile"><div class="lbl">חלב אחרון / חמ"מ</div><div class="val">${fmtNum(c.last_daily_yield,1)} / ${fmtNum(c.weekly_ecm,1)}</div></div>
           <div class="stat-tile"><div class="lbl">הריון / הזרעה</div><div class="val">${esc(s.days_pregnant ?? '—')} / #${esc(s.last_insemination_no ?? '0')}</div></div>
@@ -409,7 +439,9 @@
         </div>
       `;
       window.__currentCowEvents = events;
-      filterEvents(MODE === 'insem' ? 'gynecology' : MODE === 'vet' ? 'health' : 'all');
+      const prefGrp = MODE === 'insem' ? 'gynecology' : MODE === 'vet' ? 'health' : 'all';
+      const hasPrefEvents = prefGrp === 'all' || events.some(e => (e.event_groups || ['health']).includes(prefGrp));
+      filterEvents(hasPrefEvents ? prefGrp : 'all');
       renderMilkChart();
     }
 
@@ -544,9 +576,13 @@
       const box = document.getElementById('cowEventsListBox');
       box.innerHTML = list.length ? list.map(ev => {
         const gIdx = all.indexOf(ev);
+        const f = (ev.payload && ev.payload.fields) || ev.payload || {};
+        const evBadge = ev.event_category === 'EXIT'
+          ? (f['אופן יציאה'] ? `יציאה · ${f['אופן יציאה']}` : 'יציאה')
+          : (ev.event_category === 'NOA_EVENT' && f['סוג ארוע'] ? String(f['סוג ארוע']).trim() : (CATEGORY_LABELS[ev.event_category] || ev.event_category));
         return `<div class="event-item clickable-ev" onclick="openEventDetailModal(event, ${gIdx})">
           <div class="event-top">
-            <span class="badge badge-neutral">${esc(CATEGORY_LABELS[ev.event_category] || ev.event_category)}</span>
+            <span class="badge badge-neutral">${esc(evBadge)}</span>
             <span style="font-size:12px;color:var(--muted);">${esc(ev.date)} · ${esc(ev.source_system)}</span>
           </div>
           <div class="event-desc">${formatEventDetails(ev)}</div>
