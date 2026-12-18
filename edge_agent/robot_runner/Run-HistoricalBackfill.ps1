@@ -6,16 +6,30 @@
     [string[]]$Reports = @('Exits','Calvings','Abortions','DryOff','Insem','DiagTreat','AllEvents'),
     [string]$ExportDir = "",
     [string]$ConfigPath = "",
-    [string]$StateFile = "C:\BakAI2_Data\config\backfill_done.json",
+    [string]$FarmId = "",
+    [string]$StateFile = "",
     [string]$LogFile = "C:\BakAI2_Data\logs\historical_backfill.log",
     [int]$MaxChunks = 0,
     [switch]$ResetState
 )
 
 $ErrorActionPreference = "Stop"
+$Reports = @($Reports | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $RunnerDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ExportScript = Join-Path $RunnerDir "Bakai2_Export.ps1"
 $MilkDailyScript = Join-Path $RunnerDir "Bakai2_MilkDaily.ps1"
+. (Join-Path $RunnerDir "Bakai2_Paths.ps1")
+$null = Resolve-BakaiPaths -ConfigPath $ConfigPath -ExportDir $ExportDir
+if ([string]::IsNullOrWhiteSpace($FarmId) -and $script:BakaiConfigPath -and (Test-Path -LiteralPath $script:BakaiConfigPath)) {
+    try {
+        $ident = Get-Content -LiteralPath $script:BakaiConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($ident.farm_id) { $FarmId = [string]$ident.farm_id }
+    } catch {}
+}
+if ([string]::IsNullOrWhiteSpace($StateFile)) {
+    $suffix = if ($FarmId) { "_$($FarmId.Trim())" } else { "" }
+    $StateFile = "C:\BakAI2_Data\config\backfill_done${suffix}.json"
+}
 
 $logDir = Split-Path -Parent $LogFile
 if ($logDir -and -not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }

@@ -21,6 +21,7 @@ from backend.mating_api import router as mating_router
 from backend.insem_api import router as insem_router
 from backend.noa_outbox_api import router as noa_outbox_router
 from backend.milk_tests_api import router as milk_tests_router
+from backend.history_backfill import router as history_backfill_router, sync_farm_backfill_queue
 
 from backend.ai_agent import (
     MEMORY_DAYS,
@@ -123,6 +124,7 @@ app.include_router(mating_router)
 app.include_router(insem_router)
 app.include_router(noa_outbox_router)
 app.include_router(milk_tests_router)
+app.include_router(history_backfill_router)
 
 
 def get_db_conn(farm_id: str):
@@ -3603,10 +3605,16 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
             if rtype in ("noa_herd_all", "noa_herd"):
                 result = ingest_noa_herd_workbook(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_noa_herd (%s) file=%s result=%s", rtype, saved_path.name, result)
+                bf_res = sync_farm_backfill_queue(farm_id)
+                if bf_res.get("queued_or_updated"):
+                    logger.info("[INGEST_BG] Queued history backfill farm_id=%s count=%s", farm_id, bf_res["queued_or_updated"])
             elif rtype in NOA_EVENT_REPORT_TYPES:
                 result = ingest_noa_events_workbook(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_noa_events file=%s result=%s", saved_path.name, result)
                 _maybe_sync_vet_visit_detail(farm_id, rtype, saved_path.name)
+                bf_res = sync_farm_backfill_queue(farm_id)
+                if bf_res.get("queued_or_updated"):
+                    logger.info("[INGEST_BG] Queued history backfill farm_id=%s count=%s", farm_id, bf_res["queued_or_updated"])
             elif rtype == "icba_milk":
                 result = ingest_icba_file(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_icba file=%s result=%s", saved_path.name, result)
@@ -3662,6 +3670,7 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                         saved_path.name,
                         result,
                     )
+                    sync_farm_backfill_queue(farm_id)
                 elif lower_name.startswith("noa_herd_"):
                     result = ingest_noa_herd_workbook(saved_path)
                     logger.info(
@@ -3669,6 +3678,7 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                         saved_path.name,
                         result,
                     )
+                    sync_farm_backfill_queue(farm_id)
                 elif lower_name.startswith("noa_milkdaily_"):
                     result = ingest_noa_milkdaily_workbook(saved_path)
                     logger.info(
@@ -3694,6 +3704,7 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                         result,
                     )
                     _maybe_sync_vet_visit_detail(farm_id, rtype, saved_path.name)
+                    sync_farm_backfill_queue(farm_id)
                 else:
                     status = ingest_noa_export_file(saved_path, report_type)
                     logger.info(

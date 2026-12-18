@@ -34,5 +34,16 @@ foreach ($item in $reports) {
     Write-Host "=== $($item.Name) exit $code ==="
 }
 Write-Host ("DAILY " + ($summary -join " "))
+$autoBfScript = Join-Path $runner "Run-AutoHistoryBackfill.ps1"
+if (Test-Path -LiteralPath $autoBfScript) {
+    Write-Host "=== AutoHistoryBackfill ==="
+    $bfArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $autoBfScript)
+    if ($ExportDir) { $bfArgs += @("-ExportDir", $ExportDir) }
+    if ($ConfigPath) { $bfArgs += @("-ConfigPath", $ConfigPath) }
+    & powershell @bfArgs
+    $bfCode = $LASTEXITCODE
+    $summary.Add("AutoHistoryBackfill=$bfCode")
+    Write-Host "=== AutoHistoryBackfill exit $bfCode ==="
+}
 if (@($summary | Where-Object { $_ -notlike "*=0" }).Count -gt 0) { exit 1 }
 exit 0
