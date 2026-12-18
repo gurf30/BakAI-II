@@ -159,7 +159,35 @@ def _reconcile_recent_unreported(cur, farm_id: str, days: int = 7) -> dict[str, 
                 _enqueue_noa_outbox(cur, farm_id, task)
                 added["treatments"] += 1
 
-    # --- 2. Vet Visit: completed or app-documented cows from last 7 days missing in events_ledger ---
+    # --- 2. Vet Visit: mark existing pending rows verified when NOA now has DIAG_TREAT or מצב גופני ---
+    cur.execute("""
+        UPDATE noa_vet_outbox o
+        SET status = 'verified', updated_at = NOW()
+        WHERE o.farm_id = %s
+          AND o.visit_date BETWEEN %s AND %s
+          AND o.status IN ('pending', 'needs_review', 'sent')
+          AND EXISTS (
+              SELECT 1 FROM events_ledger e
+              JOIN animals a ON a.animal_uuid = e.animal_uuid
+              WHERE a.farm_tag = o.cow_number
+                AND e.event_date::date = o.visit_date
+                AND COALESCE(e.source_system, '') = 'NOA_EVENTS'
+                AND COALESCE(e.payload->>'source_app', '') <> 'BakAI-II Vet'
+                AND (
+                    e.event_category = 'DIAG_TREAT'
+                    OR (
+                        (COALESCE(o.diag_name, '') IN ('', 'נבדקה', 'בסדר') AND o.treat_name IS NULL AND o.vet_bcs IS NOT NULL)
+                        AND (
+                            e.event_category = 'BCS'
+                            OR (e.event_category = 'NOA_EVENT'
+                                AND COALESCE(e.payload->>'event_type', e.payload->'fields'->>'סוג ארוע', '') = 'מצב גופני')
+                        )
+                    )
+                )
+          );
+    """, (farm_id, since, today))
+
+    # --- 2b. Queue completed or app-documented cows from last 7 days missing in events_ledger ---
     cur.execute("""
         SELECT vc.id::text AS cow_visit_id, vc.cow_number, v.visit_date,
                vc.diagnoses_json, vc.treatments_json, vc.vet_bcs, vc.vet_notes
@@ -168,7 +196,7 @@ def _reconcile_recent_unreported(cur, farm_id: str, days: int = 7) -> dict[str, 
         WHERE vc.farm_id = %s
           AND v.visit_date BETWEEN %s AND %s
           AND COALESCE(vc.is_deleted, FALSE) = FALSE
-          AND (vc.status = 'completed' OR vc.added_in_app = TRUE
+          AND (vc.added_in_app = TRUE
                OR jsonb_array_length(vc.diagnoses_json) > 0
                OR jsonb_array_length(vc.treatments_json) > 0
                OR vc.vet_bcs IS NOT NULL)
@@ -179,14 +207,30 @@ def _reconcile_recent_unreported(cur, farm_id: str, days: int = 7) -> dict[str, 
     """, (farm_id, since, today))
     vet_candidates = [dict(r) for r in cur.fetchall()]
     for vc in vet_candidates:
+        diags = vc.get("diagnoses_json") or []
+        treats = vc.get("treatments_json") or []
+        pure_bcs_only = (
+            vc.get("vet_bcs") is not None
+            and not treats
+            and all(str(x or "").strip() in ("", "נבדקה", "בסדר") for x in diags)
+        )
         cur.execute("""
             SELECT 1 FROM events_ledger e
             JOIN animals a ON a.animal_uuid = e.animal_uuid
             WHERE a.farm_tag = %s
               AND e.event_date::date = %s
-              AND e.event_category IN ('DIAG_TREAT', 'VET_VISIT_DETAIL')
+              AND COALESCE(e.source_system, '') = 'NOA_EVENTS'
+              AND COALESCE(e.payload->>'source_app', '') <> 'BakAI-II Vet'
+              AND (
+                  e.event_category = 'DIAG_TREAT'
+                  OR (%s AND (
+                      e.event_category = 'BCS'
+                      OR (e.event_category = 'NOA_EVENT'
+                          AND COALESCE(e.payload->>'event_type', e.payload->'fields'->>'סוג ארוע', '') = 'מצב גופני')
+                  ))
+              )
             LIMIT 1;
-        """, (vc["cow_number"], vc["visit_date"]))
+        """, (vc["cow_number"], vc["visit_date"], pure_bcs_only))
         if cur.fetchone():
             continue
         diags = vc.get("diagnoses_json") or []

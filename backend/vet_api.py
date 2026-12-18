@@ -1604,6 +1604,7 @@ def _gemini_vet_parse(
 - אל תשמיט חומרה בדלקת רחם — בחר "דלקת רחם קלה", "דלקת רחם מתונה" או "דלקת רחם חמורה".
 - אם סיבת הזימון קשורה לציון גופני (צ.ג / שיא חלב / לאחר המלטה) ובהערות מופיע מספר בלבד (1.0 עד 5.0, למשל "2.75" או "3"), הצב אותו ב-"vet_bcs".
 - אם הרופא לא ציין מינון מספרי בהערות, השאר "dose": "" (ריק) — השרת משלים את המינון המומלץ מקטלוג התרופות!
+- אבחנות שליליות או תקינות (כגון קטוזיס שלילי, ב.א. מין תקינה, הריון שלילי) אינן מקבלות טיפול; שייך תרופות וטיפולים תמיד לאבחנה הפתולוגית (כגון דלקת רחם).
 - אל תמציא אבחנות או תרופות שלא הופיעו בהערות."""
 
     parts: list[dict[str, Any]] = []
@@ -2178,7 +2179,13 @@ def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Re
 _BENIGN_OR_NEGATIVE_DIAGS = {
     "קטוזיס שלילי", "ב.א. מין תקינה", "ב.א.ס. רחם נקי", "בסדר",
     "הריון שלילי", "הריון חיובי", "הריון תאומים", "רחם הטבה", "ב.א.ס. רחם הטבה",
+    "שיפור מאבחנה קודמת", "בדיקה כללית", "תקינה לפי רפתן", "היסט שלילי",
 }
+
+
+def _is_no_treatment_diag(diag: str) -> bool:
+    d = _clean_text(diag or "")
+    return d in _BENIGN_OR_NEGATIVE_DIAGS or "שלילי" in d or "תקינה" in d
 
 
 def _norm_lookup_key(s: str | None) -> str:
@@ -2369,15 +2376,35 @@ def _build_visit_noa_feed(cur, farm_id: str, vdate: dt.date) -> dict[str, Any]:
             outbox_status[cn] = r["status"]
 
     cur.execute("""
-        SELECT DISTINCT a.farm_tag
+        SELECT a.farm_tag,
+               BOOL_OR(e.event_category = 'DIAG_TREAT') AS has_diag_treat,
+               BOOL_OR(
+                   e.event_category = 'BCS'
+                   OR (e.event_category = 'NOA_EVENT'
+                       AND COALESCE(e.payload->>'event_type', e.payload->'fields'->>'סוג ארוע', '') = 'מצב גופני')
+                   OR (e.event_category = 'DIAG_TREAT'
+                       AND COALESCE(NULLIF(TRIM(e.payload->'fields'->>'מצב גופני'), ''), '') <> '')
+               ) AS has_bcs_event
         FROM events_ledger e
         JOIN animals a ON a.animal_uuid = e.animal_uuid
         WHERE e.event_date::date = %s
-          AND e.event_category IN ('DIAG_TREAT', 'BCS')
           AND COALESCE(e.source_system, '') = 'NOA_EVENTS'
-          AND COALESCE(e.payload->>'source_app', '') <> 'BakAI-II Vet';
+          AND COALESCE(e.payload->>'source_app', '') <> 'BakAI-II Vet'
+          AND (
+              e.event_category IN ('DIAG_TREAT', 'BCS')
+              OR (e.event_category = 'NOA_EVENT'
+                  AND COALESCE(e.payload->>'event_type', e.payload->'fields'->>'סוג ארוע', '') = 'מצב גופני')
+          )
+        GROUP BY a.farm_tag;
     """, (vdate,))
-    verified_in_noa = {str(r["farm_tag"]).strip() for r in cur.fetchall()}
+    verified_diag_cows: set[str] = set()
+    verified_bcs_cows: set[str] = set()
+    for vr in cur.fetchall():
+        tag_s = str(vr["farm_tag"]).strip()
+        if vr.get("has_diag_treat"):
+            verified_diag_cows.add(tag_s)
+        if vr.get("has_bcs_event"):
+            verified_bcs_cows.add(tag_s)
 
     # 3. Load all cows in this visit
     cur.execute("""
@@ -2402,8 +2429,7 @@ def _build_visit_noa_feed(cur, farm_id: str, vdate: dt.date) -> dict[str, Any]:
         bcs_val = float(vc["vet_bcs"]) if vc.get("vet_bcs") is not None else None
         raw_notes = _clean_text(vc.get("vet_notes") or "")
         is_documented = (
-            vc.get("status") == "completed"
-            or bool(diags_raw)
+            bool(diags_raw)
             or bool(treats_raw)
             or bcs_val is not None
             or bool(vc.get("needs_followup") or vc.get("send_to_trim") or vc.get("sync_candidate"))
@@ -2500,6 +2526,22 @@ def _build_visit_noa_feed(cur, farm_id: str, vdate: dt.date) -> dict[str, Any]:
                         "app_drug": "", "dose": dose_str, "days": days_val,
                     })
 
+        # Deduplicate resolved treatments (e.g. if both 'Excenel' and 'אקסאנל RTU' resolved to drug_code '2082')
+        dedup_treats: dict[tuple[str, str], dict[str, Any]] = {}
+        for rt in resolved_treats:
+            dk = rt["drug_code"] if rt["drug_code"] and rt["drug_code"] != "999" else f"n:{rt['drug_name'].lower()}"
+            key = (dk, "") if rt["drug_code"] and rt["drug_code"] != "999" else (dk, rt["treat_code"])
+            prev = dedup_treats.get(key)
+            if not prev:
+                dedup_treats[key] = rt
+            else:
+                if (prev["treat_code"] in ("", "999")) and rt["treat_code"] not in ("", "999"):
+                    prev["treat_code"], prev["treat_name"] = rt["treat_code"], rt["treat_name"]
+                if not prev["dose"] and rt["dose"]:
+                    prev["dose"] = rt["dose"]
+                prev["days"] = max(prev["days"], rt["days"])
+        resolved_treats = list(dedup_treats.values())
+
         # Fallback diagnosis when none selected
         if not canon_diags:
             if bcs_val is not None and not resolved_treats:
@@ -2514,8 +2556,8 @@ def _build_visit_noa_feed(cur, farm_id: str, vdate: dt.date) -> dict[str, Any]:
         elif len(canon_diags) == 1:
             pairs = [(canon_diags[0], t) for t in resolved_treats]
         else:
-            benign_d = [d for d in canon_diags if d in _BENIGN_OR_NEGATIVE_DIAGS]
-            path_d = [d for d in canon_diags if d not in _BENIGN_OR_NEGATIVE_DIAGS]
+            benign_d = [d for d in canon_diags if _is_no_treatment_diag(d)]
+            path_d = [d for d in canon_diags if not _is_no_treatment_diag(d)]
             for bd in benign_d:
                 pairs.append((bd, None))
             if not path_d:
@@ -2546,7 +2588,9 @@ def _build_visit_noa_feed(cur, farm_id: str, vdate: dt.date) -> dict[str, Any]:
         if vc.get("sync_candidate"):
             note_tags.append("סנכרון")
 
-        if cow in verified_in_noa:
+        is_pure_bcs = (canon_diags == ["בסדר"] and bcs_val is not None and not resolved_treats)
+        is_verified_cow = (cow in verified_diag_cows) or (is_pure_bcs and cow in verified_bcs_cows)
+        if is_verified_cow:
             cow_status = "verified"
         else:
             cow_status = outbox_status.get(cow) or "pending"
