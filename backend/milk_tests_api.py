@@ -38,6 +38,7 @@ FIRST_CATEGORY = "הזרעה 28+ ימים"
 SECOND_CATEGORY = "בדיקה חוזרת"
 DRY_CATEGORY = "לפני יבוש"
 RESULT_LOOKBACK_DAYS = 7
+PENDING_RETRY_DAYS = 7
 
 router = APIRouter(prefix="/api/farms/{farm_id}/milk-tests", tags=["milk-tests"])
 
@@ -492,10 +493,10 @@ def _compute_recommendations(
             continue
         if tdate > td:
             continue
-        st = _clean(r.get("status"))
         res_str = str(r.get("result") or "")
-        # Draft/unscanned candidates from an earlier unsent batch were never tested
-        if not res_str.strip() and st not in ("נשלחה", "התקבלו תוצאות"):
+        # Suppress re-adding a cow already scheduled in an earlier recent batch (< PENDING_RETRY_DAYS)
+        # while still waiting; once >= PENDING_RETRY_DAYS pass with no result, let her be eligible again.
+        if not res_str.strip() and (td - tdate).days >= PENDING_RETRY_DAYS:
             continue
         p = prior_by_cow.setdefault(cow, {})
         cat = r.get("category") or ""
@@ -613,7 +614,13 @@ def _compute_recommendations(
             basis = preg_start_est or (max(pos_dates) if pos_dates else None)
             if basis:
                 days_preg = (td - basis).days
-                done_dry = bool(prior.get("dry") and prior["dry"] < td and (not calving or prior["dry"] > calving))
+                done_dry_noa = bool(
+                    preg_start_est
+                    and any(d < td and (d - preg_start_est).days >= dry_min for d in pos_dates)
+                )
+                done_dry = done_dry_noa or bool(
+                    prior.get("dry") and prior["dry"] < td and (not calving or prior["dry"] > calving)
+                )
                 if days_preg >= dry_min and not done_dry:
                     matched_entry = {
                         "cow_number": cow,
