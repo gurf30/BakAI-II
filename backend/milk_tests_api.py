@@ -361,10 +361,17 @@ def _serialize_candidate(r: dict[str, Any]) -> dict[str, Any]:
 
 
 def _extract_preg_check_result(fields: dict[str, Any]) -> str:
-    for k in ("אבחנה", "תוצאה", "תאור הארוע", "ממצא", "הערות"):
+    for k in ("אבחנה", "תוצאה", "ממצא", "תאור הארוע"):
         v = _clean(fields.get(k))
-        if v and ("חיוב" in v or "שליל" in v or "הריון" in v or "ריק" in v):
-            return v
+        if not v:
+            continue
+        is_preg_term = ("הריון" in v or "היריון" in v or "ב.ה." in v or "ב.ה " in v)
+        if is_preg_term and "חיוב" in v:
+            return "חיובי"
+        if is_preg_term and "שליל" in v:
+            return "שלילי"
+        if "הריון תאומים" in v:
+            return "חיובי"
     return ""
 
 
@@ -405,20 +412,21 @@ def _compute_recommendations(
     if not herd_rows:
         return {"ok": True, "matches": [], "empty_herd": True, "source_count": 0}
 
-    # 2. Verified INSEM, CALVING, ABORTION, PREG_CHECK from events_ledger up to test_day
+    # 2. Verified INSEM, CALVING, ABORTION, PREG_CHECK, DIAG_TREAT from events_ledger up to test_day
     cur.execute(
         """
         SELECT a.farm_tag, e.event_category, e.event_date::date AS edate, e.payload
         FROM events_ledger e
         JOIN animals a ON a.animal_uuid = e.animal_uuid
         WHERE e.event_date::date <= %s::date
-          AND e.event_category IN ('INSEM', 'CALVING', 'ABORTION', 'PREG_CHECK', 'VET_VISIT_DETAIL')
+          AND e.event_category IN ('INSEM', 'CALVING', 'ABORTION', 'PREG_CHECK', 'VET_VISIT_DETAIL', 'DIAG_TREAT')
           AND e.event_date >= (%s::date - INTERVAL '420 days')
         ORDER BY e.event_date DESC;
         """,
         (test_day, test_day),
     )
     latest_insem: dict[str, dt.date] = {}
+    latest_insem_preg: dict[str, tuple[dt.date, str]] = {}
     latest_calving: dict[str, dt.date] = {}
     latest_abortion: dict[str, dt.date] = {}
     latest_vet_preg: dict[str, tuple[dt.date, str]] = {}
@@ -429,17 +437,21 @@ def _compute_recommendations(
         cat = ev["event_category"]
         if not cow or not ed:
             continue
+        fields = (ev.get("payload") or {}).get("fields") or {}
         if cat == "INSEM":
             if cow not in latest_insem or ed > latest_insem[cow]:
                 latest_insem[cow] = ed
+            pf = _clean(fields.get("בד הריון"))
+            if pf in ("+", "-"):
+                if cow not in latest_insem_preg or ed >= latest_insem_preg[cow][0]:
+                    latest_insem_preg[cow] = (ed, pf)
         elif cat == "CALVING":
             if cow not in latest_calving or ed > latest_calving[cow]:
                 latest_calving[cow] = ed
         elif cat == "ABORTION":
             if cow not in latest_abortion or ed > latest_abortion[cow]:
                 latest_abortion[cow] = ed
-        elif cat in ("PREG_CHECK", "VET_VISIT_DETAIL"):
-            fields = (ev.get("payload") or {}).get("fields") or {}
+        elif cat in ("PREG_CHECK", "VET_VISIT_DETAIL", "DIAG_TREAT"):
             res_txt = _extract_preg_check_result(fields)
             if res_txt and (cow not in latest_vet_preg or ed > latest_vet_preg[cow][0]):
                 latest_vet_preg[cow] = (ed, res_txt)
@@ -559,7 +571,11 @@ def _compute_recommendations(
             if is_current(est):
                 preg_start_est = est
 
-        known_pregnant = bool(pos_dates) or bool(preg_start_est)
+        insem_pf = ""
+        if ai and cow in latest_insem_preg and latest_insem_preg[cow][0] == ai:
+            insem_pf = latest_insem_preg[cow][1]
+
+        known_pregnant = bool(pos_dates) or bool(preg_start_est) or (insem_pf == "+")
 
         prior = prior_by_cow.get(cow, {})
         # 1) First & Second pregnancy check rules
@@ -570,6 +586,7 @@ def _compute_recommendations(
                 tested_since_ai = bool(
                     (milk_dt and milk_dt > ai)
                     or (vet_dt and vet_dt > ai and "שליל" in vet_res)
+                    or (insem_pf == "-")
                 )
                 done_first = bool(prior.get("first") and prior["first"] > ai)
                 done_second = bool(prior.get("second") and prior["second"] > ai)
