@@ -3599,6 +3599,22 @@ def _maybe_sync_vet_visit_detail(farm_id: str, rtype: str, filename: str) -> Non
         logger.exception("[INGEST_BG] Vet follow-up auto-sync failed for %s", filename)
 
 
+def _reconcile_outboxes_after_ingest(farm_id: str) -> None:
+    try:
+        from backend.noa_outbox_api import _reconcile_recent_unreported, invalidate_outbox_verify_cache
+        conn = resolve_farm_db_conn(farm_id)
+        try:
+            with conn.cursor() as cur:
+                rec = _reconcile_recent_unreported(cur, farm_id, days=14)
+            conn.commit()
+            invalidate_outbox_verify_cache(farm_id)
+            logger.info("[INGEST_BG] Outbox reconcile after NOA ingest farm_id=%s res=%s", farm_id, rec)
+        finally:
+            conn.close()
+    except Exception:
+        logger.exception("[INGEST_BG] Outbox reconcile failed farm_id=%s", farm_id)
+
+
 def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) -> None:
     """Dispatch a verified upload to the appropriate ingestion module in a serialized worker queue."""
     rtype = report_type.strip().lower()
@@ -3613,6 +3629,7 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
             if rtype in ("noa_herd_all", "noa_herd"):
                 result = ingest_noa_herd_workbook(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_noa_herd (%s) file=%s result=%s", rtype, saved_path.name, result)
+                _reconcile_outboxes_after_ingest(farm_id)
                 bf_res = sync_farm_backfill_queue(farm_id)
                 if bf_res.get("queued_or_updated"):
                     logger.info("[INGEST_BG] Queued history backfill farm_id=%s count=%s", farm_id, bf_res["queued_or_updated"])
@@ -3620,6 +3637,7 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                 result = ingest_noa_events_workbook(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_noa_events file=%s result=%s", saved_path.name, result)
                 _maybe_sync_vet_visit_detail(farm_id, rtype, saved_path.name)
+                _reconcile_outboxes_after_ingest(farm_id)
                 bf_res = sync_farm_backfill_queue(farm_id)
                 if bf_res.get("queued_or_updated"):
                     logger.info("[INGEST_BG] Queued history backfill farm_id=%s count=%s", farm_id, bf_res["queued_or_updated"])
@@ -3712,6 +3730,7 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                         result,
                     )
                     _maybe_sync_vet_visit_detail(farm_id, rtype, saved_path.name)
+                    _reconcile_outboxes_after_ingest(farm_id)
                     sync_farm_backfill_queue(farm_id)
                 else:
                     status = ingest_noa_export_file(saved_path, report_type)
@@ -3721,6 +3740,7 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                         report_type,
                         status,
                     )
+                    _reconcile_outboxes_after_ingest(farm_id)
             else:
                 logger.info(
                     "[INGEST_BG] Skipping automatic ingestion for report_type=%s file=%s",

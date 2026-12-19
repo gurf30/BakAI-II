@@ -451,6 +451,8 @@ def vet_home_overview(farm_id: str, request: Request):
             past_visits = [v for v in visits if v["status"] != "active"]
 
             # Batch compute live NOA reporting status for every listed visit
+            from backend.noa_outbox_api import ensure_outboxes_verified
+            ensure_outboxes_verified(cur, farm_id)
             visit_dates = [dt.date.fromisoformat(v["visit_date"]) for v in visits if v.get("visit_date")]
             noa_stats_map: dict[str, dict[str, int]] = {}
             if visit_dates:
@@ -2173,61 +2175,67 @@ def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Re
 
             # Queue noa_vet_outbox (with resolved NOA numeric codes when present in catalogs)
             if body.mark_completed:
-                primary_diag = diags[0] if diags else None
-                primary_treat = treats[0]["treatment"] if treats else None
-                primary_drug = next((t["drug"] for t in treats if t.get("drug")), None)
-                noa_diag_code = None
-                noa_treat_code = None
-                noa_drug_code = None
-                if primary_diag:
-                    cur.execute("SELECT item_code FROM farm_reference_rows WHERE table_key='diagnoses' AND UPPER(item_name)=UPPER(%s) LIMIT 1;", (primary_diag,))
-                    dr = cur.fetchone()
-                    if dr and str(dr.get("item_code") or "").isdigit():
-                        noa_diag_code = int(dr["item_code"])
-                if primary_treat:
-                    cur.execute("SELECT item_code FROM farm_reference_rows WHERE table_key='medical_treatments' AND UPPER(item_name)=UPPER(%s) LIMIT 1;", (primary_treat,))
-                    tr = cur.fetchone()
-                    if tr and str(tr.get("item_code") or "").isdigit():
-                        noa_treat_code = int(tr["item_code"])
-                if primary_drug:
-                    cur.execute("SELECT noa_code FROM drug_catalog WHERE farm_id=%s AND UPPER(name)=UPPER(%s) LIMIT 1;", (farm_id, primary_drug))
-                    dcr = cur.fetchone()
-                    if dcr and dcr.get("noa_code") is not None:
-                        noa_drug_code = str(dcr["noa_code"]).strip()
+                if not diags and not treats and bcs_val is None:
+                    cur.execute(
+                        "DELETE FROM noa_vet_outbox WHERE farm_id=%s AND cow_visit_id=%s::uuid AND status IN ('pending', 'needs_review');",
+                        (farm_id, vrow["id"]),
+                    )
+                else:
+                    primary_diag = diags[0] if diags else None
+                    primary_treat = treats[0]["treatment"] if treats else None
+                    primary_drug = next((t["drug"] for t in treats if t.get("drug")), None)
+                    noa_diag_code = None
+                    noa_treat_code = None
+                    noa_drug_code = None
+                    if primary_diag:
+                        cur.execute("SELECT item_code FROM farm_reference_rows WHERE table_key='diagnoses' AND UPPER(item_name)=UPPER(%s) LIMIT 1;", (primary_diag,))
+                        dr = cur.fetchone()
+                        if dr and str(dr.get("item_code") or "").isdigit():
+                            noa_diag_code = int(dr["item_code"])
+                    if primary_treat:
+                        cur.execute("SELECT item_code FROM farm_reference_rows WHERE table_key='medical_treatments' AND UPPER(item_name)=UPPER(%s) LIMIT 1;", (primary_treat,))
+                        tr = cur.fetchone()
+                        if tr and str(tr.get("item_code") or "").isdigit():
+                            noa_treat_code = int(tr["item_code"])
+                    if primary_drug:
+                        cur.execute("SELECT noa_code FROM drug_catalog WHERE farm_id=%s AND UPPER(name)=UPPER(%s) LIMIT 1;", (farm_id, primary_drug))
+                        dcr = cur.fetchone()
+                        if dcr and dcr.get("noa_code") is not None:
+                            noa_drug_code = str(dcr["noa_code"]).strip()
 
-                cur.execute("""
-                    UPDATE noa_vet_outbox
-                    SET diag_name = %s,
-                        noa_diag_code = %s,
-                        treat_name = %s,
-                        noa_treat_code = %s,
-                        drug_name = %s,
-                        noa_drug_code = %s,
-                        vet_bcs = %s,
-                        notes = %s,
-                        updated_at = NOW()
-                    WHERE farm_id = %s AND cow_visit_id = %s::uuid AND status = 'pending';
-                """, (
-                    ", ".join(diags) or None, noa_diag_code,
-                    ", ".join(t["treatment"] for t in treats) or None, noa_treat_code,
-                    ", ".join(t["drug"] for t in treats if t.get("drug")) or None, noa_drug_code,
-                    bcs_val, _clean_text(body.vet_notes) or None,
-                    farm_id, vrow["id"],
-                ))
-                if cur.rowcount == 0:
                     cur.execute("""
-                        INSERT INTO noa_vet_outbox (
-                            farm_id, cow_visit_id, cow_number, visit_date, event_kind,
-                            diag_name, noa_diag_code, treat_name, noa_treat_code,
-                            drug_name, noa_drug_code, vet_bcs, notes, status
-                        ) VALUES (%s, %s::uuid, %s, %s, 'vet_exam', %s, %s, %s, %s, %s, %s, %s, %s, 'pending');
+                        UPDATE noa_vet_outbox
+                        SET diag_name = %s,
+                            noa_diag_code = %s,
+                            treat_name = %s,
+                            noa_treat_code = %s,
+                            drug_name = %s,
+                            noa_drug_code = %s,
+                            vet_bcs = %s,
+                            notes = %s,
+                            updated_at = NOW()
+                        WHERE farm_id = %s AND cow_visit_id = %s::uuid AND status IN ('pending', 'needs_review');
                     """, (
-                        farm_id, vrow["id"], cow, vdate,
                         ", ".join(diags) or None, noa_diag_code,
                         ", ".join(t["treatment"] for t in treats) or None, noa_treat_code,
                         ", ".join(t["drug"] for t in treats if t.get("drug")) or None, noa_drug_code,
                         bcs_val, _clean_text(body.vet_notes) or None,
+                        farm_id, vrow["id"],
                     ))
+                    if cur.rowcount == 0:
+                        cur.execute("""
+                            INSERT INTO noa_vet_outbox (
+                                farm_id, cow_visit_id, cow_number, visit_date, event_kind,
+                                diag_name, noa_diag_code, treat_name, noa_treat_code,
+                                drug_name, noa_drug_code, vet_bcs, notes, status
+                            ) VALUES (%s, %s::uuid, %s, %s, 'vet_exam', %s, %s, %s, %s, %s, %s, %s, %s, 'pending');
+                        """, (
+                            farm_id, vrow["id"], cow, vdate,
+                            ", ".join(diags) or None, noa_diag_code,
+                            ", ".join(t["treatment"] for t in treats) or None, noa_treat_code,
+                            ", ".join(t["drug"] for t in treats if t.get("drug")) or None, noa_drug_code,
+                            bcs_val, _clean_text(body.vet_notes) or None,
+                        ))
                 # Release active vet claim cleanly on completion
                 cur.execute("""
                     DELETE FROM cow_work_claims

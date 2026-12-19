@@ -1242,6 +1242,9 @@ def manage_overview(farm_id: str, request: Request):
             d["start_date"] = _d10(d.get("start_date"))
             protocols.append(d)
 
+        from backend.noa_outbox_api import ensure_outboxes_verified
+        ensure_outboxes_verified(cur, farm_id)
+
         cur.execute(
             "SELECT * FROM noa_treatment_outbox WHERE farm_id = %s ORDER BY treatment_date DESC, created_at DESC LIMIT 200",
             (farm_id,),

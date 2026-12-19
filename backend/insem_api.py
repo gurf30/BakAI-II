@@ -388,6 +388,9 @@ def _enrich_candidates(
     """, (wdate, farm_id, wdate))
     rows = [dict(r) for r in cur.fetchall()]
 
+    from backend.noa_outbox_api import ensure_outboxes_verified
+    ensure_outboxes_verified(cur, farm_id)
+
     cur.execute("""
         SELECT ex.exec_id::text AS exec_id, ex.cow_number, ex.bull_id, ex.bull_name, ex.company,
                ex.is_beef, ex.is_sexed, ex.inseminator_name, ex.insem_code, ex.embryo_ecm_bv,
@@ -1080,6 +1083,9 @@ def get_visit_details(farm_id: str, visit_date: str, request: Request):
             visit_meta = dict(vr)
             visit_meta["visit_date"] = visit_meta["visit_date"].isoformat()
             visit_meta["message_sent_at"] = visit_meta["message_sent_at"].isoformat() if visit_meta.get("message_sent_at") else None
+
+        from backend.noa_outbox_api import ensure_outboxes_verified
+        ensure_outboxes_verified(cur, farm_id)
 
         cur.execute("""
             SELECT ex.exec_id::text AS exec_id, ex.cow_number, ex.bull_id, ex.bull_name,

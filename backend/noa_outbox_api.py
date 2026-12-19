@@ -31,7 +31,18 @@ router = APIRouter(prefix="/api/farms/{farm_id}/noa-outbox", tags=["noa-outbox"]
 
 ALLOWED_STATUSES = ("pending", "needs_review", "sent", "verified", "skipped", "failed")
 _LAST_RECONCILE: dict[str, float] = {}
+_LAST_VERIFY: dict[str, float] = {}
 _RECONCILE_LOCK = threading.Lock()
+
+
+def invalidate_outbox_verify_cache(farm_id: str | None = None) -> None:
+    with _RECONCILE_LOCK:
+        if farm_id:
+            _LAST_VERIFY.pop(farm_id, None)
+            _LAST_RECONCILE.pop(farm_id, None)
+        else:
+            _LAST_VERIFY.clear()
+            _LAST_RECONCILE.clear()
 
 
 def _today_il() -> dt.date:
@@ -59,10 +70,13 @@ def _drug_matches_noa(app_drug: str, noa_drug_name: str | None, fields: dict[str
     ]).lower()
     if not hay.strip():
         return False
-    d_up = app_drug.upper()
+    d_up = (app_drug or "").upper()
     if noa_drug_name:
-        tok = noa_drug_name.split()[0].lower()
-        if len(tok) >= 3 and tok in hay:
+        full_noa = " ".join(str(noa_drug_name).split()).lower()
+        if len(full_noa) >= 3 and full_noa != "כללי" and full_noa in hay:
+            return True
+        tok = full_noa.split()[0] if full_noa else ""
+        if len(tok) >= 3 and tok != "כללי" and tok in hay:
             return True
     # Common transliteration/prefix hints between app drug names and NOA Hebrew catalog
     hints = {
@@ -84,11 +98,198 @@ def _drug_matches_noa(app_drug: str, noa_drug_name: str | None, fields: dict[str
     return False
 
 
+def verify_open_outboxes_against_noa(cur, farm_id: str) -> dict[str, int]:
+    """Verify existing open outbox rows against NOA events_ledger and prune deleted/empty rows."""
+    res = {"treatments": 0, "vet": 0, "insem": 0, "cleaned": 0}
+
+    # --- A. Treatments: remove orphaned deleted tasks, then mark NOA-entered courses verified ---
+    cur.execute("""
+        DELETE FROM noa_treatment_outbox o
+        USING treatment_tasks t
+        WHERE o.farm_id = %s
+          AND o.status IN ('pending', 'needs_review')
+          AND o.task_id = t.id
+          AND COALESCE(t.is_deleted, FALSE) = TRUE
+          AND NOT EXISTS (
+              SELECT 1 FROM treatment_tasks t2
+              WHERE t2.farm_id = o.farm_id
+                AND t2.cow_number = o.cow_number
+                AND COALESCE(t2.start_date, t2.injection_date) = o.treatment_date
+                AND UPPER(t2.drug) = UPPER(o.app_drug)
+                AND COALESCE(t2.is_deleted, FALSE) = FALSE
+          );
+    """, (farm_id,))
+    res["cleaned"] += cur.rowcount
+
+    cur.execute("""
+        SELECT o.outbox_id::text AS outbox_id, o.cow_number, o.treatment_date,
+               o.app_drug, o.noa_drug_name, o.repeat_days, t.end_date
+        FROM noa_treatment_outbox o
+        LEFT JOIN treatment_tasks t ON t.id = o.task_id
+        WHERE o.farm_id = %s
+          AND o.status IN ('pending', 'needs_review', 'sent');
+    """, (farm_id,))
+    open_tr = [dict(r) for r in cur.fetchall()]
+    if open_tr:
+        cows = sorted({str(r["cow_number"]).strip() for r in open_tr if r.get("cow_number")})
+        min_d = min(r["treatment_date"] for r in open_tr if r.get("treatment_date"))
+        if cows and min_d:
+            cur.execute("""
+                SELECT a.farm_tag, e.event_date::date AS d, e.payload
+                FROM events_ledger e
+                JOIN animals a ON a.animal_uuid = e.animal_uuid
+                WHERE a.farm_tag = ANY(%s)
+                  AND COALESCE(e.source_system, '') = 'NOA_EVENTS'
+                  AND e.event_category IN ('DIAG_TREAT', 'VET_VISIT_DETAIL')
+                  AND e.event_date::date >= %s;
+            """, (cows, min_d - dt.timedelta(days=1)))
+            noa_diag_by_cow: dict[str, list[tuple[dt.date, dict[str, Any]]]] = {}
+            for r in cur.fetchall():
+                noa_diag_by_cow.setdefault(str(r["farm_tag"]).strip(), []).append(
+                    (r["d"], (r.get("payload") or {}).get("fields") or {})
+                )
+            matched_tr_ids = []
+            for r in open_tr:
+                cow = str(r["cow_number"] or "").strip()
+                s_dt = r["treatment_date"]
+                end_dt = r.get("end_date")
+                if not end_dt:
+                    rep_days = max(1, int(r.get("repeat_days") or 1))
+                    end_dt = s_dt + dt.timedelta(days=rep_days - 1)
+                if any(
+                    (s_dt - dt.timedelta(days=1)) <= d <= (end_dt + dt.timedelta(days=1))
+                    and _drug_matches_noa(r.get("app_drug") or "", r.get("noa_drug_name"), flds)
+                    for d, flds in noa_diag_by_cow.get(cow, [])
+                ):
+                    matched_tr_ids.append(r["outbox_id"])
+            if matched_tr_ids:
+                cur.execute("""
+                    UPDATE noa_treatment_outbox
+                    SET status = 'verified', error_message = NULL, updated_at = NOW()
+                    WHERE farm_id = %s AND outbox_id::text = ANY(%s);
+                """, (farm_id, matched_tr_ids))
+                res["treatments"] += cur.rowcount
+
+    # --- B. Vet Visits: clean deleted/empty rows, then mark NOA-entered rows verified ---
+    cur.execute("""
+        DELETE FROM noa_vet_outbox o
+        WHERE o.farm_id = %s
+          AND o.status IN ('pending', 'needs_review')
+          AND (
+              EXISTS (
+                  SELECT 1 FROM vet_visit_cows vc
+                  WHERE vc.id = o.cow_visit_id AND COALESCE(vc.is_deleted, FALSE) = TRUE
+              )
+              OR (
+                  NULLIF(TRIM(COALESCE(o.diag_name, '')), '') IS NULL
+                  AND NULLIF(TRIM(COALESCE(o.treat_name, '')), '') IS NULL
+                  AND NULLIF(TRIM(COALESCE(o.drug_name, '')), '') IS NULL
+                  AND o.vet_bcs IS NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM vet_visit_cows vc
+                      WHERE vc.id = o.cow_visit_id
+                        AND (
+                            jsonb_array_length(COALESCE(vc.diagnoses_json, '[]'::jsonb)) > 0
+                            OR jsonb_array_length(COALESCE(vc.treatments_json, '[]'::jsonb)) > 0
+                            OR vc.vet_bcs IS NOT NULL
+                        )
+                  )
+              )
+          );
+    """, (farm_id,))
+    res["cleaned"] += cur.rowcount
+
+    cur.execute("""
+        UPDATE noa_vet_outbox o
+        SET status = 'verified', error_message = NULL, updated_at = NOW()
+        WHERE o.farm_id = %s
+          AND o.status IN ('pending', 'needs_review', 'sent')
+          AND EXISTS (
+              SELECT 1 FROM events_ledger e
+              JOIN animals a ON a.animal_uuid = e.animal_uuid
+              WHERE a.farm_tag = o.cow_number
+                AND e.event_date::date = o.visit_date
+                AND COALESCE(e.source_system, '') = 'NOA_EVENTS'
+                AND COALESCE(e.payload->>'source_app', '') <> 'BakAI-II Vet'
+                AND (
+                    e.event_category = 'DIAG_TREAT'
+                    OR (
+                        (COALESCE(o.diag_name, '') IN ('', 'נבדקה', 'בסדר') AND o.treat_name IS NULL AND o.vet_bcs IS NOT NULL)
+                        AND (
+                            e.event_category = 'BCS'
+                            OR (e.event_category = 'NOA_EVENT'
+                                AND COALESCE(e.payload->>'event_type', e.payload->'fields'->>'סוג ארוע', '') = 'מצב גופני')
+                        )
+                    )
+                )
+          );
+    """, (farm_id,))
+    res["vet"] += cur.rowcount
+
+    # --- C. Inseminations: mark pending/needs_review/sent rows verified when NOA has matching INSEM ---
+    cur.execute("""
+        UPDATE noa_insem_outbox o
+        SET status = 'verified', error_message = NULL, updated_at = NOW()
+        WHERE o.farm_id = %s
+          AND o.status IN ('pending', 'needs_review', 'sent')
+          AND EXISTS (
+              SELECT 1 FROM events_ledger e
+              JOIN animals a ON a.animal_uuid = e.animal_uuid
+              WHERE a.farm_tag = o.cow_number
+                AND e.event_date::date = o.work_date
+                AND e.event_category = 'INSEM'
+                AND COALESCE(e.source_system, '') = 'NOA_EVENTS'
+                AND COALESCE(e.payload->>'source_app', '') = ''
+                AND (
+                    (
+                        NULLIF(LTRIM(COALESCE(o.bull_id, ''), '0'), '') IS NOT NULL
+                        AND NULLIF(LTRIM(COALESCE(e.payload->'fields'->>'מספר פר', ''), '0'), '')
+                            = NULLIF(LTRIM(COALESCE(o.bull_id, ''), '0'), '')
+                    )
+                    OR (
+                        NULLIF(REPLACE(COALESCE(o.bull_name, ''), ' ', ''), '') IS NOT NULL
+                        AND NULLIF(REPLACE(COALESCE(e.payload->'fields'->>'שם פר', ''), ' ', ''), '')
+                            = NULLIF(REPLACE(COALESCE(o.bull_name, ''), ' ', ''), '')
+                    )
+                )
+          );
+    """, (farm_id,))
+    res["insem"] += cur.rowcount
+
+    return res
+
+
+def ensure_outboxes_verified(
+    cur, farm_id: str, *, force: bool = False, min_interval_sec: float = 30.0
+) -> dict[str, int]:
+    """Verify open outbox rows at most once per `min_interval_sec`, committing only if changes occurred."""
+    now_m = time.monotonic()
+    should_run = force
+    if not should_run:
+        with _RECONCILE_LOCK:
+            last_t = _LAST_VERIFY.get(farm_id, 0.0)
+            if (now_m - last_t) >= min_interval_sec:
+                _LAST_VERIFY[farm_id] = now_m
+                should_run = True
+    else:
+        with _RECONCILE_LOCK:
+            _LAST_VERIFY[farm_id] = now_m
+
+    if not should_run:
+        return {"treatments": 0, "vet": 0, "insem": 0, "cleaned": 0}
+
+    counts = verify_open_outboxes_against_noa(cur, farm_id)
+    if any(counts.values()):
+        cur.connection.commit()
+    return counts
+
+
 def _reconcile_recent_unreported(cur, farm_id: str, days: int = 7) -> dict[str, int]:
-    """Scan last `days` of Treatments, Vet, and Insem records; queue anything not yet in NOA events_ledger."""
+    """Verify open outboxes against NOA, then scan last `days` of app records missing in events_ledger."""
     today = _today_il()
     since = today - dt.timedelta(days=days)
     added = {"treatments": 0, "vet": 0, "insem": 0}
+    verify_open_outboxes_against_noa(cur, farm_id)
 
     # --- 1. Treatments: group manual/vet/calf courses from last 7 days ---
     cur.execute("""
@@ -125,7 +326,8 @@ def _reconcile_recent_unreported(cur, farm_id: str, days: int = 7) -> dict[str, 
             SELECT a.farm_tag, e.event_date::date AS d, e.payload
             FROM events_ledger e
             JOIN animals a ON a.animal_uuid = e.animal_uuid
-            WHERE e.event_category IN ('DIAG_TREAT', 'VET_VISIT_DETAIL')
+            WHERE COALESCE(e.source_system, '') = 'NOA_EVENTS'
+              AND e.event_category IN ('DIAG_TREAT', 'VET_VISIT_DETAIL')
               AND e.event_date::date >= %s;
         """, (since - dt.timedelta(days=1),))
         noa_diag_by_cow: dict[str, list[tuple[dt.date, dict[str, Any]]]] = {}
@@ -160,35 +362,7 @@ def _reconcile_recent_unreported(cur, farm_id: str, days: int = 7) -> dict[str, 
                 _enqueue_noa_outbox(cur, farm_id, task)
                 added["treatments"] += 1
 
-    # --- 2. Vet Visit: mark existing pending rows verified when NOA now has DIAG_TREAT or מצב גופני ---
-    cur.execute("""
-        UPDATE noa_vet_outbox o
-        SET status = 'verified', updated_at = NOW()
-        WHERE o.farm_id = %s
-          AND o.visit_date BETWEEN %s AND %s
-          AND o.status IN ('pending', 'needs_review', 'sent')
-          AND EXISTS (
-              SELECT 1 FROM events_ledger e
-              JOIN animals a ON a.animal_uuid = e.animal_uuid
-              WHERE a.farm_tag = o.cow_number
-                AND e.event_date::date = o.visit_date
-                AND COALESCE(e.source_system, '') = 'NOA_EVENTS'
-                AND COALESCE(e.payload->>'source_app', '') <> 'BakAI-II Vet'
-                AND (
-                    e.event_category = 'DIAG_TREAT'
-                    OR (
-                        (COALESCE(o.diag_name, '') IN ('', 'נבדקה', 'בסדר') AND o.treat_name IS NULL AND o.vet_bcs IS NOT NULL)
-                        AND (
-                            e.event_category = 'BCS'
-                            OR (e.event_category = 'NOA_EVENT'
-                                AND COALESCE(e.payload->>'event_type', e.payload->'fields'->>'סוג ארוע', '') = 'מצב גופני')
-                        )
-                    )
-                )
-          );
-    """, (farm_id, since, today))
-
-    # --- 2b. Queue completed or app-documented cows from last 7 days missing in events_ledger ---
+    # --- 2. Queue completed or app-documented vet cows from last 7 days with clinical findings missing in events_ledger ---
     cur.execute("""
         SELECT vc.id::text AS cow_visit_id, vc.cow_number, v.visit_date,
                vc.diagnoses_json, vc.treatments_json, vc.vet_bcs, vc.vet_notes
@@ -197,9 +371,8 @@ def _reconcile_recent_unreported(cur, farm_id: str, days: int = 7) -> dict[str, 
         WHERE vc.farm_id = %s
           AND v.visit_date BETWEEN %s AND %s
           AND COALESCE(vc.is_deleted, FALSE) = FALSE
-          AND (vc.added_in_app = TRUE
-               OR jsonb_array_length(vc.diagnoses_json) > 0
-               OR jsonb_array_length(vc.treatments_json) > 0
+          AND (jsonb_array_length(COALESCE(vc.diagnoses_json, '[]'::jsonb)) > 0
+               OR jsonb_array_length(COALESCE(vc.treatments_json, '[]'::jsonb)) > 0
                OR vc.vet_bcs IS NOT NULL)
           AND NOT EXISTS (
               SELECT 1 FROM noa_vet_outbox o
@@ -269,10 +442,24 @@ def _reconcile_recent_unreported(cur, farm_id: str, days: int = 7) -> dict[str, 
             WHERE a.farm_tag = %s
               AND e.event_date::date = %s
               AND e.event_category = 'INSEM'
-              AND e.source_system = 'NOA_EVENTS'
-              AND (e.payload->'fields'->>'מספר פר' = %s OR e.payload->'fields'->>'שם פר' = %s)
+              AND COALESCE(e.source_system, '') = 'NOA_EVENTS'
+              AND COALESCE(e.payload->>'source_app', '') = ''
+              AND (
+                  (
+                      NULLIF(LTRIM(%s, '0'), '') IS NOT NULL
+                      AND NULLIF(LTRIM(COALESCE(e.payload->'fields'->>'מספר פר', ''), '0'), '') = NULLIF(LTRIM(%s, '0'), '')
+                  )
+                  OR (
+                      NULLIF(REPLACE(%s, ' ', ''), '') IS NOT NULL
+                      AND NULLIF(REPLACE(COALESCE(e.payload->'fields'->>'שם פר', ''), ' ', ''), '') = NULLIF(REPLACE(%s, ' ', ''), '')
+                  )
+              )
             LIMIT 1;
-        """, (ex["cow_number"], ex["work_date"], str(ex["bull_id"]), str(ex["bull_name"])))
+        """, (
+            ex["cow_number"], ex["work_date"],
+            str(ex["bull_id"] or ""), str(ex["bull_id"] or ""),
+            str(ex["bull_name"] or ""), str(ex["bull_name"] or ""),
+        ))
         if cur.fetchone():
             continue
         cur.execute("""
@@ -384,27 +571,20 @@ def get_all_outbox_queues(farm_id: str, request: Request):
         if (now_m - last_t) > 90.0:
             _LAST_RECONCILE[farm_id] = now_m
             should_reconcile = True
-    if should_reconcile:
-        import threading
-        def _bg_rec():
-            try:
-                bc = resolve_farm_db_conn(farm_id)
-                try:
-                    with bc.cursor() as bcur:
-                        rec = _reconcile_recent_unreported(bcur, farm_id, days=7)
-                        if any(rec.values()):
-                            bc.commit()
-                finally:
-                    bc.close()
-            except Exception:
-                pass
-        threading.Thread(target=_bg_rec, daemon=True).start()
 
     conn = resolve_farm_db_conn(farm_id)
     try:
         cur = conn.cursor()
+        reconciled = {"treatments": 0, "vet": 0, "insem": 0}
+        if should_reconcile:
+            reconciled = _reconcile_recent_unreported(cur, farm_id, days=7)
+            conn.commit()
+            with _RECONCILE_LOCK:
+                _LAST_VERIFY[farm_id] = time.monotonic()
+        else:
+            ensure_outboxes_verified(cur, farm_id, min_interval_sec=10.0)
         res = _fetch_all_queues(cur, farm_id)
-        res["reconciled_last_7_days"] = {"treatments": 0, "vet": 0, "insem": 0}
+        res["reconciled_last_7_days"] = reconciled
         return res
     finally:
         conn.close()
