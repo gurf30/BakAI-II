@@ -154,8 +154,10 @@
       sub.textContent = 'מוכן להתקנה! לחץ על הכפתור להוספת האייקון למסך הבית.';
       cta.textContent = '📲 התקן עכשיו';
       if (copyBtn) copyBtn.style.display = 'none';
-    } else if (isStandalone() && cfg.appKey !== 'main') {
-      sub.textContent = 'נפתח מתוך חלון BakAI-II הראשי — כדי להתקין כאייקון נפרד: תפריט ⋮ למעלה ← "פתח ב-Chrome" (או העתק קישור לדפדפן).';
+    } else if (isStandalone()) {
+      sub.textContent = cfg.appKey === 'main'
+        ? 'הדף הראשי כבר מותקן על שרת זה — לעדכון אייקון הסר את ההתקנה הישנה (⋮ ← הסר) והתקן מחדש בדפדפן.'
+        : 'נפתח מתוך חלון BakAI-II הראשי — כדי להתקין כאייקון נפרד: תפריט ⋮ למעלה ← "פתח ב-Chrome" (או העתק קישור לדפדפן).';
       cta.textContent = '📲 איך מתקינים?';
       if (copyBtn) copyBtn.style.display = 'inline-block';
     } else if (_isIOS) {
@@ -172,8 +174,7 @@
   function ensureInstallBannerIfRequested() {
     const qs = new URLSearchParams(window.location.search);
     if (qs.get('install') !== '1' || qs.get('embed') === '1') return;
-    const cfg = detectScope();
-    if ((isStandalone() && cfg.appKey === 'main') || _installBanner) {
+    if (_installBanner) {
       refreshBannerText();
       return;
     }

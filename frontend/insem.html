@@ -185,7 +185,7 @@
         <a class="btn" href="/app/mating/">🧬 שידוכים</a>
         <a class="btn" href="/app/vet/">🩺 וטרינר</a>
         <a class="btn" href="/app/treatments/">💉 טיפולים</a>
-        <a class="btn" href="/app/noa-outbox/">📋 הזנה לנעה</a>
+        <a class="btn" id="gotoNoaLink" href="/app/noa-outbox/">📋 הזנה לנעה</a>
         <a class="btn" href="/app/cowcard/">🪪 כרטיס פרה</a>
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
@@ -314,7 +314,15 @@
       const cls = n > 6 ? 'b-red' : (n >= 4 ? 'b-amber' : 'b-green');
       return `<span class="badge ${cls}" title="הזרעה מס׳ ${n}">${withLabel ? 'הז.#' : ''}${n}</span>`;
     }
-    function openAppsModal() { document.getElementById('appsModal').classList.add('open'); }
+    function openAppsModal() {
+      const noaEl = document.getElementById('gotoNoaLink');
+      if (noaEl) {
+        noaEl.href = (VIEW === 'visit' && WORK_DATE)
+          ? `/app/noa-outbox/?farm=${encodeURIComponent(FARM_ID)}&queue=insem&date=${encodeURIComponent(WORK_DATE)}`
+          : `/app/noa-outbox/?farm=${encodeURIComponent(FARM_ID)}&queue=insem`;
+      }
+      document.getElementById('appsModal').classList.add('open');
+    }
     function closeAppsModal() { document.getElementById('appsModal').classList.remove('open'); }
     function openAddCowModal() {
       document.getElementById('modalCowNum').value = '';
@@ -1351,7 +1359,7 @@
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button class="btn btn-sm" onclick="openPrintModal()">🖨️ הדפסה</button>
-              <a class="btn btn-soft btn-sm" href="/app/noa-outbox/?farm=${encodeURIComponent(FARM_ID)}">📋 הזנה לנעה</a>
+              <a class="btn btn-soft btn-sm" href="/app/noa-outbox/?farm=${encodeURIComponent(FARM_ID)}&queue=insem&date=${encodeURIComponent(WORK_DATE)}">📋 הזנה לנעה</a>
               ${isClosed ? '' : `<button class="btn btn-primary btn-sm" onclick="completeVisit()">✓ סיים וסגור ביקור</button>`}
             </div>
           </div>

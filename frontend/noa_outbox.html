@@ -98,6 +98,11 @@
           <button class="tab-btn" data-q="backfill" onclick="setQueue('backfill')">📜 השלמות היסטוריה (<span id="cntB">0</span>)</button>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <span id="dateFilterWrap" style="display:none;align-items:center;gap:5px;background:#EFF4FA;border:1px solid #B6C7DE;border-radius:8px;padding:3px 8px;font-size:12px;font-weight:800;color:#1B365D;">
+            <span>📅 יום:</span>
+            <input type="date" id="dateFilterInput" onchange="setDateFilter(this.value)" style="border:1px solid #cbd5e1;border-radius:6px;padding:2px 6px;font-weight:700;font-size:12px;font-family:inherit;" />
+            <button type="button" class="btn" style="padding:2px 7px;font-size:11px;" onclick="setDateFilter('')">הצג כל הימים</button>
+          </span>
           <select id="statusFilter" onchange="renderTable()" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;font-weight:700;">
             <option value="pending">ממתינים להזנה בלבד</option>
             <option value="all">כל הרשומות (כולל שהוזנו)</option>
@@ -117,9 +122,11 @@
   <script>
     const QS = new URLSearchParams(window.location.search);
     const FARM_ID = QS.get('farm') || localStorage.getItem('bakai_active_farm') || '0320013';
+    const INIT_Q = (QS.get('queue') || '').trim().toLowerCase();
+    let DATE_FILTER = (QS.get('date') || '').trim().slice(0, 10);
     let DATA = { counts: {}, treatments: [], vet: [], insem: [] };
     let BACKFILL_ITEMS = [];
-    let ACTIVE_Q = 'treatments';
+    let ACTIVE_Q = ['treatments', 'vet', 'insem', 'backfill'].includes(INIT_Q) ? INIT_Q : 'treatments';
 
     function esc(s) {
       return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -148,10 +155,24 @@
       } catch (e) { document.getElementById('gateErr').textContent = e.message; }
     }
 
+    function syncQueueAndDateUi() {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.q === ACTIVE_Q));
+      const wrap = document.getElementById('dateFilterWrap');
+      const inp = document.getElementById('dateFilterInput');
+      if (inp) inp.value = DATE_FILTER || '';
+      if (wrap) wrap.style.display = (DATE_FILTER || ACTIVE_Q === 'insem') ? 'inline-flex' : 'none';
+    }
+
+    function setDateFilter(val) {
+      DATE_FILTER = (val || '').trim().slice(0, 10);
+      syncQueueAndDateUi();
+      renderTable();
+    }
+
     function setQueue(q) {
       ACTIVE_Q = q;
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.q === q));
-      if (window.updateBakaiFabsState) window.updateBakaiFabsState({ isHome: q === 'treatments' });
+      syncQueueAndDateUi();
+      if (window.updateBakaiFabsState) window.updateBakaiFabsState({ isHome: q === 'treatments' && !DATE_FILTER });
       renderTable();
     }
 
@@ -179,6 +200,7 @@
         <div class="stat-box"><div class="n">${c.insem_pending || 0}</div><div class="l">הזרעות ממתינות</div></div>
         <div class="stat-box" style="cursor:pointer;" onclick="setQueue('backfill')"><div class="n" style="color:#2B4C7E;">${bfPend}</div><div class="l">פרות להשלמת היסטוריה</div></div>
       `;
+      syncQueueAndDateUi();
       renderTable();
     }
 
@@ -261,6 +283,10 @@
       }
 
       let rows = DATA[ACTIVE_Q] || [];
+      if (DATE_FILTER) {
+        const dKey = ACTIVE_Q === 'insem' ? 'work_date' : (ACTIVE_Q === 'vet' ? 'visit_date' : 'treatment_date');
+        rows = rows.filter(r => String(r[dKey] || '').slice(0, 10) === DATE_FILTER);
+      }
       if (sf === 'pending') rows = rows.filter(r => r.status === 'pending' || r.status === 'needs_review');
 
       const qSingular = ACTIVE_Q === 'treatments' ? 'treatment' : ACTIVE_Q;

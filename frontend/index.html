@@ -1322,7 +1322,8 @@ function refreshMainInstallBanner() {
     }
   }
   if (!banner) return;
-  const dismissed = localStorage.getItem('bakai_main_install_dismissed') === '1';
+  const forceInstallBanner = new URLSearchParams(window.location.search).get('install') === '1';
+  const dismissed = !forceInstallBanner && localStorage.getItem('bakai_main_install_dismissed') === '1';
   if (standalone || dismissed) {
     banner.classList.add('hidden');
     return;
