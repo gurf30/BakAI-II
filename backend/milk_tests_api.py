@@ -1250,37 +1250,75 @@ def assign_barcode(farm_id: str, candidate_id: str, body: ScanBody, request: Req
             raise HTTPException(status_code=409, detail="פרה זו כבר נשלחה או התקבלה תוצאה. נדרש אישור מפורש.")
 
         if not bc:
-            # Clear tube assignment
+            # Clear tube assignment (and clear conflict flag if a single remaining cow held the old barcode)
             cur.execute(
                 """
                 UPDATE milk_sample_candidates
                 SET tube_barcode = NULL, scan_time = NULL, barcode_conflict = FALSE,
                     status = CASE WHEN status IN ('נשלחה', 'התקבלו תוצאות') THEN status ELSE 'ממתינה לסריקה' END,
                     updated_at = NOW()
-                WHERE candidate_id = %s::uuid;
+                WHERE candidate_id = %s::uuid
+                RETURNING tube_barcode;
                 """,
                 (candidate_id,),
             )
+            cur.execute(
+                """
+                UPDATE milk_sample_candidates m
+                SET barcode_conflict = FALSE, updated_at = NOW()
+                WHERE m.farm_id = %s AND m.test_date = %s AND m.barcode_conflict = TRUE
+                  AND (
+                      SELECT COUNT(*) FROM milk_sample_candidates m2
+                      WHERE m2.farm_id = m.farm_id AND m2.test_date = m.test_date
+                        AND LTRIM(COALESCE(m2.tube_barcode,''), '0') = LTRIM(COALESCE(m.tube_barcode,''), '0')
+                  ) <= 1;
+                """,
+                (farm_id, cand["test_date"]),
+            )
             ver = _bump_version(cur, farm_id)
             conn.commit()
-            return {"ok": True, "conflict": False, "version": ver}
+            return {"ok": True, "conflict": False, "tube_barcode": "", "version": ver}
 
-        # Check duplicate barcode on same test date
+        # Enforce strict single-cow ownership: keep barcode ONLY on the first cow it was assigned to
         cur.execute(
             """
-            SELECT cow_number FROM milk_sample_candidates
+            SELECT candidate_id::text AS id, cow_number FROM milk_sample_candidates
             WHERE farm_id = %s AND test_date = %s AND candidate_id <> %s::uuid
-              AND LTRIM(COALESCE(tube_barcode,''), '0') = LTRIM(%s, '0');
+              AND LTRIM(COALESCE(tube_barcode,''), '0') = LTRIM(%s, '0')
+            ORDER BY scan_time ASC NULLS LAST, updated_at ASC, created_at ASC;
             """,
             (farm_id, cand["test_date"], candidate_id, bc),
         )
-        other = cur.fetchone()
-        if other and not body.force:
+        others = cur.fetchall()
+        if others:
+            first_cow = others[0]
+            cleaned_extras = False
+            if len(others) > 1:
+                extra_ids = [o["id"] for o in others[1:]]
+                cur.execute(
+                    """
+                    UPDATE milk_sample_candidates
+                    SET tube_barcode = NULL, scan_time = NULL, barcode_conflict = FALSE,
+                        status = CASE WHEN status IN ('נשלחה', 'התקבלו תוצאות') THEN status ELSE 'ממתינה לסריקה' END,
+                        updated_at = NOW()
+                    WHERE candidate_id::text = ANY(%s);
+                    """,
+                    (extra_ids,),
+                )
+                cleaned_extras = True
+            cur.execute(
+                "UPDATE milk_sample_candidates SET barcode_conflict = FALSE, updated_at = NOW() WHERE candidate_id = %s::uuid AND barcode_conflict = TRUE;",
+                (first_cow["id"],),
+            )
+            if cleaned_extras or cur.rowcount:
+                _bump_version(cur, farm_id)
+                conn.commit()
             return {
                 "ok": False,
                 "conflict": True,
-                "conflict_cow": other["cow_number"],
-                "detail": f"ברקוד {bc} כבר משויך לפרה {other['cow_number']} ביום זה!",
+                "conflict_cow": first_cow["cow_number"],
+                "tube_barcode": "",
+                "detail": f"ברקוד {bc} כבר משויך לפרה {first_cow['cow_number']} — השיוך נשאר לפרה הראשונה בלבד!",
             }
 
         cur.execute(
@@ -1288,25 +1326,16 @@ def assign_barcode(farm_id: str, candidate_id: str, body: ScanBody, request: Req
             UPDATE milk_sample_candidates
             SET tube_barcode = %s,
                 scan_time = NOW(),
-                barcode_conflict = %s,
+                barcode_conflict = FALSE,
                 status = CASE WHEN status IN ('נשלחה', 'התקבלו תוצאות') THEN status ELSE 'שויכה מבחנה' END,
                 updated_at = NOW()
             WHERE candidate_id = %s::uuid;
             """,
-            (bc, bool(other), candidate_id),
+            (bc, candidate_id),
         )
-        if other:
-            cur.execute(
-                """
-                UPDATE milk_sample_candidates
-                SET barcode_conflict = TRUE, updated_at = NOW()
-                WHERE farm_id = %s AND test_date = %s AND LTRIM(COALESCE(tube_barcode,''), '0') = LTRIM(%s, '0');
-                """,
-                (farm_id, cand["test_date"], bc),
-            )
         ver = _bump_version(cur, farm_id)
         conn.commit()
-        return {"ok": True, "conflict": bool(other), "tube_barcode": bc, "version": ver}
+        return {"ok": True, "conflict": False, "tube_barcode": bc, "version": ver}
     finally:
         conn.close()
 

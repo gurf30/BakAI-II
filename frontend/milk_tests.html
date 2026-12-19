@@ -223,7 +223,10 @@
     let CAM_TIMER = null;
     let CAM_DETECTOR = null;
     let SCAN_IN_FLIGHT = false;
+    let PENDING_MUTATIONS = 0;
+    let BG_SYNC_CHAIN = Promise.resolve();
     let CAM_LOCK_UNTIL = 0;
+    let LAST_ASSIGNED_CAND_ID = '';
     let LAST_SCAN_BC = { code: '', at: 0 };
     let SEARCH_Q = '';
     let STATE_VER = 0;
@@ -421,9 +424,11 @@
         if (SCAN_IDX >= (d.candidates || []).length || (!d.candidates[SCAN_IDX] && firstPend >= 0)) {
           SCAN_IDX = Math.max(0, firstPend);
         }
-        if (SCAN_IN_FLIGHT || (document.activeElement && document.activeElement.id === 'scanBarcodeInp')) {
+        if (SCAN_IN_FLIGHT || PENDING_MUTATIONS > 0 || (document.activeElement && document.activeElement.id === 'scanBarcodeInp')) {
           return;
         }
+      } else if (PENDING_MUTATIONS > 0) {
+        return;
       }
       renderView();
     }
@@ -882,13 +887,35 @@
       setView('day', bdate);
     }
 
-    async function deleteBatchDay(bdate) {
-      if (!confirm(`למחוק את יום הבדיקה ${fmtDateHe(bdate)}?`)) return;
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/batches/${encodeURIComponent(bdate)}`, { method: 'DELETE' });
-      await loadHome(true);
+    function enqueueBgSync(fn) {
+      PENDING_MUTATIONS++;
+      const run = BG_SYNC_CHAIN.then(fn, fn);
+      BG_SYNC_CHAIN = run.catch(() => {}).finally(() => {
+        PENDING_MUTATIONS = Math.max(0, PENDING_MUTATIONS - 1);
+      });
+      return run;
     }
 
-    async function saveCriteria() {
+    function deleteBatchDay(bdate) {
+      if (!confirm(`למחוק את יום הבדיקה ${fmtDateHe(bdate)}?`)) return;
+      const prevBatches = HOME.batches || [];
+      HOME.batches = prevBatches.filter(b => b.batch_date !== bdate);
+      try { localStorage.setItem(`bakai_milk_home_${FARM_ID}`, JSON.stringify(HOME)); } catch {}
+      showToast(`✓ יום ${fmtShortDate(bdate)} נמחק`);
+      renderView();
+      enqueueBgSync(async () => {
+        try {
+          await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/batches/${encodeURIComponent(bdate)}`, { method: 'DELETE' });
+          loadHome(true).catch(() => {});
+        } catch (e) {
+          HOME.batches = prevBatches;
+          renderView();
+          alert(e.message || 'שגיאה במחיקת יום הבדיקה');
+        }
+      });
+    }
+
+    function saveCriteria() {
       const next = {
         first: document.getElementById('crFirst').checked,
         second: document.getElementById('crSecond').checked,
@@ -896,14 +923,14 @@
         secondMinDays: Number(document.getElementById('crSecDays').value) || 55,
         dryMinDays: Number(document.getElementById('crDryDays').value) || 190,
       };
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/criteria`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify(next),
-      });
       HOME.criteria = next;
+      try { localStorage.setItem(`bakai_milk_home_${FARM_ID}`, JSON.stringify(HOME)); } catch {}
       closeModal('criteriaModal');
       showToast('✓ כללי הזימון נשמרו');
-      loadHome(true);
+      enqueueBgSync(() => api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/criteria`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify(next),
+      }).then(() => loadHome(true)).catch(e => showToast(`שגיאה בשמירת כללים: ${e.message}`)));
     }
 
     async function openRecommendationsModal() {
@@ -954,102 +981,176 @@
       `;
     }
 
-    async function confirmAddRecommended() {
+    function confirmAddRecommended() {
       const picked = (RECS_DATA.matches || []).filter(m => RECS_SELECTED.has(m.cow_number));
       if (!picked.length) return;
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/candidates`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({
-          test_date: SELECTED_DATE,
-          items: picked.map(m => ({
+      const tdate = SELECTED_DATE;
+      const existing = new Set((DAY_DATA.candidates || []).map(c => c.cow_number));
+      picked.forEach(m => {
+        if (!existing.has(m.cow_number)) {
+          (DAY_DATA.candidates = DAY_DATA.candidates || []).push({
+            id: `tmp-${m.cow_number}`,
+            test_date: tdate,
             cow_number: m.cow_number,
             category: m.category,
             insemination_date: m.insemination_date || null,
             days_pregnant: m.category === 'לפני יבוש' ? m.days : null,
             cow_details: m.cow_details || '',
-          })),
-        }),
+            status: 'ממתינה לסריקה',
+            tube_barcode: '',
+          });
+        }
       });
       closeModal('recsModal');
       showToast(`✓ נוספו ${picked.length} פרות לרשימת הבדיקה`);
-      await Promise.all([loadDay(SELECTED_DATE, false), loadHome(true)]);
+      renderView();
+      enqueueBgSync(async () => {
+        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/candidates`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            test_date: tdate,
+            items: picked.map(m => ({
+              cow_number: m.cow_number,
+              category: m.category,
+              insemination_date: m.insemination_date || null,
+              days_pregnant: m.category === 'לפני יבוש' ? m.days : null,
+              cow_details: m.cow_details || '',
+            })),
+          }),
+        });
+        await Promise.all([loadDay(tdate, false), loadHome(true)]);
+      }).catch(e => { showToast(`שגיאה בהוספה: ${e.message}`); loadDay(tdate, false).catch(() => {}); });
     }
 
-    async function submitManualCow() {
-      const cow = document.getElementById('manCowInp').value.trim();
+    function submitManualCow() {
+      const inp = document.getElementById('manCowInp');
+      const cow = inp.value.trim();
       const cat = document.getElementById('manCatSel').value;
       if (!cow) return;
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/candidates`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ test_date: SELECTED_DATE, items: [{ cow_number: cow, category: cat }] }),
-      });
-      document.getElementById('manCowInp').value = '';
+      const tdate = SELECTED_DATE;
+      inp.value = '';
       closeModal('addCowModal');
-      showToast(`✓ פרה ${cow} נוספה ליום ${fmtDateHe(SELECTED_DATE)}`);
-      await Promise.all([loadDay(SELECTED_DATE, false), loadHome(true)]);
+      if (!(DAY_DATA.candidates || []).some(c => c.cow_number === cow)) {
+        (DAY_DATA.candidates = DAY_DATA.candidates || []).push({
+          id: `tmp-${cow}`, test_date: tdate, cow_number: cow, category: cat, status: 'ממתינה לסריקה', tube_barcode: '',
+        });
+        renderView();
+      }
+      showToast(`✓ פרה ${cow} נוספה`);
+      enqueueBgSync(async () => {
+        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/candidates`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ test_date: tdate, items: [{ cow_number: cow, category: cat }] }),
+        });
+        await Promise.all([loadDay(tdate, false), loadHome(true)]);
+      }).catch(e => { showToast(`שגיאה בהוספה: ${e.message}`); loadDay(tdate, false).catch(() => {}); });
     }
 
-    async function removeCandidate(id) {
+    function removeCandidate(id) {
       if (!confirm('להסיר פרה זו מיום הבדיקה?')) return;
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/candidates/delete`, {
-        method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ candidate_ids: [id] }),
+      const tdate = SELECTED_DATE;
+      const prevCands = [...(DAY_DATA.candidates || [])];
+      DAY_DATA.candidates = prevCands.filter(c => c.id !== id);
+      try { localStorage.setItem(`bakai_milk_day_${FARM_ID}_${tdate}`, JSON.stringify(DAY_DATA)); } catch {}
+      showToast('✓ פרה הוסרה');
+      renderView();
+      enqueueBgSync(async () => {
+        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/candidates/delete`, {
+          method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ candidate_ids: [id] }),
+        });
+        if (PENDING_MUTATIONS <= 1) await Promise.all([loadDay(tdate, false), loadHome(true)]);
+      }).catch(e => {
+        DAY_DATA.candidates = prevCands;
+        renderView();
+        alert(e.message || 'שגיאה בהסרת פרה');
       });
-      await Promise.all([loadDay(SELECTED_DATE, false), loadHome(true)]);
     }
 
     function normBc(s) {
       return String(s || '').trim().replace(/^0+/, '');
     }
 
-    async function _postBarcode(candId, code, force) {
+    async function _postBarcode(candId, code) {
       return api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/candidates/${encodeURIComponent(candId)}/scan`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tube_barcode: code, force: !!force }),
+        body: JSON.stringify({ tube_barcode: code, force: false }),
       });
     }
 
-    async function saveBarcode(candId, rawCode, force = false) {
-      if (SCAN_IN_FLIGHT) return;
-      SCAN_IN_FLIGHT = true;
+    function saveBarcode(candId, rawCode) {
       const code = String(rawCode || '').trim();
-      try {
-        let res = await _postBarcode(candId, code, force);
-        if (res.conflict && !force) {
+      const codeNorm = normBc(code);
+      const cands = DAY_DATA.candidates || [];
+      const target = cands.find(c => c.id === candId);
+      if (!target) return;
+
+      // Reject duplicate barcode immediately and preserve first cow's assignment
+      if (codeNorm) {
+        const existing = cands.find(c => c.id !== candId && normBc(c.tube_barcode) === codeNorm);
+        if (existing) {
           playBeep(false);
+          if (navigator.vibrate) navigator.vibrate(150);
           CAM_LOCK_UNTIL = Date.now() + 2500;
-          if (!confirm(`${res.detail}\n\nהאם לשייך בכל זאת ולסמן כהתנגשות?`)) {
+          const inp = document.getElementById('scanBarcodeInp');
+          if (inp) inp.value = target.tube_barcode || '';
+          alert(`⚠️ ברקוד ${code} כבר משויך לפרה ${existing.cow_number}.\nהשיוך נשאר לפרה הראשונה בלבד!`);
+          return;
+        }
+      }
+
+      // Apply optimistically at 0ms
+      const prevState = {
+        tube_barcode: target.tube_barcode,
+        status: target.status,
+        barcode_conflict: target.barcode_conflict,
+      };
+      const prevIdx = SCAN_IDX;
+      target.tube_barcode = code;
+      target.barcode_conflict = false;
+      if (!['נשלחה', 'התקבלו תוצאות'].includes(target.status)) {
+        target.status = code ? 'שויכה מבחנה' : 'ממתינה לסריקה';
+      }
+      DAY_DATA.duplicate_barcodes = {};
+      if (code) {
+        LAST_ASSIGNED_CAND_ID = candId;
+        const nextIdx = cands.findIndex(c => !c.tube_barcode);
+        if (nextIdx >= 0) SCAN_IDX = nextIdx;
+      }
+      playBeep(true);
+      showToast(code ? `✓ שויך ${code}` : 'נוקה שיוך מבחנה');
+      try { localStorage.setItem(`bakai_milk_day_${FARM_ID}_${SELECTED_DATE}`, JSON.stringify(DAY_DATA)); } catch {}
+      renderView();
+
+      const syncDate = SELECTED_DATE;
+      enqueueBgSync(async () => {
+        try {
+          const res = await _postBarcode(candId, code);
+          if (res.conflict) {
+            target.tube_barcode = prevState.tube_barcode;
+            target.status = prevState.status;
+            target.barcode_conflict = prevState.barcode_conflict;
+            SCAN_IDX = prevIdx;
+            try { localStorage.setItem(`bakai_milk_day_${FARM_ID}_${syncDate}`, JSON.stringify(DAY_DATA)); } catch {}
+            playBeep(false);
+            renderView();
+            alert(`⚠️ ${res.detail}`);
             return;
           }
-          res = await _postBarcode(candId, code, true);
-        }
-        if (res.version) STATE_VER = Math.max(STATE_VER, Number(res.version) || 0);
-        playBeep(true);
-        showToast(code ? `✓ שויך ברקוד ${code}` : 'נוקה שיוך מבחנה');
-
-        const cands = DAY_DATA.candidates || [];
-        const target = cands.find(c => c.id === candId);
-        if (target) {
-          target.tube_barcode = code;
-          target.barcode_conflict = !!res.conflict;
-          if (!['נשלחה', 'התקבלו תוצאות'].includes(target.status)) {
-            target.status = code ? 'שויכה מבחנה' : 'ממתינה לסריקה';
+          if (res.version) STATE_VER = Math.max(STATE_VER, Number(res.version) || 0);
+          if (PENDING_MUTATIONS <= 1) {
+            loadHome(true).catch(() => {});
           }
+        } catch (e) {
+          target.tube_barcode = prevState.tube_barcode;
+          target.status = prevState.status;
+          target.barcode_conflict = prevState.barcode_conflict;
+          SCAN_IDX = prevIdx;
+          playBeep(false);
+          renderView();
+          showToast(`שגיאת שמירה — שוחזר מצב קודם (${e.message || 'שגיאה'})`, 3200);
         }
-        if (code) {
-          const nextIdx = cands.findIndex(c => !c.tube_barcode);
-          if (nextIdx >= 0) SCAN_IDX = nextIdx;
-        }
-        try { localStorage.setItem(`bakai_milk_day_${FARM_ID}_${SELECTED_DATE}`, JSON.stringify(DAY_DATA)); } catch {}
-        renderView();
-        await loadDay(SELECTED_DATE, false);
-        loadHome(true).catch(() => {});
-      } catch (e) {
-        playBeep(false);
-        showToast(`שגיאה: ${e.message || 'כשל בשמירה'}`);
-      } finally {
-        SCAN_IN_FLIGHT = false;
-      }
+      });
     }
 
     function scheduleCamTick() {
@@ -1059,7 +1160,7 @@
         try {
           if (!CAM_ACTIVE || !CAM_STREAM) return;
           const vid = document.getElementById('scanVideo');
-          if (VIEW === 'scan' && CAM_DETECTOR && vid && vid.readyState >= 2 && !SCAN_IN_FLIGHT && Date.now() >= CAM_LOCK_UNTIL) {
+          if (VIEW === 'scan' && CAM_DETECTOR && vid && vid.readyState >= 2 && Date.now() >= CAM_LOCK_UNTIL) {
             const codes = await CAM_DETECTOR.detect(vid);
             if (codes && codes.length && codes[0].rawValue) {
               const bc = codes[0].rawValue.trim();
@@ -1070,20 +1171,25 @@
                 if (existing) {
                   if (bcNorm !== LAST_SCAN_BC.code || (now - LAST_SCAN_BC.at) > 3000) {
                     LAST_SCAN_BC = { code: bcNorm, at: now };
-                    showToast(`מבחנה ${bc} כבר משויכת לפרה ${existing.cow_number}`);
+                    const justScanned = (existing.id === LAST_ASSIGNED_CAND_ID);
+                    if (!justScanned) {
+                      playBeep(false);
+                      if (navigator.vibrate) navigator.vibrate(150);
+                    }
+                    showToast(`⚠️ מבחנה ${bc} כבר משויכת לפרה ${existing.cow_number} — נשאר לראשונה בלבד`, 2800);
                   }
                 } else if (bcNorm !== LAST_SCAN_BC.code || (now - LAST_SCAN_BC.at) > 1500) {
                   LAST_SCAN_BC = { code: bcNorm, at: now };
-                  CAM_LOCK_UNTIL = now + 1500;
+                  CAM_LOCK_UNTIL = now + 1400;
                   const curCow = (DAY_DATA.candidates || [])[SCAN_IDX];
-                  if (curCow) await saveBarcode(curCow.id, bc);
+                  if (curCow) saveBarcode(curCow.id, bc);
                 }
               }
             }
           }
         } catch {}
         if (CAM_ACTIVE && CAM_STREAM) scheduleCamTick();
-      }, 260);
+      }, 250);
     }
 
     async function startCamera() {
@@ -1214,7 +1320,7 @@
     }
 
     setInterval(async () => {
-      if (document.hidden || document.getElementById('appBody').style.display !== 'block' || SCAN_IN_FLIGHT) return;
+      if (document.hidden || document.getElementById('appBody').style.display !== 'block' || SCAN_IN_FLIGHT || PENDING_MUTATIONS > 0) return;
       if (VIEW === 'scan' && document.activeElement && document.activeElement.id === 'scanBarcodeInp') return;
       try {
         const sv = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/state-version`);
