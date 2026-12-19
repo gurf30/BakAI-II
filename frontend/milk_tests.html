@@ -60,6 +60,16 @@
     .cand-row.conflict { border-color: #dc2626; background: #fef2f2; }
     .cand-row.pos { border-color: #16a34a; background: #f0fdf4; }
     .cand-row.neg { border-color: #fb7185; background: #fff1f2; }
+    .day-tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .day-tbl { width: 100%; border-collapse: collapse; font-size: calc(12.5px * var(--font-scale)); }
+    .day-tbl th { background: #EFF4FA; color: var(--primary); font-weight: 800; padding: 6px 5px; text-align: right; border-bottom: 2px solid var(--border); white-space: nowrap; font-size: calc(11.5px * var(--font-scale)); }
+    .day-tbl td { padding: 5px; border-bottom: 1px solid #e2e8f0; white-space: nowrap; vertical-align: middle; }
+    .day-tbl tr.cand-tr.scanned td { background: #f0fdf4; }
+    .day-tbl tr.cand-tr.conflict td { background: #fef2f2; }
+    .day-tbl tr.cand-tr.pos td { background: #f0fdf4; }
+    .day-tbl tr.cand-tr.neg td { background: #fff1f2; }
+    .day-tbl .cow-link { font-size: calc(14px * var(--font-scale)); }
+    .act-mini { padding: 3px 6px; font-size: 12px; border-radius: 7px; line-height: 1.1; }
     input[type=text], input[type=number], input[type=date], input[type=password], input[type=tel], select { border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 10px; font-family: inherit; font-size: 14px; background: #fff; }
     .gate-box { max-width: 360px; margin: 45px auto; background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 24px; text-align: center; }
     .modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,0.55); display: none; align-items: center; justify-content: center; padding: 14px; z-index: 60; }
@@ -509,34 +519,91 @@
             ⚠️ התראת ברקוד כפול! יש לסרוק מחדש מבחנה שונה לפני שליחה: ${Object.entries(dupMap).map(([bc, cw]) => `ברקוד ${bc} בפרות ${cw.join(', ')}`).join(' · ')}
           </div>` : '';
 
+      function parseShortCowMeta(c) {
+        const det = String(c.cow_details || '');
+        let grp = '—';
+        const gm = det.match(/חולבות\s*(\d+)/);
+        if (gm) grp = `ח${gm[1]}`;
+        else if (det) grp = det.split('·')[0].trim().slice(0, 6) || '—';
+
+        const lm = det.match(/תחלובה\s*(\d+)/);
+        const lact = lm ? lm[1] : '—';
+
+        const dm = det.match(/(\d+)\s*ימ["״]?ח/);
+        const dim = dm ? dm[1] : '—';
+
+        const catRaw = String(c.category || '');
+        let catShort = catRaw || 'בדיקה';
+        if (catRaw.includes('28')) catShort = '28+';
+        else if (catRaw.includes('חוזרת')) catShort = 'חוזרת';
+        else if (catRaw.includes('יבוש')) catShort = 'יבוש';
+
+        let daysVal = '—';
+        if (c.days_pregnant != null) {
+          daysVal = String(c.days_pregnant);
+        } else if (c.insemination_date && SELECTED_DATE) {
+          const d0 = new Date(c.insemination_date + 'T00:00:00');
+          const d1 = new Date(SELECTED_DATE + 'T00:00:00');
+          const diff = Math.round((d1 - d0) / 86400000);
+          if (Number.isFinite(diff) && diff >= 0) daysVal = String(diff);
+        }
+
+        const isPos = String(c.result || '').includes('חיוב') && !String(c.result || '').includes('שליל');
+        const isNeg = String(c.result || '').includes('שליל');
+        let stHtml = '';
+        if (c.result) {
+          stHtml = `<span class="pill ${isPos ? 'p-pos' : (isNeg ? 'p-neg' : 'p-open')}" style="padding:2px 6px;">${isPos ? '✓ חיובי' : (isNeg ? '✕ שלילי' : esc(c.result))}</span>`;
+        } else if (c.tube_barcode) {
+          stHtml = `<span class="pill ${c.barcode_conflict ? 'p-warn' : 'p-done'}" style="padding:2px 6px;" dir="ltr">${c.barcode_conflict ? '⚠️' : '🧪'} ${esc(c.tube_barcode)}</span>`;
+        } else if (c.status === 'נשלחה') {
+          stHtml = `<span class="pill p-sent" style="padding:2px 6px;">נשלחה</span>`;
+        } else {
+          stHtml = `<span style="color:var(--muted);font-size:11.5px;font-weight:700;">ממתינה</span>`;
+        }
+        return { grp, lact, dim, catShort, daysVal, stHtml, isPos, isNeg };
+      }
+
       const listHtml = cands.length
-        ? cands.map(c => {
-            const isPos = String(c.result||'').includes('חיוב') && !String(c.result||'').includes('שליל');
-            const isNeg = String(c.result||'').includes('שליל');
-            const rowCls = c.barcode_conflict ? 'conflict' : (isPos ? 'pos' : (isNeg ? 'neg' : (c.tube_barcode ? 'scanned' : '')));
-            return `
-              <div class="cand-row ${rowCls}">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                    <button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}')">${esc(c.cow_number)}</button>
-                    <span class="pill p-open">${esc(c.category || 'בדיקה')}</span>
-                    ${c.tube_barcode ? `<span class="pill ${c.barcode_conflict ? 'p-warn' : 'p-done'}">🧪 ${esc(c.tube_barcode)}${c.barcode_conflict ? ' ⚠️ כפול' : ''}</span>` : ''}
-                    ${renderResultPill(c.result, c.status)}
-                    ${c.tester ? `<span style="font-size:11px;color:var(--muted);">בודק: ${esc(c.tester)}</span>` : ''}
-                  </div>
-                  <div style="display:flex;gap:6px;align-items:center;">
-                    ${!isSent ? `<button class="btn" style="padding:4px 9px;font-size:12px;" onclick="SCAN_IDX=${cands.indexOf(c)};setView('scan')">📷 סרוק</button>` : ''}
-                    ${!isSent && !c.result ? `<button class="btn btn-danger" style="padding:4px 9px;font-size:12px;" onclick="removeCandidate('${esc(c.id)}')">🗑️</button>` : ''}
-                  </div>
-                </div>
-                <div style="font-size:12px;color:var(--muted);margin-top:4px;">
-                  ${esc(c.cow_details || '')}
-                  ${c.insemination_date ? ` · הזרעה: ${fmtDateHe(c.insemination_date)}` : ''}
-                  ${c.days_pregnant != null ? ` · ימי הריון: ${c.days_pregnant}` : ''}
-                </div>
-              </div>
-            `;
-          }).join('')
+        ? `<div class="card" style="padding:6px 8px;">
+            <div class="day-tbl-wrap">
+              <table class="day-tbl">
+                <thead>
+                  <tr>
+                    <th>פרה</th>
+                    <th>ק'</th>
+                    <th>תח'</th>
+                    <th>ימ"ח</th>
+                    <th>סוג</th>
+                    <th>ימים</th>
+                    <th>מבחנה / סטטוס</th>
+                    ${!isSent ? '<th></th>' : ''}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${cands.map((c, idx) => {
+                    const m = parseShortCowMeta(c);
+                    const rowCls = c.barcode_conflict ? 'conflict' : (m.isPos ? 'pos' : (m.isNeg ? 'neg' : (c.tube_barcode ? 'scanned' : '')));
+                    const daysTitle = c.insemination_date ? `הזרעה: ${fmtDateHe(c.insemination_date)}` : '';
+                    return `
+                      <tr class="cand-tr ${rowCls}">
+                        <td><button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}')">${esc(c.cow_number)}</button></td>
+                        <td style="font-weight:700;">${esc(m.grp)}</td>
+                        <td>${esc(m.lact)}</td>
+                        <td>${esc(m.dim)}</td>
+                        <td><span class="pill p-open" style="padding:1px 6px;" title="${esc(c.category || '')}">${esc(m.catShort)}</span></td>
+                        <td title="${esc(daysTitle)}" style="font-weight:700;">${esc(m.daysVal)}</td>
+                        <td>${m.stHtml}</td>
+                        ${!isSent ? `<td style="text-align:left;"><div style="display:inline-flex;gap:4px;">
+                          <button class="btn act-mini" title="סרוק מבחנה" onclick="SCAN_IDX=${idx};setView('scan')">📷</button>
+                          ${!c.result ? `<button class="btn btn-danger act-mini" title="הסר" onclick="removeCandidate('${esc(c.id)}')">🗑️</button>` : ''}
+                        </div></td>` : ''}
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>`
         : `<div class="card" style="text-align:center;color:var(--muted);padding:24px;">
             אין עדיין פרות ביום בדיקה זה.<br/><br/>
             ${!isSent ? `<button class="btn btn-mint" onclick="openRecommendationsModal()">✨ הצג והוסף מועמדות מ־Neon</button>` : ''}
