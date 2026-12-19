@@ -975,10 +975,11 @@ def milk_day_detail(farm_id: str, test_date: str, request: Request, sync_board: 
                 FROM milk_sample_candidates c
                 LEFT JOIN milk_sampling_batches b ON b.batch_id = c.batch_id
                 WHERE c.farm_id = %s AND c.test_date = %s::date
+                  AND c.test_date < %s::date
                   AND COALESCE(TRIM(c.result), '') = ''
                   AND (c.status = 'נשלחה' OR b.sent_at IS NOT NULL OR b.status = 'נשלחה למועצה');
                 """,
-                (farm_id, tdate),
+                (farm_id, tdate, _today_il()),
             )
             if cur.fetchone():
                 from_dt = (dt.date.fromisoformat(tdate) - dt.timedelta(days=5)).isoformat()

@@ -490,24 +490,30 @@
       bar.innerHTML = tabs.map(t => `<button type="button" class="tab-pill ${VIEW === t.id ? 'active' : ''}" onclick="setView('${t.id}')">${t.lbl}</button>`).join('');
     }
 
+    function hasAwaitingMilkResults() {
+      const todayIso = (HOME && HOME.today) || new Date().toISOString().slice(0, 10);
+      return ((HOME && HOME.batches) || []).some(b => {
+        const bDate = String(b.batch_date || '').slice(0, 10);
+        const sent = b.status === 'נשלחה למועצה' || !!b.sent_at || Number(b.sent_cows || 0) > 0;
+        const missingRes = Number(b.result_cows || 0) < Number(b.total_cows || 0);
+        return sent && missingRes && !!bDate && bDate < todayIso;
+      });
+    }
+
     async function loadHome(fresh = false) {
       const data = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/home-overview${fresh ? '?fresh=true' : ''}`);
       HOME = data;
       if (data.version) STATE_VER = Math.max(STATE_VER, Number(data.version) || 0);
       try { localStorage.setItem(`bakai_milk_home_${FARM_ID}`, JSON.stringify(data)); } catch {}
       if (VIEW === 'home') renderView();
-      maybeAutoSyncHomeResults();
+      maybeAutoSyncHomeResults(60000);
     }
 
-    async function maybeAutoSyncHomeResults() {
+    async function maybeAutoSyncHomeResults(minIntervalMs = 60000) {
       const brd = HOME && HOME.board;
-      if (!brd || !brd.connected) return;
-      const hasPending = (HOME.batches || []).some(
-        b => (b.status === 'נשלחה למועצה' || Number(b.sent_cows || 0) > 0) && Number(b.result_cows || 0) < Number(b.total_cows || 0)
-      );
-      if (!hasPending) return;
+      if (!brd || !brd.connected || !hasAwaitingMilkResults()) return;
       const now = Date.now();
-      if (now - LAST_AUTO_RESULTS_SYNC_AT < 45000) return;
+      if (now - LAST_AUTO_RESULTS_SYNC_AT < minIntervalMs) return;
       LAST_AUTO_RESULTS_SYNC_AT = now;
       try {
         const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/results/sync`, {
@@ -1774,9 +1780,16 @@
       renderNavTabs();
       renderView();
       if ((VIEW === 'day' || VIEW === 'scan' || VIEW === 'summary' || VIEW === 'form') && SELECTED_DATE) {
-        loadDay(SELECTED_DATE, VIEW === 'day');
+        loadDay(SELECTED_DATE, VIEW === 'day' || VIEW === 'summary');
       }
+      maybeAutoSyncHomeResults(60000);
     }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && document.getElementById('appBody').style.display === 'block') {
+        maybeAutoSyncHomeResults(60000);
+      }
+    });
 
     setInterval(async () => {
       if (document.hidden || document.getElementById('appBody').style.display !== 'block' || SCAN_IN_FLIGHT || PENDING_MUTATIONS > 0) return;
@@ -1791,6 +1804,7 @@
           }
         }
       } catch {}
+      maybeAutoSyncHomeResults(300000);
     }, 6000);
 
     initApp().catch(() => showGate());
