@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>השוואת פלטות צבעים · מעבר מ-BakAI-1 ל-BakAI-2</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 16px; direction: rtl;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: #f3f5f8; color: #111827; line-height: 1.45;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .panel { background: #fff; border: 1px solid #dde3ea; border-radius: 16px; padding: 16px; box-shadow: 0 2px 10px rgba(0,0,0,0.04); }
+    h1 { margin: 0 0 6px; font-size: 21px; font-weight: 900; }
+    h2 { margin: 0 0 8px; font-size: 17px; font-weight: 800; }
+    .muted { color: #5b6778; font-size: 13px; margin: 0; }
+    .pal-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .pal-btn {
+      border: 1.5px solid #cbd5e1; background: #fff; color: #1e293b;
+      padding: 8px 13px; border-radius: 11px; font-size: 13px; font-weight: 800;
+      cursor: pointer; font-family: inherit; transition: all 0.14s;
+    }
+    .pal-btn.active { background: #1B365D; color: #fff; border-color: #1B365D; box-shadow: 0 4px 12px rgba(27,54,93,0.22); }
+    .why-box { margin-top: 12px; padding: 11px 13px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 13.5px; }
+    .table-wrap { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 620px; }
+    th, td { padding: 9px 11px; border-bottom: 1px solid #edf2f7; text-align: right; }
+    th { background: #f1f5f9; font-weight: 800; font-size: 12px; color: #475569; }
+    .swatch { display: inline-flex; align-items: center; gap: 6px; font-family: monospace; font-size: 12px; font-weight: 700; }
+    .swatch-dot { width: 18px; height: 18px; border-radius: 5px; border: 1px solid rgba(0,0,0,0.2); display: inline-block; flex-shrink: 0; }
+    .screens-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    @media (max-width: 820px) { .screens-grid { grid-template-columns: 1fr; } }
+    .sim-wrap { display: flex; flex-direction: column; gap: 6px; }
+    .sim-lbl { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 800; padding: 0 4px; }
+    .sim-phone { border-radius: 18px; overflow: hidden; border: 1.5px solid #cbd5e1; box-shadow: 0 6px 20px rgba(15,23,42,0.07); }
+    .sim-top { padding: 11px 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .sim-body { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .sim-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+    .sim-grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .sim-tile { border-radius: 12px; padding: 10px 6px; border: 1px solid; }
+    .sim-card { border-radius: 12px; padding: 11px; border: 1.5px solid; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+    .btn-sim { border-radius: 9px; padding: 8px 10px; font-size: 12.5px; font-weight: 800; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="panel">
+      <h1>🎨 בחירת פלטת צבעים ל־BakAI-2 (מעבר קל מ־BakAI-1)</h1>
+      <p class="muted">לחץ על אחת מ־4 הפלטות כדי לראות מיד את השינוי על כל 4 מסכי המערכת + טבלת המיפוי מ־BakAI-1.</p>
+      <div class="pal-btns" id="palBtns">
+        <button class="pal-btn" data-pal="navy_wheat" onclick="pick('navy_wheat')">🌾 1. כחול רפתן וחיטה (מומלץ)</button>
+        <button class="pal-btn" data-pal="earth_cobalt" onclick="pick('earth_cobalt')">🚜 2. אדמת העמק ותכלת</button>
+        <button class="pal-btn" data-pal="galilee_sky" onclick="pick('galilee_sky')">🥛 3. כחול גליל ונירוסטה</button>
+        <button class="pal-btn" data-pal="holstein_rust" onclick="pick('holstein_rust')">🐄 4. הולשטיין וטרקוטה כפרית</button>
+        <button class="pal-btn" data-pal="bakai1" onclick="pick('bakai1')">🕰️ BakAI-1 (להשוואה)</button>
+      </div>
+      <div class="why-box" id="whyBox"></div>
+    </div>
+
+    <div class="panel">
+      <h2>מיפוי צבעים מ־BakAI-1 לפלטה הנבחרת</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>תפקיד בממשק</th><th>משתנה CSS</th><th>BakAI-1 (ישן)</th><th>BakAI-2 (נבחר)</th><th>משמעות ברפת</th></tr></thead>
+          <tbody id="mapBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div>
+      <h2 style="margin-bottom:10px;">תצוגה חיה של 4 מסכים</h2>
+      <div class="screens-grid" id="screensGrid"></div>
+    </div>
+  </div>
+
+  <script>
+    const PALETTES = {
+      navy_wheat: {
+        name: '🌾 כחול רפתן וחיטה זהובה',
+        why: '<b>למה זה מתאים במיוחד ל־BakAI-2:</b> כחול־צפחה עמוק (#1B365D) של סרבלי הרפת והדגל, רקע שמנת חלבית חמימה (#F7F5EF) להפחתת סנוור בשמש, זהב חיטה (#C97A16) להדגשת משימות חמות — והירוק (#15803D) נשמר <b>רק לסימני "בוצע ✓ / תקין"</b>. הבדל ברור בשנייה מול BakAI-1!',
+        v: {
+          brand: '#1B365D', active: '#2563EB', gold: '#C97A16', goldSoft: '#FEF3C7', goldText: '#92400E',
+          bg: '#F7F5EF', surface: '#FFFFFF', soft: '#EFF4FA', chip: '#E7EEF6', border: '#D6DFEA',
+          text: '#111C2D', muted: '#52627A', okBg: '#DCFCE7', okText: '#166534', dangerBg: '#FEE2E2', dangerText: '#B91C1C',
+          sub: 'שמנת חלב · כחול רפתן'
+        },
+        notes: [
+          'כותרת כחולה = ברור מיד שזה BakAI-2',
+          'כפתור פעולה בולט באור יום חזק',
+          'גוון חלב טרי חמים שמרכך בוהק',
+          'רקע משני בהיר ורגוע לטבלאות',
+          'זהב חיטה למשימות פתוחות ותיוג',
+          'ירוק מוקצה רק לרמזור הצלחה/תקינות',
+        ],
+      },
+      earth_cobalt: {
+        name: '🚜 אדמת העמק ותכלת חליבה',
+        why: '<b>כיוון שורשי־אדמתי:</b> חום־בזלת כהה (#4A3525) בשילוב רקע נייר קש חמים (#FAF6EE) ותכלת מים/חליבה (#0284C7) לכפתורי הפעולה — תחושת חקלאות עמק יזרעאל עם בידול מלא מ־BakAI-1.',
+        v: {
+          brand: '#4A3525', active: '#0284C7', gold: '#B45309', goldSoft: '#FFEDD5', goldText: '#9A3412',
+          bg: '#FAF6EE', surface: '#FFFFFF', soft: '#F3ECE1', chip: '#EDE4D7', border: '#DED2C1',
+          text: '#1F1610', muted: '#6D5C4E', okBg: '#DCFCE7', okText: '#166534', dangerBg: '#FEE2E2', dangerText: '#B91C1C',
+          sub: 'אדמה וקש · תכלת חליבה'
+        },
+        notes: [
+          'גג חום־בזלת כהה שמשדר חקלאות שורשית',
+          'תכלת מים/חליבה חד לכפתור הראשי',
+          'רקע שמנת־קש חמים לקריאה ממושכת',
+          'אריחים ותגים בגוון קש עדין',
+          'חמרה/ענבר להתראות חמות',
+          'ירוק מוקצה רק לבוצע ✓ / תקין',
+        ],
+      },
+      galilee_sky: {
+        name: '🥛 כחול גליל ונירוסטה',
+        why: '<b>מראה מכון חליבה ישראלי מודרני:</b> כחול־רויאל של הדגל ומועצת החלב (#0F4C81) על רקע בהיר ונקי של חלב ונירוסטה (#F2F6FA) עם טורקיז מכון (#0284C7) וענבר (#D97706). חד מאוד בסלולר!',
+        v: {
+          brand: '#0F4C81', active: '#0284C7', gold: '#D97706', goldSoft: '#FEF3C7', goldText: '#92400E',
+          bg: '#F2F6FA', surface: '#FFFFFF', soft: '#E6F0FA', chip: '#E2EBF3', border: '#CFDBE8',
+          text: '#0E1A2B', muted: '#4B5E77', okBg: '#DCFCE7', okText: '#166534', dangerBg: '#FEE2E2', dangerText: '#B91C1C',
+          sub: 'נירוסטה · כחול גליל'
+        },
+        notes: [
+          'כחול הדגל נקי ומקצועי',
+          'תכלת מכון ברור ובולט לכל לחיצה',
+          'רקע כסוף־חלב בהיר של נירוסטה',
+          'גווני תכלת רכה ללוחות',
+          'ענבר חם להתראות וזימונים',
+          'ירוק רמזור שמור לביצוע ותקינות',
+        ],
+      },
+      holstein_rust: {
+        name: '🐄 הולשטיין וטרקוטה כפרית',
+        why: '<b>זהות פרת החלב הישראלית:</b> שחור־פחם הולשטיין (#1F2937) מול לבן־חלב חם (#FBF9F5) עם טרקוטה חקלאית (#C2410C) וזהב קש (#D97706) — הניגודיות החזקה ביותר בשטח נגד סנוור.',
+        v: {
+          brand: '#1F2937', active: '#C2410C', gold: '#D97706', goldSoft: '#FFEDD5', goldText: '#9A3412',
+          bg: '#FBF9F5', surface: '#FFFFFF', soft: '#F4EFE6', chip: '#ECE5DA', border: '#DDD5C9',
+          text: '#111827', muted: '#57534E', okBg: '#DCFCE7', okText: '#166534', dangerBg: '#FEE2E2', dangerText: '#B91C1C',
+          sub: 'הולשטיין · חלב וטרקוטה'
+        },
+        notes: [
+          'שחור־פחם מול חלב — זיהוי מיידי 100%',
+          'טרקוטה חמה שמושכת את העין לכפתור הראשי',
+          'רקע שמנת חלב רכה',
+          'גווני קש נעימים לטבלאות',
+          'זהב דבש למשימות וסטטוס ביניים',
+          'ירוק רמזור אך ורק להצלחה ✓',
+        ],
+      },
+      bakai1: {
+        name: '🕰️ BakAI-1 (הפלטה הנוכחית להשוואה)',
+        why: '<b>המצב היום:</b> ירוק בקבוק (#004D40) + מנטה (#10B981) על אפרפר (#F4F7F5). בגלל שגם בקאי 1 וגם בקאי 2 משתמשים בה, העובדים מתקשים לזהות מרחוק איזו מערכת פתוחה.',
+        v: {
+          brand: '#004D40', active: '#10B981', gold: '#B9822B', goldSoft: '#FFFBEB', goldText: '#92400E',
+          bg: '#F4F7F5', surface: '#FFFFFF', soft: '#ECFDF5', chip: '#ECEFF1', border: '#DFE6E3',
+          text: '#0F1B18', muted: '#455C54', okBg: '#DCFCE7', okText: '#166534', dangerBg: '#FEE2E2', dangerText: '#B91C1C',
+          sub: 'ירוק־מנטה (BakAI-1)'
+        },
+        notes: [
+          'זהה לבקאי 1 — יוצר בלבול במעבר',
+          'מנטה זהה לכפתורים ולרמזור תקין',
+          'רקע ירקרק קריר',
+          'מנטה חוזרת בכל אריח',
+          'זהב דומה להתראות',
+          'ירוק מערבב מותג + אישור',
+        ],
+      },
+    };
+
+    const MAP_ROWS = [
+      ['מותג ראשי (כותרות, סרגל)', '--brand', '#004D40', 'brand'],
+      ['כפתור פעולה / ביצוע', '--active', '#10B981', 'active'],
+      ['רקע מסך (Canvas)', '--bg', '#F4F7F5', 'bg'],
+      ['רקע משני / כרטיסיות רכות', '--surface-soft', '#ECFDF5', 'soft'],
+      ['דגש חקלאי / חיטה / ממתין', '--gold', '#B9822B', 'gold'],
+      ['רמזור בוצע ✓ / תקין', '--ok-bg', '#10B981', 'okBg'],
+    ];
+
+    function sw(hex) {
+      return `<span class="swatch"><span class="swatch-dot" style="background:${hex};"></span>${hex}</span>`;
+    }
+
+    function pick(key) {
+      document.querySelectorAll('.pal-btn').forEach(b => b.classList.toggle('active', b.dataset.pal === key));
+      const p = PALETTES[key];
+      const v = p.v;
+      document.getElementById('whyBox').innerHTML = p.why;
+      document.getElementById('mapBody').innerHTML = MAP_ROWS.map((r, i) => `
+        <tr>
+          <td><b>${r[0]}</b></td>
+          <td style="font-family:monospace;color:#64748b;">${r[1]}</td>
+          <td>${sw(r[2])}</td>
+          <td>${sw(v[r[3]])}</td>
+          <td style="color:#475569;font-size:12.5px;">${p.notes[i]}</td>
+        </tr>
+      `).join('');
+
+      document.getElementById('screensGrid').innerHTML = [
+        `<div class="sim-wrap">
+          <div class="sim-lbl"><span>1. מסך ראשי בטלפון (BakAI-II)</span><span style="color:#64748b;">${v.sub}</span></div>
+          <div class="sim-phone" style="background:${v.bg};color:${v.text};border-color:${v.border};">
+            <div class="sim-top" style="background:${v.brand};color:#fff;">
+              <div><div style="font-weight:900;font-size:15px;">רפת גורפינקל · BakAI-II</div><div style="font-size:11px;opacity:0.85;">נעה: 19/12 · חליבה: 19/12</div></div>
+              <span class="pill" style="background:${v.gold};color:#fff;padding:5px 10px;">📲 אפליקציות</span>
+            </div>
+            <div class="sim-body">
+              <div class="sim-card" style="background:${v.surface};border-color:${v.border};color:${v.muted};padding:8px 11px;font-size:12.5px;">🔍 הקלד מספר פרה לפתיחת כרטיס...</div>
+              <div class="sim-grid3">
+                ${[['🩺','וטרינר','3 פתוח'],['💉','טיפולים','5 היום'],['🧬','מזריע','8 דורשות'],['📊','שידוכים',''],['🥛','בדיקות חלב',''],['📋','לנעה','4 ממתין']].map(([i,n,b]) => `
+                  <div class="sim-tile" style="background:${v.surface};border-color:${v.border};">
+                    ${b ? `<span class="pill" style="background:${v.soft};color:${v.brand};margin-bottom:3px;">${b}</span>` : ''}
+                    <div style="font-size:18px;">${i}</div>
+                    <div style="font-weight:900;font-size:12px;color:${v.brand};margin-top:2px;">${n}</div>
+                  </div>
+                `).join('')}
+              </div>
+              <div class="sim-grid2">
+                <div class="sim-card" style="background:${v.surface};border-color:${v.border};border-top:3px solid ${v.brand};">
+                  <div style="font-size:11px;color:${v.muted};">מצבה חיה</div>
+                  <div style="font-size:19px;font-weight:900;color:${v.brand};">318</div>
+                </div>
+                <div class="sim-card" style="background:${v.surface};border-color:${v.border};border-top:3px solid ${v.gold};">
+                  <div style="font-size:11px;color:${v.muted};">ממוצע חלב</div>
+                  <div style="font-size:19px;font-weight:900;color:${v.brand};">42.6 ל׳</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>`,
+
+        `<div class="sim-wrap">
+          <div class="sim-lbl"><span>2. אפליקצית מזריע (שלב שטח + רמזור)</span><span style="color:#64748b;">קריאות באור שמש</span></div>
+          <div class="sim-phone" style="background:${v.bg};color:${v.text};border-color:${v.border};">
+            <div class="sim-top" style="background:${v.surface};border-bottom:1px solid ${v.border};">
+              <strong style="color:${v.brand};">ביקור 19/12 · שיאון</strong>
+              <div style="display:flex;gap:5px;">
+                <span class="pill" style="background:${v.brand};color:#fff;padding:4px 9px;">4. מזריע</span>
+                <span class="pill" style="background:${v.chip};color:${v.muted};padding:4px 9px;">5. נעה</span>
+              </div>
+            </div>
+            <div class="sim-body">
+              <div class="sim-card" style="background:${v.surface};border-color:${v.border};">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <strong style="font-size:16px;color:${v.brand};text-decoration:underline;">#1482</strong>
+                  <span class="pill" style="background:${v.chip};color:${v.text};">ק׳ 2</span>
+                  <span class="pill" style="background:${v.okBg};color:${v.okText};">הז.#2</span>
+                  <span class="pill" style="background:${v.okBg};color:${v.okText};">🔒 נתפסה ✓</span>
+                </div>
+                <div style="display:flex;gap:6px;margin-top:9px;">
+                  <div class="btn-sim" style="flex:1;background:${v.active};color:#fff;">✓ הוזרעה · סרנו G</div>
+                  <div class="btn-sim" style="background:${v.soft};color:${v.brand};border:1px solid ${v.border};">▾ החלף</div>
+                </div>
+              </div>
+              <div class="sim-card" style="background:${v.surface};border-color:${v.border};">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <strong style="font-size:16px;color:${v.brand};text-decoration:underline;">#232</strong>
+                  <span class="pill" style="background:${v.chip};color:${v.text};">ק׳ 1</span>
+                  <span class="pill" style="background:${v.dangerBg};color:${v.dangerText};">הז.#9</span>
+                  <span class="pill" style="background:${v.goldSoft};color:${v.goldText};">⏳ ממתינה לקשירה</span>
+                </div>
+                <div style="display:flex;gap:6px;margin-top:9px;">
+                  <div class="btn-sim" style="flex:1;background:${v.active};color:#fff;">✓ הוזרעה · פר בשר</div>
+                  <div class="btn-sim" style="background:${v.dangerBg};color:${v.dangerText};">✗ לא הוזרעה</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>`,
+
+        `<div class="sim-wrap">
+          <div class="sim-lbl"><span>3. ביקור וטרינר (בדיקת פרה)</span><span style="color:#64748b;">ניקיון ומיקוד</span></div>
+          <div class="sim-phone" style="background:${v.bg};color:${v.text};border-color:${v.border};">
+            <div class="sim-body" style="background:${v.brand};color:#fff;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong style="font-size:17px;">פרה #1530</strong>
+                <span class="pill" style="background:${v.okBg};color:${v.okText};">✓ טופל</span>
+              </div>
+              <div style="font-size:12px;opacity:0.9;">חולבות 2 · 33 מהמלטה · עבר: דלקת רחם קלה</div>
+              <div><span class="pill" style="background:#fff;color:${v.brand};padding:4px 10px;">בדיקה לאחר המלטה</span></div>
+            </div>
+            <div class="sim-body">
+              <div class="sim-card" style="background:${v.surface};border-color:${v.border};">
+                <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:12px;font-weight:800;color:${v.brand};">
+                  <span>🎙️ הערות וטרינר</span>
+                  <span class="pill" style="background:${v.soft};color:${v.brand};">פענוח מיידי</span>
+                </div>
+                <div style="padding:8px;border-radius:8px;background:${v.bg};border:1px solid ${v.border};font-size:12.5px;">"הרה עובר יחיד, גוף צהוב ימין, ב.א. תקינה."</div>
+                <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+                  <span class="pill" style="background:${v.okBg};color:${v.okText};">אבחנה: הריון חיובי</span>
+                  <span class="pill" style="background:${v.chip};color:${v.brand};">עובר יחיד</span>
+                </div>
+              </div>
+              <div class="btn-sim" style="background:${v.gold};color:#fff;padding:10px;">שמור והבא ← פרה #9827</div>
+            </div>
+          </div>
+        </div>`,
+
+        `<div class="sim-wrap">
+          <div class="sim-lbl"><span>4. כרטיס פרה רשמי</span><span style="color:#64748b;">אירועים ברורים</span></div>
+          <div class="sim-phone" style="background:${v.bg};color:${v.text};border-color:${v.border};">
+            <div class="sim-top" style="background:${v.brand};color:#fff;">
+              <strong style="font-size:14px;">BakAI-II | כרטיס פרה #630</strong>
+              <span class="pill" style="background:${v.active};color:#fff;padding:4px 9px;">🔊 הקרא</span>
+            </div>
+            <div class="sim-body">
+              <div style="display:flex;gap:6px;">
+                <span class="pill" style="background:${v.brand};color:#fff;padding:5px 10px;">הכל (102)</span>
+                <span class="pill" style="background:${v.surface};color:${v.muted};border:1px solid ${v.border};padding:5px 10px;">בריאות/טיפולים</span>
+                <span class="pill" style="background:${v.surface};color:${v.muted};border:1px solid ${v.border};padding:5px 10px;">גניקולוגיים</span>
+              </div>
+              <div class="sim-card" style="background:${v.surface};border-color:${v.border};">
+                <div style="display:flex;justify-content:space-between;font-size:11.5px;">
+                  <span class="pill" style="background:${v.soft};color:${v.brand};">אבחנה וטיפול</span>
+                  <span style="color:${v.muted};">2026-05-28</span>
+                </div>
+                <div style="font-size:13px;font-weight:800;margin-top:5px;">אבחנה: <span style="color:${v.brand};">הריון שלילי</span></div>
+              </div>
+              <div class="sim-card" style="background:${v.surface};border-color:${v.border};">
+                <div style="display:flex;justify-content:space-between;font-size:11.5px;">
+                  <span class="pill" style="background:${v.goldSoft};color:${v.goldText};">הזרעה</span>
+                  <span style="color:${v.muted};">2026-04-14</span>
+                </div>
+                <div style="font-size:13px;font-weight:700;margin-top:5px;">פר: <b>קישור (#6098)</b> · חמ״מ עובר: <b>570</b></div>
+              </div>
+            </div>
+          </div>
+        </div>`,
+      ].join('');
+    }
+    pick('navy_wheat');
+  </script>
+</body>
+</html>

@@ -3237,6 +3237,12 @@ def serve_logo():
     return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_official.png"), media_type="image/png")
 
 
+@app.get("/palette-preview")
+@app.get("/palette-preview/")
+def serve_palette_preview():
+    return FileResponse("frontend/palette_preview.html")
+
+
 @app.get("/logo-192.png")
 def serve_logo_192():
     p = Path("frontend/brand/logos/bakai2_logo_192.png")
