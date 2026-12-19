@@ -1,6 +1,6 @@
 /* BakAI-II G-Standard Floating Bottom Corner Buttons (תקן בקאי)
- * - Home FAB: bottom-right (52x52), gray/disabled when at app Home, emerald (#10b981) everywhere else.
- * - "+" FAB: bottom-left (52x52), emerald (#10b981), triggers context-aware primary creation action.
+ * - Home FAB: bottom-right (52x52), gray/disabled when at app Home, Dairy Navy (#1B365D) everywhere else.
+ * - "+" FAB: bottom-left (52x52), Dairy Cobalt (#2563EB), triggers context-aware primary creation action.
  */
 (function () {
   let _cfg = {};
@@ -14,13 +14,13 @@
         position: fixed; bottom: 16px; z-index: 48;
         width: 52px; height: 52px; border-radius: 50%; border: none;
         display: flex; align-items: center; justify-content: center;
-        box-shadow: 0 6px 18px rgba(0,0,0,0.22); transition: transform 0.12s, background-color 0.15s;
+        box-shadow: 0 6px 18px rgba(27,54,93,0.28); transition: transform 0.12s, background-color 0.15s;
         color: #ffffff; cursor: pointer;
       }
       .bakai-fab:active:not(:disabled) { transform: scale(0.93); }
-      .bakai-fab-home { right: 16px; background: #10b981; }
+      .bakai-fab-home { right: 16px; background: #1B365D; }
       .bakai-fab-home.is-home { background: #cbd5e1; cursor: default; box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
-      .bakai-fab-add { left: 16px; background: #10b981; }
+      .bakai-fab-add { left: 16px; background: #2563EB; }
       @media print { .bakai-fab { display: none !important; } }
     `;
     document.head.appendChild(st);

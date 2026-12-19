@@ -4,18 +4,20 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ביקור וטרינר</title>
-  <link rel="icon" type="image/png" sizes="192x192" href="/app/vet/icon-192.png?v=2" />
-  <link rel="icon" type="image/png" sizes="512x512" href="/app/vet/icon-512.png?v=2" />
-  <link rel="apple-touch-icon" href="/app/vet/icon-512.png?v=2" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/app/vet/icon-192.png?v=3" />
+  <link rel="icon" type="image/png" sizes="512x512" href="/app/vet/icon-512.png?v=3" />
+  <link rel="apple-touch-icon" href="/app/vet/icon-512.png?v=3" />
   <link rel="manifest" href="/app/vet/manifest.json" />
+  <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
   <script src="/static/bakai_app_fabs.js" defer></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
     :root {
-      --bg: #f6faf8; --surface: #ffffff; --primary: #047857; --primary-dark: #004d40;
-      --mint: #10b981; --chip: #eceff1; --border: #dce5e1; --text: #0f1b18; --muted: #5b6d67;
+      --bg: #F7F5EF; --surface: #ffffff; --primary: #2B4C7E; --primary-dark: #1B365D;
+      --mint: #2563EB; --chip: #E7EEF6; --border: #D6DFEA; --text: #111C2D; --muted: #52627A;
+      --gold: #C97A16;
       --danger-bg: #fef2f2; --danger-border: #fca5a5; --danger-text: #b91c1c;
       --font-scale: 1;
     }
@@ -28,7 +30,7 @@
     .brand-group { display: flex; align-items: center; gap: 7px; min-width: 0; }
     .logo-img { width: 34px; height: 34px; border-radius: 10px; background: #fff; border: 1px solid var(--border); object-fit: cover; flex-shrink: 0; }
     .app-title { font-weight: 900; font-size: 15px; color: var(--primary-dark); white-space: nowrap; }
-    .farm-pill { background: #d1fae5; color: #065f46; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+    .farm-pill { background: #E7EEF6; color: #1B365D; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
     .hdr-tools { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
     .icon-btn { width: 34px; height: 34px; border-radius: 9px; border: 1px solid #cbd5e1; background: #fff; color: var(--primary-dark); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .icon-btn:active { transform: scale(0.96); }
@@ -54,12 +56,12 @@
     .stat-tile:active { transform: scale(0.98); }
     .stat-tile .n { font-size: 22px; font-weight: 900; color: var(--primary); text-decoration: underline; text-underline-offset: 4px; }
     .stat-tile .l { font-size: 12px; color: var(--muted); font-weight: 700; margin-top: 2px; }
-    .highlight-visit { background: linear-gradient(135deg, #065f46, #047857); color: #fff; border-radius: 16px; padding: 16px; margin-bottom: 14px; box-shadow: 0 6px 18px rgba(4,120,87,0.2); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
-    .empty-visit-box { background: #fff; border: 2px dashed #99f6e4; border-radius: 16px; padding: 16px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .highlight-visit { background: linear-gradient(135deg, #1B365D, #2B4C7E); color: #fff; border-radius: 16px; padding: 16px; margin-bottom: 14px; box-shadow: 0 6px 18px rgba(27,54,93,0.22); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .empty-visit-box { background: #fff; border: 2px dashed #B6C7DE; border-radius: 16px; padding: 16px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
     .card { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.03); }
     .sec-hdr { font-size: 16px; font-weight: 900; color: var(--primary-dark); margin: 0 0 4px; }
     .sec-sub { font-size: 12px; color: var(--muted); margin: 0 0 10px; }
-    .visit-banner { background: linear-gradient(90deg, #059669, #10b981); color: #fff; border-radius: 14px; padding: 12px 16px; margin-bottom: 10px; }
+    .visit-banner { background: linear-gradient(90deg, #1B365D, #2B4C7E); color: #fff; border-radius: 14px; padding: 12px 16px; margin-bottom: 10px; }
     .filter-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
     .chip-btn { padding: 6px 13px; border-radius: 999px; border: 1px solid var(--border); background: #fff; font-weight: 800; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
     .chip-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
@@ -68,20 +70,20 @@
     th, td { padding: 8px 9px; border-bottom: 1px solid #e7eeeb; text-align: right; vertical-align: middle; }
     th { background: #eceff1; color: var(--primary-dark); font-weight: 800; font-size: 12px; white-space: nowrap; cursor: pointer; }
     tr:nth-child(even) td { background: #fbfdfc; }
-    tr.row-done td { background: #f3f7f5; color: var(--muted); }
+    tr.row-done td { background: #F4F7FC; color: var(--muted); }
     tr.row-caught td { background: #f1f5f9; color: #64748b; }
     .cow-link { font-weight: 900; font-size: 15px; color: var(--primary-dark); text-decoration: underline; text-underline-offset: 3px; background: none; border: none; cursor: pointer; padding: 2px 4px; }
-    .grp-pill { display: inline-block; background: #d1fae5; color: #065f46; border-radius: 999px; padding: 2px 9px; font-weight: 800; font-size: 11px; white-space: nowrap; }
+    .grp-pill { display: inline-block; background: #E7EEF6; color: #1B365D; border-radius: 999px; padding: 2px 9px; font-weight: 800; font-size: 11px; white-space: nowrap; }
     .src-badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #e2e8f0; color: #334155; }
     .src-badge.noa { background: #e0f2fe; color: #0369a1; }
     .src-badge.app { background: #fef3c7; color: #92400e; }
     .pill-status { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; background: #e2e8f0; color: #334155; }
-    .pill-status.done { background: #d1fae5; color: #065f46; }
+    .pill-status.done { background: #dcfce7; color: #166534; }
     .pill-status.open { background: #dbeafe; color: #1d4ed8; }
     .expanded-subrow td { background: #f8fbfa !important; padding: 10px 14px; }
     .exam-drawer { background: #fff; border: 2px solid var(--mint); border-radius: 16px; padding: 14px; margin-bottom: 14px; box-shadow: 0 8px 26px rgba(4,120,87,0.14); }
     .cow-nav-bar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr); align-items: center; gap: 6px; margin-bottom: 12px; position: relative; }
-    .cow-nav-btn { height: 40px; width: 100%; min-width: 0; border-radius: 12px; border: none; background: #e6f4ef; color: var(--primary-dark); font-weight: 800; font-size: clamp(11.5px, 3vw, 13px); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 3px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cow-nav-btn { height: 40px; width: 100%; min-width: 0; border-radius: 12px; border: none; background: #EFF4FA; color: var(--primary-dark); font-weight: 800; font-size: clamp(11.5px, 3vw, 13px); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 3px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .cow-nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .cow-jump-wrap { position: relative; width: 100%; min-width: 0; }
     .cow-jump-inp { height: 40px; width: 100%; min-width: 0; border-radius: 12px; border: 1.5px solid var(--mint); background: #fff; font-weight: 800; font-size: 13px; color: var(--primary-dark); padding: 0 8px; text-align: center; }
@@ -96,14 +98,14 @@
     .bakai1-hero-btn { height: 38px; padding: 0 12px; border-radius: 12px; border: none; background: rgba(255,255,255,0.2); color: #fff; font-weight: 800; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
     .bakai1-reason-pill { display: inline-block; margin-top: 8px; padding: 5px 12px; border-radius: 12px; background: #fff; color: var(--primary); font-weight: 800; font-size: 16px; }
     .bakai1-sec-hdr { font-size: 18px; font-weight: 900; color: var(--text); margin: 0 0 10px; }
-    .followup-toggle-btn { width: 100%; height: 46px; border-radius: 14px; border: none; font-weight: 800; font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 12px; background: #e6f4ef; color: var(--primary-dark); }
+    .followup-toggle-btn { width: 100%; height: 46px; border-radius: 14px; border: none; font-weight: 800; font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 12px; background: #EFF4FA; color: var(--primary-dark); }
     .followup-toggle-btn.active { background: #fbbf24; color: #451a03; }
     .vet-notes-wrap { position: relative; }
     .vet-notes-wrap textarea { width: 100%; padding-inline-end: 48px !important; }
-    .voice-round-btn { width: 34px; height: 34px; border-radius: 999px; border: none; background: #e6f4ef; color: var(--primary-dark); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; position: absolute; inset-inline-end: 8px; top: 8px; transition: background 0.15s, transform 0.1s; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    .voice-round-btn { width: 34px; height: 34px; border-radius: 999px; border: none; background: #EFF4FA; color: var(--primary-dark); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; position: absolute; inset-inline-end: 8px; top: 8px; transition: background 0.15s, transform 0.1s; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     .voice-round-btn:active { transform: scale(0.94); }
     .voice-round-btn.recording { background: #dc2626; color: #fff; animation: pulse 1s infinite; }
-    .voice-round-btn.busy { background: #047857; color: #fff; }
+    .voice-round-btn.busy { background: #2B4C7E; color: #fff; }
     .sd-group { margin-bottom: 10px; }
     .sd-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
     .sd-lbl { font-size: 13px; font-weight: 700; color: var(--muted); margin-inline-end: 4px; }
@@ -111,8 +113,8 @@
     .sd-pill.active { background: var(--primary); color: #fff; border-color: var(--primary); }
     .tying-table th, .tying-table td { padding: 3px 6px !important; height: 34px; line-height: 1.15; font-size: 13px; white-space: nowrap; vertical-align: middle; }
     .tying-reason-cell { max-width: 145px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .tying-chk-btn { width: 34px; height: 28px; border-radius: 7px; border: 1.5px solid #cbd5e1; background: #fff; color: #047857; font-size: 15px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
-    .tying-chk-btn.checked { border-color: #10b981; background: #d1fae5; color: #065f46; }
+    .tying-chk-btn { width: 34px; height: 28px; border-radius: 7px; border: 1.5px solid #cbd5e1; background: #fff; color: #2B4C7E; font-size: 15px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+    .tying-chk-btn.checked { border-color: #16a34a; background: #dcfce7; color: #166534; }
     .drug-card { border: 1px solid var(--border); background: #fff; border-radius: 14px; padding: 10px; margin-bottom: 8px; position: relative; max-width: 100%; }
     .drug-card-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1.1fr) minmax(0, 52px) minmax(0, 48px); gap: 6px; margin-top: 6px; }
     .drug-card-grid input { width: 100%; min-width: 0; padding: 7px 6px; }
@@ -120,11 +122,11 @@
     .drug-suggest-item { width: 100%; text-align: right; padding: 8px 12px; border: none; background: transparent; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid #f1f5f9; font-family: inherit; font-size: 14px; }
     .drug-suggest-item:hover { background: #f0fdf4; }
     .agent-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; margin-bottom: 76px; }
-    .agent-btn { height: 48px; border-radius: 12px; border: none; background: #e6f4ef; color: var(--primary-dark); font-weight: 800; font-size: 11px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+    .agent-btn { height: 48px; border-radius: 12px; border: none; background: #EFF4FA; color: var(--primary-dark); font-weight: 800; font-size: 11px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
     .agent-btn.active { background: var(--primary); color: #fff; }
-    .brief-box { background: linear-gradient(135deg, #ecfdf5 0%, #f0fdfa 100%); border: 1px solid #99f6e4; border-radius: 10px; padding: 9px 12px; margin: 8px 0; line-height: 1.5; }
+    .brief-box { background: linear-gradient(135deg, #EFF4FA 0%, #F4F7FC 100%); border: 1px solid #B6C7DE; border-radius: 10px; padding: 9px 12px; margin: 8px 0; line-height: 1.5; }
     .expected-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-    .exp-chip { border: 1px solid #99f6e4; background: #f0fdfa; color: #0f766e; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .exp-chip { border: 1px solid #B6C7DE; background: #F4F7FC; color: #2B4C7E; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
     .exp-chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
     .rec-btn { background: #dc2626; color: #fff; border: none; border-radius: 10px; padding: 8px 14px; font-weight: 800; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
     .rec-btn.recording { animation: pulse 1s infinite; background: #991b1b; }
@@ -754,7 +756,7 @@
           cowStripe = !cowStripe;
           lastCow = r.cow_number;
         }
-        const sepStyle = isNewCow && r.row_num > 1 ? 'border-top:2px solid #99f6e4;' : '';
+        const sepStyle = isNewCow && r.row_num > 1 ? 'border-top:2px solid #B6C7DE;' : '';
         const bgStyle = cowStripe ? 'background:#ffffff;' : 'background:#f8fafc;';
         const stBadge = r.noa_status === 'verified'
           ? '<span class="pill-status done">✓ אומת בנעה</span>'
@@ -764,7 +766,7 @@
               ? '<span class="pill-status" style="background:#e2e8f0;color:#475569;">⏭️ דולג</span>'
               : '<span class="pill-status open">⏳ להזנה</span>'));
         const codeTag = (c, n) => c ? `<strong style="color:var(--primary-dark);">${esc(c)}</strong> · ${esc(n)}` : `<span style="color:#b45309;font-weight:800;">⚠ חסר קוד</span> · ${esc(n || '—')}`;
-        const rowBadge = r.cow_row_count > 1 ? `<div style="font-size:10px;color:#0f766e;font-weight:800;">שורה ${r.cow_row_index + 1}/${r.cow_row_count}</div>` : '';
+        const rowBadge = r.cow_row_count > 1 ? `<div style="font-size:10px;color:#2B4C7E;font-weight:800;">שורה ${r.cow_row_index + 1}/${r.cow_row_count}</div>` : '';
         const actBtn = r.noa_status === 'verified'
           ? ''
           : (r.noa_status === 'sent'
@@ -875,7 +877,7 @@
                       })()}
                     </td>
                     <td style="white-space:nowrap;">
-                      <button class="btn" style="background:#e6f4ef;color:var(--primary-dark);border:none;border-radius:999px;" onclick="toggleExpandPast('${v.visit_date}')">
+                      <button class="btn" style="background:#EFF4FA;color:var(--primary-dark);border:none;border-radius:999px;" onclick="toggleExpandPast('${v.visit_date}')">
                         ${expCows ? 'הסתר פרות ^' : 'הצג פרות v'}
                       </button>
                       <button class="btn btn-outline-mint" style="border-radius:999px;" onclick="openVisit('${v.visit_date}', 'roster')">✏️ פתח וערוך</button>
@@ -958,8 +960,8 @@
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               ${Number(av.total_cows) === 0 ? `<button class="btn btn-danger" style="font-size:14px;padding:9px 14px;" onclick="deleteEmptyVisit('${av.visit_date}')">🗑️ מחק ביקור ריק</button>` : ''}
-              <button class="btn" style="background:#ecfdf5;color:#065f46;font-size:14px;padding:9px 14px;" onclick="openVisit('${av.visit_date}','catching')">קשירה</button>
-              <button class="btn" style="background:#fff;color:#065f46;font-size:15px;padding:10px 18px;font-weight:900;" onclick="openVisit('${av.visit_date}','roster')">היכנס לביקור ←</button>
+              <button class="btn" style="background:#EFF4FA;color:#1B365D;font-size:14px;padding:9px 14px;" onclick="openVisit('${av.visit_date}','catching')">קשירה</button>
+              <button class="btn" style="background:#fff;color:#1B365D;font-size:15px;padding:10px 18px;font-weight:900;" onclick="openVisit('${av.visit_date}','roster')">היכנס לביקור ←</button>
             </div>
           </div>` : `
           <div class="empty-visit-box">
@@ -1328,7 +1330,7 @@
               ${ex.group_num ? `<span class="bakai1-hero-chip">${esc(ex.group_num)}</span>` : ''}
               <span class="bakai1-hero-chip">${ex.added_in_app ? 'ידני' : 'נועה'}</span>
               ${ex.needs_followup ? `<span class="bakai1-hero-chip" style="background:#fbbf24;color:#451a03;">לזמן שוב</span>` : ''}
-              ${ex.status === 'completed' ? `<span class="bakai1-hero-chip" style="background:#10b981;">✓ טופל</span>` : ''}
+              ${ex.status === 'completed' ? `<span class="bakai1-hero-chip" style="background:#16a34a;">✓ טופל</span>` : ''}
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
               <button type="button" class="bakai1-hero-btn" onclick="refreshActiveCowData()" title="רענן נתוני פרה">🔄</button>

@@ -120,7 +120,7 @@
     btn.id = 'bakaiPwaInstallBtn';
     btn.type = 'button';
     btn.className = 'btn no-print';
-    btn.style.cssText = 'border:1px solid #10b981;background:#ecfdf5;color:#065f46;font-weight:800;font-size:12px;padding:6px 10px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;';
+    btn.style.cssText = 'border:1px solid #2563EB;background:#EFF4FA;color:#1B365D;font-weight:800;font-size:12px;padding:6px 10px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;';
     btn.textContent = '📲 התקן אפליקציה';
     btn.addEventListener('click', triggerInstall);
     host.appendChild(btn);
@@ -158,14 +158,14 @@
     wrap.id = 'bakaiGuidedInstallBanner';
     wrap.className = 'no-print';
     wrap.dir = 'rtl';
-    wrap.style.cssText = 'position:sticky;top:0;z-index:250;background:linear-gradient(135deg,#064e3b,#047857);color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;box-shadow:0 6px 20px rgba(0,0,0,0.22);font-family:Heebo,system-ui,Arial,sans-serif;';
+    wrap.style.cssText = 'position:sticky;top:0;z-index:250;background:linear-gradient(135deg,#1B365D,#2B4C7E);color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;box-shadow:0 6px 20px rgba(0,0,0,0.22);font-family:Heebo,system-ui,Arial,sans-serif;';
     wrap.innerHTML =
       '<div style="display:flex;flex-direction:column;gap:2px;min-width:190px;flex:1;">' +
         '<div style="font-weight:800;font-size:14px;">📲 התקנת ' + appTitle.replace(/[<>&]/g, '') + ' למסך הבית</div>' +
         '<div data-pwa-sub style="font-size:12px;opacity:0.92;"></div>' +
       '</div>' +
       '<div style="display:flex;align-items:center;gap:8px;">' +
-        '<button type="button" data-pwa-cta style="background:#ffffff;color:#065f46;border:none;border-radius:10px;padding:8px 14px;font-weight:800;font-size:13px;cursor:pointer;font-family:inherit;"></button>' +
+        '<button type="button" data-pwa-cta style="background:#ffffff;color:#1B365D;border:none;border-radius:10px;padding:8px 14px;font-weight:800;font-size:13px;cursor:pointer;font-family:inherit;"></button>' +
         '<button type="button" data-pwa-close aria-label="סגור" style="background:rgba(255,255,255,0.18);color:#fff;border:none;border-radius:8px;width:30px;height:30px;font-size:15px;font-weight:700;cursor:pointer;">✕</button>' +
       '</div>';
 

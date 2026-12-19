@@ -4,25 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>אבטחה וניהול גישה | BakAI-II</title>
-  <link rel="icon" type="image/png" sizes="192x192" href="/logo-192.png" />
-  <link rel="apple-touch-icon" href="/logo-512.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/logo-192.png?v=3" />
+  <link rel="apple-touch-icon" href="/logo-512.png?v=3" />
   <link rel="manifest" href="/app/security/manifest.json" />
+  <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_app_fabs.js" defer></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
     :root {
-      --bg: #f4f7f5; --surface: #fff; --brand: #004d40; --brand2: #0b7a63; --mint: #10b981;
-      --border: #dfe6e3; --text: #0f1b18; --muted: #5b6d67;
+      --bg: #F7F5EF; --surface: #fff; --brand: #1B365D; --brand2: #2B4C7E; --mint: #2563EB;
+      --border: #D6DFEA; --text: #111C2D; --muted: #52627A;
       --danger-bg: #fee2e2; --danger-text: #991b1b;
-      --mint-bg: #ecfdf5; --mint-text: #065f46;
+      --mint-bg: #EFF4FA; --mint-text: #1B365D;
       --warn-bg: #fffbeb; --warn-text: #92400e;
       --blue-bg: #eff6ff; --blue-text: #1d4ed8;
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); color: var(--text); }
     .topbar {
-      background: linear-gradient(135deg, #064e3b, #0f766e); color: #fff; padding: 10px 16px;
+      background: linear-gradient(135deg, #1B365D, #2B4C7E); color: #fff; padding: 10px 16px;
       display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 30; flex-wrap: wrap;
     }
     .brand-row { display: flex; align-items: center; gap: 10px; }
@@ -78,11 +79,11 @@
     .reveal-box {
       display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
       margin-top: 10px; padding: 10px 12px; border-radius: 10px;
-      background: var(--mint-bg); border: 1px solid #a7f3d0; color: var(--mint-text);
+      background: var(--mint-bg); border: 1px solid #B6C7DE; color: var(--mint-text);
     }
     .reveal-box code {
       font-family: monospace; font-size: 15px; font-weight: 800; direction: ltr;
-      background: #fff; padding: 4px 10px; border-radius: 6px; border: 1px solid #a7f3d0;
+      background: #fff; padding: 4px 10px; border-radius: 6px; border: 1px solid #B6C7DE;
     }
     .gate-box {
       max-width: 360px; margin: 48px auto; background: #fff; border: 1px solid var(--border);
@@ -104,7 +105,7 @@
       <img src="/logo-192.png" alt="BakAI" />
       <div>
         <div style="font-weight:800;font-size:15px;">🔐 אבטחה וניהול גישה</div>
-        <div id="secUserBadge" style="font-size:11px;color:#d1fae5;">טוען הרשאות...</div>
+        <div id="secUserBadge" style="font-size:11px;color:#E7EEF6;">טוען הרשאות...</div>
       </div>
     </div>
     <div class="topbar-actions">

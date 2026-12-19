@@ -4,18 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BakAI-II | בדיקות היריון בחלב</title>
-  <link rel="icon" type="image/png" sizes="192x192" href="/app/milk-tests/icon-192.png?v=2" />
-  <link rel="icon" type="image/png" sizes="512x512" href="/app/milk-tests/icon-512.png?v=2" />
-  <link rel="apple-touch-icon" href="/app/milk-tests/icon-512.png?v=2" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/app/milk-tests/icon-192.png?v=3" />
+  <link rel="icon" type="image/png" sizes="512x512" href="/app/milk-tests/icon-512.png?v=3" />
+  <link rel="apple-touch-icon" href="/app/milk-tests/icon-512.png?v=3" />
   <link rel="manifest" href="/app/milk-tests/manifest.json" />
+  <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
   <script src="/static/bakai_app_fabs.js" defer></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
     :root {
-      --bg: #f6faf8; --surface: #ffffff; --primary: #004d40; --primary2: #047857;
-      --mint: #10b981; --border: #dce5e1; --text: #0f1b18; --muted: #5b6d67;
+      --bg: #F7F5EF; --surface: #ffffff; --primary: #1B365D; --primary2: #2B4C7E;
+      --mint: #2563EB; --border: #D6DFEA; --text: #111C2D; --muted: #52627A;
       --danger-bg: #fef2f2; --danger-border: #fca5a5; --danger-text: #b91c1c;
       --font-scale: 1;
     }
@@ -27,7 +28,7 @@
     .brand-group { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .logo-img { width: 36px; height: 36px; border-radius: 10px; background: #fff; border: 1px solid var(--border); object-fit: cover; flex-shrink: 0; }
     .app-title { font-weight: 900; font-size: 15px; color: var(--primary); white-space: nowrap; }
-    .farm-pill { background: #d1fae5; color: #065f46; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+    .farm-pill { background: #E7EEF6; color: #1B365D; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
     .hdr-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .icon-btn { width: 34px; height: 34px; border-radius: 9px; border: 1px solid #cbd5e1; background: #fff; color: var(--primary); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .font-btns { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; }
@@ -47,7 +48,7 @@
     .pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; white-space: nowrap; }
     .p-open { background: #dbeafe; color: #1d4ed8; }
     .p-sent { background: #fef3c7; color: #92400e; }
-    .p-done { background: #d1fae5; color: #065f46; }
+    .p-done { background: #dcfce7; color: #166534; }
     .p-pos { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
     .p-neg { background: #ffe4e6; color: #9f1239; border: 1px solid #fda4af; }
     .p-warn { background: #fef2f2; color: #b91c1c; border: 1px solid #fca5a5; }
@@ -55,7 +56,7 @@
     .day-card { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; }
     .day-card:hover { border-color: var(--mint); box-shadow: 0 3px 12px rgba(16,185,129,0.12); }
     .cand-row { background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; }
-    .cand-row.scanned { border-color: #10b981; background: #f0fdf4; }
+    .cand-row.scanned { border-color: #16a34a; background: #f0fdf4; }
     .cand-row.conflict { border-color: #dc2626; background: #fef2f2; }
     .cand-row.pos { border-color: #16a34a; background: #f0fdf4; }
     .cand-row.neg { border-color: #fb7185; background: #fff1f2; }
@@ -67,7 +68,7 @@
     .toast-bar { position: fixed; bottom: 78px; left: 50%; transform: translateX(-50%); background: #0f1b18; color: #fff; padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 800; z-index: 95; display: none; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; }
     .cam-box { position: relative; border-radius: 14px; overflow: hidden; background: #0f172a; margin-bottom: 10px; }
     .cam-box video { width: 100%; max-height: 240px; object-fit: cover; display: block; }
-    .cam-guide { position: absolute; left: 10%; right: 10%; top: 34%; height: 32%; border: 2px solid #10b981; border-radius: 10px; pointer-events: none; box-shadow: 0 0 0 9999px rgba(0,0,0,0.32); }
+    .cam-guide { position: absolute; left: 10%; right: 10%; top: 34%; height: 32%; border: 2px solid #2563EB; border-radius: 10px; pointer-events: none; box-shadow: 0 0 0 9999px rgba(0,0,0,0.32); }
     @media print { .no-print, .sticky-header { display: none !important; } body { background: #fff; } }
   </style>
 </head>
@@ -351,9 +352,9 @@
     function renderHome() {
       const brd = HOME.board || {};
       const connBanner = brd.connected
-        ? `<div class="card" style="background:#ecfdf5;border-color:#6ee7b7;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        ? `<div class="card" style="background:#EFF4FA;border-color:#93C5FD;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <div>
-              <strong style="color:#065f46;">✓ מחובר למועצת החלב</strong> · משק ${esc(brd.board_farm_id)} (${esc(brd.board_farm_name || 'גורפינקל')})
+              <strong style="color:#166534;">✓ מחובר למועצת החלב</strong> · משק ${esc(brd.board_farm_id)} (${esc(brd.board_farm_name || 'גורפינקל')})
             </div>
             <button class="btn" style="font-size:12px;" onclick="setView('settings')">הגדרות חיבור</button>
           </div>`
@@ -483,7 +484,7 @@
       const negCnt = cands.filter(c => String(c.result||'').includes('שליל')).length;
 
       const headerCard = `
-        <div class="card" style="background:linear-gradient(135deg,#004d40,#047857);color:#fff;">
+        <div class="card" style="background:linear-gradient(135deg,#1B365D,#2B4C7E);color:#fff;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
             <div>
               <div style="font-size:12px;opacity:0.88;font-weight:700;">יום בדיקה · ${esc(b ? b.status : 'חדש')}</div>
@@ -492,11 +493,11 @@
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               ${!isSent ? `
-                <button class="btn" style="background:#fff;color:#004d40;" onclick="openRecommendationsModal()">✨ הצג מועמדות (Neon)</button>
+                <button class="btn" style="background:#fff;color:#1B365D;" onclick="openRecommendationsModal()">✨ הצג מועמדות (Neon)</button>
                 <button class="btn btn-mint" onclick="openModal('addCowModal');setTimeout(()=>document.getElementById('manCowInp').focus(),40);">➕ הוסף פרה</button>
-                <button class="btn" style="background:#ecfdf5;color:#065f46;" onclick="setView('scan')">📷 סריקת מבחנות</button>
+                <button class="btn" style="background:#EFF4FA;color:#1B365D;" onclick="setView('scan')">📷 סריקת מבחנות</button>
               ` : `
-                <button class="btn" style="background:#fff;color:#004d40;" onclick="syncDayResults()">🔄 משוך תוצאות ממועצת החלב</button>
+                <button class="btn" style="background:#fff;color:#1B365D;" onclick="syncDayResults()">🔄 משוך תוצאות ממועצת החלב</button>
               `}
             </div>
           </div>
@@ -573,7 +574,7 @@
             <span>נסרקו ${scannedCnt}/${cands.length} (${pct}%)</span>
           </div>
           <div style="height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
-            <div style="height:100%;width:${pct}%;background:#10b981;transition:width 0.2s;"></div>
+            <div style="height:100%;width:${pct}%;background:#2563EB;transition:width 0.2s;"></div>
           </div>
         </div>
 
@@ -615,7 +616,7 @@
             <button class="btn btn-mint" onclick="setView('summary')">לסיכום ושליחה ←</button>
           </div>
           ${cands.map((c, idx) => `
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border-bottom:1px solid var(--border);cursor:pointer;${idx===SCAN_IDX ? 'background:#ecfdf5;font-weight:800;' : ''}" onclick="SCAN_IDX=${idx};renderView();">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border-bottom:1px solid var(--border);cursor:pointer;${idx===SCAN_IDX ? 'background:#EFF4FA;font-weight:800;' : ''}" onclick="SCAN_IDX=${idx};renderView();">
               <span>${esc(c.cow_number)} <span style="font-size:11px;color:var(--muted);">(${esc(c.category)})</span></span>
               <span>${c.tube_barcode ? (c.barcode_conflict ? `⚠️ ${esc(c.tube_barcode)}` : `✓ ${esc(c.tube_barcode)}`) : '— ממתינה —'}</span>
             </div>
@@ -697,7 +698,7 @@
           <p style="font-size:12.5px;color:var(--muted);margin:0 0 12px;">
             החיבור מבוסס קוד SMS חד־פעמי ונשמר בשרת Neon — כך שכל טלפון ומחשב שלך ברפת יעבדו עם אותו סשן פעיל.
           </p>
-          <div style="padding:10px;border-radius:10px;background:${brd.connected ? '#ecfdf5' : '#fffbeb'};border:1px solid ${brd.connected ? '#6ee7b7' : '#fcd34d'};margin-bottom:12px;font-size:13px;font-weight:700;">
+          <div style="padding:10px;border-radius:10px;background:${brd.connected ? '#EFF4FA' : '#fffbeb'};border:1px solid ${brd.connected ? '#93C5FD' : '#fcd34d'};margin-bottom:12px;font-size:13px;font-weight:700;">
             סטטוס: ${brd.connected ? `✓ מחובר למשק ${esc(brd.board_farm_id)} (${esc(brd.board_farm_name || 'גורפינקל שגיא-נ')})` : 'לא מחובר — נדרש אימות SMS'}
           </div>
 
@@ -798,7 +799,7 @@
         <div style="max-height:52vh;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:6px;margin-bottom:10px;">
           ${ms.map(m => `
             <label style="display:flex;align-items:flex-start;gap:8px;padding:6px;border-bottom:1px solid #f1f5f9;cursor:pointer;">
-              <input type="checkbox" style="width:18px;height:18px;margin-top:2px;accent-color:#10b981;" ${RECS_SELECTED.has(m.cow_number) ? 'checked' : ''} onchange="if(this.checked) RECS_SELECTED.add('${esc(m.cow_number)}'); else RECS_SELECTED.delete('${esc(m.cow_number)}'); renderRecsModal();" />
+              <input type="checkbox" style="width:18px;height:18px;margin-top:2px;accent-color:#2563EB;" ${RECS_SELECTED.has(m.cow_number) ? 'checked' : ''} onchange="if(this.checked) RECS_SELECTED.add('${esc(m.cow_number)}'); else RECS_SELECTED.delete('${esc(m.cow_number)}'); renderRecsModal();" />
               <div style="flex:1;">
                 <div><strong>${esc(m.cow_number)}</strong> · <span class="pill p-open">${esc(m.category)}</span></div>
                 <div style="font-size:11.5px;color:var(--muted);">${esc((m.reasons||[]).join(' · '))} · ${esc(m.cow_details || '')}</div>

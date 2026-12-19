@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>BakAI-II | פורטל מתקדם (מפורט) — רפת גורפינקל (0320013)</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="icon" type="image/png" href="/logo-512.png">
-<link rel="apple-touch-icon" href="/logo-512.png">
+<link rel="icon" type="image/png" href="/logo-512.png?v=3">
+<link rel="apple-touch-icon" href="/logo-512.png?v=3">
 <script src="/static/bakai_app_fabs.js" defer></script>
 <script src="/static/bakai_pwa.js" defer></script>
-<meta name="theme-color" content="#004D40">
+<meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="BakAI-II">
@@ -18,24 +18,24 @@
 <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;600;800&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #f4f7f5;
+    --bg: #F7F5EF;
     --surface: #ffffff;
-    --surface-soft: #E0F2F1;
-    --selector-bg: #ECEFF1;
-    --border: #dfe6e3;
-    --text: #0f1b18;
-    --muted: #3c4f49;
-    --brand: #004D40;
-    --brand-2: #00695c;
-    --active: #10B981;
-    --gold: #b9822b;
-    --accent-bg: #E0F2F1;
-    --accent-border: #80cbc4;
-    --accent-text: #004D40;
-    --mint-bg: #E0F2F1;
-    --mint-soft: #f2faf9;
-    --mint-border: #80cbc4;
-    --mint-text: #004D40;
+    --surface-soft: #EFF4FA;
+    --selector-bg: #E7EEF6;
+    --border: #D6DFEA;
+    --text: #111C2D;
+    --muted: #52627A;
+    --brand: #1B365D;
+    --brand-2: #2B4C7E;
+    --active: #2563EB;
+    --gold: #C97A16;
+    --accent-bg: #EFF4FA;
+    --accent-border: #B6C7DE;
+    --accent-text: #1B365D;
+    --mint-bg: #EFF4FA;
+    --mint-soft: #F4F7FC;
+    --mint-border: #B6C7DE;
+    --mint-text: #1B365D;
     --warn-bg: #fdf3e3;
     --warn-border: #e6c687;
     --warn-text: #8a5c11;
@@ -43,12 +43,12 @@
     --danger-border: #f3b7b2;
     --danger-text: #b3261e;
     --radius: 18px;
-    --shadow: 0 8px 26px rgba(15, 27, 24, 0.05);
+    --shadow: 0 8px 26px rgba(27, 54, 93, 0.06);
   }
   * { box-sizing: border-box; }
   body {
     font-family: "Heebo", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
-    background: radial-gradient(1200px 600px at 100% -10%, #e3efe9 0%, transparent 60%), var(--bg);
+    background: radial-gradient(1200px 600px at 100% -10%, #E7EEF6 0%, transparent 60%), var(--bg);
     color: var(--text);
     -webkit-font-smoothing: antialiased;
     margin: 0;
@@ -298,7 +298,7 @@
     font-weight: 700;
     margin-bottom: 10px;
   }
-  .alert-status-ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+  .alert-status-ok { background: #EFF4FA; color: #2B4C7E; border: 1px solid #B6C7DE; }
   .alert-status-warn { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
   .alert-status-danger { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
   .alert-cow-list {
@@ -714,7 +714,7 @@
     line-height: 1.6;
     font-size: 14px;
   }
-  .msg.user { background: #eef4f1; color: #004d40; border: 1px solid var(--accent-border); align-self: flex-start; font-weight: 600; }
+  .msg.user { background: #eef4f1; color: #1B365D; border: 1px solid var(--accent-border); align-self: flex-start; font-weight: 600; }
   .msg.bot { background: #ffffff; color: var(--text); border: 1px solid var(--border); align-self: flex-end; box-shadow: 0 2px 8px rgba(15, 27, 24, 0.04); }
   .msg.bot table { width: 100%; border-collapse: collapse; margin: 8px 0; background: #ffffff; font-size: 13px; }
   .msg.bot th, .msg.bot td { border: 1px solid var(--border); padding: 6px 8px; text-align: right; white-space: normal; }
@@ -2315,7 +2315,7 @@ function renderCowMilkSection() {
     const sumHtml = lacSummary.length ? `
       <div style="overflow-x:auto; margin-bottom:10px;">
         <table style="font-size:12px;">
-          <thead><tr><th>תחלובה</th><th>ימים</th><th>ביקורות</th><th>מתאריך</th><th>עד תאריך</th><th style="color:#1d4ed8">ממוצע חלב</th><th style="color:#8b4513">ממוצע חמ"מ</th><th>שיא חלב</th><th>שיא חמ"מ</th><th>סה"כ חלב</th><th>סה"כ חמ"מ</th><th style="color:#d97706">שומן%</th><th style="color:#0b7a63">חלבון%</th><th>רת"ס</th></tr></thead>
+          <thead><tr><th>תחלובה</th><th>ימים</th><th>ביקורות</th><th>מתאריך</th><th>עד תאריך</th><th style="color:#1d4ed8">ממוצע חלב</th><th style="color:#8b4513">ממוצע חמ"מ</th><th>שיא חלב</th><th>שיא חמ"מ</th><th>סה"כ חלב</th><th>סה"כ חמ"מ</th><th style="color:#d97706">שומן%</th><th style="color:#2B4C7E">חלבון%</th><th>רת"ס</th></tr></thead>
           <tbody>
             ${lacSummary.map(l => `<tr>
               <td><strong>${esc(l.lactation)}</strong></td>
@@ -2339,13 +2339,13 @@ function renderCowMilkSection() {
     const tblHtml = `
       <div style="max-height:260px; overflow:auto; margin-bottom:10px;">
         <table style="font-size:12px;">
-          <thead><tr><th>תאריך</th><th>תח׳</th><th>ימי חל׳</th><th style="color:#1d4ed8">חלב (ק"ג)</th><th style="color:#8b4513">חמ"מ (ק"ג)</th><th style="color:#d97706">שומן%</th><th style="color:#0b7a63">חלבון%</th><th>רת"ס</th><th>אירועים / ביקורת</th></tr></thead>
+          <thead><tr><th>תאריך</th><th>תח׳</th><th>ימי חל׳</th><th style="color:#1d4ed8">חלב (ק"ג)</th><th style="color:#8b4513">חמ"מ (ק"ג)</th><th style="color:#d97706">שומן%</th><th style="color:#2B4C7E">חלבון%</th><th>רת"ס</th><th>אירועים / ביקורת</th></tr></thead>
           <tbody>
             ${tblRows.slice(0, 150).map(r => {
               const ev = eventMap[r.milk_date];
               const rv = reviewMap[r.milk_date];
               const badges = [];
-              if (rv) badges.push(`<span class="badge" style="background:#e6f4f1; color:#0b7a63; border-color:#0b7a6340;">🧪 ביקורת חלב</span>`);
+              if (rv) badges.push(`<span class="badge" style="background:#e6f4f1; color:#2B4C7E; border-color:#2B4C7E40;">🧪 ביקורת חלב</span>`);
               if (ev) badges.push(`<span class="badge" style="background:#eef4f1; color:${ev.color}; border-color:${ev.color}40;" title="${esc(ev.summary)}">${esc(ev.label)}</span>`);
               const ecmTitle = r.ecm_is_extrapolated ? ' title="חמ&quot;מ מחושב באקסטרפולציה מביקורות חלב"' : '';
               return `<tr>
@@ -2364,7 +2364,7 @@ function renderCowMilkSection() {
       </div>
       ${hasExtrapolated ? '<div style="font-size:11px; color:var(--muted); margin-bottom:8px;">* חמ"מ משוער (אקסטרפולציה ליניארית מתוך אחוזי שומן וחלבון של ביקורות החלב בתחלובה).</div>' : ''}
       ${visReviews.length ? `
-        <div style="font-weight:700; font-size:12px; margin:6px 0 4px; color:#0b7a63;">🧪 תוצאות ביקורות חלב (${visReviews.length})</div>
+        <div style="font-weight:700; font-size:12px; margin:6px 0 4px; color:#2B4C7E;">🧪 תוצאות ביקורות חלב (${visReviews.length})</div>
         <div style="max-height:170px; overflow:auto;">
           <table style="font-size:12px;">
             <thead><tr><th>תאריך ביקורת</th><th>תח׳</th><th>ימי חל׳</th><th>חלב</th><th>חמ"מ</th><th>שומן%</th><th>חלבון%</th><th>לקטוז%</th><th>רת"ס (אלף)</th></tr></thead>
@@ -2376,7 +2376,7 @@ function renderCowMilkSection() {
                 <td><strong>${fmtNum(rv.milk_kg, 1)}</strong></td>
                 <td style="color:#8b4513"><strong>${rv.ecm_kg !== null && rv.ecm_kg !== undefined ? fmtNum(rv.ecm_kg, 1) : '—'}</strong></td>
                 <td style="color:#b45309">${rv.fat_pct !== null && rv.fat_pct !== undefined ? fmtNum(rv.fat_pct, 2) + '%' : '—'}</td>
-                <td style="color:#0b7a63">${rv.protein_pct !== null && rv.protein_pct !== undefined ? fmtNum(rv.protein_pct, 2) + '%' : '—'}</td>
+                <td style="color:#2B4C7E">${rv.protein_pct !== null && rv.protein_pct !== undefined ? fmtNum(rv.protein_pct, 2) + '%' : '—'}</td>
                 <td>${rv.lactose_pct !== null && rv.lactose_pct !== undefined ? fmtNum(rv.lactose_pct, 2) + '%' : '—'}</td>
                 <td>${rv.scc !== null && rv.scc !== undefined ? esc(rv.scc) : '—'}</td>
               </tr>`).join('')}
@@ -2478,10 +2478,10 @@ function renderCowMilkSection() {
     const protCy = rv.protein_pct !== null && rv.protein_pct !== undefined ? yPct(Number(rv.protein_pct)).toFixed(1) : null;
     return `
       <g style="cursor:pointer" onmouseover="showCowMilkReview(${ri})" onclick="showCowMilkReview(${ri})">
-        <line x1="${rxStr}" y1="${padT - 3}" x2="${rxStr}" y2="${padT + plotH}" stroke="#0b7a63" stroke-width="1.2" stroke-dasharray="2 2" opacity="0.55" style="pointer-events:none"/>
+        <line x1="${rxStr}" y1="${padT - 3}" x2="${rxStr}" y2="${padT + plotH}" stroke="#2B4C7E" stroke-width="1.2" stroke-dasharray="2 2" opacity="0.55" style="pointer-events:none"/>
         ${fatCy ? `<circle cx="${rxStr}" cy="${fatCy}" r="3.6" fill="#d97706" stroke="#ffffff" stroke-width="1.1"/>` : ''}
-        ${protCy ? `<circle cx="${rxStr}" cy="${protCy}" r="3.6" fill="#0b7a63" stroke="#ffffff" stroke-width="1.1"/>` : ''}
-        <rect x="${(rx - 8).toFixed(1)}" y="21" width="16" height="15" rx="4" fill="#0b7a63" stroke="#d97706" stroke-width="1.2"/>
+        ${protCy ? `<circle cx="${rxStr}" cy="${protCy}" r="3.6" fill="#2B4C7E" stroke="#ffffff" stroke-width="1.1"/>` : ''}
+        <rect x="${(rx - 8).toFixed(1)}" y="21" width="16" height="15" rx="4" fill="#2B4C7E" stroke="#d97706" stroke-width="1.2"/>
         <text x="${rxStr}" y="31.5" text-anchor="middle" font-size="8.5" font-weight="800" fill="#ffffff" style="pointer-events:none">ב</text>
       </g>
     `;
@@ -2509,8 +2509,8 @@ function renderCowMilkSection() {
         <span style="display:inline-flex; align-items:center; gap:4px;"><span style="width:12px;height:3px;background:#1d4ed8;display:inline-block;"></span><strong style="color:#1d4ed8">חלב (כחול)</strong>${avgMilk !== null ? ` (${fmtNum(avgMilk, 1)})` : ''}</span>
         <span style="display:inline-flex; align-items:center; gap:4px;"><span style="width:12px;height:3px;background:#8b4513;display:inline-block;"></span><strong style="color:#8b4513">חמ"מ (חום)</strong>${avgEcm !== null ? ` (${fmtNum(avgEcm, 1)}${hasExtrapolated ? '*' : ''})` : ''}</span>
         <span style="display:inline-flex; align-items:center; gap:4px;"><span style="width:12px;height:0;border-top:2px dashed #d97706;display:inline-block;"></span><span style="color:#b45309;font-weight:700;">שומן% (משני)</span></span>
-        <span style="display:inline-flex; align-items:center; gap:4px;"><span style="width:12px;height:0;border-top:2px dashed #0b7a63;display:inline-block;"></span><span style="color:#0b7a63;font-weight:700;">חלבון% (משני)</span></span>
-        <span style="color:#0b7a63; font-weight:700;">🧪 ביקורות חלב: ${visReviews.length}</span>
+        <span style="display:inline-flex; align-items:center; gap:4px;"><span style="width:12px;height:0;border-top:2px dashed #2B4C7E;display:inline-block;"></span><span style="color:#2B4C7E;font-weight:700;">חלבון% (משני)</span></span>
+        <span style="color:#2B4C7E; font-weight:700;">🧪 ביקורות חלב: ${visReviews.length}</span>
         <span style="color:var(--muted);">📍 אירועים: ${visEvents.length}</span>
       </div>
       <div style="display:flex; flex-wrap:wrap; gap:4px; align-items:center;">
@@ -2523,7 +2523,7 @@ function renderCowMilkSection() {
       </div>
     </div>
     <div id="cowMilkPointInfo" style="font-size:12px; color:var(--muted); min-height:18px;">
-      ${isZoomed ? `<strong style="color:#004d40">טווח בזום: ${esc(minDate)} עד ${esc(maxDate)} (${pts.length} ימים)</strong> · ` : ''}גרור על הגרף לבחירת זום, או העבר עכבר על יום / סמן אירוע
+      ${isZoomed ? `<strong style="color:#1B365D">טווח בזום: ${esc(minDate)} עד ${esc(maxDate)} (${pts.length} ימים)</strong> · ` : ''}גרור על הגרף לבחירת זום, או העבר עכבר על יום / סמן אירוע
     </div>
     <div id="cowMilkEventInfo" style="display:none; font-size:12px; padding:6px 10px; border-radius:8px; background:#fdf3e3; border:1px solid #e6c687; color:#0f1b18;"></div>
     <svg id="cowMilkSvg" viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block; background:#ffffff; border:1px solid var(--border); border-radius:10px; user-select:none;"
@@ -2538,22 +2538,22 @@ function renderCowMilkSection() {
 
       <line x1="${W - padR}" y1="${padT}" x2="${W - padR}" y2="${padT + plotH}" stroke="#dfe6e3" stroke-width="1"/>
       <text x="${W - padR + 5}" y="${padT + 5}" text-anchor="start" font-size="10" fill="#b45309">${pctMax.toFixed(1)}%</text>
-      <text x="${W - padR + 5}" y="${(padT + plotH / 2 + 3).toFixed(1)}" text-anchor="start" font-size="10" fill="#0b7a63">${pctMid}%</text>
+      <text x="${W - padR + 5}" y="${(padT + plotH / 2 + 3).toFixed(1)}" text-anchor="start" font-size="10" fill="#2B4C7E">${pctMid}%</text>
       <text x="${W - padR + 5}" y="${padT + plotH}" text-anchor="start" font-size="10" fill="#64748b">${pctMin.toFixed(1)}%</text>
       <text x="${W - padR + 5}" y="${padT - 8}" text-anchor="start" font-size="9.5" font-weight="700" fill="#b45309">%</text>
 
       ${milkSer.segs.map(s => `<polyline points="${s.join(' ')}" fill="none" stroke="#1d4ed8" stroke-width="2.1" stroke-linejoin="round" style="pointer-events:none"/>`).join('')}
       ${ecmSer.segs.map(s => `<polyline points="${s.join(' ')}" fill="none" stroke="#8b4513" stroke-width="2.2" stroke-linejoin="round" style="pointer-events:none"/>`).join('')}
       ${fatSer.segs.map(s => `<polyline points="${s.join(' ')}" fill="none" stroke="#d97706" stroke-width="1.6" stroke-dasharray="4 2" stroke-linejoin="round" style="pointer-events:none"/>`).join('')}
-      ${protSer.segs.map(s => `<polyline points="${s.join(' ')}" fill="none" stroke="#0b7a63" stroke-width="1.6" stroke-dasharray="3 2" stroke-linejoin="round" style="pointer-events:none"/>`).join('')}
+      ${protSer.segs.map(s => `<polyline points="${s.join(' ')}" fill="none" stroke="#2B4C7E" stroke-width="1.6" stroke-dasharray="3 2" stroke-linejoin="round" style="pointer-events:none"/>`).join('')}
 
       ${renderDots(milkSer.dots, '#1d4ed8', 2.1)}
       ${renderDots(ecmSer.dots, '#8b4513', 2.2)}
       ${renderDots(fatSer.dots, '#d97706', 1.9)}
-      ${renderDots(protSer.dots, '#0b7a63', 1.9)}
+      ${renderDots(protSer.dots, '#2B4C7E', 1.9)}
 
-      <rect id="cowMilkZoomBand" x="${padL}" y="${padT}" width="0" height="${plotH}" fill="rgba(0, 77, 64, 0.14)" stroke="#004d40" stroke-width="1" stroke-dasharray="3 2" style="display:none; pointer-events:none;"/>
-      <line id="cowMilkHoverLine" x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#004d40" stroke-width="1" stroke-dasharray="2 2" style="display:none; pointer-events:none;"/>
+      <rect id="cowMilkZoomBand" x="${padL}" y="${padT}" width="0" height="${plotH}" fill="rgba(0, 77, 64, 0.14)" stroke="#1B365D" stroke-width="1" stroke-dasharray="3 2" style="display:none; pointer-events:none;"/>
+      <line id="cowMilkHoverLine" x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#1B365D" stroke-width="1" stroke-dasharray="2 2" style="display:none; pointer-events:none;"/>
 
       <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair"
             onmousedown="cowMilkDragStart(event)"
@@ -2614,7 +2614,7 @@ function cowMilkPlotMove(evt) {
     const i1 = svgXToIndex(x1), i2 = svgXToIndex(x2);
     const info = document.getElementById('cowMilkPointInfo');
     if (info && pts[i1] && pts[i2]) {
-      info.innerHTML = `<strong style="color:#004d40">בחירת זום: ${esc(pts[i1].milk_date)} עד ${esc(pts[i2].milk_date)} (${i2 - i1 + 1} ימים)</strong> — שחרר להתקרבות`;
+      info.innerHTML = `<strong style="color:#1B365D">בחירת זום: ${esc(pts[i1].milk_date)} עד ${esc(pts[i2].milk_date)} (${i2 - i1 + 1} ימים)</strong> — שחרר להתקרבות`;
     }
     return;
   }
@@ -2685,7 +2685,7 @@ function formatMilkReviewHtml(rv) {
     `חלב ${rv.milk_kg !== null && rv.milk_kg !== undefined ? fmtNum(rv.milk_kg, 1) + ' ק"ג' : '—'}`,
     `חמ"מ ${rv.ecm_kg !== null && rv.ecm_kg !== undefined ? fmtNum(rv.ecm_kg, 1) + ' ק"ג' : '—'}`,
     `<span style="color:#b45309;font-weight:700;">שומן ${rv.fat_pct !== null && rv.fat_pct !== undefined ? fmtNum(rv.fat_pct, 2) + '%' : '—'}</span>`,
-    `<span style="color:#0b7a63;font-weight:700;">חלבון ${rv.protein_pct !== null && rv.protein_pct !== undefined ? fmtNum(rv.protein_pct, 2) + '%' : '—'}</span>`,
+    `<span style="color:#2B4C7E;font-weight:700;">חלבון ${rv.protein_pct !== null && rv.protein_pct !== undefined ? fmtNum(rv.protein_pct, 2) + '%' : '—'}</span>`,
     `סומטיים ${rv.scc !== null && rv.scc !== undefined ? esc(rv.scc) + ' אלף' : '—'}`,
   ];
   if (rv.lactose_pct !== null && rv.lactose_pct !== undefined) {
@@ -2715,7 +2715,7 @@ function showCowMilkPoint(idx) {
     `<strong style="color:#8b4513">חמ"מ: ${ecmTxt}</strong>`,
   ];
   if (p.fat_pct !== null && p.fat_pct !== undefined) parts.push(`<span style="color:#b45309;font-weight:700;">שומן: ${fmtNum(p.fat_pct, 2)}%</span>`);
-  if (p.protein_pct !== null && p.protein_pct !== undefined) parts.push(`<span style="color:#0b7a63;font-weight:700;">חלבון: ${fmtNum(p.protein_pct, 2)}%</span>`);
+  if (p.protein_pct !== null && p.protein_pct !== undefined) parts.push(`<span style="color:#2B4C7E;font-weight:700;">חלבון: ${fmtNum(p.protein_pct, 2)}%</span>`);
   if (p.scc !== null && p.scc !== undefined) parts.push(`<span>רת"ס: ${esc(p.scc)} אלף</span>`);
   el.innerHTML = parts.join(' · ');
 

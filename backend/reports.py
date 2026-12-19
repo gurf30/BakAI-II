@@ -285,7 +285,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
         <div class="rep-backdrop no-print" id="repBackdrop" onclick="closeReportCowCard()"></div>
         <aside class="rep-drawer no-print" id="repCowDrawer" aria-hidden="true">
           <div class="rep-drawer-hdr">
-            <h2 id="repCowTitle" style="margin:0; font-size:18px; color:#004d40;">כרטיס פרה</h2>
+            <h2 id="repCowTitle" style="margin:0; font-size:18px; color:#1B365D;">כרטיס פרה</h2>
             <div style="display:flex; align-items:center; gap:6px;">
               <a class="btn home-btn" style="padding:5px 10px; font-size:13px;" href="{home_href}">🏠 דף הבית</a>
               <button class="btn" style="padding:5px 10px;" onclick="closeReportCowCard()">סגור ✕</button>
@@ -298,7 +298,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
         <div class="no-print" id="repEvModal" onclick="if(event.target===this) this.style.display='none'" style="display:none; position:fixed; inset:0; background:rgba(15,27,24,0.55); z-index:120; align-items:center; justify-content:center; padding:16px;">
           <div style="background:#fff; border:1px solid #dfe6e3; border-radius:14px; max-width:620px; width:100%; max-height:85vh; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 20px 50px rgba(0,0,0,0.25);">
             <div style="padding:12px 16px; background:linear-gradient(135deg,#eef4f1 0%,#e3efe9 100%); border-bottom:1px solid #dfe6e3; display:flex; justify-content:space-between; align-items:center;">
-              <strong id="repEvModalTitle" style="color:#004d40; font-size:16px;">פרטי אירוע</strong>
+              <strong id="repEvModalTitle" style="color:#1B365D; font-size:16px;">פרטי אירוע</strong>
               <button class="btn" style="padding:4px 10px;" onclick="document.getElementById('repEvModal').style.display='none'">סגור ✕</button>
             </div>
             <div id="repEvModalBody" style="padding:14px 16px; overflow-y:auto;"></div>
@@ -361,7 +361,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
               </div>
               ${{lac.length ? `
                 <div>
-                  <h3 style="margin:6px 0; font-size:14px; color:#004d40;">סיכום תחלובות (חלב וחמ"מ)</h3>
+                  <h3 style="margin:6px 0; font-size:14px; color:#1B365D;">סיכום תחלובות (חלב וחמ"מ)</h3>
                   <div class="tbl-wrap"><table style="font-size:12px;">
                     <thead><tr><th>תח׳</th><th>ימים</th><th style="color:#1d4ed8">ממוצע חלב</th><th style="color:#8b4513">ממוצע חמ"מ</th><th>שומן%</th><th>חלבון%</th></tr></thead>
                     <tbody>${{lac.map(l => `<tr><td><b>${{escHtml(l.lactation)}}</b></td><td>${{escHtml(l.days_recorded)}}</td><td style="color:#1d4ed8">${{fmtN(l.avg_milk, 1)}}</td><td style="color:#8b4513">${{l.avg_ecm !== null ? fmtN(l.avg_ecm, 1) : '—'}}</td><td>${{l.avg_fat_pct !== null ? fmtN(l.avg_fat_pct, 2) + '%' : '—'}}</td><td>${{l.avg_protein_pct !== null ? fmtN(l.avg_protein_pct, 2) + '%' : '—'}}</td></tr>`).join('')}}</tbody>
@@ -369,7 +369,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
                 </div>` : ''}}
               <div>
                 <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; margin:6px 0;">
-                  <h3 style="margin:0; font-size:14px; color:#004d40;">אירועי ממשק ובריאות (${{evs.length}})</h3>
+                  <h3 style="margin:0; font-size:14px; color:#1B365D;">אירועי ממשק ובריאות (${{evs.length}})</h3>
                   <div style="display:flex; flex-wrap:wrap; gap:4px;" id="repEvTabs">
                     <button class="btn primary" style="padding:3px 9px; font-size:11.5px;" data-rep-grp="all" onclick="filterRepCowEvents('all')">הכל (${{evs.length}})</button>
                     <button class="btn" style="padding:3px 9px; font-size:11.5px;" data-rep-grp="health" onclick="filterRepCowEvents('health')">בריאות/טיפולים (${{evs.filter(e => (e.event_groups || ['health']).includes('health')).length}})</button>
@@ -494,7 +494,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
             const extraCount = Object.entries(f).filter(([k,v]) => v && k !== '#' && k !== 'סמן').length + ((ev.vet_meta && (ev.vet_meta.results || []).length) ? 2 : 0);
             const hasMore = extraCount > 3;
             const gtags = (ev.event_groups || ['health']).map(g => g === 'gynecology' ? 'גניקולוגי' : 'בריאות').join(' · ');
-            return `<div onclick="${{hasMore ? `openRepEventModal(event, ${{idx}})` : ''}}" style="border:1px solid #dfe6e3; border-radius:8px; padding:7px 10px; background:#fbfdfc; font-size:12px; ${{hasMore ? 'cursor:pointer;' : ''}}"><div><b>${{escHtml(ev.date)}}</b> · ${{escHtml(ev.event_category)}} <span style="color:#0b7a63; font-size:11px;">(${{escHtml(gtags)}})</span> ${{hasMore ? `<a href="#" onclick="return openRepEventModal(event, ${{idx}})" style="color:#004d40; font-weight:700; margin-right:6px;">🔍 כל הפרטים (${{extraCount}})</a>` : ''}}</div><div style="color:#3c4f49;">${{det}}</div></div>`;
+            return `<div onclick="${{hasMore ? `openRepEventModal(event, ${{idx}})` : ''}}" style="border:1px solid #dfe6e3; border-radius:8px; padding:7px 10px; background:#fbfdfc; font-size:12px; ${{hasMore ? 'cursor:pointer;' : ''}}"><div><b>${{escHtml(ev.date)}}</b> · ${{escHtml(ev.event_category)}} <span style="color:#2B4C7E; font-size:11px;">(${{escHtml(gtags)}})</span> ${{hasMore ? `<a href="#" onclick="return openRepEventModal(event, ${{idx}})" style="color:#1B365D; font-weight:700; margin-right:6px;">🔍 כל הפרטים (${{extraCount}})</a>` : ''}}</div><div style="color:#3c4f49;">${{det}}</div></div>`;
           }}).join('') || '<div style="color:#3c4f49;">אין אירועים בקטגוריה זו.</div>';
         }}
         function parseRepCellVal(td) {{
@@ -553,7 +553,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#004D40">
+<meta name="theme-color" content="#1B365D">
 <link rel="icon" type="image/png" href="/logo-512.png">
 <link rel="apple-touch-icon" href="/logo-512.png">
 <title>{html.escape(title)} | {html.escape(farm_name)}</title>
@@ -565,7 +565,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
   * {{ box-sizing: border-box; }}
   body {{
     font-family: "Heebo", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
-    background: radial-gradient(1200px 600px at 100% -10%, #e3efe9 0%, transparent 60%), #f4f7f5;
+    background: radial-gradient(1200px 600px at 100% -10%, #e3efe9 0%, transparent 60%), #F7F5EF;
     color: #0f1b18;
     margin: 0;
     padding: 24px 16px;
@@ -596,21 +596,21 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
     border-radius: 12px;
     border: 1px solid #dfe6e3;
     background: #ECEFF1;
-    color: #004D40;
+    color: #1B365D;
     font-family: inherit;
     font-size: 14px;
     font-weight: 600;
     text-decoration: none;
     cursor: pointer;
   }}
-  .btn:hover {{ background: #E0F2F1; border-color: #80cbc4; }}
-  .btn.primary {{ background: #004D40; color: #ffffff; border-color: #004D40; }}
-  .btn.primary:hover {{ background: #00695c; border-color: #00695c; }}
-  .btn.home-btn {{ background: #e3efe9; color: #004D40; border-color: #80cbc4; font-weight: 700; }}
-  .btn.home-btn:hover {{ background: #cde4da; border-color: #004D40; }}
+  .btn:hover {{ background: #EFF4FA; border-color: #B6C7DE; }}
+  .btn.primary {{ background: #1B365D; color: #ffffff; border-color: #1B365D; }}
+  .btn.primary:hover {{ background: #2B4C7E; border-color: #2B4C7E; }}
+  .btn.home-btn {{ background: #e3efe9; color: #1B365D; border-color: #B6C7DE; font-weight: 700; }}
+  .btn.home-btn:hover {{ background: #cde4da; border-color: #1B365D; }}
   .footer-nav {{ max-width: 960px; margin: 14px auto 0 auto; display: flex; justify-content: flex-start; gap: 10px; }}
   .hdr {{
-    border-bottom: 2px solid #004D40;
+    border-bottom: 2px solid #1B365D;
     padding-bottom: 14px;
     margin-bottom: 18px;
     display: flex;
@@ -629,9 +629,9 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
     height: 48px;
     border-radius: 50%;
     background: #ffffff;
-    border: 1px solid #E0F2F1;
+    border: 1px solid #EFF4FA;
     overflow: hidden;
-    color: #004D40;
+    color: #1B365D;
     display: grid;
     place-items: center;
     font-weight: 800;
@@ -639,7 +639,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
     flex: 0 0 auto;
   }}
   .bakai-logo img {{ width: 100%; height: 100%; object-fit: contain; display: block; }}
-  .hdr h1 {{ margin: 0; font-size: 22px; font-weight: 800; color: #004D40; }}
+  .hdr h1 {{ margin: 0; font-size: 22px; font-weight: 800; color: #1B365D; }}
   .hdr .sub {{ color: #3c4f49; font-size: 14px; margin-top: 4px; }}
   .hdr .meta {{ color: #3c4f49; font-size: 12px; text-align: left; font-variant-numeric: tabular-nums; }}
   .summary {{
@@ -652,23 +652,23 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
     line-height: 1.6;
   }}
   .sec {{ margin-bottom: 22px; }}
-  .sec h2 {{ font-size: 16px; font-weight: 800; margin: 0 0 10px 0; color: #004d40; border-bottom: 1px solid #dfe6e3; padding-bottom: 6px; }}
+  .sec h2 {{ font-size: 16px; font-weight: 800; margin: 0 0 10px 0; color: #1B365D; border-bottom: 1px solid #dfe6e3; padding-bottom: 6px; }}
   .kpi-row {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }}
   .kpi-box {{ background: #fbfdfc; border: 1px solid #dfe6e3; border-radius: 12px; padding: 10px 12px; }}
   .kpi-lbl {{ font-size: 12px; color: #3c4f49; }}
-  .kpi-val {{ font-size: 18px; font-weight: 800; margin-top: 3px; font-variant-numeric: tabular-nums; color: #004d40; }}
+  .kpi-val {{ font-size: 18px; font-weight: 800; margin-top: 3px; font-variant-numeric: tabular-nums; color: #1B365D; }}
   p {{ margin: 6px 0; line-height: 1.65; font-size: 14px; }}
   ul {{ margin: 6px 0; padding-right: 20px; line-height: 1.65; font-size: 14px; }}
   .tbl-wrap {{ overflow-x: auto; margin-top: 8px; }}
   table {{ width: 100%; border-collapse: collapse; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }}
   th, td {{ border: 1px solid #dfe6e3; padding: 8px 9px; }}
-  th {{ background: #eef4f1; color: #004d40; font-weight: 700; white-space: normal; line-height: 1.25; cursor: pointer; user-select: none; }}
+  th {{ background: #eef4f1; color: #1B365D; font-weight: 700; white-space: normal; line-height: 1.25; cursor: pointer; user-select: none; }}
   th:hover {{ background: #dfeae5; }}
   th.sort-asc::after {{ content: " ▲"; font-size: 10px; }}
   th.sort-desc::after {{ content: " ▼"; font-size: 10px; }}
   tbody tr:nth-child(even) {{ background: #fbfdfc; }}
-  .tag-pill {{ display: inline-block; background: #E0F2F1; color: #004D40; border: 1px solid #80cbc4; border-radius: 999px; padding: 1px 8px; font-weight: 700; text-decoration: none; cursor: pointer; }}
-  a.tag-pill:hover {{ background: #b2dfdb; color: #004D40; border-color: #004D40; }}
+  .tag-pill {{ display: inline-block; background: #EFF4FA; color: #1B365D; border: 1px solid #B6C7DE; border-radius: 999px; padding: 1px 8px; font-weight: 700; text-decoration: none; cursor: pointer; }}
+  a.tag-pill:hover {{ background: #b2dfdb; color: #1B365D; border-color: #1B365D; }}
   .rep-backdrop {{ position: fixed; inset: 0; background: rgba(15, 27, 24, 0.35); z-index: 60; display: none; }}
   .rep-backdrop.open {{ display: block; }}
   .rep-drawer {{ position: fixed; top: 0; left: 0; bottom: 0; width: min(560px, 100vw); background: #ffffff; border-right: 1px solid #dfe6e3; box-shadow: 8px 0 32px rgba(15, 27, 24, 0.16); z-index: 70; display: flex; flex-direction: column; transform: translateX(-100%); transition: transform 0.18s ease-out; }}
@@ -877,7 +877,7 @@ def render_cattleeye_report_html(
   body {
     margin: 0; padding: 20px;
     font-family: 'Heebo', 'Segoe UI', Arial, sans-serif;
-    background: #f4f7f5; color: #0f1b18; direction: rtl;
+    background: #F7F5EF; color: #0f1b18; direction: rtl;
   }
   .toolbar, .page { max-width: 1280px; margin: 0 auto 14px auto; }
   .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -891,21 +891,21 @@ def render_cattleeye_report_html(
     cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
     font-family: inherit;
   }
-  .btn:hover { background: #E0F2F1; border-color: #80cbc4; }
-  .btn.primary { background: #004D40; color: #ffffff; border-color: #004D40; }
-  .btn.primary:hover { background: #00695c; }
-  .btn.home-btn { background: #e3efe9; color: #004D40; border-color: #80cbc4; font-weight: 700; }
+  .btn:hover { background: #EFF4FA; border-color: #B6C7DE; }
+  .btn.primary { background: #1B365D; color: #ffffff; border-color: #1B365D; }
+  .btn.primary:hover { background: #2B4C7E; }
+  .btn.home-btn { background: #e3efe9; color: #1B365D; border-color: #B6C7DE; font-weight: 700; }
   .hdr {
-    border-bottom: 2px solid #004D40; padding-bottom: 14px; margin-bottom: 16px;
+    border-bottom: 2px solid #1B365D; padding-bottom: 14px; margin-bottom: 16px;
     display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
   }
   .hdr-brand { display: flex; align-items: center; gap: 12px; }
   .bakai-logo {
     width: 48px; height: 48px; border-radius: 50%; background: #ffffff;
-    border: 1px solid #E0F2F1; overflow: hidden; display: grid; place-items: center; flex: 0 0 auto;
+    border: 1px solid #EFF4FA; overflow: hidden; display: grid; place-items: center; flex: 0 0 auto;
   }
   .bakai-logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
-  .hdr h1 { margin: 0; font-size: 22px; font-weight: 800; color: #004D40; }
+  .hdr h1 { margin: 0; font-size: 22px; font-weight: 800; color: #1B365D; }
   .hdr .sub { color: #3c4f49; font-size: 13.5px; margin-top: 3px; }
   .summary {
     background: #eef4f1; border: 1px solid #b9cfc7; border-radius: 12px;
@@ -919,9 +919,9 @@ def render_cattleeye_report_html(
     background: #fbfdfc; border: 1px solid #dfe6e3; border-radius: 12px; padding: 9px 12px;
     cursor: pointer; transition: border-color 0.15s;
   }
-  .kpi-box:hover { border-color: #0b7a63; }
+  .kpi-box:hover { border-color: #2B4C7E; }
   .kpi-lbl { font-size: 12px; color: #3c4f49; }
-  .kpi-val { font-size: 19px; font-weight: 800; margin-top: 2px; color: #004D40; font-variant-numeric: tabular-nums; }
+  .kpi-val { font-size: 19px; font-weight: 800; margin-top: 2px; color: #1B365D; font-variant-numeric: tabular-nums; }
   .filter-bar {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
     gap: 10px; margin-bottom: 12px;
@@ -932,8 +932,8 @@ def render_cattleeye_report_html(
     background: #ffffff; color: #1e293b; font-size: 13px; font-weight: 700;
     cursor: pointer; font-family: inherit;
   }
-  .f-tab:hover { background: #eef4f1; border-color: #0b7a63; }
-  .f-tab.active { background: #004D40; color: #ffffff; border-color: #004D40; }
+  .f-tab:hover { background: #eef4f1; border-color: #2B4C7E; }
+  .f-tab.active { background: #1B365D; color: #ffffff; border-color: #1B365D; }
   .ce-search {
     padding: 7px 12px; border: 1px solid #cbd5e1; border-radius: 999px;
     font-size: 13px; min-width: 220px; font-family: inherit; direction: rtl;
@@ -942,7 +942,7 @@ def render_cattleeye_report_html(
   table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
   th, td { border-bottom: 1px solid #dfe6e3; padding: 7px 8px; vertical-align: middle; }
   th {
-    background: #eef4f1; color: #004d40; font-weight: 700; white-space: nowrap;
+    background: #eef4f1; color: #1B365D; font-weight: 700; white-space: nowrap;
     cursor: pointer; user-select: none; position: sticky; top: 0; z-index: 2;
   }
   th:hover { background: #dfeae5; }
@@ -950,22 +950,22 @@ def render_cattleeye_report_html(
   th.sort-desc::after { content: " ▼"; font-size: 10px; }
   tbody tr:hover { background: #f4faf7; }
   .tag-pill {
-    display: inline-block; background: #E0F2F1; color: #004D40; border: 1px solid #80cbc4;
+    display: inline-block; background: #EFF4FA; color: #1B365D; border: 1px solid #B6C7DE;
     border-radius: 999px; padding: 2px 9px; font-weight: 700; text-decoration: none; cursor: pointer;
   }
-  .tag-pill:hover { background: #b2dfdb; border-color: #004D40; }
+  .tag-pill:hover { background: #b2dfdb; border-color: #1B365D; }
   .urg-badge {
     display: inline-flex; align-items: center; gap: 4px; border-radius: 999px;
     padding: 2px 9px; font-weight: 800; font-size: 12px; white-space: nowrap;
   }
   .urg-high { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
   .urg-med { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
-  .urg-zero { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+  .urg-zero { background: #EFF4FA; color: #2B4C7E; border: 1px solid #B6C7DE; }
   .ce-spark-btn {
     background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 2px 5px;
     cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
   }
-  .ce-spark-btn:hover { border-color: #0b7a63; box-shadow: 0 1px 4px rgba(0, 77, 64, 0.14); }
+  .ce-spark-btn:hover { border-color: #2B4C7E; box-shadow: 0 1px 4px rgba(0, 77, 64, 0.14); }
   .vid-btn {
     padding: 3px 9px; border-radius: 999px; border: 1px solid #cbd5e1; background: #f8fafc;
     color: #0f172a; font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none;
@@ -973,7 +973,7 @@ def render_cattleeye_report_html(
   }
   .vid-btn:hover { background: #e0f2fe; border-color: #0284c7; color: #0369a1; }
   .sec-sub { margin-top: 22px; }
-  .sec-sub h2 { font-size: 16px; color: #004D40; border-bottom: 1px solid #dfe6e3; padding-bottom: 6px; margin-bottom: 10px; }
+  .sec-sub h2 { font-size: 16px; color: #1B365D; border-bottom: 1px solid #dfe6e3; padding-bottom: 6px; margin-bottom: 10px; }
 
   /* Expanded Trend Modal */
   .modal-backdrop {
@@ -1052,7 +1052,7 @@ def render_cattleeye_report_html(
       <div class="kpi-box" onclick="setCeFilter('urgent')"><div class="kpi-lbl" style="color:#b91c1c;">🚨 פרות דחופות</div><div class="kpi-val" style="color:#b91c1c;" id="kUrgent">0</div></div>
       <div class="kpi-box" onclick="setCeFilter('trim')"><div class="kpi-lbl" style="color:#b45309;">🦶 צריכות טילוף</div><div class="kpi-val" style="color:#b45309;" id="kTrim">0</div></div>
       <div class="kpi-box" onclick="setCeFilter('improving')"><div class="kpi-lbl" style="color:#0284c7;">📉 בשיפור</div><div class="kpi-val" style="color:#0284c7;" id="kImprov">0</div></div>
-      <div class="kpi-box" onclick="setCeFilter('healthy')"><div class="kpi-lbl" style="color:#047857;">✅ בריאות (דחיפות 0)</div><div class="kpi-val" style="color:#047857;" id="kHealthy">0</div></div>
+      <div class="kpi-box" onclick="setCeFilter('healthy')"><div class="kpi-lbl" style="color:#2B4C7E;">✅ בריאות (דחיפות 0)</div><div class="kpi-val" style="color:#2B4C7E;" id="kHealthy">0</div></div>
       <div class="kpi-box"><div class="kpi-lbl">מעקב וטרינר</div><div class="kpi-val" id="kVet">0</div></div>
       <div class="kpi-box"><div class="kpi-lbl">ציון ≥75 (%)</div><div class="kpi-val" id="kGe75">0%</div></div>
       <div class="kpi-box"><div class="kpi-lbl">BCS &lt; 2.0 (%)</div><div class="kpi-val" id="kBcs2">0%</div></div>
@@ -1100,7 +1100,7 @@ def render_cattleeye_report_html(
     <div class="modal-card">
       <div class="modal-hdr">
         <div>
-          <h2 id="tmTitle" style="margin:0; font-size:18px; color:#004D40;">מגמת ניידות ו-BCS</h2>
+          <h2 id="tmTitle" style="margin:0; font-size:18px; color:#1B365D;">מגמת ניידות ו-BCS</h2>
           <div id="tmSub" style="font-size:12.5px; color:#3c4f49;"></div>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -1118,7 +1118,7 @@ def render_cattleeye_report_html(
         <div style="display:flex; flex-wrap:wrap; gap:14px; font-size:12px; color:#475569; margin-top:8px;">
           <span>● <b>קו רציף:</b> ציון ניידות (0–100 · שמאל)</span>
           <span>┈ <b>קו מקווקו סגול:</b> ציון BCS (1.5–4.5 · ימין)</span>
-          <span style="color:#059669;">■ 0–39 תקין</span>
+          <span style="color:#2563EB;">■ 0–39 תקין</span>
           <span style="color:#d97706;">■ 40–69 טילוף/מעקב</span>
           <span style="color:#dc2626;">■ 70–100 דחוף</span>
         </div>
@@ -1130,7 +1130,7 @@ def render_cattleeye_report_html(
   <div class="rep-backdrop no-print" id="repBackdrop" onclick="closeReportCowCard()"></div>
   <aside class="rep-drawer no-print" id="repCowDrawer" aria-hidden="true">
     <div class="rep-drawer-hdr">
-      <h2 id="repCowTitle" style="margin:0; font-size:18px; color:#004d40;">כרטיס פרה</h2>
+      <h2 id="repCowTitle" style="margin:0; font-size:18px; color:#1B365D;">כרטיס פרה</h2>
       <div style="display:flex; align-items:center; gap:6px;">
         <a class="btn home-btn" style="padding:5px 10px; font-size:13px;" href="__HOME_HREF__">🏠 דף הבית</a>
         <button class="btn" style="padding:5px 10px;" onclick="closeReportCowCard()">סגור ✕</button>
@@ -1157,7 +1157,7 @@ function fmtN(v, d = 1) {
 
 function buildSparklineSvg(row) {
   const pts = (row.history || []).filter(p => p.mobility !== null && p.mobility !== undefined).slice(-30);
-  const color = row.severity_color || '#059669';
+  const color = row.severity_color || '#2563EB';
   if (!pts.length) return '<span style="color:#94a3b8; font-size:11px;">אין גרף</span>';
   const W = 94, H = 26, pad = 3;
   const coords = pts.map((p, i) => {
@@ -1341,8 +1341,8 @@ function openTrendModal(farmTag) {
     const ti = hist.findIndex(p => p.date >= r.last_trim_date);
     if (ti >= 0) {
       const tx = xOf(ti);
-      out += `<line x1="${tx}" y1="${mt}" x2="${tx}" y2="${mt+ch}" stroke="#0f766e" stroke-width="1.5" stroke-dasharray="4 3"/>`;
-      out += `<text x="${tx}" y="${mt+12}" text-anchor="middle" fill="#0f766e" font-size="11" font-weight="700">טילוף</text>`;
+      out += `<line x1="${tx}" y1="${mt}" x2="${tx}" y2="${mt+ch}" stroke="#2B4C7E" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+      out += `<text x="${tx}" y="${mt+12}" text-anchor="middle" fill="#2B4C7E" font-size="11" font-weight="700">טילוף</text>`;
     }
   }
 
@@ -1353,7 +1353,7 @@ function openTrendModal(farmTag) {
   }
 
   // Mobility polyline
-  const lineCol = r.severity_color || '#004D40';
+  const lineCol = r.severity_color || '#1B365D';
   const mobPts = hist.map((p, i) => p.mobility !== null && p.mobility !== undefined ? `${xOf(i).toFixed(1)},${yMob(p.mobility).toFixed(1)}` : null).filter(Boolean);
   if (mobPts.length > 1) {
     out += `<polyline fill="none" stroke="${escHtml(lineCol)}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" points="${mobPts.join(' ')}"/>`;
@@ -1368,7 +1368,7 @@ function openTrendModal(farmTag) {
     }
     if (p.mobility !== null && p.mobility !== undefined) {
       const y = yMob(p.mobility);
-      const ptCol = p.mobility >= 70 ? '#dc2626' : (p.mobility >= 40 ? '#d97706' : '#059669');
+      const ptCol = p.mobility >= 70 ? '#dc2626' : (p.mobility >= 40 ? '#d97706' : '#2563EB');
       out += `<circle cx="${x}" cy="${y}" r="4" fill="${ptCol}" stroke="#fff" stroke-width="1.2" class="tm-pt" data-idx="${i}" style="cursor:pointer;"/>`;
     }
   });

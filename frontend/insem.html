@@ -4,18 +4,20 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>מזריע · BakAI-II</title>
-  <link rel="icon" type="image/png" sizes="192x192" href="/app/insem/icon-192.png?v=2" />
-  <link rel="icon" type="image/png" sizes="512x512" href="/app/insem/icon-512.png?v=2" />
-  <link rel="apple-touch-icon" href="/app/insem/icon-512.png?v=2" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/app/insem/icon-192.png?v=3" />
+  <link rel="icon" type="image/png" sizes="512x512" href="/app/insem/icon-512.png?v=3" />
+  <link rel="apple-touch-icon" href="/app/insem/icon-512.png?v=3" />
   <link rel="manifest" href="/app/insem/manifest.json" />
+  <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
   <script src="/static/bakai_app_fabs.js" defer></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
     :root {
-      --bg: #f5f9f7; --surface: #ffffff; --primary: #047857; --primary-dark: #004d40;
-      --mint: #10b981; --chip: #edf2ef; --border: #dce5e1; --text: #0f1b18; --muted: #556861;
+      --bg: #F7F5EF; --surface: #ffffff; --primary: #2B4C7E; --primary-dark: #1B365D;
+      --mint: #2563EB; --chip: #E7EEF6; --border: #D6DFEA; --text: #111C2D; --muted: #52627A;
+      --gold: #C97A16;
       --warn-bg: #fffbeb; --warn-border: #fde68a; --warn-text: #92400e;
       --danger-bg: #fef2f2; --danger-border: #fca5a5; --danger-text: #b91c1c;
       --font-scale: 1;
@@ -37,7 +39,7 @@
     .brand-group { display: flex; align-items: center; gap: 7px; min-width: 0; }
     .logo-img { width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--border); object-fit: cover; flex-shrink: 0; }
     .app-title { font-weight: 900; font-size: 15px; color: var(--primary-dark); white-space: nowrap; }
-    .farm-pill { background: #d1fae5; color: #065f46; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+    .farm-pill { background: #E7EEF6; color: #1B365D; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
     .share-pill { background: #dbeafe; color: #1e40af; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
     .hdr-tools { display: flex; align-items: center; gap: 5px; }
     .icon-btn { width: 33px; height: 33px; border-radius: 9px; border: 1px solid #cbd5e1; background: #fff; color: var(--primary-dark); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
@@ -58,15 +60,15 @@
 
     .main-wrap { padding: 10px 10px 84px; }
     .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px; margin-bottom: 11px; box-shadow: 0 1px 4px rgba(0,0,0,0.03); }
-    .hero-card { background: linear-gradient(135deg, #065f46, #047857); color: #fff; border: none; border-radius: 16px; padding: 14px 15px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; box-shadow: 0 6px 18px rgba(4,120,87,0.18); }
+    .hero-card { background: linear-gradient(135deg, #1B365D, #2B4C7E); color: #fff; border: none; border-radius: 16px; padding: 14px 15px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; box-shadow: 0 6px 18px rgba(27,54,93,0.22); }
 
     .btn { border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 7px 12px; border-radius: 10px; font-weight: 800; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; text-decoration: none; font-family: inherit; }
     .btn:active:not(:disabled) { transform: scale(0.97); }
     .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn-primary { background: var(--primary-dark); color: #fff; border-color: var(--primary-dark); }
     .btn-dark { background: var(--primary-dark); color: #fff; border-color: var(--primary-dark); }
     .btn-mint { background: var(--mint); color: #fff; border-color: var(--mint); }
-    .btn-soft { background: #ecfdf5; color: var(--primary-dark); border-color: #a7f3d0; }
+    .btn-soft { background: #EFF4FA; color: var(--primary-dark); border-color: #B6C7DE; }
     .btn-danger { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
     .btn-sm { padding: 5px 9px; font-size: 12px; border-radius: 8px; }
 
@@ -77,7 +79,7 @@
     .kpi-box .l { font-size: 11.5px; color: var(--muted); font-weight: 700; margin-top: 2px; }
 
     .comp-pill { padding: 6px 14px; border-radius: 999px; font-weight: 800; border: 1.5px solid #cbd5e1; background: #fff; cursor: pointer; font-size: 13px; font-family: inherit; }
-    .comp-pill.active-sion { background: #065f46; color: #fff; border-color: #065f46; }
+    .comp-pill.active-sion { background: #1B365D; color: #fff; border-color: #1B365D; }
     .comp-pill.active-prion { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
 
     .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
@@ -103,20 +105,20 @@
 
     /* Ultra-simple Inseminator Work Card */
     .work-cow-card { background: #fff; border: 1.5px solid #cbd5e1; border-radius: 14px; padding: 10px 11px; margin-bottom: 8px; transition: border-color 0.12s, background 0.12s; }
-    .work-cow-card.done { border-color: #10b981; background: #f2fbf7; }
+    .work-cow-card.done { border-color: #16a34a; background: #f0fdf4; }
     .work-cow-card.skipped { border-color: #fca5a5; background: #fef7f7; }
     .work-cow-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
     .work-actions { display: flex; gap: 6px; margin-top: 8px; align-items: stretch; }
-    .btn-exec-main { flex: 1; background: var(--primary); color: #fff; border: none; border-radius: 11px; padding: 10px 12px; font-weight: 900; font-size: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; font-family: inherit; text-align: center; }
+    .btn-exec-main { flex: 1; background: #2563EB; color: #fff; border: none; border-radius: 11px; padding: 10px 12px; font-weight: 900; font-size: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; font-family: inherit; text-align: center; }
     .btn-exec-main:active { transform: scale(0.98); }
     .work-subdrawer { margin-top: 9px; padding-top: 9px; border-top: 1px dashed var(--border); display: flex; flex-direction: column; gap: 8px; }
-    .bull-pick-pill { border: 1px solid #a7f3d0; background: #ecfdf5; color: var(--primary-dark); border-radius: 10px; padding: 7px 10px; font-weight: 800; font-size: 12.5px; cursor: pointer; text-align: right; display: flex; justify-content: space-between; align-items: center; width: 100%; font-family: inherit; }
+    .bull-pick-pill { border: 1px solid #B6C7DE; background: #EFF4FA; color: var(--primary-dark); border-radius: 10px; padding: 7px 10px; font-weight: 800; font-size: 12.5px; cursor: pointer; text-align: right; display: flex; justify-content: space-between; align-items: center; width: 100%; font-family: inherit; }
     .bull-pick-pill.active { background: var(--primary-dark); color: #fff; border-color: var(--primary-dark); }
 
     .combo-wrap { position: relative; }
-    .combo-menu { position: absolute; left: 0; right: 0; top: calc(100% + 3px); z-index: 45; background: #fff; border: 1px solid #a7f3d0; border-radius: 11px; box-shadow: 0 10px 24px rgba(0,0,0,0.14); max-height: 220px; overflow-y: auto; }
+    .combo-menu { position: absolute; left: 0; right: 0; top: calc(100% + 3px); z-index: 45; background: #fff; border: 1px solid #B6C7DE; border-radius: 11px; box-shadow: 0 10px 24px rgba(0,0,0,0.14); max-height: 220px; overflow-y: auto; }
     .combo-opt { width: 100%; border: none; border-bottom: 1px solid #f1f5f9; background: #fff; padding: 8px 11px; text-align: right; font-size: 13px; font-weight: 700; cursor: pointer; display: flex; justify-content: space-between; font-family: inherit; }
-    .combo-opt:hover { background: #ecfdf5; }
+    .combo-opt:hover { background: #EFF4FA; }
 
     textarea, input[type=text], input[type=password], select { border: 1px solid #cbd5e1; border-radius: 9px; padding: 7px 10px; font-family: inherit; font-size: 14px; background: #fff; }
     .gate-box { max-width: 360px; margin: 45px auto; background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 24px; text-align: center; }
@@ -133,7 +135,7 @@
     <div class="hdr-inner">
       <div class="hdr-top">
         <div class="brand-group">
-          <img src="/app/insem/icon-192.png?v=2" class="logo-img" alt="מזריע" />
+          <img src="/app/insem/icon-192.png?v=3" class="logo-img" alt="מזריע" />
           <span class="app-title" id="hdrAppTitle">מזריע</span>
           <span class="farm-pill" id="hdrFarmPill">0320013</span>
           <span class="share-pill" id="hdrSharePill" style="display:none;">🔗 קישור 6 שעות</span>
@@ -155,7 +157,7 @@
 
   <main class="main-wrap">
     <div id="gateView" class="gate-box" style="display:none;">
-      <img src="/app/insem/icon-192.png?v=2" alt="מזריע" style="width:68px;height:68px;border-radius:16px;margin-bottom:10px;" />
+      <img src="/app/insem/icon-192.png?v=3" alt="מזריע" style="width:68px;height:68px;border-radius:16px;margin-bottom:10px;" />
       <h3 style="margin:0 0 10px;">כניסה למזריע</h3>
       <input id="codeInput" type="password" inputmode="numeric" placeholder="קוד גישה..." style="width:100%;text-align:center;font-size:16px;font-weight:700;margin-bottom:10px;" onkeydown="if(event.key==='Enter') submitCode()" />
       <button class="btn btn-primary" style="width:100%;" onclick="submitCode()">כניסה</button>
@@ -486,13 +488,13 @@
             <div style="font-size:19px;font-weight:900;margin-top:3px;">${inVisit.length} בביקור · ${caught} נתפסו · ${done} הוזרעו</div>
           </div>
           <div style="display:flex;gap:7px;flex-wrap:wrap;">
-            <button class="btn btn-sm" style="background:#fff;color:#065f46;border-color:#fff;" onclick="enterVisitDate('${esc(today)}', 'select')">1. בחירה</button>
-            <button class="btn btn-sm" style="background:#fff;color:#065f46;border-color:#fff;" onclick="enterVisitDate('${esc(today)}', 'binding')">3. קשירה</button>
-            <button class="btn" style="background:#10b981;color:#fff;border-color:#fff;" onclick="enterVisitDate('${esc(today)}', 'work')">לדף מזריע ←</button>
+            <button class="btn btn-sm" style="background:#fff;color:#1B365D;border-color:#fff;" onclick="enterVisitDate('${esc(today)}', 'select')">1. בחירה</button>
+            <button class="btn btn-sm" style="background:#fff;color:#1B365D;border-color:#fff;" onclick="enterVisitDate('${esc(today)}', 'binding')">3. קשירה</button>
+            <button class="btn" style="background:#C97A16;color:#fff;border-color:#fff;" onclick="enterVisitDate('${esc(today)}', 'work')">לדף מזריע ←</button>
           </div>
         </div>
       ` : `
-        <div class="card" style="border:2px dashed #6ee7b7;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div class="card" style="border:2px dashed #B6C7DE;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
           <div>
             <div style="font-size:16px;font-weight:900;color:var(--primary-dark);">ביקור הזרעות להיום · ${esc(today)}</div>
             <div style="font-size:12.5px;color:var(--muted);margin-top:2px;">${eligible} דורשות חדשות מוכנות · חברת ברירת מחדל: <b>${esc(defComp)}</b></div>

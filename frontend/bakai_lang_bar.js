@@ -212,18 +212,18 @@
     st.textContent = `
       .bakai-lang-bar {
         display: inline-flex; align-items: center; gap: 2px;
-        background: #eceff1; border: 1px solid #cbd5e1; border-radius: 9px;
+        background: #E7EEF6; border: 1px solid #D6DFEA; border-radius: 9px;
         padding: 2px 3px; direction: ltr; flex-shrink: 0;
       }
-      .bakai-lang-bar svg { width: 14px; height: 14px; color: #004d40; margin: 0 3px; flex-shrink: 0; }
+      .bakai-lang-bar svg { width: 14px; height: 14px; color: #1B365D; margin: 0 3px; flex-shrink: 0; }
       .bakai-lang-btn {
-        border: none; background: transparent; color: #004d40;
+        border: none; background: transparent; color: #1B365D;
         font-size: 11px; font-weight: 800; line-height: 1;
         padding: 5px 7px; border-radius: 6px; cursor: pointer;
         transition: background-color 0.14s, color 0.14s;
       }
-      .bakai-lang-btn:hover { background: rgba(16,185,129,0.14); }
-      .bakai-lang-btn.active { background: #10b981; color: #ffffff; }
+      .bakai-lang-btn:hover { background: rgba(37,99,235,0.12); }
+      .bakai-lang-btn.active { background: #1B365D; color: #ffffff; }
       @media print { .bakai-lang-bar { display: none !important; } }
     `;
     document.head.appendChild(st);

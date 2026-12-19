@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>BakAI-II | פורטל המשק</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="icon" type="image/png" href="/logo-512.png">
-<link rel="apple-touch-icon" href="/logo-512.png">
+<link rel="icon" type="image/png" href="/logo-512.png?v=3">
+<link rel="apple-touch-icon" href="/logo-512.png?v=3">
 <script src="/static/bakai_app_fabs.js" defer></script>
 <script src="/static/bakai_pwa.js" defer></script>
-<meta name="theme-color" content="#004D40">
+<meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="BakAI-II">
@@ -18,24 +18,24 @@
 <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #f4f7f5;
+    --bg: #F7F5EF;
     --surface: #ffffff;
-    --surface-soft: #E0F2F1;
-    --selector-bg: #ECEFF1;
-    --border: #dfe6e3;
-    --text: #0f1b18;
-    --muted: #455c54;
-    --brand: #004D40;
-    --brand-2: #00695c;
-    --active: #10B981;
-    --gold: #b9822b;
-    --accent-bg: #E0F2F1;
-    --accent-border: #80cbc4;
-    --accent-text: #004D40;
-    --mint-bg: #ecfdf5;
-    --mint-soft: #f2faf9;
-    --mint-border: #a7f3d0;
-    --mint-text: #065f46;
+    --surface-soft: #EFF4FA;
+    --selector-bg: #E7EEF6;
+    --border: #D6DFEA;
+    --text: #111C2D;
+    --muted: #52627A;
+    --brand: #1B365D;
+    --brand-2: #2B4C7E;
+    --active: #2563EB;
+    --gold: #C97A16;
+    --accent-bg: #EFF4FA;
+    --accent-border: #B6C7DE;
+    --accent-text: #1B365D;
+    --mint-bg: #EFF4FA;
+    --mint-soft: #F4F7FC;
+    --mint-border: #B6C7DE;
+    --mint-text: #1B365D;
     --warn-bg: #fffbeb;
     --warn-border: #fde68a;
     --warn-text: #92400e;
@@ -43,12 +43,12 @@
     --danger-border: #fecaca;
     --danger-text: #b91c1c;
     --radius: 16px;
-    --shadow: 0 6px 22px rgba(15, 27, 24, 0.05);
+    --shadow: 0 6px 22px rgba(27, 54, 93, 0.06);
   }
   * { box-sizing: border-box; }
   body {
     font-family: "Heebo", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
-    background: radial-gradient(1100px 520px at 100% -10%, #e1efe9 0%, transparent 60%), var(--bg);
+    background: radial-gradient(1100px 520px at 100% -10%, #E7EEF6 0%, transparent 60%), var(--bg);
     color: var(--text);
     -webkit-font-smoothing: antialiased;
     margin: 0;
@@ -137,7 +137,7 @@
   .btn-primary { background: var(--brand); color: #fff; border-color: var(--brand); }
   .btn-primary:hover { background: var(--brand-2); border-color: var(--brand-2); }
   .btn-mint { background: var(--mint-bg); color: var(--brand); border-color: var(--mint-border); }
-  .btn-mint:hover { background: #d1fae5; }
+  .btn-mint:hover { background: #E7EEF6; }
 
   .farm-select {
     padding: 6px 10px;
@@ -306,7 +306,7 @@
 
   /* Calm Start + Mobile-First App Launcher */
   .install-hero-banner {
-    background: linear-gradient(135deg, #064e3b 0%, #047857 100%);
+    background: linear-gradient(135deg, #1B365D 0%, #2B4C7E 100%);
     color: #fff;
     border-radius: var(--radius);
     padding: 13px 16px;
@@ -315,13 +315,13 @@
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
-    box-shadow: 0 8px 24px rgba(0, 77, 64, 0.18);
+    box-shadow: 0 8px 24px rgba(27, 54, 93, 0.22);
   }
   .install-hero-banner .ihb-txt h3 { margin: 0 0 2px; font-size: 15px; font-weight: 800; color: #fff; }
   .install-hero-banner .ihb-txt p { margin: 0; font-size: 12.5px; opacity: 0.92; line-height: 1.4; }
   .install-hero-actions { display: flex; align-items: center; gap: 8px; }
   .btn-install-white {
-    background: #fff; color: #065f46; border: none; border-radius: 11px;
+    background: #fff; color: #1B365D; border: none; border-radius: 11px;
     padding: 8px 14px; font-family: inherit; font-size: 13px; font-weight: 800; cursor: pointer;
     box-shadow: 0 2px 8px rgba(0,0,0,0.12);
   }
@@ -456,7 +456,7 @@
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     padding: 8px 11px; border-radius: 10px; font-size: 12.5px; font-weight: 700; margin-bottom: 10px;
   }
-  .alert-status-ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+  .alert-status-ok { background: #EFF4FA; color: #2B4C7E; border: 1px solid #B6C7DE; }
   .alert-status-warn { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
   .alert-status-danger { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
   .alert-cow-list { display: flex; flex-direction: column; gap: 8px; }
@@ -571,7 +571,7 @@
   .starter-chip { background: var(--surface); color: var(--accent-text); border: 1px solid var(--accent-border); border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
   .chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
   .msg { padding: 12px 14px; border-radius: 10px; max-width: 92%; line-height: 1.6; font-size: 14px; }
-  .msg.user { background: #eef4f1; color: #004d40; border: 1px solid var(--accent-border); align-self: flex-start; font-weight: 600; }
+  .msg.user { background: #eef4f1; color: #1B365D; border: 1px solid var(--accent-border); align-self: flex-start; font-weight: 600; }
   .msg.bot { background: #fff; color: var(--text); border: 1px solid var(--border); align-self: flex-end; box-shadow: 0 2px 8px rgba(15, 27, 24, 0.04); }
   .msg.bot table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13px; }
   .msg.bot th, .msg.bot td { border: 1px solid var(--border); padding: 6px 8px; text-align: right; white-space: normal; }
@@ -640,7 +640,7 @@
 
 <div class="login-overlay hidden" id="loginOverlay">
   <div class="login-card">
-    <div class="bakai-logo"><img src="/logo.png" alt="בקאי"></div>
+    <div class="bakai-logo"><img src="/logo.png?v=3" alt="בקאי"></div>
     <h2>בקאי — כניסה למערכת</h2>
     <p>הזן קוד גישה אישי (מנהל-על, מנהל רפת או קוד צפייה וצ׳אט) כדי להתחבר מכל מחשב או טלפון.</p>
     <input type="password" id="accessCodeInput" placeholder="••••••" autocomplete="current-password"
@@ -656,7 +656,7 @@
 
 <header class="topbar">
   <a class="brand" id="homeBrandLink" href="/" onclick="goHome(event)" title="חזרה לדף הראשי">
-    <div class="bakai-logo"><img src="/logo.png" alt="בקאי"></div>
+    <div class="bakai-logo"><img src="/logo.png?v=3" alt="בקאי"></div>
     <div class="brand-text">
       <h1 id="topbarTitle">רפת גורפינקל (0320013)</h1>
       <div class="sub" id="dataFreshnessLine">טוען נתונים מ-Neon DB...</div>
@@ -707,40 +707,40 @@
     <span data-i18n="tab_portal">פורטל המשק</span>
   </a>
   <a class="app-tab" data-app-link="vet" href="/app/vet/">
-    <img src="/app/vet/icon-192.png?v=2" alt="ביקור וטרינר">
+    <img src="/app/vet/icon-192.png?v=3" alt="ביקור וטרינר">
     <span data-i18n="tab_vet">ביקור וטרינר</span>
   </a>
   <a class="app-tab" data-app-link="treatments" href="/app/treatments/">
-    <img src="/app/treatments/icon-192.png?v=2" alt="טיפולים והזרקות">
+    <img src="/app/treatments/icon-192.png?v=3" alt="טיפולים והזרקות">
     <span data-i18n="tab_injections">טיפולים והזרקות</span>
   </a>
   <a class="app-tab" data-app-link="insem" href="/app/insem/">
-    <img src="/app/insem/icon-192.png?v=2" alt="מזריע שטח">
+    <img src="/app/insem/icon-192.png?v=3" alt="מזריע שטח">
     <span data-i18n="tab_insem">מזריע (שטח)</span>
   </a>
   <a class="app-tab" data-app-link="mating" href="/app/mating/">
-    <img src="/app/mating/icon-192.png?v=2" alt="מערכת שידוכים">
+    <img src="/app/mating/icon-192.png?v=3" alt="מערכת שידוכים">
     <span data-i18n="tab_mating">שידוכים ופרים</span>
   </a>
   <a class="app-tab" data-app-link="milk-tests" href="/app/milk-tests/">
-    <img src="/app/milk-tests/icon-192.png?v=2" alt="בדיקות חלב">
+    <img src="/app/milk-tests/icon-192.png?v=3" alt="בדיקות חלב">
     <span>בדיקות חלב</span>
   </a>
   <a class="app-tab" data-app-link="noa-outbox" href="/app/noa-outbox/">
-    <img src="/app/noa-outbox/icon-192.png?v=2" alt="הזנה לנעה">
+    <img src="/app/noa-outbox/icon-192.png?v=3" alt="הזנה לנעה">
     <span>הזנה לנעה</span>
     <span class="app-tab-badge hidden" id="tileNoaBadge">0</span>
   </a>
   <a class="app-tab" id="tileHoofLink" href="#" target="_blank" rel="noopener">
-    <img src="/brand/app-icons/final_hoof_v3_1024.png" alt="טילוף CattleEye">
+    <img src="/brand/app-icons/final_hoof_v3_1024.png?v=3" alt="טילוף CattleEye">
     <span data-i18n="tab_hoof">טילוף ומעקב</span>
   </a>
   <a class="app-tab" data-app-link="cowcard" href="/app/cowcard/">
-    <img src="/app/cowcard/icon-192.png?v=2" alt="כרטיס פרה">
+    <img src="/app/cowcard/icon-192.png?v=3" alt="כרטיס פרה">
     <span data-i18n="tab_cowcard">כרטיס פרה</span>
   </a>
   <a class="app-tab" id="tileManageLink" data-app-link="treatments-manage" href="/app/treatments/manage">
-    <img src="/brand/app-icons/final_injections_v5_1024.png" alt="ניהול טיפולים">
+    <img src="/app/treatments/icon-192.png?v=3" alt="ניהול טיפולים">
     <span>ניהול טיפולים</span>
   </a>
 </nav>
@@ -1178,16 +1178,16 @@ function roleLabel(role) {
 }
 
 const BAKAI_APPS_CATALOG = [
-  { key: 'vet', i18n: 'tab_vet', name: 'ביקור וטרינר', desc: 'בדיקות רופא והקלטה', icon: '/app/vet/icon-192.png?v=2', path: '/app/vet/', installable: true },
-  { key: 'treatments', i18n: 'tab_injections', name: 'טיפולים והזרקות', desc: 'הזרקות יומיות ברפת', icon: '/app/treatments/icon-192.png?v=2', path: '/app/treatments/', installable: true },
-  { key: 'insem', i18n: 'tab_insem', name: 'מזריע (שטח)', desc: 'הזרעות והמלצות ביקור', icon: '/app/insem/icon-192.png?v=2', path: '/app/insem/', installable: true },
-  { key: 'mating', i18n: 'tab_mating', name: 'שידוכים ופרים', desc: 'שידוכים ושארות', icon: '/app/mating/icon-192.png?v=2', path: '/app/mating/', installable: true },
-  { key: 'milk-tests', name: 'בדיקות חלב', desc: 'דגימות וסריקת אצוות', icon: '/app/milk-tests/icon-192.png?v=2', path: '/app/milk-tests/', installable: true },
-  { key: 'noa-outbox', name: 'הזנה לנעה', desc: 'ממתינים לדיווח בנעה', icon: '/app/noa-outbox/icon-192.png?v=2', path: '/app/noa-outbox/', installable: true, badgeId: 'gridNoaBadge' },
-  { key: 'cowcard', i18n: 'tab_cowcard', name: 'כרטיס פרה', desc: 'איתור מהיר והיסטוריה', icon: '/app/cowcard/icon-192.png?v=2', path: '/app/cowcard/', installable: true },
-  { key: 'hoof', i18n: 'tab_hoof', name: 'טילוף ומעקב', desc: 'חריגות תנועה CattleEye', icon: '/brand/app-icons/final_hoof_v3_1024.png', path: '__DRILL_HOOF__', target: '_blank', installable: false },
-  { key: 'treatments-manage', name: 'ניהול טיפולים', desc: 'פרוטוקולים ותרופות', icon: '/app/treatments/icon-192.png?v=2', path: '/app/treatments/manage', installable: true, adminOnly: true },
-  { key: 'security', name: 'אבטחה וקודים', desc: 'קודי גישה לעובדים', icon: '/logo-192.png', path: '/app/security/', installable: true, adminOnly: true },
+  { key: 'vet', i18n: 'tab_vet', name: 'ביקור וטרינר', desc: 'בדיקות רופא והקלטה', icon: '/app/vet/icon-192.png?v=3', path: '/app/vet/', installable: true },
+  { key: 'treatments', i18n: 'tab_injections', name: 'טיפולים והזרקות', desc: 'הזרקות יומיות ברפת', icon: '/app/treatments/icon-192.png?v=3', path: '/app/treatments/', installable: true },
+  { key: 'insem', i18n: 'tab_insem', name: 'מזריע (שטח)', desc: 'הזרעות והמלצות ביקור', icon: '/app/insem/icon-192.png?v=3', path: '/app/insem/', installable: true },
+  { key: 'mating', i18n: 'tab_mating', name: 'שידוכים ופרים', desc: 'שידוכים ושארות', icon: '/app/mating/icon-192.png?v=3', path: '/app/mating/', installable: true },
+  { key: 'milk-tests', name: 'בדיקות חלב', desc: 'דגימות וסריקת אצוות', icon: '/app/milk-tests/icon-192.png?v=3', path: '/app/milk-tests/', installable: true },
+  { key: 'noa-outbox', name: 'הזנה לנעה', desc: 'ממתינים לדיווח בנעה', icon: '/app/noa-outbox/icon-192.png?v=3', path: '/app/noa-outbox/', installable: true, badgeId: 'gridNoaBadge' },
+  { key: 'cowcard', i18n: 'tab_cowcard', name: 'כרטיס פרה', desc: 'איתור מהיר והיסטוריה', icon: '/app/cowcard/icon-192.png?v=3', path: '/app/cowcard/', installable: true },
+  { key: 'hoof', i18n: 'tab_hoof', name: 'טילוף ומעקב', desc: 'חריגות תנועה CattleEye', icon: '/brand/app-icons/final_hoof_v3_1024.png?v=3', path: '__DRILL_HOOF__', target: '_blank', installable: false },
+  { key: 'treatments-manage', name: 'ניהול טיפולים', desc: 'פרוטוקולים ותרופות', icon: '/app/treatments/icon-192.png?v=3', path: '/app/treatments/manage', installable: true, adminOnly: true },
+  { key: 'security', name: 'אבטחה וקודים', desc: 'קודי גישה לעובדים', icon: '/logo-192.png?v=3', path: '/app/security/', installable: true, adminOnly: true },
 ];
 
 function appUrlForFarm(app, extraInstall = false) {
@@ -1235,9 +1235,9 @@ function renderInstallerModalList() {
   const pwa = window.bakaiPwa || { isStandalone: () => false, canOneTapInstall: () => false };
   const mainInstalled = !!(pwa.isStandalone && pwa.isStandalone());
   const rows = [
-    `<div class="installer-row" style="border-color:var(--mint-border);background:#f2faf7;">
+    `<div class="installer-row" style="border-color:var(--mint-border);background:#EFF4FA;">
       <div class="installer-row-info">
-        <img src="/logo-192.png" alt="BakAI-II">
+        <img src="/logo-192.png?v=3" alt="BakAI-II">
         <div>
           <div class="installer-row-title">BakAI-II (אפליקציה ראשית)</div>
           <div class="installer-row-sub">מסך הפתיחה לטלפון, דופק העדר ויועץ AI</div>
@@ -2031,7 +2031,7 @@ function renderCowMilkSection() {
     <div style="display:flex;gap:12px;font-size:12px;flex-wrap:wrap;">
       <strong style="color:#1d4ed8">חלב (כחול)</strong>
       <strong style="color:#8b4513">חמ״מ (חום)</strong>
-      <span style="color:#0b7a63">🧪 ביקורות חלב: ${(reviews || []).length}</span>
+      <span style="color:#2B4C7E">🧪 ביקורות חלב: ${(reviews || []).length}</span>
     </div>
     <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#fff;border:1px solid var(--border);border-radius:10px;">
       <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#dfe6e3"/>

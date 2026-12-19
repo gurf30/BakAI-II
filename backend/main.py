@@ -170,15 +170,15 @@ def pwa_manifest():
         "start_url": "/",
         "scope": "/",
         "display": "standalone",
-        "background_color": "#f4f7f5",
-        "theme_color": "#004D40",
+        "background_color": "#F7F5EF",
+        "theme_color": "#1B365D",
         "dir": "rtl",
         "lang": "he",
         "icons": [
-            {"src": "/logo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            {"src": "/logo-192.png?v=3", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/logo-512.png?v=3", "sizes": "512x512", "type": "image/png", "purpose": "any"},
         ],
-    })
+    }, headers={"Cache-Control": "no-cache"})
 
 
 @app.post("/api/auth/login")
@@ -3073,7 +3073,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v15';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v16-navy';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -3147,9 +3147,13 @@ def _brand_png(filename: str) -> FileResponse:
 
 def _app_manifest_icons(prefix: str) -> list[dict]:
     return [
-        {"src": f"/app/{prefix}/icon-192.png?v=2", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-        {"src": f"/app/{prefix}/icon-512.png?v=2", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        {"src": f"/app/{prefix}/icon-192.png?v=3", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+        {"src": f"/app/{prefix}/icon-512.png?v=3", "sizes": "512x512", "type": "image/png", "purpose": "any"},
     ]
+
+
+def _manifest_json(payload: dict) -> JSONResponse:
+    return JSONResponse(payload, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/app/treatments/manage")
@@ -3175,15 +3179,15 @@ def sw_treatments_manage():
 
 @app.get("/app/treatments/manage/manifest.json")
 def treatments_manage_pwa_manifest():
-    return JSONResponse({
+    return _manifest_json({
         "id": "/app/treatments/manage",
         "name": "BakAI-II | ניהול טיפולים והזרקות",
         "short_name": "BakAI-II ניהול טיפולים",
         "start_url": "/app/treatments/manage",
         "scope": "/app/treatments/manage",
         "display": "standalone",
-        "background_color": "#f4f7f5",
-        "theme_color": "#064e3b",
+        "background_color": "#F7F5EF",
+        "theme_color": "#1B365D",
         "dir": "rtl",
         "lang": "he",
         "icons": _app_manifest_icons("treatments"),
@@ -3197,15 +3201,15 @@ def sw_treatments():
 
 @app.get("/app/treatments/manifest.json")
 def treatments_pwa_manifest():
-    return JSONResponse({
+    return _manifest_json({
         "id": "/app/treatments/",
         "name": "BakAI-II | טיפולים והזרקות",
         "short_name": "BakAI-II טיפולים",
         "start_url": "/app/treatments/",
         "scope": "/app/treatments/",
         "display": "standalone",
-        "background_color": "#f8fafc",
-        "theme_color": "#064e3b",
+        "background_color": "#F7F5EF",
+        "theme_color": "#1B365D",
         "dir": "rtl",
         "lang": "he",
         "icons": _app_manifest_icons("treatments"),
@@ -3335,15 +3339,15 @@ def serve_cowcard_icon_192():
 
 @app.get("/app/cowcard/manifest.json")
 def cowcard_pwa_manifest():
-    return JSONResponse({
+    return _manifest_json({
         "id": "/app/cowcard/",
         "name": "BakAI-II | כרטיס פרה רשמי",
         "short_name": "BakAI-II פרה",
         "start_url": "/app/cowcard/",
         "scope": "/app/cowcard/",
         "display": "standalone",
-        "background_color": "#f4faf8",
-        "theme_color": "#064e3b",
+        "background_color": "#F7F5EF",
+        "theme_color": "#1B365D",
         "dir": "rtl",
         "lang": "he",
         "icons": _app_manifest_icons("cowcard"),
@@ -3413,15 +3417,15 @@ def serve_vet_app():
 
 @app.get("/app/vet/manifest.json")
 def vet_pwa_manifest():
-    return JSONResponse({
+    return _manifest_json({
         "id": "/app/vet/",
         "name": "BakAI-II | ביקור וטרינר",
         "short_name": "BakAI-II וטרינר",
         "start_url": "/app/vet/",
         "scope": "/app/vet/",
         "display": "standalone",
-        "background_color": "#f4f7f5",
-        "theme_color": "#064e3b",
+        "background_color": "#F7F5EF",
+        "theme_color": "#1B365D",
         "dir": "rtl",
         "lang": "he",
         "icons": _app_manifest_icons("vet"),
@@ -3436,15 +3440,15 @@ def serve_mating_app():
 
 @app.get("/app/mating/manifest.json")
 def mating_pwa_manifest():
-    return JSONResponse({
+    return _manifest_json({
         "id": "/app/mating/",
         "name": "BakAI-II | מערכת שידוכים",
         "short_name": "BakAI-II שידוכים",
         "start_url": "/app/mating/",
         "scope": "/app/mating/",
         "display": "standalone",
-        "background_color": "#f4f7f5",
-        "theme_color": "#064e3b",
+        "background_color": "#F7F5EF",
+        "theme_color": "#1B365D",
         "dir": "rtl",
         "lang": "he",
         "icons": _app_manifest_icons("mating"),
@@ -3471,15 +3475,15 @@ def serve_milk_tests_app():
 
 @app.get("/app/milk-tests/manifest.json")
 def milk_tests_pwa_manifest():
-    return JSONResponse({
+    return _manifest_json({
         "id": "/app/milk-tests/",
         "name": "BakAI-II | בדיקות היריון בחלב",
         "short_name": "BakAI-II חלב",
         "start_url": "/app/milk-tests/",
         "scope": "/app/milk-tests/",
         "display": "standalone",
-        "background_color": "#f6faf8",
-        "theme_color": "#004d40",
+        "background_color": "#F7F5EF",
+        "theme_color": "#1B365D",
         "dir": "rtl",
         "lang": "he",
         "icons": _app_manifest_icons("milk-tests"),
@@ -3499,35 +3503,35 @@ def sw_security():
 
 @app.get("/app/security/manifest.json")
 def security_pwa_manifest():
-    return JSONResponse({
+    return _manifest_json({
         "id": "/app/security/",
         "name": "BakAI-II | אבטחה וניהול גישה",
         "short_name": "BakAI-II אבטחה",
         "start_url": "/app/security/",
         "scope": "/app/security/",
         "display": "standalone",
-        "background_color": "#f4f7f5",
-        "theme_color": "#064e3b",
+        "background_color": "#F7F5EF",
+        "theme_color": "#1B365D",
         "dir": "rtl",
         "lang": "he",
         "icons": [
-            {"src": "/logo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            {"src": "/logo-192.png?v=3", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/logo-512.png?v=3", "sizes": "512x512", "type": "image/png", "purpose": "any"},
         ],
     })
 
 
 @app.get("/app/noa-outbox/manifest.json")
 def noa_outbox_pwa_manifest():
-    return JSONResponse({
+    return _manifest_json({
         "id": "/app/noa-outbox/",
         "name": "BakAI-II | הזנה לנעה (NOA)",
         "short_name": "BakAI-II נעה",
         "start_url": "/app/noa-outbox/",
         "scope": "/app/noa-outbox/",
         "display": "standalone",
-        "background_color": "#f4f7f5",
-        "theme_color": "#064e3b",
+        "background_color": "#F7F5EF",
+        "theme_color": "#1B365D",
         "dir": "rtl",
         "lang": "he",
         "icons": _app_manifest_icons("noa-outbox"),
@@ -3536,25 +3540,19 @@ def noa_outbox_pwa_manifest():
 
 @app.get("/app/insem/manifest.json")
 def insem_pwa_manifest():
-    return JSONResponse({
+    return _manifest_json({
         "id": "/app/insem/",
         "name": "BakAI-II | מזריע שטח",
         "short_name": "BakAI-II מזריע",
         "start_url": "/app/insem/",
         "scope": "/app/insem/",
         "display": "standalone",
-        "background_color": "#f4f7f5",
-        "theme_color": "#064e3b",
+        "background_color": "#F7F5EF",
+        "theme_color": "#1B365D",
         "dir": "rtl",
         "lang": "he",
         "icons": _app_manifest_icons("insem"),
     })
-
-
-@app.get("/logo-192.png")
-def serve_logo_192():
-    p = Path("frontend/brand/logos/bakai2_logo_192.png")
-    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_192.png"), media_type="image/png")
 
 
 @app.get("/logo-en.png")

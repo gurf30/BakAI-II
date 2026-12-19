@@ -4,29 +4,30 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BakAI-II | טבלאות להזנה ידנית בנעה (NOA Outbox)</title>
-  <link rel="icon" type="image/png" sizes="192x192" href="/app/noa-outbox/icon-192.png?v=2" />
-  <link rel="icon" type="image/png" sizes="512x512" href="/app/noa-outbox/icon-512.png?v=2" />
-  <link rel="apple-touch-icon" href="/app/noa-outbox/icon-512.png?v=2" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/app/noa-outbox/icon-192.png?v=3" />
+  <link rel="icon" type="image/png" sizes="512x512" href="/app/noa-outbox/icon-512.png?v=3" />
+  <link rel="apple-touch-icon" href="/app/noa-outbox/icon-512.png?v=3" />
   <link rel="manifest" href="/app/noa-outbox/manifest.json" />
+  <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
   <script src="/static/bakai_app_fabs.js" defer></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
     :root {
-      --bg: #f4f7f5; --surface: #fff; --brand: #004d40; --brand2: #0b7a63; --mint: #10b981;
-      --border: #dfe6e3; --text: #0f1b18; --muted: #5b6d67;
-      --warn-bg: #fffbeb; --warn-text: #92400e; --mint-bg: #ecfdf5; --mint-text: #065f46;
+      --bg: #F7F5EF; --surface: #fff; --brand: #1B365D; --brand2: #2B4C7E; --mint: #2563EB;
+      --border: #D6DFEA; --text: #111C2D; --muted: #52627A;
+      --warn-bg: #fffbeb; --warn-text: #92400e; --mint-bg: #EFF4FA; --mint-text: #1B365D;
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); color: var(--text); }
     .topbar {
-      background: linear-gradient(135deg, #064e3b, #0f766e); color: #fff; padding: 10px 16px;
+      background: linear-gradient(135deg, #1B365D, #2B4C7E); color: #fff; padding: 10px 16px;
       display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 30; flex-wrap: wrap;
     }
     .brand-row { display: flex; align-items: center; gap: 10px; }
     .brand-row img { width: 34px; height: 34px; border-radius: 50%; background: #fff; padding: 2px; }
-    .pill-tag { background: rgba(255,255,255,0.18); color: #d1fae5; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; }
+    .pill-tag { background: rgba(255,255,255,0.18); color: #EFF4FA; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; }
     .btn { border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 6px 11px; border-radius: 8px; font-weight: 700; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
     .btn-mint { background: var(--mint); color: #fff; border-color: var(--mint); }
     .btn-brand { background: var(--brand); color: #fff; border-color: var(--brand); }
@@ -48,7 +49,7 @@
     th { background: #f8fafc; font-weight: 800; color: var(--brand); white-space: nowrap; }
     .badge { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; }
     .b-pending { background: #fef3c7; color: #92400e; }
-    .b-sent { background: #d1fae5; color: #065f46; }
+    .b-sent { background: #dcfce7; color: #166534; }
     .b-skipped { background: #f1f5f9; color: #475569; }
     .gate-box { max-width: 360px; margin: 45px auto; background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 22px; text-align: center; }
   </style>
@@ -59,7 +60,7 @@
       <img src="/logo-192.png" alt="BakAI-II" />
       <div>
         <div style="font-weight:800;font-size:15px;">BakAI-II | טבלאות להזנה ידנית בנעה (NOA Outbox)</div>
-        <div style="font-size:11px;color:#d1fae5;">תור מאוחד להזרקות, ביקורי וטרינר והזרעות — מוכן להזנה ידנית ולאוטומציה</div>
+        <div style="font-size:11px;color:#E7EEF6;">תור מאוחד להזרקות, ביקורי וטרינר והזרעות — מוכן להזנה ידנית ולאוטומציה</div>
       </div>
       <span class="pill-tag" dir="ltr">BakAI-II</span>
     </div>
@@ -176,7 +177,7 @@
         <div class="stat-box"><div class="n">${c.treatments_pending || 0}</div><div class="l">טיפולים ממתינים</div></div>
         <div class="stat-box"><div class="n">${c.vet_pending || 0}</div><div class="l">וטרינר ממתינים</div></div>
         <div class="stat-box"><div class="n">${c.insem_pending || 0}</div><div class="l">הזרעות ממתינות</div></div>
-        <div class="stat-box" style="cursor:pointer;" onclick="setQueue('backfill')"><div class="n" style="color:#0f766e;">${bfPend}</div><div class="l">פרות להשלמת היסטוריה</div></div>
+        <div class="stat-box" style="cursor:pointer;" onclick="setQueue('backfill')"><div class="n" style="color:#2B4C7E;">${bfPend}</div><div class="l">פרות להשלמת היסטוריה</div></div>
       `;
       renderTable();
     }
@@ -201,7 +202,7 @@
         `;
       }
       if (r.status === 'verified') {
-        return `<span style="font-size:11px;color:#065f46;font-weight:700;">אומת בנעה</span>`;
+        return `<span style="font-size:11px;color:#1B365D;font-weight:700;">אומת בנעה</span>`;
       }
       return `
         <button class="btn" onclick="setStatus('${qKey}','${r.outbox_id}','pending')">↩️ החזר לממתין</button>

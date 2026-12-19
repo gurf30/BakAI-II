@@ -4,29 +4,30 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BakAI-II | מערכת שידוכים וניהול פרים</title>
-  <link rel="icon" type="image/png" sizes="192x192" href="/app/mating/icon-192.png?v=2" />
-  <link rel="icon" type="image/png" sizes="512x512" href="/app/mating/icon-512.png?v=2" />
-  <link rel="apple-touch-icon" href="/app/mating/icon-512.png?v=2" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/app/mating/icon-192.png?v=3" />
+  <link rel="icon" type="image/png" sizes="512x512" href="/app/mating/icon-512.png?v=3" />
+  <link rel="apple-touch-icon" href="/app/mating/icon-512.png?v=3" />
   <link rel="manifest" href="/app/mating/manifest.json" />
+  <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
   <script src="/static/bakai_app_fabs.js" defer></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
     :root {
-      --bg: #f4f7f5; --surface: #fff; --brand: #004d40; --brand2: #0b7a63; --mint: #10b981;
-      --border: #dfe6e3; --text: #0f1b18; --muted: #5b6d67;
+      --bg: #F7F5EF; --surface: #fff; --brand: #1B365D; --brand2: #2B4C7E; --mint: #2563EB;
+      --border: #D6DFEA; --text: #111C2D; --muted: #52627A;
       --danger-bg: #fef2f2; --danger-border: #fca5a5; --danger-text: #b91c1c;
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); color: var(--text); }
     .topbar {
-      background: linear-gradient(135deg, #064e3b, #0f766e); color: #fff; padding: 10px 16px;
+      background: linear-gradient(135deg, #1B365D, #2B4C7E); color: #fff; padding: 10px 16px;
       display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 30; flex-wrap: wrap;
     }
     .brand-row { display: flex; align-items: center; gap: 10px; }
     .brand-row img { width: 36px; height: 36px; border-radius: 10px; background: #fff; padding: 2px; object-fit: cover; }
-    .pill-tag { background: rgba(255,255,255,0.18); color: #d1fae5; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; }
+    .pill-tag { background: rgba(255,255,255,0.18); color: #EFF4FA; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; }
     .btn { border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 7px 12px; border-radius: 8px; font-weight: 700; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
     .btn-mint { background: var(--mint); color: #fff; border-color: var(--mint); }
     .btn-brand { background: var(--brand); color: #fff; border-color: var(--brand); }
@@ -47,7 +48,7 @@
     tr.cow-band-even td { background: #ffffff; }
     tr.cow-band-odd td { background: #f8fafc; }
     tr.cow-first td { border-top: 2px solid #cbd5e1; }
-    .bull-pill { display: inline-block; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 7px; padding: 3px 7px; margin: 2px; font-size: 11px; font-weight: 700; color: #065f46; }
+    .bull-pill { display: inline-block; background: #EFF4FA; border: 1px solid #B6C7DE; border-radius: 7px; padding: 3px 7px; margin: 2px; font-size: 11px; font-weight: 700; color: #1B365D; }
     .bull-pill.fert { background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }
     .beef-pill { display: inline-block; background: #fef2f2; border: 1px solid #fca5a5; color: #b91c1c; border-radius: 7px; padding: 3px 8px; font-size: 11px; font-weight: 800; }
     input[type=text], input[type=number], select { border: 1px solid #cbd5e1; border-radius: 8px; padding: 7px 10px; font-size: 13px; background: #fff; }
@@ -61,7 +62,7 @@
       <img src="/app/mating/icon.png" alt="BakAI-II Mating" />
       <div>
         <div style="font-weight:800;font-size:15px;">BakAI-II | מערכת שידוכים וניהול פרים</div>
-        <div style="font-size:11px;color:#d1fae5;">3 פרים משיאון + 3 פרים מפריון לכל נקבה · שמירה במסד העדר</div>
+        <div style="font-size:11px;color:#E7EEF6;">3 פרים משיאון + 3 פרים מפריון לכל נקבה · שמירה במסד העדר</div>
       </div>
       <span class="pill-tag" dir="ltr">BakAI-II</span>
     </div>
@@ -261,7 +262,7 @@
       const beef = RECS.filter(r => r.beef_recommended).length;
       document.getElementById('statsRow').innerHTML = `
         <div class="stat-box"><div class="n">${tot}</div><div class="l">נקבות משודכות</div></div>
-        <div class="stat-box"><div class="n" style="color:#065f46;">${s3}</div><div class="l">עם המלצות שיאון</div></div>
+        <div class="stat-box"><div class="n" style="color:#1B365D;">${s3}</div><div class="l">עם המלצות שיאון</div></div>
         <div class="stat-box"><div class="n" style="color:#1e40af;">${f3}</div><div class="l">עם המלצות פריון</div></div>
         <div class="stat-box"><div class="n" style="color:#b91c1c;">${beef}</div><div class="l">התראת פר בשר</div></div>
       `;
@@ -318,7 +319,7 @@
       const renderReproBadge = (r) => {
         const dp = Number(r.days_pregnant || 0);
         if (dp > 0) {
-          return `<span style="background:#d1fae5;color:#065f46;border:1px solid #a7f3d0;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap;">הרה ${dp}י׳</span>`;
+          return `<span style="background:#E7EEF6;color:#1B365D;border:1px solid #B6C7DE;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap;">הרה ${dp}י׳</span>`;
         }
         return `<span style="color:#475569;font-size:11px;white-space:nowrap;">${esc(r.repro_status || '—')}</span>`;
       };
@@ -508,7 +509,7 @@
       const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/mating/pair-check?cow=${encodeURIComponent(cow)}&bull=${encodeURIComponent(bull)}`);
       const p = res.pairing;
       document.getElementById('pairCheckRes').innerHTML = `
-        <div class="card" style="border-color:${p.passed ? '#10b981' : '#fca5a5'};background:${p.passed ? '#ecfdf5' : '#fef2f2'};">
+        <div class="card" style="border-color:${p.passed ? '#2563EB' : '#fca5a5'};background:${p.passed ? '#EFF4FA' : '#fef2f2'};">
           <div style="font-weight:800;font-size:15px;">${p.passed ? '✓ עומד בכל הקריטריונים' : '⚠️ אינו עומד בקריטריונים — מומלץ פר בשר'}</div>
           <div>פר: <strong>${esc(p.bull_name)} (${esc(p.bull_id)})</strong> · חברה: ${esc(p.company)}</div>
           <div>שארות צפויה: <strong>${p.inbreeding_pct}%</strong> | מ"י עובר: <strong>${p.forecast_pi ?? '—'}</strong> | חמ"מ עובר: <strong>${p.forecast_ecm ?? '—'}</strong></div>
