@@ -306,7 +306,23 @@
         return `פר: <strong>${esc(bull)}</strong>${bid ? ' (#' + esc(bid) + ')' : ''}${im.embryo_ecm_label ? ' · חמ"מ עובר: <strong>' + esc(im.embryo_ecm_label) + '</strong>' : ''}`;
       }
       if (ev.event_category === 'DIAG_TREAT') {
-        return [f['אבחנה'] && `אבחנה: ${esc(f['אבחנה'])}`, f['טיפול'] && `טיפול: ${esc(f['טיפול'])}`, f['תרופה'] && `תרופה: ${esc(f['תרופה'])}`].filter(Boolean).join(' · ') || esc(p.event_type || 'טיפול');
+        const desc = cleanEvVal(f['תאור הארוע']);
+        const rx = (lbl) => {
+          const m = desc.match(new RegExp(`(?:^|,)\\s*${lbl}:\\s*(.+?)(?=(?:,\\s*(?:אבחנה|תרופה|טיפול|הערות|רופא|סיבת זימון):)|$)`));
+          return m ? m[1].trim() : '';
+        };
+        const diag = cleanEvVal(f['אבחנה'] || f['diagnosis']) || rx('אבחנה');
+        const treat = cleanEvVal(f['טיפול'] || f['treatment']) || rx('טיפול');
+        const med = cleanEvVal(f['תרופה'] || f['medication']) || rx('תרופה');
+        const vet = cleanEvVal(f['רופא'] || f['vet_name']) || rx('רופא');
+        const notes = cleanEvVal(f['הערות'] || f['notes']) || rx('הערות');
+        const parts = [];
+        if (diag) parts.push(`אבחנה: <strong>${esc(diag)}</strong>`);
+        if (treat && treat !== 'כללי') parts.push(`טיפול: <strong>${esc(treat)}</strong>`);
+        if (med && med !== 'כללי') parts.push(`תרופה: <strong>${esc(med)}</strong>`);
+        if (vet) parts.push(`רופא: ${esc(vet)}`);
+        if (notes) parts.push(`הערות: ${esc(notes)}`);
+        return parts.join(' · ') || esc(desc || p.event_type || 'טיפול');
       }
       if (ev.event_category === 'VET_VISIT' || ev.event_category === 'VET_VISIT_DETAIL') {
         const vm = ev.vet_meta || {};
