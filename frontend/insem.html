@@ -288,6 +288,19 @@
     }
     setFontScale(Number(localStorage.getItem('bakai_font_scale') || 1));
 
+    function openCowCard(cowTag, mode = 'insem') {
+      if (SHARE_MODE || !cowTag) return;
+      if (window.openBakAICowCard) {
+        window.openBakAICowCard(cowTag, { farmId: FARM_ID, mode });
+      } else {
+        window.open(`/app/cowcard/?cow=${encodeURIComponent(cowTag)}&farm=${encodeURIComponent(FARM_ID)}&mode=${encodeURIComponent(mode)}`, '_blank', 'noopener');
+      }
+    }
+    function insemTrafficBadge(num, withLabel = false) {
+      const n = Number(num || 0);
+      const cls = n > 6 ? 'b-red' : (n >= 4 ? 'b-amber' : 'b-green');
+      return `<span class="badge ${cls}" title="הזרעה מס׳ ${n}">${withLabel ? 'הז.#' : ''}${n}</span>`;
+    }
     function openAppsModal() { document.getElementById('appsModal').classList.add('open'); }
     function closeAppsModal() { document.getElementById('appsModal').classList.remove('open'); }
     function openAddCowModal() {
@@ -356,8 +369,14 @@
       const vm = currentVisitMeta();
       return Boolean(vm && vm.status !== 'active');
     }
+    function isEligibleCandidate(c) {
+      if (c.source === 'manual' || c.status === 'completed') return true;
+      if (c.is_pregnant) return false;
+      if (c.already_insem_noa_today && !c.in_visit) return false;
+      return true;
+    }
     function visitCows() {
-      return (OVERVIEW.candidates || []).filter(c => c.in_visit && !c.deferred);
+      return (OVERVIEW.candidates || []).filter(c => c.in_visit && !c.deferred && isEligibleCandidate(c));
     }
 
     async function loadOverview(forceFresh = false) {
@@ -451,7 +470,7 @@
     /* ================= HOME: TODAY DASHBOARD + VISITS LIST + MATING JUMP ================= */
     function renderHome() {
       const today = CTX.today || WORK_DATE;
-      const cands = OVERVIEW.candidates || [];
+      const cands = (OVERVIEW.candidates || []).filter(isEligibleCandidate);
       const inVisit = cands.filter(c => c.in_visit && !c.deferred);
       const caught = inVisit.filter(c => c.caught).length;
       const done = inVisit.filter(c => c.status === 'completed').length;
@@ -651,8 +670,8 @@
     }
 
     function renderStep1Select() {
-      const cands = (OVERVIEW.candidates || []).filter(c => SHOW_DEFERRED_IN_STEP1 || !c.deferred);
-      const eligible = cands.filter(c => !c.already_insem_noa_today || c.in_visit || c.status === 'completed');
+      const cands = (OVERVIEW.candidates || []).filter(c => isEligibleCandidate(c) && (SHOW_DEFERRED_IN_STEP1 || !c.deferred));
+      const eligible = cands;
       const inVisitCnt = eligible.filter(c => c.in_visit && !c.deferred).length;
       const closed = isCurrentVisitClosed();
       const showSion = !CTX.locked_company || CTX.locked_company === 'שיאון';
@@ -667,12 +686,15 @@
         const stBadge = c.status === 'completed'
           ? `<span class="badge b-blue">הוזרעה</span>`
           : (checked ? `<span class="badge b-green">בביקור</span>` : `<span class="badge b-amber">נדחה</span>`);
+        const nextNo = Number(c.insem_count || 0) + (c.status === 'completed' ? 0 : 1);
         return `
           <tr class="${checked ? '' : 'row-deferred'}">
             <td><input type="checkbox" class="chk-big" ${checked?'checked':''} ${closed?'disabled':''} onchange="toggleCandidateVisit('${esc(c.cow_number)}', this.checked)" /></td>
             <td><button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}', 'insem')">${esc(c.cow_number)}</button></td>
             <td>${esc(c.group_num || '—')}</td>
-            <td>${c.insem_count ?? 0}</td>
+            <td>${c.days_in_milk ?? '—'}</td>
+            <td>${c.days_from_insem ?? '—'}</td>
+            <td style="text-align:center;">${insemTrafficBadge(nextNo)}</td>
             <td>${stBadge}</td>
             <td>${bullsHtml}</td>
             <td>${closed ? '' : `<button class="btn btn-danger btn-sm" title="מחק מהרשימה" onclick="deleteCandidate('${esc(c.cow_number)}')">✕</button>`}</td>
@@ -685,7 +707,7 @@
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
             <div>
               <strong style="font-size:15px;color:var(--primary-dark);">1. בחירת פרות וחברת הזרעות</strong>
-              <div style="font-size:12px;color:var(--muted);">מסומנות V נכנסות לביקור (${inVisitCnt}) · הסרת V מעבירה לדחייה להיום</div>
+              <div style="font-size:12px;color:var(--muted);">מסומנות V נכנסות לביקור (${inVisitCnt}) · ללא פרות בהריון</div>
             </div>
             <div style="display:flex;gap:6px;align-items:center;">
               ${showSion ? `<button class="comp-pill ${COMPANY==='שיאון'?'active-sion':''}" ${closed?'disabled':''} onclick="switchVisitCompany('שיאון')">שיאון</button>` : ''}
@@ -695,8 +717,8 @@
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>לזמן</th><th>פרה</th><th>קבוצה</th><th>הז.#</th><th>מצב</th><th>3 המלצות ראשונות (${esc(COMPANY)})</th><th></th></tr></thead>
-              <tbody>${rowsHtml || '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:18px;">אין פרות מועמדות בתאריך זה. אפשר להוסיף פרה ידנית.</td></tr>'}</tbody>
+              <thead><tr><th>לזמן</th><th>פרה</th><th>קבוצה</th><th>ימי תח׳</th><th>ימים מהז׳</th><th style="text-align:center;">הז.#</th><th>מצב</th><th>3 המלצות (${esc(COMPANY)})</th><th></th></tr></thead>
+              <tbody>${rowsHtml || '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:18px;">אין פרות מועמדות מתאימות בתאריך זה. אפשר להוסיף פרה ידנית.</td></tr>'}</tbody>
             </table>
           </div>
           <div style="display:flex;justify-content:flex-end;margin-top:10px;">
@@ -1077,7 +1099,7 @@
                 ? `<strong style="font-size:16px;color:var(--primary-dark);">#${esc(c.cow_number)}</strong>`
                 : `<button class="cow-link" style="font-size:16px;" onclick="openCowCard('${esc(c.cow_number)}', 'insem')">#${esc(c.cow_number)}</button>`}
               ${c.group_num ? `<span class="badge b-gray">ק׳ ${esc(c.group_num)}</span>` : ''}
-              <span style="font-size:11.5px;color:var(--muted);font-weight:700;">הז.#${(c.insem_count ?? 0) + (isDone ? 0 : 1)}</span>
+              ${insemTrafficBadge((c.insem_count ?? 0) + (isDone ? 0 : 1), true)}
               ${catchBadge}
               ${doneText}
             </div>

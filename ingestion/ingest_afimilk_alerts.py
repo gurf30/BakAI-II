@@ -485,6 +485,10 @@ def sync_ready_insem_to_candidates(
         LEFT JOIN animals a ON a.animal_uuid = r.animal_uuid
         WHERE r.report_date = %s
           AND COALESCE(r.farm_tag, '') <> ''
+          AND NOT (
+              COALESCE(r.gynecological_status, '') ~ '(הריון|הרה)'
+              AND COALESCE(r.gynecological_status, '') !~ 'שלילי'
+          )
         ON CONFLICT (farm_id, work_date, cow_number) DO UPDATE SET
             group_num = COALESCE(EXCLUDED.group_num, insem_candidates.group_num),
             lactation = COALESCE(EXCLUDED.lactation, insem_candidates.lactation),
@@ -539,6 +543,10 @@ def sync_ready_insem_to_candidates(
             WHERE lfs.feed_key = 'READY_INSEM'
               AND (lfs.last_report_at AT TIME ZONE 'Asia/Jerusalem')::date = %s
               AND COALESCE(BTRIM(elem->>'farm_tag'), '') <> ''
+              AND NOT (
+                  COALESCE(elem->>'gynecological_status', '') ~ '(הריון|הרה)'
+                  AND COALESCE(elem->>'gynecological_status', '') !~ 'שלילי'
+              )
             ORDER BY BTRIM(elem->>'farm_tag')
             ON CONFLICT (farm_id, work_date, cow_number) DO UPDATE SET
                 group_num = COALESCE(EXCLUDED.group_num, insem_candidates.group_num),

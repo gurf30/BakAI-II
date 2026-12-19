@@ -286,9 +286,10 @@ def _enrich_candidates(
             c.cow_number,
             c.group_num,
             c.lactation,
-            c.insem_count,
-            c.days_in_milk,
-            c.gynec_status,
+            COALESCE(c.insem_count, la.insem_count) AS insem_count,
+            COALESCE(c.days_in_milk, la.days_in_milk) AS days_in_milk,
+            COALESCE(NULLIF(c.gynec_status, ''), la.afi_gyn) AS gynec_status,
+            NULLIF(hs.snap_days_pregnant, '')::int AS days_pregnant,
             c.source,
             c.heat_onset,
             c.insem_window,
@@ -328,6 +329,7 @@ def _enrich_candidates(
                   AND ei.event_date::date = %s
             ) AS already_insem_noa_today,
             la.days_after_insem AS days_from_insem,
+            la.afi_gyn,
             le.last_diag
         FROM insem_candidates c
         LEFT JOIN cow_work_claims cl
@@ -348,7 +350,15 @@ def _enrich_candidates(
         ) a ON TRUE
         LEFT JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
         LEFT JOIN LATERAL (
-            SELECT m2.days_after_insem
+            SELECT hs0.payload->>'days_pregnant' AS snap_days_pregnant
+            FROM events_ledger hs0
+            WHERE hs0.animal_uuid = a.animal_uuid
+              AND hs0.event_category = 'HERD_SNAPSHOT'
+            ORDER BY hs0.event_date DESC
+            LIMIT 1
+        ) hs ON TRUE
+        LEFT JOIN LATERAL (
+            SELECT m2.days_after_insem, m2.days_in_milk, m2.insem_count, m2.gynecological_status AS afi_gyn
             FROM afimilk_daily_metrics m2
             WHERE m2.farm_tag = c.cow_number
             ORDER BY m2.report_date DESC, m2.report_at DESC
@@ -481,6 +491,12 @@ def _enrich_candidates(
             r["last_insem_date"] = (wdate - dt.timedelta(days=int(dfi))).strftime("%d/%m/%y")
         else:
             r["last_insem_date"] = None
+        gyn_txt = f"{r.get('gynec_status') or ''} {r.pop('afi_gyn', None) or ''}".strip()
+        dp_val = int(r.get("days_pregnant") or 0)
+        is_preg = (dp_val > 0) or (("הריון" in gyn_txt or "הרה" in gyn_txt) and "שלילי" not in gyn_txt)
+        r["is_pregnant"] = bool(is_preg)
+        if is_preg and r.get("source") != "manual" and r.get("status") != "completed":
+            r["in_visit"] = False
         r.pop("sion_bulls", None)
         r.pop("fertility_bulls", None)
         out.append(r)
@@ -746,6 +762,19 @@ def insem_overview(
                       AND COALESCE(ic.is_deleted, FALSE) = FALSE
                       AND COALESCE(ic.in_visit, FALSE) = FALSE
                       AND COALESCE(ic.deferred, FALSE) = FALSE
+                      AND NOT (
+                          COALESCE(ic.gynec_status, '') ~ '(הריון|הרה)'
+                          AND COALESCE(ic.gynec_status, '') !~ 'שלילי'
+                      )
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM animals a
+                          JOIN events_ledger hs ON hs.animal_uuid = a.animal_uuid
+                          WHERE a.farm_tag = ic.cow_number
+                            AND hs.event_category = 'HERD_SNAPSHOT'
+                            AND COALESCE(NULLIF(hs.payload->>'days_pregnant', ''), '0')::int > 0
+                            AND hs.event_date >= NOW() - INTERVAL '14 days'
+                      )
                       AND NOT EXISTS (
                           SELECT 1
                           FROM animals a
@@ -901,6 +930,19 @@ def create_or_activate_visit(farm_id: str, body: VisitCreateBody, request: Reque
                   AND COALESCE(ic.is_deleted, FALSE)=FALSE
                   AND COALESCE(ic.deferred, FALSE)=FALSE
                   AND ic.status='pending'
+                  AND NOT (
+                      COALESCE(ic.gynec_status, '') ~ '(הריון|הרה)'
+                      AND COALESCE(ic.gynec_status, '') !~ 'שלילי'
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM animals a
+                      JOIN events_ledger hs ON hs.animal_uuid = a.animal_uuid
+                      WHERE a.farm_tag = ic.cow_number
+                        AND hs.event_category = 'HERD_SNAPSHOT'
+                        AND COALESCE(NULLIF(hs.payload->>'days_pregnant', ''), '0')::int > 0
+                        AND hs.event_date >= NOW() - INTERVAL '14 days'
+                  )
                   AND NOT EXISTS (
                       SELECT 1
                       FROM animals a
