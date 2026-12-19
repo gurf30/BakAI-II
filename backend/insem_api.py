@@ -23,7 +23,7 @@ from fastapi.responses import HTMLResponse
 from psycopg2.extras import Json
 from pydantic import BaseModel
 
-from backend.auth import require_farm_access, resolve_farm_db_conn
+from backend.auth import create_insem_share_token, require_farm_access, resolve_farm_db_conn
 from backend.mating_engine import PedigreeEngine, evaluate_pairing, load_farm_criteria
 from ingestion.ingest_afimilk_alerts import sync_ready_insem_to_candidates
 
@@ -132,6 +132,7 @@ def _ensure_insem_schema(conn) -> None:
                 ALTER TABLE insem_candidates ADD COLUMN IF NOT EXISTS manual_bull_name TEXT;
                 ALTER TABLE insem_candidates ADD COLUMN IF NOT EXISTS submission_reason TEXT;
                 ALTER TABLE insem_candidates ADD COLUMN IF NOT EXISTS not_insem_reason TEXT;
+                ALTER TABLE insem_candidates ADD COLUMN IF NOT EXISTS deferred BOOLEAN NOT NULL DEFAULT FALSE;
                 ALTER TABLE insem_executions ADD COLUMN IF NOT EXISTS insem_code TEXT;
             """)
         conn.commit()
@@ -209,6 +210,26 @@ def _ensure_visit_row(
     return r
 
 
+def _get_last_company(cur, farm_id: str) -> str:
+    cur.execute("""
+        SELECT company
+        FROM insem_visits
+        WHERE farm_id = %s AND company IS NOT NULL AND company <> ''
+        ORDER BY visit_date DESC, updated_at DESC
+        LIMIT 1;
+    """, (farm_id,))
+    r = cur.fetchone()
+    if r and r.get("company"):
+        return _normalize_company(r["company"]) or "שיאון"
+    return "שיאון"
+
+
+def _build_share_url(request: Request, farm_id: str, visit_date: str, comp: str) -> tuple[str, int]:
+    tok, exp = create_insem_share_token(farm_id, visit_date, comp, ttl_seconds=6 * 3600)
+    base = str(request.base_url).rstrip("/")
+    return f"{base}/app/insem/?farm={farm_id}&date={visit_date}&share={tok}", exp
+
+
 def _evaluate_company_bulls(
     raw_list: list[dict[str, Any]] | None,
     cow_pi: float | None,
@@ -274,6 +295,7 @@ def _enrich_candidates(
             c.conception_chance,
             c.is_heifer,
             COALESCE(c.in_visit, FALSE) AS in_visit,
+            COALESCE(c.deferred, FALSE) AS deferred,
             COALESCE(c.caught, FALSE) AS caught,
             c.caught_by,
             c.caught_at,
@@ -299,6 +321,12 @@ def _enrich_candidates(
             mr.cow_ecm_bv,
             a.animal_uuid::text AS animal_uuid,
             COALESCE(cms.marked_for_exit, FALSE) AS marked_for_exit,
+            EXISTS (
+                SELECT 1 FROM events_ledger ei
+                WHERE ei.animal_uuid = a.animal_uuid
+                  AND ei.event_category IN ('INSEM', 'INSEMINATION')
+                  AND ei.event_date::date = %s
+            ) AS already_insem_noa_today,
             la.days_after_insem AS days_from_insem,
             le.last_diag
         FROM insem_candidates c
@@ -345,14 +373,14 @@ def _enrich_candidates(
             CASE c.status WHEN 'in_progress' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END,
             CASE WHEN c.cow_number ~ '^[0-9]+$' THEN c.cow_number::bigint ELSE 999999 END,
             c.cow_number;
-    """, (farm_id, wdate))
+    """, (wdate, farm_id, wdate))
     rows = [dict(r) for r in cur.fetchall()]
 
     cur.execute("""
         SELECT ex.exec_id::text AS exec_id, ex.cow_number, ex.bull_id, ex.bull_name, ex.company,
                ex.is_beef, ex.is_sexed, ex.inseminator_name, ex.insem_code, ex.embryo_ecm_bv,
                ex.inbreeding_pct, ex.insem_time::text AS insem_time, ex.notes,
-               o.status AS noa_status
+               o.outbox_id::text AS noa_outbox_id, o.status AS noa_status
         FROM insem_executions ex
         LEFT JOIN noa_insem_outbox o ON o.exec_id = ex.exec_id
         WHERE ex.farm_id = %s AND ex.work_date = %s
@@ -614,10 +642,14 @@ def insem_context(farm_id: str, request: Request):
         if today_str not in dates:
             dates.insert(0, today_str)
 
+        last_comp = _get_last_company(cur, farm_id)
         base_ctx = {
             "farm_id": farm_id,
             "companies": list(COMPANIES),
+            "last_company": last_comp,
             "locked_company": None,
+            "share_mode": sess.get("role") == "insem_share",
+            "share_visit_date": sess.get("share_visit_date"),
             "inseminators": ref_insem,
             "insem_codes": insem_codes,
             "beef_bulls": beef_bulls,
@@ -631,6 +663,8 @@ def insem_context(farm_id: str, request: Request):
             _INSEM_CACHE[(farm_id, "ctx")] = (time.monotonic(), base_ctx)
         res = dict(base_ctx)
         res["locked_company"] = locked_company
+        res["share_mode"] = sess.get("role") == "insem_share"
+        res["share_visit_date"] = sess.get("share_visit_date")
         return res
     finally:
         conn.close()
@@ -641,14 +675,15 @@ def insem_overview(
     farm_id: str,
     request: Request,
     work_date: str | None = None,
-    company: str = "שיאון",
+    company: str = "",
     fresh: bool = False,
 ):
     """Unified Home + Active Visit overview payload."""
-    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
-    comp = _normalize_company(company) or "שיאון"
-    wdate = _parse_date(work_date)
-    ov_key = f"ov:{wdate.isoformat()}:{comp}"
+    sess = require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    is_share = sess.get("role") == "insem_share"
+    wdate = _parse_date(sess.get("share_visit_date") if is_share else work_date)
+    req_comp = _normalize_company(company)
+    ov_key = f"{'share' if is_share else 'ov'}:{wdate.isoformat()}:{req_comp or 'auto'}"
     if not fresh:
         with _INSEM_CACHE_LOCK:
             hit = _INSEM_CACHE.get((farm_id, ov_key))
@@ -659,16 +694,7 @@ def insem_overview(
     try:
         _ensure_insem_schema(conn)
         cur = conn.cursor()
-        sync_key = (farm_id, wdate.isoformat())
-        if fresh or (time.monotonic() - _SYNC_TS.get(sync_key, 0.0)) > 45.0:
-            synced = sync_ready_insem_to_candidates(
-                cur, farm_id, wdate, include_live_feed=(wdate == _today_il())
-            )
-            _SYNC_TS[sync_key] = time.monotonic()
-            if synced > 0:
-                conn.commit()
-        criteria, _, _ = load_farm_criteria(cur, farm_id)
-        candidates, company_bulls, catalog_bulls = _enrich_candidates(cur, farm_id, wdate, comp, criteria)
+        last_comp = _get_last_company(cur, farm_id)
 
         cur.execute("""
             SELECT v.visit_id::text AS visit_id, v.visit_date, v.company, v.inseminator_name,
@@ -695,11 +721,65 @@ def insem_overview(
             d["source"] = "app_visit"
             app_visits.append(d)
 
-        hist_visits = [hv for hv in _historical_insem_visits(cur, farm_id) if hv["visit_date"] not in app_dates]
-        visits = app_visits + hist_visits
-        active_visit = next((v for v in app_visits if v["status"] == "active" and v["visit_date"] == wdate.isoformat()), None)
+        active_visit = next((v for v in app_visits if v["visit_date"] == wdate.isoformat()), None)
         if not active_visit:
             active_visit = next((v for v in app_visits if v["status"] == "active"), None)
+        comp = req_comp or (active_visit.get("company") if active_visit else None) or last_comp or "שיאון"
+
+        if not is_share:
+            sync_key = (farm_id, wdate.isoformat())
+            if fresh or (time.monotonic() - _SYNC_TS.get(sync_key, 0.0)) > 45.0:
+                synced = sync_ready_insem_to_candidates(
+                    cur, farm_id, wdate, include_live_feed=(wdate == _today_il())
+                )
+                _SYNC_TS[sync_key] = time.monotonic()
+                if synced > 0:
+                    conn.commit()
+            if active_visit and active_visit.get("status") == "active" and active_visit.get("visit_date") == wdate.isoformat():
+                # Auto-enter newly-arrived non-deferred ready cows (not already inseminated today in NOA)
+                cur.execute("""
+                    UPDATE insem_candidates ic
+                    SET in_visit = TRUE, visit_id = %s::uuid, updated_at = NOW()
+                    WHERE ic.farm_id = %s
+                      AND ic.work_date = %s
+                      AND ic.status = 'pending'
+                      AND COALESCE(ic.is_deleted, FALSE) = FALSE
+                      AND COALESCE(ic.in_visit, FALSE) = FALSE
+                      AND COALESCE(ic.deferred, FALSE) = FALSE
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM animals a
+                          JOIN events_ledger ei ON ei.animal_uuid = a.animal_uuid
+                          WHERE a.farm_tag = ic.cow_number
+                            AND ei.event_category IN ('INSEM', 'INSEMINATION')
+                            AND ei.event_date::date = %s
+                      );
+                """, (active_visit["visit_id"], farm_id, wdate, wdate))
+                if cur.rowcount > 0:
+                    conn.commit()
+
+        criteria, _, _ = load_farm_criteria(cur, farm_id)
+        candidates, company_bulls, catalog_bulls = _enrich_candidates(cur, farm_id, wdate, comp, criteria)
+        if is_share:
+            candidates = [c for c in candidates if c.get("in_visit")]
+
+        if active_visit and not is_share:
+            surl, sexp = _build_share_url(request, farm_id, active_visit["visit_date"], comp)
+            active_visit = dict(active_visit)
+            active_visit["share_url"] = surl
+            active_visit["share_expires_at"] = dt.datetime.fromtimestamp(sexp, IL_TZ).isoformat()
+            # Keep cow counts aligned cleanly with live candidate table
+            av_cows = [c for c in candidates if c.get("in_visit") and c.get("work_date") == active_visit["visit_date"]]
+            if active_visit["visit_date"] == wdate.isoformat():
+                active_visit["total_cows"] = len(av_cows)
+                active_visit["done_cows"] = sum(1 for c in av_cows if c.get("status") == "completed")
+                active_visit["caught_cows"] = sum(1 for c in av_cows if c.get("caught"))
+
+        if is_share:
+            visits = [active_visit] if active_visit else []
+        else:
+            hist_visits = [hv for hv in _historical_insem_visits(cur, farm_id) if hv["visit_date"] not in app_dates]
+            visits = app_visits + hist_visits
 
         cur.execute("""
             SELECT extra_id::text AS extra_id, work_date, cow_number, reason_short, reason_full,
@@ -721,6 +801,9 @@ def insem_overview(
             "farm_id": farm_id,
             "work_date": wdate.isoformat(),
             "company": comp,
+            "last_company": last_comp,
+            "share_mode": is_share,
+            "share_expires_at": dt.datetime.fromtimestamp(int(sess["share_exp"]), IL_TZ).isoformat() if is_share and sess.get("share_exp") else None,
             "active_visit": active_visit,
             "visits": visits,
             "candidates": candidates,
@@ -781,21 +864,21 @@ def list_insem_candidates(
 
 class VisitCreateBody(BaseModel):
     visit_date: str | None = None
-    company: str = "שיאון"
+    company: str | None = None
     inseminator_name: str | None = None
-    include_pending_candidates: bool = False
+    include_pending_candidates: bool = True
 
 
 @router.post("/visits")
 def create_or_activate_visit(farm_id: str, body: VisitCreateBody, request: Request):
     sess = require_farm_access(request, farm_id, allow_worker=True)
     vdate = _parse_date(body.visit_date)
-    comp = _normalize_company(body.company) or "שיאון"
     actor = sess.get("label") or "רפתן"
     conn = resolve_farm_db_conn(farm_id)
     try:
         _ensure_insem_schema(conn)
         cur = conn.cursor()
+        comp = _normalize_company(body.company) or _get_last_company(cur, farm_id) or "שיאון"
         cur.execute("""
             INSERT INTO insem_visits (farm_id, visit_date, company, inseminator_name, status, created_by)
             VALUES (%s, %s, %s, NULLIF(%s,''), 'active', %s)
@@ -812,12 +895,26 @@ def create_or_activate_visit(farm_id: str, body: VisitCreateBody, request: Reque
         v["message_sent_at"] = v["message_sent_at"].isoformat() if v.get("message_sent_at") else None
         if body.include_pending_candidates:
             cur.execute("""
-                UPDATE insem_candidates
+                UPDATE insem_candidates ic
                 SET in_visit = TRUE, visit_id = %s::uuid, updated_at = NOW()
-                WHERE farm_id=%s AND work_date=%s AND COALESCE(is_deleted, FALSE)=FALSE;
-            """, (v["visit_id"], farm_id, vdate))
+                WHERE ic.farm_id=%s AND ic.work_date=%s
+                  AND COALESCE(ic.is_deleted, FALSE)=FALSE
+                  AND COALESCE(ic.deferred, FALSE)=FALSE
+                  AND ic.status='pending'
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM animals a
+                      JOIN events_ledger ei ON ei.animal_uuid = a.animal_uuid
+                      WHERE a.farm_tag = ic.cow_number
+                        AND ei.event_category IN ('INSEM', 'INSEMINATION')
+                        AND ei.event_date::date = %s
+                  );
+            """, (v["visit_id"], farm_id, vdate, vdate))
         ver = _bump(cur, farm_id)
         conn.commit()
+        surl, sexp = _build_share_url(request, farm_id, v["visit_date"], comp)
+        v["share_url"] = surl
+        v["share_expires_at"] = dt.datetime.fromtimestamp(sexp, IL_TZ).isoformat()
         return {"visit": v, "version": ver}
     finally:
         conn.close()
@@ -891,9 +988,36 @@ def save_visit_message(farm_id: str, visit_date: str, body: VisitMessageBody, re
         conn.close()
 
 
+@router.post("/visits/{visit_date}/share-link")
+def generate_visit_share_link(farm_id: str, visit_date: str, request: Request, company: str = ""):
+    """Generate a 6-hour external inseminator link restricted solely to this farm & visit."""
+    require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(visit_date)
+    comp = _normalize_company(company)
+    if not comp:
+        conn = resolve_farm_db_conn(farm_id)
+        try:
+            _ensure_insem_schema(conn)
+            cur = conn.cursor()
+            cur.execute("SELECT company FROM insem_visits WHERE farm_id=%s AND visit_date=%s;", (farm_id, vdate))
+            vr = cur.fetchone()
+            comp = (vr and _normalize_company(vr.get("company"))) or _get_last_company(cur, farm_id) or "שיאון"
+        finally:
+            conn.close()
+    surl, sexp = _build_share_url(request, farm_id, vdate.isoformat(), comp)
+    return {
+        "ok": True,
+        "visit_date": vdate.isoformat(),
+        "company": comp,
+        "share_url": surl,
+        "expires_at": dt.datetime.fromtimestamp(sexp, IL_TZ).isoformat(),
+        "ttl_hours": 6,
+    }
+
+
 @router.get("/visits/{visit_date}/details")
 def get_visit_details(farm_id: str, visit_date: str, request: Request):
-    """Fetch execution rows for any past or active visit date (merged with events_ledger)."""
+    """Fetch execution rows + visit header & NOA outbox state for any past or active visit date."""
     require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
     vdate = _parse_date(visit_date)
     conn = resolve_farm_db_conn(farm_id)
@@ -901,9 +1025,23 @@ def get_visit_details(farm_id: str, visit_date: str, request: Request):
         _ensure_insem_schema(conn)
         cur = conn.cursor()
         cur.execute("""
-            SELECT ex.cow_number, ex.bull_id, ex.bull_name, ex.company, ex.is_beef, ex.is_sexed,
-                   ex.inseminator_name, ex.insem_time::text AS insem_time, ex.embryo_ecm_bv,
-                   ex.inbreeding_pct, o.status AS noa_status
+            SELECT visit_id::text AS visit_id, visit_date, company, inseminator_name, status,
+                   message_text, message_sent_at
+            FROM insem_visits
+            WHERE farm_id=%s AND visit_date=%s;
+        """, (farm_id, vdate))
+        vr = cur.fetchone()
+        visit_meta = None
+        if vr:
+            visit_meta = dict(vr)
+            visit_meta["visit_date"] = visit_meta["visit_date"].isoformat()
+            visit_meta["message_sent_at"] = visit_meta["message_sent_at"].isoformat() if visit_meta.get("message_sent_at") else None
+
+        cur.execute("""
+            SELECT ex.exec_id::text AS exec_id, ex.cow_number, ex.bull_id, ex.bull_name, ex.company,
+                   ex.is_beef, ex.is_sexed, ex.inseminator_name, ex.insem_code,
+                   ex.insem_time::text AS insem_time, ex.embryo_ecm_bv, ex.inbreeding_pct,
+                   o.outbox_id::text AS noa_outbox_id, o.status AS noa_status
             FROM insem_executions ex
             LEFT JOIN noa_insem_outbox o ON o.exec_id = ex.exec_id
             WHERE ex.farm_id=%s AND ex.work_date=%s
@@ -957,7 +1095,7 @@ def get_visit_details(farm_id: str, visit_date: str, request: Request):
             v.pop("_score", None)
             app_rows.append(v)
 
-        return {"farm_id": farm_id, "visit_date": vdate.isoformat(), "rows": app_rows}
+        return {"farm_id": farm_id, "visit_date": vdate.isoformat(), "visit": visit_meta, "rows": app_rows}
     finally:
         conn.close()
 
@@ -1032,6 +1170,7 @@ def add_insem_candidate(farm_id: str, body: AddCandidateBody, request: Request):
 class EnterVisitBody(BaseModel):
     work_date: str | None = None
     in_visit: bool = True
+    deferred: bool | None = None
     company: str = "שיאון"
 
 
@@ -1041,6 +1180,7 @@ def set_candidate_visit_membership(farm_id: str, cow_number: str, body: EnterVis
     wdate = _parse_date(body.work_date)
     cow = _clean(cow_number)
     comp = _normalize_company(body.company) or "שיאון"
+    is_deferred = (not bool(body.in_visit)) if body.deferred is None else bool(body.deferred)
     conn = resolve_farm_db_conn(farm_id)
     try:
         _ensure_insem_schema(conn)
@@ -1052,17 +1192,46 @@ def set_candidate_visit_membership(farm_id: str, cow_number: str, body: EnterVis
         cur.execute("""
             UPDATE insem_candidates
             SET in_visit = %s,
+                deferred = %s,
                 visit_id = COALESCE(%s::uuid, visit_id),
                 updated_at = NOW()
             WHERE farm_id=%s AND work_date=%s AND cow_number=%s
-            RETURNING candidate_id::text AS id, in_visit;
-        """, (bool(body.in_visit), visit_id, farm_id, wdate, cow))
+            RETURNING candidate_id::text AS id, in_visit, deferred;
+        """, (bool(body.in_visit), is_deferred, visit_id, farm_id, wdate, cow))
         row = cur.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail=f"פרה {cow} לא נמצאה ברשימת התאריך")
         ver = _bump(cur, farm_id)
         conn.commit()
-        return {"ok": True, "cow_number": cow, "in_visit": bool(row["in_visit"]), "visit_id": visit_id, "version": ver}
+        return {
+            "ok": True,
+            "cow_number": cow,
+            "in_visit": bool(row["in_visit"]),
+            "deferred": bool(row["deferred"]),
+            "visit_id": visit_id,
+            "version": ver,
+        }
+    finally:
+        conn.close()
+
+
+@router.delete("/candidates/{cow_number}")
+def delete_insem_candidate(farm_id: str, cow_number: str, request: Request, work_date: str | None = None):
+    require_farm_access(request, farm_id, allow_worker=True)
+    wdate = _parse_date(work_date)
+    cow = _clean(cow_number)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_insem_schema(conn)
+        cur = conn.cursor()
+        cur.execute("""
+            UPDATE insem_candidates
+            SET is_deleted = TRUE, in_visit = FALSE, updated_at = NOW()
+            WHERE farm_id=%s AND work_date=%s AND cow_number=%s;
+        """, (farm_id, wdate, cow))
+        ver = _bump(cur, farm_id)
+        conn.commit()
+        return {"ok": True, "cow_number": cow, "version": ver}
     finally:
         conn.close()
 

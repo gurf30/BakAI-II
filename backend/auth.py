@@ -356,6 +356,34 @@ def decode_session_token(token: str) -> dict[str, Any] | None:
     return payload
 
 
+def create_insem_share_token(
+    farm_id: str,
+    visit_date: str,
+    company: str = "שיאון",
+    ttl_seconds: int = 6 * 3600,
+) -> tuple[str, int]:
+    """Create a 6-hour HMAC-signed token scoped strictly to one farm & visit date insem work view."""
+    exp = int(time.time()) + int(ttl_seconds)
+    payload = {
+        "typ": "insem_share",
+        "fid": str(farm_id),
+        "vd": str(visit_date),
+        "cmp": str(company or "שיאון"),
+        "exp": exp,
+    }
+    raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(get_auth_secret(), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}", exp
+
+
+def verify_insem_share_token(token: str) -> dict[str, Any] | None:
+    payload = decode_session_token(token)
+    if not payload or payload.get("typ") != "insem_share":
+        return None
+    return payload
+
+
 def extract_token_from_request(request: Request) -> str | None:
     auth_hdr = request.headers.get("authorization", "")
     if auth_hdr.lower().startswith("bearer "):
@@ -459,13 +487,52 @@ def get_accessible_farms(user: dict[str, Any]) -> list[dict[str, Any]]:
         conn.close()
 
 
+def _is_allowed_insem_share_request(request: Request, farm_id: str, visit_date: str) -> bool:
+    path = request.url.path or ""
+    prefix = f"/api/farms/{farm_id}/insem"
+    if not path.startswith(prefix + "/"):
+        return False
+    sub = path[len(prefix):]
+    if sub in ("/context", "/state-version", "/bulls/lookup"):
+        return True
+    if sub == "/overview":
+        qdate = (request.query_params.get("work_date") or "").strip()
+        return (not qdate) or (qdate == visit_date)
+    if sub == f"/visits/{visit_date}/assign-inseminator":
+        return True
+    if sub.startswith("/cows/") and any(sub.endswith(sfx) for sfx in ("/record", "/undo", "/claim", "/release")):
+        return True
+    return False
+
+
 def require_farm_access(
     request: Request,
     farm_id: str,
     allow_viewer: bool = True,
     allow_worker: bool = False,
 ) -> dict[str, Any]:
-    """Ensure current user can access farm_id and meets role requirement."""
+    """Ensure current user can access farm_id and meets role requirement (or valid 6h insem share link)."""
+    share_hdr = (request.headers.get("x-insem-share") or request.query_params.get("share") or "").strip()
+    if share_hdr:
+        st = verify_insem_share_token(share_hdr)
+        if st:
+            if st.get("fid") != str(farm_id):
+                raise HTTPException(status_code=403, detail="גישת קישור מזריע מוגבלת לרפת זו בלבד")
+            vd = str(st.get("vd") or "")
+            if not _is_allowed_insem_share_request(request, str(farm_id), vd):
+                raise HTTPException(status_code=403, detail="גישת קישור מזריע מוגבלת לדף המזריע של ביקור זה בלבד")
+            return {
+                "code_id": None,
+                "role": "insem_share",
+                "farm_id": str(farm_id),
+                "label": "מזריע חיצוני (קישור זמני)",
+                "share_visit_date": vd,
+                "share_company": st.get("cmp"),
+                "share_exp": st.get("exp"),
+            }
+        if not extract_token_from_request(request) and not request.headers.get("x-access-code"):
+            raise HTTPException(status_code=401, detail="תוקף הקישור פג (מעל 6 שעות) או אינו תקין")
+
     user = get_current_user(request)
     if user["role"] == "super_admin":
         return user

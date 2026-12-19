@@ -2,8 +2,8 @@
 <html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>מזריע שטח</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>מזריע · BakAI-II</title>
   <link rel="icon" type="image/png" sizes="192x192" href="/app/insem/icon-192.png?v=2" />
   <link rel="icon" type="image/png" sizes="512x512" href="/app/insem/icon-512.png?v=2" />
   <link rel="apple-touch-icon" href="/app/insem/icon-512.png?v=2" />
@@ -14,240 +14,234 @@
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
     :root {
-      --bg: #f6faf8; --surface: #ffffff; --primary: #047857; --primary-dark: #004d40;
-      --mint: #10b981; --chip: #eceff1; --border: #dce5e1; --text: #0f1b18; --muted: #5b6d67;
+      --bg: #f5f9f7; --surface: #ffffff; --primary: #047857; --primary-dark: #004d40;
+      --mint: #10b981; --chip: #edf2ef; --border: #dce5e1; --text: #0f1b18; --muted: #556861;
+      --warn-bg: #fffbeb; --warn-border: #fde68a; --warn-text: #92400e;
       --danger-bg: #fef2f2; --danger-border: #fca5a5; --danger-text: #b91c1c;
       --font-scale: 1;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); color: var(--text); font-size: calc(14px * var(--font-scale)); }
-    .sticky-header { position: sticky; top: 0; z-index: 40; background: var(--bg); border-bottom: 1px solid var(--border); padding: 6px 10px; }
-    .hdr-inner, .main-wrap { max-width: 1140px; margin: 0 auto; }
-    .hdr-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    body {
+      margin: 0; font-family: "Segoe UI", Arial, sans-serif;
+      background: var(--bg); color: var(--text);
+      font-size: calc(14px * var(--font-scale));
+      -webkit-tap-highlight-color: transparent;
+    }
+    .sticky-header {
+      position: sticky; top: 0; z-index: 40;
+      background: rgba(255,255,255,0.97); backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border); padding: 7px 10px;
+    }
+    .hdr-inner, .main-wrap { max-width: 1080px; margin: 0 auto; }
+    .hdr-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
     .brand-group { display: flex; align-items: center; gap: 7px; min-width: 0; }
-    .logo-img { width: 34px; height: 34px; border-radius: 10px; background: #fff; border: 1px solid var(--border); object-fit: cover; flex-shrink: 0; }
+    .logo-img { width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--border); object-fit: cover; flex-shrink: 0; }
     .app-title { font-weight: 900; font-size: 15px; color: var(--primary-dark); white-space: nowrap; }
-    .farm-pill { background: #d1fae5; color: #065f46; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
-    .hdr-tools { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-    .icon-btn { width: 34px; height: 34px; border-radius: 9px; border: 1px solid #cbd5e1; background: #fff; color: var(--primary-dark); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-    .icon-btn:active { transform: scale(0.96); }
+    .farm-pill { background: #d1fae5; color: #065f46; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+    .share-pill { background: #dbeafe; color: #1e40af; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+    .hdr-tools { display: flex; align-items: center; gap: 5px; }
+    .icon-btn { width: 33px; height: 33px; border-radius: 9px; border: 1px solid #cbd5e1; background: #fff; color: var(--primary-dark); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
     .font-btns { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; }
-    .font-btns button { border: none; background: transparent; padding: 4px 8px; font-weight: 800; cursor: pointer; color: var(--primary-dark); }
+    .font-btns button { border: none; background: transparent; padding: 3px 7px; font-weight: 800; cursor: pointer; color: var(--primary-dark); font-size: 12px; }
     .font-btns button.active { background: var(--primary-dark); color: #fff; }
-    .stats-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
-    .stat-tile { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 11px 10px; text-align: center; cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; font-family: inherit; width: 100%; text-decoration: none; color: inherit; display: block; }
-    .stat-tile:hover { border-color: var(--mint); box-shadow: 0 3px 12px rgba(16,185,129,0.14); }
-    .stat-tile .n { font-size: 20px; font-weight: 900; color: var(--primary); }
-    .stat-tile .l { font-size: 12px; color: var(--muted); font-weight: 800; margin-top: 2px; }
-    .btn { border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 6px 12px; border-radius: 9px; font-weight: 700; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; text-decoration: none; }
-    .btn:active:not(:disabled) { transform: scale(0.98); }
-    .btn:disabled { opacity: 0.48; cursor: not-allowed; }
-    .btn-mint { background: var(--mint); color: #fff; border-color: var(--mint); }
+
+    .stepper-bar { display: flex; gap: 5px; overflow-x: auto; padding: 7px 0 1px; scrollbar-width: none; }
+    .stepper-bar::-webkit-scrollbar { display: none; }
+    .step-pill {
+      height: 35px; padding: 0 11px; border-radius: 10px; border: 1px solid var(--border);
+      background: #fff; color: var(--muted); font-weight: 800; font-size: 12.5px;
+      white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; font-family: inherit;
+    }
+    .step-pill.active { background: var(--primary); color: #fff; border-color: var(--primary); box-shadow: 0 2px 8px rgba(4,120,87,0.22); }
+    .step-num { width: 18px; height: 18px; border-radius: 50%; background: rgba(0,0,0,0.08); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
+    .step-pill.active .step-num { background: rgba(255,255,255,0.25); }
+
+    .main-wrap { padding: 10px 10px 84px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px; margin-bottom: 11px; box-shadow: 0 1px 4px rgba(0,0,0,0.03); }
+    .hero-card { background: linear-gradient(135deg, #065f46, #047857); color: #fff; border: none; border-radius: 16px; padding: 14px 15px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; box-shadow: 0 6px 18px rgba(4,120,87,0.18); }
+
+    .btn { border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 7px 12px; border-radius: 10px; font-weight: 800; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; text-decoration: none; font-family: inherit; }
+    .btn:active:not(:disabled) { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
     .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
     .btn-dark { background: var(--primary-dark); color: #fff; border-color: var(--primary-dark); }
-    .btn-outline-mint { background: #ecfdf5; color: var(--primary-dark); border: 1px solid var(--mint); }
+    .btn-mint { background: var(--mint); color: #fff; border-color: var(--mint); }
+    .btn-soft { background: #ecfdf5; color: var(--primary-dark); border-color: #a7f3d0; }
     .btn-danger { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
-    .tabs-scroll { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 2px; scrollbar-width: thin; align-items: center; }
-    .stage-tab { height: 40px; padding: 0 13px; border-radius: 12px; border: 1px solid transparent; background: var(--chip); color: var(--primary); font-weight: 800; font-size: 13px; white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-    .stage-tab.active { background: var(--mint); color: #fff; box-shadow: 0 2px 8px rgba(16,185,129,0.28); }
-    .comp-pill { padding: 7px 15px; border-radius: 999px; font-weight: 800; border: 2px solid #cbd5e1; background: #fff; cursor: pointer; font-size: 13px; }
+    .btn-sm { padding: 5px 9px; font-size: 12px; border-radius: 8px; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+    @media (max-width: 600px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    .kpi-box { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 10px 8px; text-align: center; }
+    .kpi-box .v { font-size: 20px; font-weight: 900; color: var(--primary-dark); font-variant-numeric: tabular-nums; }
+    .kpi-box .l { font-size: 11.5px; color: var(--muted); font-weight: 700; margin-top: 2px; }
+
+    .comp-pill { padding: 6px 14px; border-radius: 999px; font-weight: 800; border: 1.5px solid #cbd5e1; background: #fff; cursor: pointer; font-size: 13px; font-family: inherit; }
     .comp-pill.active-sion { background: #065f46; color: #fff; border-color: #065f46; }
     .comp-pill.active-prion { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
-    .main-wrap { padding: 12px 12px 76px; }
-    .highlight-visit { background: linear-gradient(135deg, #065f46, #047857); color: #fff; border-radius: 16px; padding: 14px 16px; margin-bottom: 14px; box-shadow: 0 6px 18px rgba(4,120,87,0.2); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
-    .empty-visit-box { background: #fff; border: 2px dashed #99f6e4; border-radius: 16px; padding: 14px 16px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
-    .card { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.03); }
-    .sec-hdr { font-size: 16px; font-weight: 900; color: var(--primary-dark); margin: 0 0 4px; }
-    .sec-sub { font-size: 12px; color: var(--muted); margin: 0 0 10px; }
-    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+
     .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
     table { width: 100%; border-collapse: collapse; font-size: calc(13px * var(--font-scale)); }
-    th, td { padding: 7px 8px; border-bottom: 1px solid #e7eeeb; text-align: right; vertical-align: middle; }
-    th { background: #eceff1; color: var(--primary-dark); font-weight: 800; font-size: 12px; white-space: normal; line-height: 1.2; cursor: pointer; }
-    tr:nth-child(even) td { background: #fbfdfc; }
-    tr.row-done td { background: #f3f7f5; color: var(--muted); }
+    th, td { padding: 7px 8px; border-bottom: 1px solid #edf2ef; text-align: right; vertical-align: middle; }
+    th { background: #eceff1; color: var(--primary-dark); font-weight: 800; font-size: 12px; white-space: nowrap; }
+    tr.compact-row td { padding: 4px 7px; height: 40px; }
+    tr.row-deferred td { background: #fafafa; color: #94a3b8; }
     tr.row-caught td { background: #f1f5f9; color: #64748b; }
-    tr.row-invisit td:first-child { border-right: 4px solid var(--mint); }
-    .cow-link { font-weight: 900; font-size: 15px; color: var(--primary-dark); text-decoration: underline; text-underline-offset: 3px; background: none; border: none; cursor: pointer; padding: 2px 4px; }
-    .grp-pill { display: inline-block; background: #d1fae5; color: #065f46; border-radius: 999px; padding: 2px 8px; font-weight: 800; font-size: 11px; white-space: nowrap; }
-    .pill-status { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; background: #e2e8f0; color: #334155; white-space: nowrap; }
-    .pill-status.active { background: #d1fae5; color: #065f46; }
-    .pill-status.done { background: #dbeafe; color: #1d4ed8; }
-    .pill-status.beef { background: #fee2e2; color: #991b1b; }
-    .pill-status.warn { background: #fef3c7; color: #92400e; }
-    .filter-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
-    .chip-btn { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: #fff; font-weight: 800; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
-    .chip-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
-    .exec-drawer { background: #fff; border: 2px solid var(--mint); border-radius: 14px; padding: 12px 14px; margin: 8px 0 12px; box-shadow: 0 6px 20px rgba(4,120,87,0.12); }
-    .bull-btn { width: 100%; border: 1px solid #a7f3d0; background: #ecfdf5; color: var(--text); border-radius: 10px; padding: 9px 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: right; font-weight: 700; }
-    .bull-btn.beef { border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
-    .subrow td { background: #f8fbfa !important; padding: 8px 12px; }
-    textarea, input[type=text], input[type=date], input[type=password], select { border: 1px solid #cbd5e1; border-radius: 8px; padding: 7px 10px; font-family: inherit; font-size: 14px; background: #fff; }
+    .cow-link { font-weight: 900; font-size: 14.5px; color: var(--primary-dark); text-decoration: underline; text-underline-offset: 2px; background: none; border: none; cursor: pointer; padding: 1px 3px; font-family: inherit; }
+    .date-link { font-weight: 900; color: var(--primary); text-decoration: underline; text-underline-offset: 3px; background: none; border: none; cursor: pointer; padding: 3px 2px; font-family: inherit; font-size: 13.5px; }
+
+    .badge { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; white-space: nowrap; }
+    .b-green { background: #dcfce7; color: #166534; }
+    .b-amber { background: #fef3c7; color: #92400e; }
+    .b-blue { background: #dbeafe; color: #1e40af; }
+    .b-red { background: #fee2e2; color: #991b1b; }
+    .b-gray { background: #e2e8f0; color: #334155; }
+
+    .filter-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 9px; }
+    .chip-btn { padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border); background: #fff; font-weight: 800; font-size: 12px; cursor: pointer; font-family: inherit; }
+    .chip-btn.active { background: var(--primary-dark); color: #fff; border-color: var(--primary-dark); }
+
+    /* Ultra-simple Inseminator Work Card */
+    .work-cow-card { background: #fff; border: 1.5px solid #cbd5e1; border-radius: 14px; padding: 10px 11px; margin-bottom: 8px; transition: border-color 0.12s, background 0.12s; }
+    .work-cow-card.done { border-color: #10b981; background: #f2fbf7; }
+    .work-cow-card.skipped { border-color: #fca5a5; background: #fef7f7; }
+    .work-cow-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .work-actions { display: flex; gap: 6px; margin-top: 8px; align-items: stretch; }
+    .btn-exec-main { flex: 1; background: var(--primary); color: #fff; border: none; border-radius: 11px; padding: 10px 12px; font-weight: 900; font-size: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; font-family: inherit; text-align: center; }
+    .btn-exec-main:active { transform: scale(0.98); }
+    .work-subdrawer { margin-top: 9px; padding-top: 9px; border-top: 1px dashed var(--border); display: flex; flex-direction: column; gap: 8px; }
+    .bull-pick-pill { border: 1px solid #a7f3d0; background: #ecfdf5; color: var(--primary-dark); border-radius: 10px; padding: 7px 10px; font-weight: 800; font-size: 12.5px; cursor: pointer; text-align: right; display: flex; justify-content: space-between; align-items: center; width: 100%; font-family: inherit; }
+    .bull-pick-pill.active { background: var(--primary-dark); color: #fff; border-color: var(--primary-dark); }
+
+    .combo-wrap { position: relative; }
+    .combo-menu { position: absolute; left: 0; right: 0; top: calc(100% + 3px); z-index: 45; background: #fff; border: 1px solid #a7f3d0; border-radius: 11px; box-shadow: 0 10px 24px rgba(0,0,0,0.14); max-height: 220px; overflow-y: auto; }
+    .combo-opt { width: 100%; border: none; border-bottom: 1px solid #f1f5f9; background: #fff; padding: 8px 11px; text-align: right; font-size: 13px; font-weight: 700; cursor: pointer; display: flex; justify-content: space-between; font-family: inherit; }
+    .combo-opt:hover { background: #ecfdf5; }
+
+    textarea, input[type=text], input[type=password], select { border: 1px solid #cbd5e1; border-radius: 9px; padding: 7px 10px; font-family: inherit; font-size: 14px; background: #fff; }
     .gate-box { max-width: 360px; margin: 45px auto; background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 24px; text-align: center; }
     .modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,0.55); display: none; align-items: center; justify-content: center; padding: 14px; z-index: 60; }
     .modal-bg.open { display: flex; }
-    .modal-box { background: #fff; border-radius: 14px; max-width: 480px; width: 100%; padding: 16px; max-height: 88vh; overflow: auto; }
-    .print-frame { width: 100%; height: 68vh; min-height: 460px; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
-    .insem-toast { position: fixed; bottom: 78px; left: 50%; transform: translateX(-50%); background: #0f1b18; color: #fff; padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,0.22); z-index: 95; display: none; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; }
-    /* BakAI-1 Inseminator Page Styling */
-    .b1-wrap { display: flex; flex-direction: column; gap: 10px; }
-    .b1-actions-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-    .b1-action-pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-    .b1-sort-seg { display: inline-flex; border: 1px solid #a7f3d0; border-radius: 12px; background: #fff; padding: 2px; gap: 2px; }
-    .b1-sort-seg button { border: none; background: transparent; border-radius: 9px; padding: 5px 11px; font-size: 12px; font-weight: 800; color: var(--primary-dark); cursor: pointer; font-family: inherit; }
-    .b1-sort-seg button.active { background: var(--mint); color: #fff; }
-    .b1-pies-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-    @media (max-width: 640px) { .b1-pies-grid { grid-template-columns: 1fr; } }
-    .b1-pie-card { background: #fff; border: 1px solid #d1fae5; border-radius: 16px; padding: 10px 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.03); }
-    .b1-pie-title { font-size: 12px; font-weight: 900; color: var(--primary-dark); margin: 0 0 8px; }
-    .b1-pie-body { display: flex; align-items: center; gap: 12px; }
-    .b1-pie-legend { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
-    .b1-leg-item { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 3px 7px; border-radius: 8px; border: 1px solid transparent; background: transparent; cursor: pointer; font-size: 12px; font-weight: 700; color: var(--text); text-align: right; font-family: inherit; }
-    .b1-leg-item:hover { background: #f0fdf4; }
-    .b1-leg-item.active { background: #ecfdf5; border-color: var(--mint); }
-    .b1-leg-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
-    .b1-ins-card { background: #fff; border: 1px solid #d1fae5; border-radius: 16px; padding: 10px 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.03); }
-    .b1-combo-wrap { position: relative; }
-    .b1-combo-input { width: 100%; height: 42px; border: 1px solid #a7f3d0; border-radius: 12px; padding: 0 12px; font-size: 14px; font-weight: 700; color: var(--text); background: #fff; outline: none; }
-    .b1-combo-input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(16,185,129,0.16); }
-    .b1-combo-menu { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 45; background: #fff; border: 1px solid #a7f3d0; border-radius: 12px; box-shadow: 0 10px 26px rgba(0,0,0,0.14); max-height: 250px; overflow-y: auto; }
-    .b1-combo-opt { width: 100%; border: none; border-bottom: 1px solid #f1f5f9; background: #fff; padding: 8px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: right; font-size: 13px; font-weight: 700; color: var(--text); cursor: pointer; font-family: inherit; }
-    .b1-combo-opt:hover { background: #ecfdf5; }
-    .b1-group-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 18px; padding: 10px 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.03); }
-    .b1-group-hdr { margin: 0 0 8px; padding: 0 2px; font-size: 13px; font-weight: 900; color: var(--primary-dark); }
-    .b1-rows-stack { display: flex; flex-direction: column; gap: 8px; }
-    .b1-cow-row { border: 1px solid #a7f3d0; border-radius: 16px; background: #fff; transition: background 0.15s, border-color 0.15s; overflow: visible; }
-    .b1-cow-row.done { border-color: #047857; background: rgba(209,250,229,0.28); }
-    .b1-cow-row.skipped { border-color: #fca5a5; background: rgba(254,226,226,0.25); }
-    .b1-cow-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; cursor: pointer; flex-wrap: wrap; }
-    .b1-cow-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1; min-width: 0; }
-    .b1-pill { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 800; white-space: nowrap; }
-    .b1-pill-rec { background: var(--mint); color: #fff; }
-    .b1-pill-chosen { border: 1px solid var(--mint); background: #fff; color: var(--primary-dark); }
-    .b1-pill-diff { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
-    .b1-pill-alt { background: #f1f5f9; color: #475569; font-weight: 700; }
-    .b1-pill-grp { background: #ecfdf5; color: #047857; }
-    .b1-pill-stop { background: #fee2e2; color: #b91c1c; }
-    .b1-pill-noa-ok { background: #dcfce7; color: #166534; }
-    .b1-pill-noa-wait { background: #fef3c7; color: #92400e; }
-    .b1-seg { display: inline-flex; align-items: center; border-radius: 999px; border: 1px solid #a7f3d0; background: #f0fdf4; padding: 2px; gap: 2px; flex-shrink: 0; }
-    .b1-seg-btn { border: none; background: transparent; border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 800; color: var(--muted); cursor: pointer; font-family: inherit; transition: all 0.12s; }
-    .b1-seg-btn.active-done { background: var(--primary-dark); color: #fff; box-shadow: 0 1px 4px rgba(0,77,64,0.25); }
-    .b1-seg-btn.active-skip { background: #dc2626; color: #fff; box-shadow: 0 1px 4px rgba(220,38,38,0.25); }
-    .b1-seg-btn:disabled { opacity: 0.5; cursor: wait; }
-    .b1-expanded { border-top: 1px solid #d1fae5; padding: 10px 12px 12px; background: rgba(255,255,255,0.75); border-radius: 0 0 16px 16px; }
-    .b1-edit-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-    @media (max-width: 600px) { .b1-edit-grid { grid-template-columns: 1fr; } }
-    .b1-clear-btn { width: 100%; height: 36px; border-radius: 12px; border: 1px solid #fca5a5; background: #fff; color: #dc2626; font-weight: 800; font-size: 12px; cursor: pointer; margin-top: 8px; font-family: inherit; }
-    .b1-clear-btn:hover { background: #fef2f2; }
-    .b1-summary-btn { width: 100%; border-radius: 16px; background: var(--primary-dark); color: #fff; border: none; padding: 14px; font-size: 15px; font-weight: 900; cursor: pointer; box-shadow: 0 4px 14px rgba(0,77,64,0.22); font-family: inherit; }
-    @media print {
-      .no-print, .sticky-header { display: none !important; }
-      body { background: #fff; }
-    }
+    .modal-box { background: #fff; border-radius: 14px; max-width: 520px; width: 100%; padding: 16px; max-height: 88vh; overflow: auto; }
+    .insem-toast { position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%); background: #0f1b18; color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 800; z-index: 95; display: none; box-shadow: 0 8px 20px rgba(0,0,0,0.22); max-width: 92vw; }
+    .chk-big { width: 21px; height: 21px; accent-color: var(--primary); cursor: pointer; }
+    @media print { .no-print, .sticky-header { display: none !important; } body { background: #fff; } }
   </style>
 </head>
 <body>
-  <div class="sticky-header no-print">
+  <header class="sticky-header no-print">
     <div class="hdr-inner">
       <div class="hdr-top">
         <div class="brand-group">
-          <img src="/app/insem/icon.png" class="logo-img" alt="מזריע" />
-          <span class="app-title">מזריע</span>
-          <span class="farm-pill">320013 · גורפינקל</span>
+          <img src="/app/insem/icon-192.png?v=2" class="logo-img" alt="מזריע" />
+          <span class="app-title" id="hdrAppTitle">מזריע</span>
+          <span class="farm-pill" id="hdrFarmPill">0320013</span>
+          <span class="share-pill" id="hdrSharePill" style="display:none;">🔗 קישור 6 שעות</span>
         </div>
         <div class="hdr-tools">
           <div class="font-btns">
             <button type="button" onclick="setFontScale(0.9)" data-fs="0.9">A</button>
-            <button type="button" class="active" onclick="setFontScale(1.0)" data-fs="1">A</button>
+            <button type="button" class="active" onclick="setFontScale(1)" data-fs="1">A</button>
             <button type="button" onclick="setFontScale(1.15)" data-fs="1.15">A</button>
           </div>
-          <button class="icon-btn" onclick="openAppsModal()" title="עבור אל" aria-label="עבור אל">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <button class="icon-btn" id="hdrGoToBtn" onclick="openAppsModal()" title="עבור אל" aria-label="עבור אל">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           </button>
         </div>
       </div>
-      <div class="tabs-scroll" id="stageTabsBar"></div>
+      <div class="stepper-bar" id="stepperBar" style="display:none;"></div>
     </div>
-  </div>
+  </header>
 
-  <div class="main-wrap">
+  <main class="main-wrap">
     <div id="gateView" class="gate-box" style="display:none;">
-      <img src="/app/insem/icon.png" alt="מזריע" style="width:72px;height:72px;border-radius:16px;margin-bottom:10px;" />
-      <h3 style="margin:0 0 12px;">כניסה למזריע</h3>
+      <img src="/app/insem/icon-192.png?v=2" alt="מזריע" style="width:68px;height:68px;border-radius:16px;margin-bottom:10px;" />
+      <h3 style="margin:0 0 10px;">כניסה למזריע</h3>
       <input id="codeInput" type="password" inputmode="numeric" placeholder="קוד גישה..." style="width:100%;text-align:center;font-size:16px;font-weight:700;margin-bottom:10px;" onkeydown="if(event.key==='Enter') submitCode()" />
-      <button class="btn btn-mint" style="width:100%;justify-content:center;" onclick="submitCode()">כניסה</button>
+      <button class="btn btn-primary" style="width:100%;" onclick="submitCode()">כניסה</button>
       <div id="gateErr" style="color:var(--danger-text);font-size:12px;font-weight:700;margin-top:8px;"></div>
     </div>
 
     <div id="appBody" style="display:none;">
-      <!-- HOME VIEW -->
       <div id="homeView"></div>
-
-      <!-- ACTIVE VISIT VIEW -->
       <div id="visitView" style="display:none;"></div>
     </div>
-  </div>
+  </main>
 
-  <!-- Go-To Switcher Modal ("עבור אל") -->
+  <!-- Go-To Apps Modal -->
   <div id="appsModal" class="modal-bg no-print" onclick="if(event.target===this) closeAppsModal()">
     <div class="modal-box">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
         <h3 style="margin:0;color:var(--primary-dark);">עבור אל</h3>
-        <button class="btn" onclick="closeAppsModal()">✕</button>
+        <button class="btn btn-sm" onclick="closeAppsModal()">✕</button>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <a class="btn" href="/" style="justify-content:center;padding:11px;">🏠 פורטל</a>
-        <a class="btn" href="/app/cowcard/" style="justify-content:center;padding:11px;">🪪 כרטיס פרה</a>
-        <a class="btn" href="/app/vet/" style="justify-content:center;padding:11px;">🩺 ביקור וטרינר</a>
-        <a class="btn" href="/app/mating/" style="justify-content:center;padding:11px;">📊 שידוכים</a>
-        <a class="btn" href="/app/treatments/" style="justify-content:center;padding:11px;">💉 טיפולים</a>
-        <a class="btn" href="/app/noa-outbox/" style="justify-content:center;padding:11px;">📋 הזנה לנעה</a>
+        <a class="btn" href="/">🏠 ראשי</a>
+        <a class="btn" href="/app/mating/">🧬 שידוכים</a>
+        <a class="btn" href="/app/vet/">🩺 וטרינר</a>
+        <a class="btn" href="/app/treatments/">💉 טיפולים</a>
+        <a class="btn" href="/app/noa-outbox/">📋 הזנה לנעה</a>
+        <a class="btn" href="/app/cowcard/">🪪 כרטיס פרה</a>
       </div>
     </div>
   </div>
 
-  <!-- Add Cow / New Visit Modal -->
+  <!-- Quick Add Cow Modal -->
   <div id="addCowModal" class="modal-bg no-print" onclick="if(event.target===this) closeAddCowModal()">
     <div class="modal-box">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <h3 style="margin:0;">➕ הוסף פרה להזרעה</h3>
-        <button class="btn" onclick="closeAddCowModal()">✕</button>
+        <h3 style="margin:0;color:var(--primary-dark);">➕ הוסף פרה לביקור</h3>
+        <button class="btn btn-sm" onclick="closeAddCowModal()">✕</button>
       </div>
       <div style="display:flex;flex-direction:column;gap:10px;">
         <div>
-          <label style="font-size:12px;font-weight:700;">מספר פרה</label><br/>
-          <input id="modalCowNum" type="text" placeholder="לדוגמה 1482..." style="width:100%;" onkeydown="if(event.key==='Enter') submitModalAddCow()" />
+          <label style="font-size:12px;font-weight:800;">מספר פרה</label>
+          <input id="modalCowNum" type="text" inputmode="numeric" placeholder="לדוגמה 1482..." style="width:100%;margin-top:4px;" onkeydown="if(event.key==='Enter') submitModalAddCow()" />
         </div>
         <div>
-          <label style="font-size:12px;font-weight:700;">סיבת הגשה</label><br/>
-          <select id="modalSubReason" style="width:100%;"></select>
+          <label style="font-size:12px;font-weight:800;">סיבת הגשה</label>
+          <select id="modalSubReason" style="width:100%;margin-top:4px;"></select>
         </div>
-        <label style="font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px;">
-          <input type="checkbox" id="modalEnterVisit" checked />
-          הכנס מיד לביקור מזריע הפעיל (<span id="modalVisitDate"></span>)
-        </label>
         <div style="display:flex;gap:8px;justify-content:flex-end;">
           <button class="btn" onclick="closeAddCowModal()">ביטול</button>
-          <button class="btn btn-mint" onclick="submitModalAddCow()">שמור והוסף</button>
+          <button class="btn btn-primary" onclick="submitModalAddCow()">הוסף לביקור</button>
         </div>
       </div>
     </div>
   </div>
-  <div id="visitSummaryModal" class="modal-bg no-print" onclick="if(event.target===this) closeVisitSummary()">
-    <div class="modal-box" style="max-width:860px;">
+
+  <!-- Not-Inseminated Quick Reason Modal -->
+  <div id="skipModal" class="modal-bg no-print" onclick="if(event.target===this) closeSkipModal()">
+    <div class="modal-box">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <h3 style="margin:0;color:var(--primary-dark);">סיכום ביקור הזרעות</h3>
-        <button class="btn" onclick="closeVisitSummary()">✕</button>
+        <h3 style="margin:0;color:var(--danger-text);" id="skipModalTitle">לא הוזרעה · בחר סיבה</h3>
+        <button class="btn btn-sm" onclick="closeSkipModal()">✕</button>
       </div>
-      <div id="visitSummaryBody"></div>
+      <div id="skipReasonsGrid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"></div>
     </div>
   </div>
+
+  <!-- Print Sheet Modal -->
+  <div id="printModal" class="modal-bg no-print" onclick="if(event.target===this) closePrintModal()">
+    <div class="modal-box" style="max-width:860px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h3 style="margin:0;color:var(--primary-dark);">🖨️ דף המלצות להדפסה</h3>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-primary btn-sm" onclick="doPrintSheet()">🖨️ הדפס</button>
+          <button class="btn btn-sm" onclick="closePrintModal()">✕</button>
+        </div>
+      </div>
+      <div id="printBody"></div>
+    </div>
+  </div>
+
   <div id="insemToast" class="insem-toast no-print"></div>
 
   <script>
     const QS = new URLSearchParams(window.location.search);
     const FARM_ID = QS.get('farm') || localStorage.getItem('bakai_active_farm') || '0320013';
+    const SHARE_TOKEN = QS.get('share') || '';
+    const SHARE_MODE = Boolean(SHARE_TOKEN);
     const DEVICE_ID = localStorage.getItem('bakai_device_id') || (() => {
       const id = 'dev-' + Math.random().toString(36).slice(2, 10);
       localStorage.setItem('bakai_device_id', id);
@@ -255,53 +249,38 @@
     })();
 
     let CTX = {};
-    let COMPANY = QS.get('company') === 'פריון' ? 'פריון' : (localStorage.getItem('bakai_insem_company') || 'שיאון');
     let WORK_DATE = QS.get('date') || '';
-    let EXPLICIT_DATE = Boolean(QS.get('date'));
-    let VIEW = 'home'; // 'home' | 'visit'
-    let HOME_TAB = 'main'; // 'main' | 'candidates' | 'history'
-    let VISIT_TAB = 'work'; // 'message' | 'binding' | 'work' | 'print'
-    let OVERVIEW = { active_visit: null, visits: [], candidates: [], company_bulls: [], catch_extras: [] };
-    let EXPANDED_HOME_COW = null;
-    let EXPANDED_VISIT_DATE = null;
-    let VISIT_DETAILS_CACHE = {};
-    let ACTIVE_WORK_COW = null;
-    let HOME_SORT = { col: 'cow_number', asc: true };
-    let WORK_SORT = localStorage.getItem('insem_sort') || 'group';
-    let WORK_FILTER = null; // null | 'pending' | 'completed' | 'skipped'
-    let WORK_CATCH_FILTER = null; // null | 'caught' | 'uncaught'
-    let EXPANDED_WORK_COW = null;
-    let OPEN_INSEM_DROPDOWN = false;
-    let INSEM_SEARCH_Q = '';
-    let OPEN_BULL_PICKER_COW = null;
-    let BULL_SEARCH_Q = '';
-    let BULL_LOOKUP_RESULT = null;
-    let OPEN_CODE_PICKER_COW = null;
-    let CODE_SEARCH_Q = '';
-    let INFO_POPUP_COW = null;
-    let BUSY_COWS = {};
-    let COW_DRAFTS = {}; // { [cow]: { bull_id, bull_name, is_beef, is_sexed, siba, insem_code, reason, notes } }
+    let COMPANY = QS.get('company') || ''; // Resolved dynamically from active visit or last_company
+    let VIEW = SHARE_MODE ? 'visit' : 'home'; // 'home' | 'visit'
+    let STEP = SHARE_MODE ? 'work' : 'select'; // 'select' | 'message' | 'binding' | 'work' | 'summary'
+    let OVERVIEW = { active_visit: null, visits: [], candidates: [], company_bulls: [], catalog_bulls: [], catch_extras: [] };
+    let VISIT_DETAILS = {}; // { [visit_date]: { visit, rows } }
+
     let BIND_FILTER = null; // null | 'waiting' | 'caught'
     let BIND_EXTRA_OPEN = false;
+    let WORK_FILTER = null; // null | 'pending' | 'done'
+    let WORK_SORT = localStorage.getItem('insem_sort') || 'group';
+    let EXPANDED_WORK_COW = null;
+    let SHOW_DEFERRED_IN_STEP1 = true;
+
+    let INSEM_DROPDOWN_OPEN = false;
+    let INSEM_QUERY = '';
+    let BULL_QUERY = '';
+    let BULL_LOOKUP = null;
+    let COW_DRAFTS = {};
+    let BUSY_COWS = {};
+    let SKIP_COW_TARGET = null;
     let MSG_DRAFT = '';
     let MSG_DIRTY = false;
-    let PRINT_HTML = '';
-    let STATE_VER = 0;
-
     let _toastTimer = null;
-    function showToast(msg, duration = 2200) {
+
+    function esc(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function showToast(msg, ms = 2200) {
       const el = document.getElementById('insemToast');
       if (!el) return;
-      el.textContent = msg;
-      el.style.display = 'block';
-      clearTimeout(_toastTimer);
-      _toastTimer = setTimeout(() => { el.style.display = 'none'; }, duration);
+      el.textContent = msg; el.style.display = 'block';
+      clearTimeout(_toastTimer); _toastTimer = setTimeout(() => { el.style.display = 'none'; }, ms);
     }
-
-    function esc(s) {
-      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-    }
-
     function setFontScale(sc) {
       document.documentElement.style.setProperty('--font-scale', sc);
       localStorage.setItem('bakai_font_scale', sc);
@@ -311,207 +290,153 @@
 
     function openAppsModal() { document.getElementById('appsModal').classList.add('open'); }
     function closeAppsModal() { document.getElementById('appsModal').classList.remove('open'); }
-    function openAddCowModal(enterByDefault = true) {
+    function openAddCowModal() {
       document.getElementById('modalCowNum').value = '';
-      document.getElementById('modalEnterVisit').checked = !!enterByDefault;
-      const dtEl = document.getElementById('modalVisitDate');
-      if (dtEl) dtEl.textContent = WORK_DATE || 'היום';
       const sel = document.getElementById('modalSubReason');
       sel.innerHTML = `<option value="">בחר סיבה...</option>` + (CTX.submission_reasons || []).map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join('');
       document.getElementById('addCowModal').classList.add('open');
-      setTimeout(() => document.getElementById('modalCowNum').focus(), 60);
+      setTimeout(() => document.getElementById('modalCowNum').focus(), 40);
     }
     function closeAddCowModal() { document.getElementById('addCowModal').classList.remove('open'); }
+    function closeSkipModal() { document.getElementById('skipModal').classList.remove('open'); SKIP_COW_TARGET = null; }
+    function closePrintModal() { document.getElementById('printModal').classList.remove('open'); }
 
-    async function api(url, opts) {
-      const tok = localStorage.getItem('bakai_session_token');
-      const headers = new Headers((opts && opts.headers) || {});
-      if (tok && !headers.has('Authorization')) headers.set('Authorization', 'Bearer ' + tok);
-      const res = await fetch(url, { credentials: 'same-origin', ...(opts || {}), headers });
-      if (res.status === 401) { showGate(); throw new Error('נדרש קוד גישה'); }
-      const ct = res.headers.get('content-type') || '';
-      if (ct.includes('text/html')) {
-        const txt = await res.text();
-        if (!res.ok) throw new Error(`Error ${res.status}`);
-        return txt;
-      }
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.detail || `Error ${res.status}`);
-      return d;
+    function authHeaders(extra = {}) {
+      const h = { ...extra };
+      if (SHARE_TOKEN) h['X-Insem-Share'] = SHARE_TOKEN;
+      const tok = localStorage.getItem('bakai_session_token') || '';
+      if (!SHARE_TOKEN && tok) h['Authorization'] = 'Bearer ' + tok;
+      return h;
     }
-
-    function showGate() { document.getElementById('gateView').style.display = 'block'; document.getElementById('appBody').style.display = 'none'; }
-    function showApp() { document.getElementById('gateView').style.display = 'none'; document.getElementById('appBody').style.display = 'block'; }
-
+    async function api(url, opts = {}) {
+      const res = await fetch(url, { credentials: 'same-origin', ...opts, headers: authHeaders(opts.headers || {}) });
+      if (res.status === 401) {
+        if (SHARE_MODE) {
+          document.getElementById('appBody').style.display = 'none';
+          document.getElementById('gateView').style.display = 'block';
+          document.getElementById('gateErr').textContent = 'תוקף הקישור (6 שעות) פג. בקש מהרפת קישור חדש.';
+        } else {
+          document.getElementById('appBody').style.display = 'none';
+          document.getElementById('gateView').style.display = 'block';
+        }
+        throw new Error('נדרשת התחברות');
+      }
+      if (!res.ok) {
+        let msg = 'שגיאת שרת';
+        try { const j = await res.json(); msg = j.detail || msg; } catch {}
+        throw new Error(msg);
+      }
+      return res.json();
+    }
     async function submitCode() {
       const code = document.getElementById('codeInput').value.trim();
+      const err = document.getElementById('gateErr');
+      if (!code) { err.textContent = 'נא להזין קוד גישה'; return; }
       try {
-        const res = await api('/api/auth/login', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ code, farm_id: FARM_ID }) });
-        if (res && res.session_token) localStorage.setItem('bakai_session_token', res.session_token);
-        await initApp();
-      } catch (e) { document.getElementById('gateErr').textContent = e.message; }
-    }
-
-    function openCowCard(cowNum, mode = 'insem') {
-      if (window.openBakAICowCard) window.openBakAICowCard(cowNum, { farmId: FARM_ID, mode });
-      else window.open(`/app/cowcard/?cow=${encodeURIComponent(cowNum)}&farm=${encodeURIComponent(FARM_ID)}&mode=${encodeURIComponent(mode)}`, '_blank');
-    }
-
-    function handleBack() {
-      if (VIEW === 'visit') {
-        goHome();
-      } else {
-        window.location.href = '/?farm=' + encodeURIComponent(FARM_ID);
-      }
-    }
-
-    function cacheRead(k) {
-      try { const s = localStorage.getItem(`bakai_insem_${FARM_ID}_${k}`); return s ? JSON.parse(s) : null; } catch { return null; }
-    }
-    function cacheWrite(k, v) {
-      try { localStorage.setItem(`bakai_insem_${FARM_ID}_${k}`, JSON.stringify(v)); } catch {}
-    }
-    function saveInsemRoute() {
-      try {
-        sessionStorage.setItem(`bakai_insem_route_${FARM_ID}`, JSON.stringify({
-          view: VIEW,
-          homeTab: HOME_TAB,
-          tab: VISIT_TAB,
-          date: EXPLICIT_DATE ? WORK_DATE : '',
-          explicitDate: EXPLICIT_DATE,
-        }));
-      } catch {}
-    }
-
-    function goHome() {
-      VIEW = 'home';
-      HOME_TAB = 'main';
-      ACTIVE_WORK_COW = null;
-      saveInsemRoute();
-      renderAll();
-    }
-
-    function switchInsemHomeTab(ht) {
-      VIEW = 'home';
-      HOME_TAB = ht || 'main';
-      saveInsemRoute();
-      renderAll();
-    }
-
-    async function enterActiveVisit(vdate = null, initialTab = 'work') {
-      if (vdate && vdate !== WORK_DATE) {
-        WORK_DATE = vdate;
-        EXPLICIT_DATE = true;
-        await loadOverview();
-      }
-      if (!OVERVIEW.active_visit || OVERVIEW.active_visit.visit_date !== WORK_DATE) {
-        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/visits`, {
-          method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ visit_date: WORK_DATE, company: COMPANY }),
+        const res = await fetch('/api/auth/login', {
+          method: 'POST', credentials: 'same-origin',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ code }),
         });
-        await loadOverview();
-      }
-      VIEW = 'visit';
-      VISIT_TAB = initialTab;
-      saveInsemRoute();
-      if (initialTab === 'print') await loadPrintSheet();
-      renderAll();
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'קוד שגוי');
+        if (data.session_token) localStorage.setItem('bakai_session_token', data.session_token);
+        err.textContent = '';
+        await boot();
+      } catch (e) { err.textContent = e.message; }
     }
 
-    async function switchVisitTab(tab) {
-      VISIT_TAB = tab;
-      saveInsemRoute();
-      if (tab === 'print') await loadPrintSheet();
-      renderAll();
+    function currentVisitMeta() {
+      const byDate = (OVERVIEW.visits || []).find(v => v.visit_date === WORK_DATE);
+      if (byDate) return byDate;
+      if (OVERVIEW.active_visit && OVERVIEW.active_visit.visit_date === WORK_DATE) return OVERVIEW.active_visit;
+      return null;
     }
-
-    async function switchCompany(c) {
-      if (CTX.locked_company && CTX.locked_company !== c) return;
-      COMPANY = c;
-      localStorage.setItem('bakai_insem_company', c);
-      ACTIVE_WORK_COW = null;
-      MSG_DIRTY = false;
-      await loadOverview();
-      if (VIEW === 'visit' && VISIT_TAB === 'print') await loadPrintSheet();
-      renderAll();
+    function isCurrentVisitClosed() {
+      const vm = currentVisitMeta();
+      return Boolean(vm && vm.status !== 'active');
     }
-
-    async function changeDate(d) {
-      WORK_DATE = d;
-      EXPLICIT_DATE = true;
-      saveInsemRoute();
-      ACTIVE_WORK_COW = null;
-      MSG_DIRTY = false;
-      await loadOverview();
-      renderAll();
+    function visitCows() {
+      return (OVERVIEW.candidates || []).filter(c => c.in_visit && !c.deferred);
     }
 
     async function loadOverview(forceFresh = false) {
-      const d = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/overview?work_date=${encodeURIComponent(WORK_DATE)}&company=${encodeURIComponent(COMPANY)}${forceFresh ? '&fresh=1' : ''}`);
+      const cParam = COMPANY ? `&company=${encodeURIComponent(COMPANY)}` : '';
+      const d = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/overview?work_date=${encodeURIComponent(WORK_DATE)}${cParam}${forceFresh ? '&fresh=1' : ''}`);
       OVERVIEW = d;
-      cacheWrite('ov_' + COMPANY, d);
+      if (!COMPANY) COMPANY = d.company || d.last_company || 'שיאון';
       if (!MSG_DIRTY) {
         MSG_DRAFT = (d.active_visit && d.active_visit.message_text) ? d.active_visit.message_text : buildDefaultMessage();
       }
+      return d;
+    }
+
+    async function loadVisitDetails(vdate, force = false) {
+      if (!force && VISIT_DETAILS[vdate]) return VISIT_DETAILS[vdate];
+      const d = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/visits/${encodeURIComponent(vdate)}/details`);
+      VISIT_DETAILS[vdate] = d;
+      return d;
     }
 
     function updateFabs() {
-      if (window.updateBakaiFabsState) {
-        window.updateBakaiFabsState({
-          isHome: VIEW === 'home' && HOME_TAB === 'main',
-          homeTitle: 'חזרה לדף הראשי של אפליקציית מזריע',
-          addTitle: VIEW === 'visit' ? 'הוסף פרה לביקור הפעיל' : 'הוסף פרה להזרעה',
-        });
+      if (!window.updateBakaiFabsState) return;
+      if (SHARE_MODE) {
+        window.updateBakaiFabsState({ isHome: true });
+        return;
       }
+      window.updateBakaiFabsState({
+        isHome: VIEW === 'home',
+        homeTitle: 'חזרה לדף הראשי',
+        addTitle: 'הוסף פרה לביקור',
+      });
     }
 
-    function renderStageBar() {
-      const bar = document.getElementById('stageTabsBar');
-      const titleEl = document.querySelector('.app-title');
-      const sionCls = 'comp-pill' + (COMPANY === 'שיאון' ? ' active-sion' : '');
-      const prionCls = 'comp-pill' + (COMPANY === 'פריון' ? ' active-prion' : '');
-      const showSion = !CTX.locked_company || CTX.locked_company === 'שיאון';
-      const showPrion = !CTX.locked_company || CTX.locked_company === 'פריון';
-      const compHtml = `
-        <div style="display:flex;gap:6px;align-items:center;">
-          ${showSion ? `<button class="${sionCls}" onclick="switchCompany('שיאון')">שיאון</button>` : ''}
-          ${showPrion ? `<button class="${prionCls}" onclick="switchCompany('פריון')">פריון</button>` : ''}
-        </div>
-      `;
-
-      if (VIEW === 'home') {
-        const cands = OVERVIEW.candidates || [];
-        const histCnt = (OVERVIEW.visits || []).length;
-        if (titleEl) titleEl.textContent = HOME_TAB === 'candidates' ? `מועמדות (${cands.length})` : (HOME_TAB === 'history' ? 'היסטוריה' : 'מזריע');
-        bar.innerHTML = `
-          ${compHtml}
-          <button class="stage-tab ${HOME_TAB==='candidates'?'active':''}" onclick="switchInsemHomeTab('candidates')">מועמדות (${cands.length})</button>
-          <button class="stage-tab ${HOME_TAB==='history'?'active':''}" onclick="switchInsemHomeTab('history')">היסטוריה (${histCnt})</button>
-        `;
+    function renderHeaderAndStepper() {
+      document.getElementById('hdrFarmPill').textContent = FARM_ID;
+      document.getElementById('hdrGoToBtn').style.display = SHARE_MODE ? 'none' : 'inline-flex';
+      const sp = document.getElementById('hdrSharePill');
+      if (SHARE_MODE) {
+        sp.style.display = 'inline-block';
+        const expTxt = OVERVIEW.share_expires_at ? OVERVIEW.share_expires_at.slice(11, 16) : '';
+        sp.textContent = expTxt ? `🔗 גישה ישירה עד ${expTxt}` : '🔗 קישור מזריע';
       } else {
-        if (titleEl) titleEl.textContent = `מזריע · ${WORK_DATE.slice(5).replace('-', '/')}`;
-        const tabs = [
-          { key: 'work', icon: '🧬', label: 'למזריע' },
-          { key: 'binding', icon: '🐄', label: 'קשירה' },
-          { key: 'message', icon: '💬', label: 'הודעה' },
-          { key: 'print', icon: '🖨️', label: 'הדפסה' },
-        ];
-        bar.innerHTML = `
-          ${tabs.map(tb => `
-            <button class="stage-tab ${VISIT_TAB === tb.key ? 'active' : ''}" onclick="switchVisitTab('${tb.key}')">
-              ${tb.icon} ${tb.label}
-            </button>
-          `).join('')}
-          <div style="margin-right:auto;">${compHtml}</div>
-        `;
+        sp.style.display = 'none';
       }
+      const titleEl = document.getElementById('hdrAppTitle');
+      const bar = document.getElementById('stepperBar');
+      if (VIEW === 'home') {
+        titleEl.textContent = 'מזריע';
+        bar.style.display = 'none';
+        return;
+      }
+      const dShort = WORK_DATE ? WORK_DATE.slice(5).replace('-', '/') : '';
+      titleEl.textContent = `ביקור · ${dShort}`;
+      bar.style.display = 'flex';
+
+      const steps = SHARE_MODE
+        ? [
+            { k: 'work', n: '1', label: '🧬 דף מזריע' },
+            { k: 'binding', n: '2', label: '🐄 סטטוס קשירה' },
+          ]
+        : [
+            { k: 'select', n: '1', label: 'בחירה' },
+            { k: 'message', n: '2', label: 'הודעה' },
+            { k: 'binding', n: '3', label: 'קשירה' },
+            { k: 'work', n: '4', label: 'מזריע' },
+            { k: 'summary', n: '5', label: 'סיכום ונעה' },
+          ];
+      bar.innerHTML = steps.map(s => `
+        <button type="button" class="step-pill ${STEP === s.k ? 'active' : ''}" onclick="switchStep('${s.k}')">
+          <span class="step-num">${s.n}</span>${esc(s.label)}
+        </button>
+      `).join('');
     }
 
     function renderAll() {
-      renderStageBar();
+      renderHeaderAndStepper();
       const homeEl = document.getElementById('homeView');
       const visitEl = document.getElementById('visitView');
-      if (VIEW === 'home') {
+      if (VIEW === 'home' && !SHARE_MODE) {
         homeEl.style.display = 'block';
         visitEl.style.display = 'none';
         renderHome();
@@ -523,399 +448,353 @@
       updateFabs();
     }
 
-    function sortList(list, col, asc) {
-      return [...list].sort((a, b) => {
-        let va = a[col], vb = b[col];
-        if (col === 'cow_number') {
-          va = parseInt(String(va || '').match(/\d+/)?.[0] || '999999', 10);
-          vb = parseInt(String(vb || '').match(/\d+/)?.[0] || '999999', 10);
-        } else if (col === 'effective_primary') {
-          va = (va && va.bull_name) || '';
-          vb = (vb && vb.bull_name) || '';
-        }
-        if (va == null) va = '';
-        if (vb == null) vb = '';
-        if (typeof va === 'number' && typeof vb === 'number') return asc ? va - vb : vb - va;
-        return asc ? String(va).localeCompare(String(vb), 'he', { numeric: true }) : String(vb).localeCompare(String(va), 'he', { numeric: true });
-      });
-    }
-
-    function toggleHomeSort(col) {
-      if (HOME_SORT.col === col) HOME_SORT.asc = !HOME_SORT.asc;
-      else HOME_SORT = { col, asc: true };
-      renderHome();
-    }
-
+    /* ================= HOME: TODAY DASHBOARD + VISITS LIST + MATING JUMP ================= */
     function renderHome() {
+      const today = CTX.today || WORK_DATE;
       const cands = OVERVIEW.candidates || [];
-      const visitCows = cands.filter(c => c.in_visit);
-      const caughtCnt = visitCows.filter(c => c.caught).length;
-      const doneCnt = visitCows.filter(c => c.status === 'completed').length;
-      const av = OVERVIEW.active_visit;
+      const inVisit = cands.filter(c => c.in_visit && !c.deferred);
+      const caught = inVisit.filter(c => c.caught).length;
+      const done = inVisit.filter(c => c.status === 'completed').length;
+      const eligible = cands.filter(c => !c.already_insem_noa_today && c.status !== 'completed').length;
+      const av = (OVERVIEW.visits || []).find(v => v.visit_date === today);
+      const hasOpenToday = av && av.status === 'active';
+      const defComp = (av && av.company) || COMPANY || OVERVIEW.last_company || 'שיאון';
 
-      const visitBannerHtml = av ? `
-        <div class="highlight-visit">
+      const heroHtml = hasOpenToday ? `
+        <div class="hero-card">
           <div>
-            <div style="font-size:12px;opacity:0.9;font-weight:800;">ביקור היום · ${esc(av.visit_date)} · ${esc(COMPANY)}</div>
-            <div style="font-size:20px;font-weight:900;margin-top:2px;">
-              ${visitCows.length} בביקור · ${caughtCnt} נתפסו · ${doneCnt} הוזרעו
-            </div>
+            <div style="font-size:12px;opacity:0.9;font-weight:800;">ביקור פתוח להיום · ${esc(today)} · ${esc(defComp)}</div>
+            <div style="font-size:19px;font-weight:900;margin-top:3px;">${inVisit.length} בביקור · ${caught} נתפסו · ${done} הוזרעו</div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn" style="background:#fff;color:#065f46;font-weight:900;" onclick="enterActiveVisit('${esc(av.visit_date)}', 'binding')">🐄 קשירה</button>
-            <button class="btn" style="background:#ecfdf5;color:#065f46;font-weight:900;" onclick="enterActiveVisit('${esc(av.visit_date)}', 'message')">💬 הודעה</button>
-            <button class="btn" style="background:#10b981;color:#fff;border-color:#fff;font-weight:900;padding:8px 14px;" onclick="enterActiveVisit('${esc(av.visit_date)}', 'work')">כניסה לביקור היום ←</button>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;">
+            <button class="btn btn-sm" style="background:#fff;color:#065f46;border-color:#fff;" onclick="enterVisitDate('${esc(today)}', 'select')">1. בחירה</button>
+            <button class="btn btn-sm" style="background:#fff;color:#065f46;border-color:#fff;" onclick="enterVisitDate('${esc(today)}', 'binding')">3. קשירה</button>
+            <button class="btn" style="background:#10b981;color:#fff;border-color:#fff;" onclick="enterVisitDate('${esc(today)}', 'work')">לדף מזריע ←</button>
           </div>
         </div>
       ` : `
-        <div class="empty-visit-box">
+        <div class="card" style="border:2px dashed #6ee7b7;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
           <div>
-            <div style="font-weight:900;font-size:17px;color:var(--primary-dark);">ביקור היום · ${esc(WORK_DATE)}</div>
-            <div style="font-size:12px;color:var(--muted);">${cands.length} מועמדות מוכנות (${esc(COMPANY)})</div>
+            <div style="font-size:16px;font-weight:900;color:var(--primary-dark);">ביקור הזרעות להיום · ${esc(today)}</div>
+            <div style="font-size:12.5px;color:var(--muted);margin-top:2px;">${eligible} דורשות חדשות מוכנות · חברת ברירת מחדל: <b>${esc(defComp)}</b></div>
           </div>
-          <button class="btn btn-mint" style="padding:10px 16px;" onclick="enterActiveVisit('${esc(WORK_DATE)}', 'work')">+ פתח ביקור היום</button>
+          <button class="btn btn-primary" onclick="openNewVisit('${esc(today)}')">+ פתח ביקור היום</button>
         </div>
       `;
 
-      if (HOME_TAB === 'main') {
-        document.getElementById('homeView').innerHTML = `
-          ${visitBannerHtml}
-          <div class="stats-strip">
-            <button type="button" class="stat-tile" onclick="switchInsemHomeTab('candidates')">
-              <div class="n">${cands.length}</div>
-              <div class="l">מועמדות היום</div>
-            </button>
-            <button type="button" class="stat-tile" onclick="switchInsemHomeTab('history')">
-              <div class="n">${(OVERVIEW.visits || []).length}</div>
-              <div class="l">היסטוריה</div>
-            </button>
-            <a class="stat-tile" href="/app/mating/">
-              <div class="n">🧬</div>
-              <div class="l">שידוכים והגדרות</div>
-            </a>
-          </div>
-        `;
-        return;
-      }
-
-      if (HOME_TAB === 'history') {
-        const visitsRowsHtml = (OVERVIEW.visits || []).flatMap((v, idx) => {
-          const isAct = v.status === 'active';
-          const stPill = isAct
-            ? `<span class="pill-status active">פעיל</span>`
-            : `<span class="pill-status done">הסתיים</span>`;
-          const actBtn = isAct
-            ? `<button class="btn btn-mint" style="padding:4px 9px;font-size:12px;" onclick="enterActiveVisit('${esc(v.visit_date)}', 'work')">פתח</button>`
-            : `<button class="btn" style="padding:4px 9px;font-size:12px;" onclick="toggleVisitDetails('${esc(v.visit_date)}')">${EXPANDED_VISIT_DATE === v.visit_date ? 'הסתר ▲' : 'הצג ▼'}</button>`;
-          const mainVRow = `
-            <tr>
-              <td style="color:var(--muted);">${idx + 1}</td>
-              <td style="font-weight:800;">${esc(v.visit_date)}</td>
-              <td>${stPill}</td>
-              <td>${esc(v.company || 'שיאון')}</td>
-              <td>${esc(v.inseminator_name || '—')}</td>
-              <td><strong>${esc(v.total_cows ?? 0)}</strong></td>
-              <td>${esc(v.done_cows ?? 0)}</td>
-              <td>${actBtn}</td>
-            </tr>
-          `;
-          if (EXPANDED_VISIT_DATE !== v.visit_date) return [mainVRow];
-          const det = VISIT_DETAILS_CACHE[v.visit_date];
-          const detHtml = !det
-            ? `טוען...`
-            : (!det.length
-                ? `אין הזרעות רשומות.`
-                : `<table style="width:100%;font-size:12px;">
-                    <thead><tr><th>פרה</th><th>קב.</th><th>הז.#</th><th>פר</th><th>מזריע</th><th>חברה</th></tr></thead>
-                    <tbody>
-                      ${det.map(r => `
-                        <tr>
-                          <td><button class="cow-link" onclick="openCowCard('${esc(r.cow_number)}', 'insem')">${esc(r.cow_number)}</button></td>
-                          <td>${esc(r.group_num || '—')}</td>
-                          <td>${esc(r.insem_num || '—')}</td>
-                          <td><strong>${esc(r.bull_name || '—')}</strong></td>
-                          <td>${esc(r.inseminator_name || '—')}</td>
-                          <td>${esc(r.company || '—')}</td>
-                        </tr>
-                      `).join('')}
-                    </tbody>
-                  </table>`);
-          return [mainVRow, `<tr class="subrow"><td colspan="8">${detHtml}</td></tr>`];
-        }).join('');
-
-        document.getElementById('homeView').innerHTML = `
-          <div class="card">
-            <div class="toolbar">
-              <h3 class="sec-hdr">היסטוריית ביקורים</h3>
-              <select id="dateSelect" onchange="changeDate(this.value)">
-                ${(CTX.dates || [WORK_DATE]).map(d => `<option value="${esc(d)}" ${d === WORK_DATE ? 'selected' : ''}>${esc(d)}</option>`).join('')}
-              </select>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>#</th><th>תאריך</th><th>סטטוס</th><th>חברה</th><th>מזריע</th><th>פרות</th><th>הוזרעו</th><th>פעולה</th></tr>
-                </thead>
-                <tbody>${visitsRowsHtml || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">אין ביקורים</td></tr>'}</tbody>
-              </table>
-            </div>
-          </div>
-        `;
-        return;
-      }
-
-      const ordered = sortList(cands, HOME_SORT.col, HOME_SORT.asc);
-      const sortArrow = (col) => HOME_SORT.col === col ? (HOME_SORT.asc ? ' ▲' : ' ▼') : '';
-
-      const candRowsHtml = ordered.length ? ordered.flatMap((c, idx) => {
-        const ep = c.effective_primary || {};
-        const isBeef = ep.is_beef || c.offer_beef;
-        const bullDisp = isBeef
-          ? `<span class="pill-status beef">🥩 פר בשר</span>`
-          : `<strong>${esc(ep.bull_name || '—')}</strong> <span style="font-size:11px;color:var(--muted);">(${esc(ep.bull_id || '')})</span>`
-            + (ep.manual ? ` <span class="pill-status warn">ידני</span>` : '')
-            + (ep.forecast_ecm != null ? `<div style="font-size:11px;color:var(--primary);">חמ"מ ${ep.forecast_ecm} · שארות ${ep.inbreeding_pct}%</div>` : '');
-
-        const rowClass = c.status === 'completed' ? 'row-done' : (c.in_visit ? 'row-invisit' : '');
-        const actionCell = c.in_visit
-          ? `<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
-               <span class="pill-status active">✓ בביקור</span>
-               <button class="btn" style="padding:3px 7px;font-size:11px;" onclick="toggleInVisit('${esc(c.cow_number)}', false)">הסר</button>
-             </div>`
-          : `<button class="btn btn-mint" style="padding:5px 10px;font-size:12px;" onclick="toggleInVisit('${esc(c.cow_number)}', true)">➕ הכנס לביקור מזריע</button>`;
-
-        const mainRow = `
-          <tr class="${rowClass}">
-            <td style="color:var(--muted);">${idx + 1}</td>
-            <td style="white-space:nowrap;">
-              <button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}', 'insem')">${esc(c.cow_number)}</button>
-              ${c.marked_for_exit ? `<span class="pill-status beef">יציאה</span>` : ''}
-            </td>
-            <td><span class="grp-pill">${esc(c.group_num || '—')}</span></td>
-            <td>${esc(c.lactation ?? '—')}</td>
-            <td>${c.insem_count != null ? esc(c.insem_count + 1) : '—'}</td>
-            <td>${esc(c.days_in_milk ?? '—')}</td>
-            <td style="font-size:12px;">
-              ${c.insem_window ? `<div><strong>${esc(c.insem_window)}</strong></div>` : ''}
-              <div style="color:var(--muted);">${esc(c.submission_reason || c.source || '—')}</div>
-            </td>
-            <td>
-              ${bullDisp}
-              <button class="btn" style="padding:2px 6px;font-size:11px;margin-top:2px;" onclick="toggleHomeCow('${esc(c.cow_number)}')">
-                ${EXPANDED_HOME_COW === c.cow_number ? 'סגור' : 'חלופות'}
-              </button>
-            </td>
-            <td>${actionCell}</td>
+      const visitsRows = (OVERVIEW.visits || []).map(v => {
+        const isOpen = v.status === 'active';
+        const pill = isOpen ? `<span class="badge b-green">פתוח</span>` : `<span class="badge b-gray">סגור</span>`;
+        return `
+          <tr>
+            <td><button type="button" class="date-link" onclick="enterVisitDate('${esc(v.visit_date)}')">${esc(v.visit_date)}</button></td>
+            <td>${pill}</td>
+            <td>${esc(v.company || 'שיאון')}</td>
+            <td>${esc(v.inseminator_name || '—')}</td>
+            <td><strong>${esc(v.total_cows ?? 0)}</strong></td>
+            <td>${esc(v.done_cows ?? 0)}</td>
           </tr>
         `;
-
-        if (EXPANDED_HOME_COW !== c.cow_number) return [mainRow];
-
-        const recsHtml = (c.recommended_bulls || []).map((b, i) => `
-          <button class="btn btn-outline-mint" style="font-size:12px;" onclick="setManualBull('${esc(c.cow_number)}', '${esc(b.bull_id)}', ${JSON.stringify(b.bull_name)})">
-            #${i + 1} ${esc(b.bull_name)} (${esc(b.bull_id)}) · מ"י ${b.forecast_pi ?? '—'} · חמ"מ ${b.forecast_ecm ?? '—'} · ${b.inbreeding_pct}%
-          </button>
-        `).join(' ');
-        const otherHtml = c.other_company_top
-          ? `<div style="font-size:11px;color:var(--muted);margin-top:4px;">${COMPANY === 'שיאון' ? 'פריון' : 'שיאון'}: ${esc(c.other_company_top.bull_name)} (${esc(c.other_company_top.bull_id)})</div>`
-          : '';
-        const manualSelHtml = `
-          <select id="homeManualBull_${esc(c.cow_number)}" style="max-width:220px;">
-            <option value="">בחר פר ידני...</option>
-            ${(OVERVIEW.company_bulls || []).map(b => `<option value="${esc(b.bull_id)}">${esc(b.bull_name)} (${esc(b.bull_id)})</option>`).join('')}
-          </select>
-          <button class="btn btn-primary" style="padding:5px 10px;font-size:12px;" onclick="applyHomeManualBull('${esc(c.cow_number)}')">שמור</button>
-          <button class="btn" style="padding:5px 10px;font-size:12px;" onclick="openCowCard('${esc(c.cow_number)}', 'mating')">🧬 גנטיקה</button>
-        `;
-
-        return [
-          mainRow,
-          `<tr class="subrow"><td colspan="9">
-            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px;">
-              ${recsHtml || '<span style="font-size:12px;color:#991b1b;font-weight:700;">מומלץ פר בשר (66667)</span>'}
-            </div>
-            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">${manualSelHtml}</div>
-            ${otherHtml}
-          </td></tr>`
-        ];
-      }).join('') : `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:18px;">אין מועמדות בתאריך ${esc(WORK_DATE)}</td></tr>`;
+      }).join('');
 
       document.getElementById('homeView').innerHTML = `
-        <div class="card">
-          <div class="toolbar">
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <h3 class="sec-hdr">מועמדות היום</h3>
-              <select id="dateSelect" onchange="changeDate(this.value)">
-                ${(CTX.dates || [WORK_DATE]).map(d => `<option value="${esc(d)}" ${d === WORK_DATE ? 'selected' : ''}>${esc(d)}</option>`).join('')}
-              </select>
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <input id="quickAddCow" type="text" placeholder="פרה #..." style="width:90px;" onkeydown="if(event.key==='Enter') quickAddHomeCow()" />
-              <button class="btn btn-primary" onclick="quickAddHomeCow()">+ הוסף</button>
-              <button class="btn btn-outline-mint" onclick="enterAllToVisit()">✓ הכנס הכל</button>
-            </div>
+        ${heroHtml}
+        <div class="kpi-grid">
+          <div class="kpi-box"><div class="v">${eligible}</div><div class="l">מועמדות היום</div></div>
+          <div class="kpi-box"><div class="v">${inVisit.length}</div><div class="l">בביקור</div></div>
+          <div class="kpi-box"><div class="v">${caught}</div><div class="l">נתפסו</div></div>
+          <div class="kpi-box"><div class="v">${done}</div><div class="l">הוזרעו</div></div>
+        </div>
+        <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 13px;">
+          <div>
+            <div style="font-weight:900;font-size:14px;color:var(--primary-dark);">🧬 מערכת שידוכים ופרים</div>
+            <div style="font-size:12px;color:var(--muted);">הגדרת קריטריונים, לוחות שיאון/פריון והמלצות לפרות</div>
+          </div>
+          <a class="btn btn-soft btn-sm" href="/app/mating/?farm=${encodeURIComponent(FARM_ID)}">פתח שידוכים ←</a>
+        </div>
+        <div class="card" style="padding:10px 12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong style="color:var(--primary-dark);font-size:14.5px;">📅 רשימת ביקורים (לחיצה על תאריך נכנסת לביקור)</strong>
+            <button class="btn btn-sm" onclick="refreshHome()">↻ רענן</button>
           </div>
           <div class="table-wrap">
             <table>
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th onclick="toggleHomeSort('cow_number')">פרה${sortArrow('cow_number')}</th>
-                  <th onclick="toggleHomeSort('group_num')">קב.${sortArrow('group_num')}</th>
-                  <th onclick="toggleHomeSort('lactation')">תח.${sortArrow('lactation')}</th>
-                  <th onclick="toggleHomeSort('insem_count')">הז.#${sortArrow('insem_count')}</th>
-                  <th onclick="toggleHomeSort('days_in_milk')">ימ"ח${sortArrow('days_in_milk')}</th>
-                  <th>חלון / סיבה</th>
-                  <th onclick="toggleHomeSort('effective_primary')">פר (${esc(COMPANY)})${sortArrow('effective_primary')}</th>
-                  <th>פעולה</th>
-                </tr>
-              </thead>
-              <tbody>${candRowsHtml}</tbody>
+              <thead><tr><th>תאריך</th><th>מצב</th><th>חברה</th><th>מזריע</th><th>פרות</th><th>הוזרעו</th></tr></thead>
+              <tbody>${visitsRows || '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:16px;">אין ביקורים רשומים.</td></tr>'}</tbody>
             </table>
           </div>
         </div>
       `;
     }
 
-    function toggleHomeCow(cowNum) {
-      EXPANDED_HOME_COW = EXPANDED_HOME_COW === cowNum ? null : cowNum;
-      renderHome();
-    }
-
-    async function quickAddHomeCow() {
-      const inp = document.getElementById('quickAddCow');
-      const cow = (inp?.value || '').trim();
-      if (!cow) return;
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/candidates`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ work_date: WORK_DATE, cow_number: cow, in_visit: false, company: COMPANY }),
-      });
-      await loadOverview();
+    async function refreshHome() {
+      await loadOverview(true);
       renderAll();
+      showToast('נתוני הזרעות רועננו');
     }
 
-    async function submitModalAddCow() {
-      const cow = document.getElementById('modalCowNum').value.trim();
-      if (!cow) return;
-      const reason = document.getElementById('modalSubReason').value;
-      const inVisit = document.getElementById('modalEnterVisit').checked;
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/candidates`, {
+    async function openNewVisit(vdate) {
+      WORK_DATE = vdate;
+      COMPANY = OVERVIEW.last_company || COMPANY || 'שיאון';
+      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/visits`, {
         method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ work_date: WORK_DATE, cow_number: cow, in_visit: inVisit, company: COMPANY, submission_reason: reason }),
-      });
-      closeAddCowModal();
-      MSG_DIRTY = false;
-      await loadOverview();
-      renderAll();
-    }
-
-    async function toggleInVisit(cowNum, inVisit) {
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/candidates/${encodeURIComponent(cowNum)}/visit-membership`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ work_date: WORK_DATE, in_visit: inVisit, company: COMPANY }),
+        body: JSON.stringify({ visit_date: vdate, company: COMPANY, include_pending_candidates: true }),
       });
       MSG_DIRTY = false;
-      await loadOverview();
+      await loadOverview(true);
+      VIEW = 'visit';
+      STEP = 'select';
       renderAll();
     }
 
-    async function enterAllToVisit() {
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/candidates/enter-all`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ visit_date: WORK_DATE, company: COMPANY }),
-      });
-      MSG_DIRTY = false;
-      await loadOverview();
+    async function enterVisitDate(vdate, targetStep = null) {
+      if (vdate !== WORK_DATE) {
+        WORK_DATE = vdate;
+        MSG_DIRTY = false;
+        await loadOverview();
+      }
+      const vm = currentVisitMeta();
+      VIEW = 'visit';
+      if (targetStep) {
+        STEP = targetStep;
+      } else if (vm && vm.status !== 'active') {
+        STEP = 'summary'; // Historical closed visit opens straight into Summary/NOA read-only view
+      } else {
+        STEP = SHARE_MODE ? 'work' : 'select';
+      }
+      if (STEP === 'summary') await loadVisitDetails(WORK_DATE, true);
       renderAll();
     }
 
-    async function setManualBull(cowNum, bullId, bullName) {
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/candidates/${encodeURIComponent(cowNum)}/change-bull`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ work_date: WORK_DATE, bull_id: bullId, bull_name: bullName }),
-      });
-      MSG_DIRTY = false;
-      await loadOverview();
+    async function switchStep(step) {
+      STEP = step;
+      if (step === 'message' && !MSG_DIRTY) MSG_DRAFT = buildDefaultMessage();
+      if (step === 'summary') await loadVisitDetails(WORK_DATE, true);
       renderAll();
     }
 
-    async function applyHomeManualBull(cowNum) {
-      const sel = document.getElementById('homeManualBull_' + cowNum);
-      if (!sel || !sel.value) return;
-      const b = (OVERVIEW.company_bulls || []).find(x => x.bull_id === sel.value);
-      await setManualBull(cowNum, sel.value, b ? b.bull_name : sel.value);
-    }
-
-    async function toggleVisitDetails(vdate) {
-      if (EXPANDED_VISIT_DATE === vdate) {
-        EXPANDED_VISIT_DATE = null;
-        renderHome();
+    async function goHome() {
+      if (SHARE_MODE) {
+        STEP = 'work';
+        renderAll();
         return;
       }
-      EXPANDED_VISIT_DATE = vdate;
-      renderHome();
-      if (!VISIT_DETAILS_CACHE[vdate]) {
-        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/visits/${encodeURIComponent(vdate)}/details`);
-        VISIT_DETAILS_CACHE[vdate] = res.rows || [];
-        renderHome();
-      }
+      VIEW = 'home';
+      renderAll();
     }
 
-    // ==================== ACTIVE VISIT VIEWS ====================
-    function visitCows() {
-      return (OVERVIEW.candidates || []).filter(c => c.in_visit);
+    /* ================= VISIT BANNER (CLOSED VS ACTIVE) ================= */
+    function renderVisitTopNotice() {
+      const vm = currentVisitMeta();
+      const isClosed = isCurrentVisitClosed();
+      if (SHARE_MODE) return '';
+      if (isClosed) {
+        return `
+          <div class="card" style="background:var(--warn-bg);border-color:var(--warn-border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 12px;">
+            <div>
+              <strong style="color:var(--warn-text);">🔒 ביקור היסטורי סגור (${esc(WORK_DATE)})</strong>
+              <div style="font-size:12px;color:var(--warn-text);">הצגה לצפייה בלבד. לשינוי נתונים או הוספת הזרעה יש לפתוח את הביקור.</div>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="reopenVisit('${esc(WORK_DATE)}')">🔓 פתח לעדכון ושינויים</button>
+          </div>
+        `;
+      }
+      return '';
     }
 
-    function buildDefaultMessage() {
-      const rows = visitCows().filter(c => c.status !== 'skipped');
-      if (!rows.length) {
-        return `אין כרגע פרות בביקור לתאריך ${WORK_DATE}.\n\nנשלח אוטומטית ע"י "בקאי" - AI הרפת של משק גורפינקל 🐄`;
-      }
-      const lines = rows.map(c => {
-        const ep = c.effective_primary || {};
-        const bullTxt = ep.bull_name ? `${ep.bull_name}${ep.bull_id ? ' (' + ep.bull_id + ')' : ''}` : 'פר בשר';
-        return `פרה ${c.cow_number} — ${bullTxt}`;
+    async function reopenVisit(vdate) {
+      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/visits`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ visit_date: vdate, company: COMPANY, include_pending_candidates: false }),
       });
-      return `שלום, להלן רשימת הזרעות להיום (${WORK_DATE}) לחברת ${COMPANY} (משק שגיא ודורית גורפינקל):\n\n${lines.join('\n')}\n\nתודה!\n\nנשלח אוטומטית ע"י "בקאי" - AI הרפת של משק גורפינקל 🐄`;
+      await loadOverview(true);
+      await loadVisitDetails(vdate, true);
+      showToast('הביקור נפתח לעדכונים');
+      renderAll();
+    }
+
+    async function completeVisit() {
+      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/visits/${encodeURIComponent(WORK_DATE)}/status`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ status: 'completed' }),
+      });
+      await loadOverview(true);
+      await loadVisitDetails(WORK_DATE, true);
+      showToast('הביקור נסגר ונשמר בהיסטוריה');
+      renderAll();
     }
 
     function renderVisit() {
       const el = document.getElementById('visitView');
-      const cows = visitCows();
-      const hdrBanner = `
-        <div class="card no-print" style="background:linear-gradient(90deg,#059669,#10b981);color:#fff;margin-bottom:12px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+      const banner = renderVisitTopNotice();
+      if (STEP === 'select') el.innerHTML = banner + renderStep1Select();
+      else if (STEP === 'message') el.innerHTML = banner + renderStep2Message();
+      else if (STEP === 'binding') el.innerHTML = banner + renderStep3Binding();
+      else if (STEP === 'work') el.innerHTML = banner + renderStep4Work();
+      else if (STEP === 'summary') el.innerHTML = banner + renderStep5Summary();
+    }
+
+    /* ================= STEP 1: CANDIDATE SELECTION & COMPANY ================= */
+    async function switchVisitCompany(comp) {
+      COMPANY = comp;
+      MSG_DIRTY = false;
+      const vm = currentVisitMeta();
+      if (vm && vm.status === 'active') {
+        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/visits`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ visit_date: WORK_DATE, company: comp, include_pending_candidates: false }),
+        });
+      }
+      await loadOverview(true);
+      renderAll();
+      showToast(`חברת ההזרעות הוגדרה: ${comp}`);
+    }
+
+    function renderStep1Select() {
+      const cands = (OVERVIEW.candidates || []).filter(c => SHOW_DEFERRED_IN_STEP1 || !c.deferred);
+      const eligible = cands.filter(c => !c.already_insem_noa_today || c.in_visit || c.status === 'completed');
+      const inVisitCnt = eligible.filter(c => c.in_visit && !c.deferred).length;
+      const closed = isCurrentVisitClosed();
+      const showSion = !CTX.locked_company || CTX.locked_company === 'שיאון';
+      const showPrion = !CTX.locked_company || CTX.locked_company === 'פריון';
+
+      const rowsHtml = eligible.map(c => {
+        const checked = Boolean(c.in_visit && !c.deferred);
+        const top3 = (c.recommended_bulls || []).slice(0, 3);
+        const bullsHtml = top3.length
+          ? top3.map((b, i) => `<span class="badge ${i===0?'b-green':'b-gray'}" style="margin:1px;">${i+1}. ${esc(b.bull_name)}</span>`).join('')
+          : `<span class="badge b-red">🥩 פר בשר</span>`;
+        const stBadge = c.status === 'completed'
+          ? `<span class="badge b-blue">הוזרעה</span>`
+          : (checked ? `<span class="badge b-green">בביקור</span>` : `<span class="badge b-amber">נדחה</span>`);
+        return `
+          <tr class="${checked ? '' : 'row-deferred'}">
+            <td><input type="checkbox" class="chk-big" ${checked?'checked':''} ${closed?'disabled':''} onchange="toggleCandidateVisit('${esc(c.cow_number)}', this.checked)" /></td>
+            <td><button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}', 'insem')">${esc(c.cow_number)}</button></td>
+            <td>${esc(c.group_num || '—')}</td>
+            <td>${c.insem_count ?? 0}</td>
+            <td>${stBadge}</td>
+            <td>${bullsHtml}</td>
+            <td>${closed ? '' : `<button class="btn btn-danger btn-sm" title="מחק מהרשימה" onclick="deleteCandidate('${esc(c.cow_number)}')">✕</button>`}</td>
+          </tr>
+        `;
+      }).join('');
+
+      return `
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
             <div>
-              <div style="font-size:12px;opacity:0.9;font-weight:700;">ביקור היום · ${esc(WORK_DATE)} · ${esc(COMPANY)}</div>
-              <div style="font-size:17px;font-weight:900;">${cows.length} בביקור · ${cows.filter(c=>c.caught).length} נתפסו · ${cows.filter(c=>c.status==='completed').length} הוזרעו</div>
+              <strong style="font-size:15px;color:var(--primary-dark);">1. בחירת פרות וחברת הזרעות</strong>
+              <div style="font-size:12px;color:var(--muted);">מסומנות V נכנסות לביקור (${inVisitCnt}) · הסרת V מעבירה לדחייה להיום</div>
             </div>
-            <button class="btn" style="background:#004d40;color:#fff;border-color:#004d40;" onclick="completeVisit()">✓ סיים ביקור</button>
+            <div style="display:flex;gap:6px;align-items:center;">
+              ${showSion ? `<button class="comp-pill ${COMPANY==='שיאון'?'active-sion':''}" ${closed?'disabled':''} onclick="switchVisitCompany('שיאון')">שיאון</button>` : ''}
+              ${showPrion ? `<button class="comp-pill ${COMPANY==='פריון'?'active-prion':''}" ${closed?'disabled':''} onclick="switchVisitCompany('פריון')">פריון</button>` : ''}
+              ${closed ? '' : `<button class="btn btn-soft btn-sm" onclick="openAddCowModal()">+ הוסף פרה</button>`}
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>לזמן</th><th>פרה</th><th>קבוצה</th><th>הז.#</th><th>מצב</th><th>3 המלצות ראשונות (${esc(COMPANY)})</th><th></th></tr></thead>
+              <tbody>${rowsHtml || '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:18px;">אין פרות מועמדות בתאריך זה. אפשר להוסיף פרה ידנית.</td></tr>'}</tbody>
+            </table>
+          </div>
+          <div style="display:flex;justify-content:flex-end;margin-top:10px;">
+            <button class="btn btn-primary" onclick="switchStep('message')">המשך לשלב 2: הודעה למזריע ←</button>
           </div>
         </div>
       `;
-
-      if (VISIT_TAB === 'message') el.innerHTML = hdrBanner + renderMessageTab(cows);
-      else if (VISIT_TAB === 'binding') el.innerHTML = hdrBanner + renderBindingTab(cows);
-      else if (VISIT_TAB === 'work') el.innerHTML = hdrBanner + renderWorkTab(cows);
-      else if (VISIT_TAB === 'print') el.innerHTML = hdrBanner + renderPrintTab();
     }
 
-    function renderMessageTab(cows) {
+    function toggleCandidateVisit(cowNum, enter) {
+      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
+      if (c) {
+        c.in_visit = !!enter;
+        c.deferred = !enter;
+        renderAll(); // Optimistic 0ms update
+      }
+      api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/candidates/${encodeURIComponent(cowNum)}/visit-membership`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ work_date: WORK_DATE, in_visit: !!enter, deferred: !enter, company: COMPANY }),
+      }).then(() => {
+        MSG_DIRTY = false;
+      }).catch(e => { showToast('שגיאה בעדכון: ' + e.message, 3200); loadOverview(true).then(renderAll); });
+    }
+
+    function deleteCandidate(cowNum) {
+      OVERVIEW.candidates = (OVERVIEW.candidates || []).filter(x => x.cow_number !== cowNum);
+      renderAll(); // Optimistic removal
+      api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/candidates/${encodeURIComponent(cowNum)}?work_date=${encodeURIComponent(WORK_DATE)}`, {
+        method: 'DELETE',
+      }).catch(() => loadOverview(true).then(renderAll));
+    }
+
+    async function submitModalAddCow() {
+      const cow = document.getElementById('modalCowNum').value.trim();
+      const reason = document.getElementById('modalSubReason').value.trim();
+      if (!cow) return;
+      closeAddCowModal();
+      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/candidates`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ work_date: WORK_DATE, cow_number: cow, in_visit: true, company: COMPANY, submission_reason: reason }),
+      });
+      MSG_DIRTY = false;
+      await loadOverview(true);
+      showToast(`פרה ${cow} נוספה לביקור`);
+      renderAll();
+    }
+
+    /* ================= STEP 2: MESSAGE + TOP 3 BULLS + 6H LINK ================= */
+    function buildDefaultMessage() {
+      const cows = visitCows().filter(c => c.status !== 'skipped');
       const av = OVERVIEW.active_visit || {};
+      const lines = [`הזרעות רפת גורפינקל (${FARM_ID}) · ${WORK_DATE} · ${COMPANY} (${cows.length} פרות):`];
+      cows.forEach(c => {
+        const top3 = (c.recommended_bulls || []).slice(0, 3);
+        const bullsTxt = top3.length
+          ? top3.map((b, i) => `${i + 1}) ${b.bull_name} (${b.bull_id})`).join(' | ')
+          : ((c.effective_primary && c.effective_primary.bull_name) ? c.effective_primary.bull_name : 'פר בשר (66667)');
+        lines.push(`• ${c.cow_number}${c.group_num ? ' (ק׳ ' + c.group_num + ')' : ''}: ${bullsTxt}`);
+      });
+      if (av.share_url) {
+        lines.push('');
+        lines.push('🔗 קישור ישיר למזריע (פעיל ל-6 שעות):');
+        lines.push(av.share_url);
+      }
+      return lines.join('\n');
+    }
+
+    function renderStep2Message() {
+      const cows = visitCows().filter(c => c.status !== 'skipped');
+      const av = OVERVIEW.active_visit || {};
+      const shareUrl = av.share_url || '';
+      const expTxt = av.share_expires_at ? av.share_expires_at.slice(11, 16) : '';
       return `
         <div class="card">
-          <div class="toolbar">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
             <div>
-              <h3 class="sec-hdr">💬 דף הודעה למזריע (${esc(COMPANY)})</h3>
-              <p class="sec-sub">כולל ${cows.filter(c=>c.status!=='skipped').length} פרות שבביקור הפעיל · ${av.message_sent_at ? 'נשלחה לאחרונה ב-' + esc(av.message_sent_at.slice(0,16).replace('T',' ')) : 'טרם נשלחה'}</p>
+              <strong style="font-size:15px;color:var(--primary-dark);">2. הודעה למזריע (${esc(COMPANY)})</strong>
+              <div style="font-size:12px;color:var(--muted);">כולל ${cows.length} פרות, 3 ההמלצות הראשונות וקישור עבודה פעיל ל-6 שעות</div>
             </div>
-            <button class="btn" onclick="resetMessageDraft()">↻ רענן מרשימת הביקור</button>
+            <button class="btn btn-sm" onclick="resetMessageDraft()">↻ רענן מרשימה</button>
           </div>
-          <textarea id="msgTextarea" rows="${Math.max(8, cows.length + 5)}" style="width:100%;line-height:1.5;" oninput="MSG_DRAFT=this.value;MSG_DIRTY=true;">${esc(MSG_DRAFT)}</textarea>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
-            <button class="btn btn-mint" style="flex:1;justify-content:center;padding:11px;" onclick="sendWhatsAppMsg()">📱 שלח בוואטסאפ וסמן כנשלח</button>
-            <button class="btn btn-primary" onclick="saveMsgDraft(false)">💾 שמור טיוטה</button>
-            <button class="btn" onclick="copyMsgDraft()">📋 העתק</button>
+          ${shareUrl ? `
+            <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:11px;padding:8px 10px;margin-bottom:9px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+              <div style="font-size:12px;color:#1e40af;min-width:0;flex:1;">
+                <b>🔗 קישור ישיר לדף המזריע (ללא סיסמה · תקף 6 שעות${expTxt ? ' עד ' + esc(expTxt) : ''})</b>
+                <div style="font-size:11px;direction:ltr;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(shareUrl)}</div>
+              </div>
+              <div style="display:flex;gap:5px;">
+                <button class="btn btn-sm" onclick="copyShareUrl()">📋 העתק קישור</button>
+                <button class="btn btn-sm" onclick="refreshShareUrl()">↻ הארך 6 שעות</button>
+              </div>
+            </div>
+          ` : ''}
+          <textarea id="msgTextarea" rows="${Math.max(8, cows.length + 5)}" style="width:100%;line-height:1.5;font-size:13.5px;" oninput="MSG_DRAFT=this.value;MSG_DIRTY=true;">${esc(MSG_DRAFT)}</textarea>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:9px;">
+            <button class="btn btn-mint" style="flex:1;" onclick="sendWhatsAppMsg()">📱 שלח בוואטסאפ</button>
+            <button class="btn btn-soft" onclick="copyMsgDraft()">📋 העתק הודעה</button>
+            <button class="btn btn-primary" onclick="switchStep('binding')">המשך לשלב 3: קשירה ←</button>
           </div>
         </div>
       `;
@@ -926,1203 +805,522 @@
       MSG_DRAFT = buildDefaultMessage();
       renderVisit();
     }
-
-    async function saveMsgDraft(markSent) {
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/visits/${encodeURIComponent(WORK_DATE)}/message`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ message_text: MSG_DRAFT, mark_sent: markSent, company: COMPANY }),
-      });
-      await loadOverview();
-      if (!markSent) alert('טיוטת ההודעה נשמרה במסד.');
+    function copyShareUrl() {
+      const u = OVERVIEW.active_visit && OVERVIEW.active_visit.share_url;
+      if (!u) return;
+      navigator.clipboard?.writeText(u);
+      showToast('קישור 6 שעות הועתק');
+    }
+    async function refreshShareUrl() {
+      const r = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/visits/${encodeURIComponent(WORK_DATE)}/share-link?company=${encodeURIComponent(COMPANY)}`, { method: 'POST' });
+      if (!OVERVIEW.active_visit) OVERVIEW.active_visit = {};
+      OVERVIEW.active_visit.share_url = r.share_url;
+      OVERVIEW.active_visit.share_expires_at = r.expires_at;
+      if (!MSG_DIRTY) MSG_DRAFT = buildDefaultMessage();
+      showToast('הופק קישור חדש ל-6 שעות');
       renderVisit();
     }
-
     async function sendWhatsAppMsg() {
-      await saveMsgDraft(true);
+      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/visits/${encodeURIComponent(WORK_DATE)}/message`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ message_text: MSG_DRAFT, mark_sent: true, company: COMPANY }),
+      });
       window.open(`https://wa.me/?text=${encodeURIComponent(MSG_DRAFT)}`, '_blank');
     }
-
     function copyMsgDraft() {
       navigator.clipboard?.writeText(MSG_DRAFT);
-      alert('ההודעה הועתקה ללוח.');
+      showToast('ההודעה הועתקה ללוח');
     }
 
-    function renderBindingTab(cows) {
+    /* ================= STEP 3: BINDING SHEET (COMPACT 1-LINE ROWS, OPTIMISTIC) ================= */
+    function renderStep3Binding() {
+      const cows = visitCows();
       const caughtCnt = cows.filter(c => c.caught).length;
       const waitCnt = cows.length - caughtCnt;
-      let filtered = cows;
-      if (BIND_FILTER === 'waiting') filtered = cows.filter(c => !c.caught);
-      if (BIND_FILTER === 'caught') filtered = cows.filter(c => c.caught);
-
-      // Waiting cows first (group -> cow), caught cows follow
-      const ordered = [...filtered].sort((a, b) => {
+      let list = cows;
+      if (BIND_FILTER === 'waiting') list = cows.filter(c => !c.caught);
+      if (BIND_FILTER === 'caught') list = cows.filter(c => c.caught);
+      const ordered = [...list].sort((a, b) => {
         if (!!a.caught !== !!b.caught) return a.caught ? 1 : -1;
-        const ga = String(a.group_num || '');
-        const gb = String(b.group_num || '');
+        const ga = String(a.group_num || ''), gb = String(b.group_num || '');
         if (ga !== gb) return ga.localeCompare(gb, 'he', { numeric: true });
         return parseInt(a.cow_number, 10) - parseInt(b.cow_number, 10);
       });
+      const readOnly = SHARE_MODE || isCurrentVisitClosed();
 
-      const extras = OVERVIEW.catch_extras || [];
-      const reasonOpts = `<option value="">בחירת סיבה...</option>` + (CTX.catch_reasons || []).map((r, i) => `<option value="${i}">${esc(r.short)} — ${esc(r.full)}</option>`).join('');
+      const rowsHtml = ordered.map(c => {
+        const cowBtn = SHARE_MODE
+          ? `<strong style="font-size:14.5px;color:var(--primary-dark);">${esc(c.cow_number)}</strong>`
+          : `<button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}', 'insem')">${esc(c.cow_number)}</button>`;
+        return `
+        <tr class="compact-row ${c.caught ? 'row-caught' : ''}">
+          <td>${cowBtn}</td>
+          <td>${esc(c.group_num || '—')}</td>
+          <td style="font-size:12px;color:var(--muted);">${esc(c.submission_reason || c.source || '—')}</td>
+          <td style="text-align:center;">
+            ${readOnly
+              ? (c.caught ? '<span class="badge b-green">נתפסה ✓</span>' : '<span class="badge b-amber">ממתינה</span>')
+              : `<input type="checkbox" class="chk-big" ${c.caught?'checked':''} onchange="toggleCaught('${esc(c.cow_number)}', this.checked)" />`}
+          </td>
+        </tr>
+      `; }).join('');
 
       return `
         <div class="card">
-          <div class="toolbar no-print">
-            <h3 class="sec-hdr">🐄 קשירה — הזרעות</h3>
-            <button class="btn btn-primary" onclick="window.print()">🖨️ הדפס</button>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <div>
+              <strong style="font-size:15px;color:var(--primary-dark);">3. דף קשירה (${caughtCnt}/${cows.length} נתפסו)</strong>
+              ${SHARE_MODE ? '<span class="badge b-blue">צפייה בלבד</span>' : ''}
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${readOnly ? '' : `<button class="btn btn-soft btn-sm" onclick="openAddCowModal()">+ הוסף פרה</button>`}
+              ${readOnly ? '' : `<button class="btn btn-primary btn-sm" onclick="switchStep('work')">המשך לשלב 4: מזריע ←</button>`}
+            </div>
           </div>
-          <div class="filter-chips no-print">
-            <button class="chip-btn ${BIND_FILTER===null?'active':''}" onclick="BIND_FILTER=null;renderVisit()">הכל (${cows.length})</button>
-            <button class="chip-btn ${BIND_FILTER==='waiting'?'active':''}" onclick="BIND_FILTER='waiting';renderVisit()">ממתינות לתפיסה (${waitCnt})</button>
+          <div class="filter-chips">
+            <button class="chip-btn ${!BIND_FILTER?'active':''}" onclick="BIND_FILTER=null;renderVisit()">הכל (${cows.length})</button>
+            <button class="chip-btn ${BIND_FILTER==='waiting'?'active':''}" onclick="BIND_FILTER='waiting';renderVisit()">ממתינות (${waitCnt})</button>
             <button class="chip-btn ${BIND_FILTER==='caught'?'active':''}" onclick="BIND_FILTER='caught';renderVisit()">נתפסו (${caughtCnt})</button>
           </div>
           <div class="table-wrap">
             <table>
-              <thead>
-                <tr>
-                  <th style="width:48px;text-align:center;">תפוס</th>
-                  <th>פרה</th>
-                  <th>קבוצה</th>
-                  <th>חלון / סטטוס</th>
-                  <th>פר מומלץ</th>
-                  <th>נעה / הזרעה</th>
-                  <th>סימון עובד</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${ordered.length ? ordered.map(c => {
-                  const ep = c.effective_primary || {};
-                  const noaTxt = c.status === 'completed'
-                    ? (c.noa_status === 'verified' ? '✓ אומת בנעה' : '⏳ ממתין לנעה')
-                    : (c.status === 'skipped' ? `לא הוזרעה (${esc(c.not_insem_reason || '')})` : '—');
-                  return `
-                    <tr class="${c.caught ? 'row-caught' : ''}">
-                      <td style="text-align:center;">
-                        <input type="checkbox" style="width:22px;height:22px;accent-color:#10b981;cursor:pointer;" ${c.caught ? 'checked' : ''} onchange="toggleCatch('${esc(c.cow_number)}', this.checked)" />
-                      </td>
-                      <td><button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}', 'insem')">${esc(c.cow_number)}</button></td>
-                      <td><span class="grp-pill">${esc(c.group_num || '—')}</span></td>
-                      <td style="font-size:12px;">${esc(c.insem_window || c.submission_reason || '—')}</td>
-                      <td style="font-size:12px;"><strong>${esc(ep.bull_name || 'פר בשר')}</strong></td>
-                      <td style="font-size:11px;">${noaTxt}</td>
-                      <td style="font-size:11px;">${c.caught ? `<strong style="color:var(--primary);">✓ נתפסה</strong> ${esc(c.caught_by || '')}` : '—'}</td>
-                    </tr>
-                  `;
-                }).join('') : `<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:16px;">אין פרות בקטגוריה זו. הוסף פרות מהדף הראשי.</td></tr>`}
-              </tbody>
+              <thead><tr><th>פרה</th><th>קבוצה</th><th>סיבה</th><th style="text-align:center;">נתפסה</th></tr></thead>
+              <tbody>${rowsHtml || '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:16px;">אין פרות בקטגוריה זו.</td></tr>'}</tbody>
             </table>
           </div>
-        </div>
-
-        <div class="card">
-          <button class="btn" style="width:100%;justify-content:space-between;background:#f8fafc;" onclick="BIND_EXTRA_OPEN=!BIND_EXTRA_OPEN;renderVisit()">
-            <span><strong>נתפסו ולא רלוונטיות</strong> · ${extras.length}</span>
-            <span>${BIND_EXTRA_OPEN ? '▲' : '▼'}</span>
-          </button>
-          ${BIND_EXTRA_OPEN ? `
-            <div style="margin-top:10px;">
-              ${extras.length ? `
-                <div class="table-wrap" style="margin-bottom:10px;">
-                  <table>
-                    <thead><tr><th>פרה</th><th>סיבה</th><th>עובד</th><th class="no-print">הסר</th></tr></thead>
-                    <tbody>
-                      ${extras.map(ex => `
-                        <tr>
-                          <td><button class="cow-link" onclick="openCowCard('${esc(ex.cow_number)}', 'insem')">${esc(ex.cow_number)}</button></td>
-                          <td><span class="grp-pill">${esc(ex.reason_short)}</span> ${ex.reason_full && ex.reason_full !== ex.reason_short ? esc(ex.reason_full) : ''}</td>
-                          <td style="font-size:12px;">${esc(ex.worker_name || '—')}</td>
-                          <td class="no-print"><button class="btn" style="padding:2px 8px;" onclick="deleteCatchExtra('${esc(ex.extra_id)}')">✕</button></td>
-                        </tr>
-                      `).join('')}
-                    </tbody>
-                  </table>
-                </div>
-              ` : '<p style="font-size:12px;color:var(--muted);margin:6px 0;">אין רשומות נוספות</p>'}
-              <div class="no-print" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                <input id="extraCowInp" type="text" placeholder="פרה #..." style="width:95px;" />
-                <select id="extraReasonSel" style="flex:1;min-width:160px;">${reasonOpts}</select>
-                <button class="btn btn-primary" onclick="addCatchExtra()">+ הוסף</button>
-              </div>
-            </div>
-          ` : ''}
         </div>
       `;
     }
 
-    async function toggleCatch(cowNum, caught) {
-      const target = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
-      if (target) {
-        target.caught = !!caught;
-        renderVisit();
-      }
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/catch`, {
+    function toggleCaught(cowNum, isCaught) {
+      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
+      if (c) { c.caught = !!isCaught; renderVisit(); } // Instant 0ms update
+      api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/catch`, {
         method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ work_date: WORK_DATE, caught }),
-      });
-      loadOverview(true).then(() => renderVisit()).catch(() => {});
+        body: JSON.stringify({ work_date: WORK_DATE, caught: !!isCaught, worker_name: 'רפתן' }),
+      }).catch(e => { showToast('שגיאה בקשירה: ' + e.message, 3200); loadOverview(true).then(renderVisit); });
     }
 
-    async function addCatchExtra() {
-      const cow = document.getElementById('extraCowInp').value.trim();
-      const idx = document.getElementById('extraReasonSel').value;
-      const r = (CTX.catch_reasons || [])[Number(idx)];
-      if (!cow || !r) { alert('נא להזין פרה ולבחור סיבה'); return; }
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/catch-extras`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ work_date: WORK_DATE, cow_number: cow, reason_short: r.short, reason_full: r.full, reason_code: r.code }),
-      });
-      await loadOverview();
-      renderVisit();
-    }
-
-    async function deleteCatchExtra(id) {
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/catch-extras/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      await loadOverview();
-      renderVisit();
-    }
-
-    function _svgDonut(segments, centerTop, centerSub) {
-      const size = 86, r = 32, c = 43, circ = 2 * Math.PI * r;
-      const total = segments.reduce((s, x) => s + (x.value || 0), 0);
-      let acc = 0;
-      const arcs = total > 0
-        ? segments.filter(s => s.value > 0).map(s => {
-            const len = (s.value / total) * circ;
-            const rot = (acc / total) * 360 - 90;
-            acc += s.value;
-            return `<circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${s.color}" stroke-width="13" stroke-dasharray="${len} ${circ}" transform="rotate(${rot} ${c} ${c})" />`;
-          }).join('')
-        : `<circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="13" />`;
-      return `
-        <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="flex-shrink:0;">
-          <circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="#f1f5f9" stroke-width="13" />
-          ${arcs}
-          <text x="${c}" y="${c - 1}" text-anchor="middle" font-size="13" font-weight="900" fill="#004d40">${esc(centerTop)}</text>
-          <text x="${c}" y="${c + 12}" text-anchor="middle" font-size="9" font-weight="700" fill="#5b6d67">${esc(centerSub)}</text>
-        </svg>`;
-    }
-
+    /* ================= STEP 4: ZERO-TRAINING FAST INSEMINATOR FIELD SCREEN ================= */
     function getActiveInseminator() {
-      const avIns = (OVERVIEW.active_visit && OVERVIEW.active_visit.inseminator_name) ? OVERVIEW.active_visit.inseminator_name : '';
-      const saved = localStorage.getItem('bakai_last_ins_' + COMPANY) || '';
-      return saved || avIns || '';
+      return localStorage.getItem('bakai_last_ins_' + COMPANY)
+        || (OVERVIEW.active_visit && OVERVIEW.active_visit.inseminator_name)
+        || '';
     }
-
-    function setActiveInseminator(nameVal, codeVal = '') {
-      const nm = String(nameVal || '').trim();
-      localStorage.setItem('bakai_last_ins_' + COMPANY, nm);
-      if (codeVal !== undefined) localStorage.setItem('bakai_last_ins_num_' + COMPANY, String(codeVal || '').trim());
-      if (OVERVIEW.active_visit) OVERVIEW.active_visit.inseminator_name = nm;
+    function setActiveInseminator(nm) {
+      const clean = String(nm || '').trim();
+      localStorage.setItem('bakai_last_ins_' + COMPANY, clean);
+      if (OVERVIEW.active_visit) OVERVIEW.active_visit.inseminator_name = clean;
+      if (clean) {
+        api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/visits/${encodeURIComponent(WORK_DATE)}/assign-inseminator`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ inseminator_name: clean, company: COMPANY, overwrite_existing: true }),
+        }).catch(() => {});
+      }
     }
-
-    function _getCowDraft(c) {
-      const savedEx = (c.executions_today && c.executions_today.length) ? c.executions_today[c.executions_today.length - 1] : null;
+    function getCowDraft(c) {
+      if (COW_DRAFTS[c.cow_number]) return COW_DRAFTS[c.cow_number];
       const ep = c.effective_primary || {};
-      const existing = COW_DRAFTS[c.cow_number];
-      if (existing) return existing;
-      const defBullId = savedEx ? savedEx.bull_id : (ep.bull_id || '66667');
-      const defBullName = savedEx ? savedEx.bull_name : (ep.bull_name || 'פר בשר');
-      const defBeef = savedEx ? !!savedEx.is_beef : (!!ep.is_beef || defBullId === '66667' || !!c.offer_beef);
-      const defSexed = savedEx ? !!savedEx.is_sexed : !!ep.is_sexed;
       return {
-        bull_id: defBullId || '',
-        bull_name: defBullName || '',
-        is_beef: defBeef,
-        is_sexed: defSexed,
-        siba: c.submission_reason || (CTX.submission_reasons || [])[0] || 'פדומטר',
-        insem_code: (savedEx && savedEx.insem_code) || '0',
-        reason: c.not_insem_reason || (CTX.not_insem_reasons || [])[0] || 'לא דורשת',
-        notes: c.notes || '',
+        bull_id: ep.bull_id || '66667',
+        bull_name: ep.bull_name || 'פר בשר',
+        is_beef: Boolean(ep.is_beef || ep.bull_id === '66667' || c.offer_beef),
+        is_sexed: Boolean(ep.is_sexed),
       };
     }
 
-    function renderWorkTab(cows) {
-      const doneCnt = cows.filter(c => c.status === 'completed').length;
-      const skipCnt = cows.filter(c => c.status === 'skipped').length;
-      const waitCnt = cows.length - doneCnt - skipCnt;
+    function renderStep4Work() {
+      const cows = visitCows();
+      const doneCnt = cows.filter(c => c.status === 'completed' || c.status === 'skipped').length;
+      const pendCnt = cows.length - doneCnt;
       const caughtCnt = cows.filter(c => c.caught).length;
-      const uncaughtCnt = cows.length - caughtCnt;
-
-      let filtered = cows;
-      if (WORK_FILTER === 'pending') filtered = filtered.filter(c => c.status !== 'completed' && c.status !== 'skipped');
-      else if (WORK_FILTER === 'completed') filtered = filtered.filter(c => c.status === 'completed');
-      else if (WORK_FILTER === 'skipped') filtered = filtered.filter(c => c.status === 'skipped');
-
-      if (WORK_CATCH_FILTER === 'caught') filtered = filtered.filter(c => !!c.caught);
-      else if (WORK_CATCH_FILTER === 'uncaught') filtered = filtered.filter(c => !c.caught);
-
-      const ordered = [...filtered].sort((a, b) => {
+      let list = cows;
+      if (WORK_FILTER === 'pending') list = cows.filter(c => c.status === 'pending' || !c.status);
+      if (WORK_FILTER === 'done') list = cows.filter(c => c.status === 'completed' || c.status === 'skipped');
+      const ordered = [...list].sort((a, b) => {
+        if ((a.status === 'pending') !== (b.status === 'pending')) return a.status === 'pending' ? -1 : 1;
         if (WORK_SORT === 'group') {
-          const ga = String(a.group_num || '');
-          const gb = String(b.group_num || '');
+          const ga = String(a.group_num || ''), gb = String(b.group_num || '');
           if (ga !== gb) return ga.localeCompare(gb, 'he', { numeric: true });
         }
         return parseInt(a.cow_number, 10) - parseInt(b.cow_number, 10);
       });
 
       const activeIns = getActiveInseminator();
-      const matchingIns = _filteredInseminators(INSEM_SEARCH_Q);
+      const insMatches = (CTX.inseminators || []).filter(i => {
+        const q = INSEM_QUERY.trim().toLowerCase();
+        if (!q) return !i.company || i.company === COMPANY;
+        return String(i.name || '').toLowerCase().includes(q) || String(i.code || '').toLowerCase().includes(q);
+      }).slice(0, 14);
 
-      const insemPieSvg = _svgDonut([
-        { value: doneCnt, color: '#10b981' },
-        { value: skipCnt, color: '#ef4444' },
-        { value: waitCnt, color: '#cbd5e1' },
-      ], `${doneCnt + skipCnt}/${cows.length}`, 'טופלו');
-
-      const catchPieSvg = _svgDonut([
-        { value: caughtCnt, color: '#047857' },
-        { value: uncaughtCnt, color: '#e2e8f0' },
-      ], `${caughtCnt}/${cows.length}`, 'נתפסו');
-
-      // Group or flat list (BakAI-1 grouped containers)
-      let groupsHtml = '';
-      if (!ordered.length) {
-        groupsHtml = `<div class="card" style="text-align:center;color:var(--muted);padding:22px;">אין פרות תואמות לסינון הנוכחי.</div>`;
-      } else if (WORK_SORT === 'group') {
-        const gMap = new Map();
-        for (const c of ordered) {
-          const k = c.group_num || 'ללא קבוצה';
-          if (!gMap.has(k)) gMap.set(k, []);
-          gMap.get(k).push(c);
-        }
-        groupsHtml = Array.from(gMap.entries()).map(([grp, list]) => `
-          <div class="b1-group-card">
-            <h2 class="b1-group-hdr">קבוצה: ${esc(grp)} · ${list.length}</h2>
-            <div class="b1-rows-stack">
-              ${list.map(c => renderBak1CowRow(c)).join('')}
+      const insPickerHtml = `
+        <div class="card" style="padding:10px 12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:13.5px;color:var(--primary-dark);">👤 מזריע (${esc(COMPANY)}):</strong>
+            <div class="combo-wrap" style="flex:1;min-width:190px;">
+              <input type="text" id="insSearchInput" style="width:100%;font-weight:800;"
+                placeholder="בחר או הקלד שם / מספר מזריע..."
+                value="${esc(INSEM_DROPDOWN_OPEN ? INSEM_QUERY : activeIns)}"
+                onfocus="INSEM_DROPDOWN_OPEN=true;INSEM_QUERY='';this.select();renderVisit();"
+                oninput="INSEM_QUERY=this.value;INSEM_DROPDOWN_OPEN=true;renderInsemDropOnly();" />
+              <div id="insDropHost" class="combo-menu" style="display:${INSEM_DROPDOWN_OPEN?'block':'none'};">
+                ${insMatches.map(i => `
+                  <button type="button" class="combo-opt" onmousedown="pickInseminator('${esc(i.name)}')">
+                    <span>${esc(i.name)}</span>
+                    <span style="color:var(--muted);font-size:12px;">${i.code ? '#' + esc(i.code) : ''}</span>
+                  </button>
+                `).join('')}
+              </div>
             </div>
           </div>
-        `).join('');
-      } else {
-        groupsHtml = `
-          <div class="b1-group-card">
-            <h2 class="b1-group-hdr">כל הפרות (${ordered.length})</h2>
-            <div class="b1-rows-stack">
-              ${ordered.map(c => renderBak1CowRow(c)).join('')}
-            </div>
-          </div>
-        `;
-      }
+        </div>
+      `;
 
-      const activeFilterBanner = (WORK_FILTER || WORK_CATCH_FILTER)
-        ? `<div style="display:flex;align-items:center;justify-content:space-between;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:6px 12px;font-size:12px;font-weight:800;color:#065f46;">
-            <span>מסנן פעיל: ${WORK_FILTER==='completed'?'הוזרעו':WORK_FILTER==='skipped'?'לא הוזרעו':WORK_FILTER==='pending'?'ממתינות':''} ${WORK_CATCH_FILTER==='caught'?'נתפסו':WORK_CATCH_FILTER==='uncaught'?'לא נתפסו':''} (${ordered.length})</span>
-            <button type="button" class="btn" style="padding:3px 10px;font-size:11px;" onclick="WORK_FILTER=null;WORK_CATCH_FILTER=null;renderVisit()">נקה סינון</button>
-          </div>` : '';
+      const cardsHtml = ordered.map(c => renderWorkCowCard(c)).join('');
 
       return `
-        <div class="b1-wrap">
-          <div class="b1-actions-row no-print">
-            <div class="b1-action-pills">
-              <button type="button" class="btn" onclick="switchVisitTab('message')">💬 הודעה</button>
-              <button type="button" class="btn" onclick="switchVisitTab('binding')">🐄 קשירה</button>
-              <button type="button" class="btn" onclick="switchVisitTab('print')">🖨️ הדפסת המלצות</button>
-              <a class="btn" href="/app/noa-outbox/?farm=${encodeURIComponent(FARM_ID)}">📋 נעה (${doneCnt})</a>
-            </div>
-            <div class="b1-sort-seg">
-              <button type="button" class="${WORK_SORT==='cow'?'active':''}" onclick="WORK_SORT='cow';localStorage.setItem('insem_sort','cow');renderVisit()">לפי פרה</button>
-              <button type="button" class="${WORK_SORT==='group'?'active':''}" onclick="WORK_SORT='group';localStorage.setItem('insem_sort','group');renderVisit()">לפי קבוצה</button>
-            </div>
+        ${insPickerHtml}
+        <div class="filter-chips" style="justify-content:space-between;">
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button class="chip-btn ${!WORK_FILTER?'active':''}" onclick="WORK_FILTER=null;renderVisit()">הכל (${cows.length})</button>
+            <button class="chip-btn ${WORK_FILTER==='pending'?'active':''}" onclick="WORK_FILTER='pending';renderVisit()">ממתינות (${pendCnt})</button>
+            <button class="chip-btn ${WORK_FILTER==='done'?'active':''}" onclick="WORK_FILTER='done';renderVisit()">טופלו (${doneCnt})</button>
+            <span class="badge b-green" style="padding:4px 9px;">נתפסו: ${caughtCnt}/${cows.length}</span>
           </div>
-
-          <div class="b1-pies-grid no-print">
-            <div class="b1-pie-card">
-              <div class="b1-pie-title">מצב ההזרעות</div>
-              <div class="b1-pie-body">
-                ${insemPieSvg}
-                <div class="b1-pie-legend">
-                  <button type="button" class="b1-leg-item ${WORK_FILTER==='completed'?'active':''}" onclick="WORK_FILTER=(WORK_FILTER==='completed'?null:'completed');renderVisit()">
-                    <span><span class="b1-leg-dot" style="background:#10b981;"></span> הוזרעו</span>
-                    <strong>${doneCnt}</strong>
-                  </button>
-                  <button type="button" class="b1-leg-item ${WORK_FILTER==='skipped'?'active':''}" onclick="WORK_FILTER=(WORK_FILTER==='skipped'?null:'skipped');renderVisit()">
-                    <span><span class="b1-leg-dot" style="background:#ef4444;"></span> לא הוזרעו</span>
-                    <strong>${skipCnt}</strong>
-                  </button>
-                  <button type="button" class="b1-leg-item ${WORK_FILTER==='pending'?'active':''}" onclick="WORK_FILTER=(WORK_FILTER==='pending'?null:'pending');renderVisit()">
-                    <span><span class="b1-leg-dot" style="background:#cbd5e1;"></span> ממתינות</span>
-                    <strong>${waitCnt}</strong>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div class="b1-pie-card">
-              <div class="b1-pie-title">מצב הקשירה</div>
-              <div class="b1-pie-body">
-                ${catchPieSvg}
-                <div class="b1-pie-legend">
-                  <button type="button" class="b1-leg-item ${WORK_CATCH_FILTER==='caught'?'active':''}" onclick="WORK_CATCH_FILTER=(WORK_CATCH_FILTER==='caught'?null:'caught');renderVisit()">
-                    <span><span class="b1-leg-dot" style="background:#047857;"></span> נתפסו</span>
-                    <strong>${caughtCnt}</strong>
-                  </button>
-                  <button type="button" class="b1-leg-item ${WORK_CATCH_FILTER==='uncaught'?'active':''}" onclick="WORK_CATCH_FILTER=(WORK_CATCH_FILTER==='uncaught'?null:'uncaught');renderVisit()">
-                    <span><span class="b1-leg-dot" style="background:#cbd5e1;"></span> לא נתפסו</span>
-                    <strong>${uncaughtCnt}</strong>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="b1-ins-card no-print">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;flex-wrap:wrap;">
-              <span style="font-size:12px;font-weight:900;color:var(--primary-dark);">מזריע מבצע (${esc(COMPANY)})</span>
-              ${activeIns ? `<span class="b1-pill b1-pill-grp">✓ ${esc(activeIns)}</span>` : `<span style="font-size:11px;color:#b45309;font-weight:700;">נא לבחור מזריע או להקליד מספר מזריע</span>`}
-            </div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <div class="b1-combo-wrap" style="flex:1;min-width:210px;" onclick="event.stopPropagation()">
-                <input id="b1InsemInput" class="b1-combo-input" type="text"
-                  placeholder="שם או מספר מזריע..."
-                  value="${esc(OPEN_INSEM_DROPDOWN ? INSEM_SEARCH_Q : activeIns)}"
-                  onfocus="OPEN_INSEM_DROPDOWN=true;INSEM_SEARCH_Q='';renderInsemMenuOnly();"
-                  oninput="OPEN_INSEM_DROPDOWN=true;INSEM_SEARCH_Q=this.value;renderInsemMenuOnly();"
-                  onkeydown="onInsemComboKey(event)" />
-                ${activeIns ? `<button type="button" title="נקה מזריע" onclick="clearInsemSelection()" style="position:absolute;left:8px;top:50%;transform:translateY(-50%);border:none;background:#f1f5f9;border-radius:50%;width:24px;height:24px;cursor:pointer;font-weight:900;color:#475569;">✕</button>` : ''}
-                <div id="b1InsemMenu" class="b1-combo-menu" style="display:${OPEN_INSEM_DROPDOWN ? 'block' : 'none'};">
-                  ${renderInsemMenuHtml(matchingIns)}
-                </div>
-              </div>
-              <button type="button" class="btn btn-outline-mint" style="height:42px;white-space:nowrap;" onclick="assignInsemToToday()" ${!activeIns ? 'disabled' : ''}>
-                שייך להזרעות היום
-              </button>
-            </div>
-          </div>
-
-          ${activeFilterBanner}
-
-          ${groupsHtml}
-
-          <button type="button" class="b1-summary-btn no-print" onclick="openVisitSummary()">
-            סיכום וסיום ביקור (${doneCnt + skipCnt}/${cows.length})
+          <button class="btn btn-sm" onclick="WORK_SORT=(WORK_SORT==='group'?'cow':'group');localStorage.setItem('insem_sort',WORK_SORT);renderVisit();">
+            מיון: ${WORK_SORT==='group'?'קבוצה':'מס׳ פרה'}
           </button>
         </div>
+        ${cardsHtml || '<div class="card" style="text-align:center;color:var(--muted);padding:20px;">אין פרות להצגה בסינון זה.</div>'}
+        ${SHARE_MODE ? '' : `<button class="btn btn-dark" style="width:100%;padding:12px;margin-top:6px;" onclick="switchStep('summary')">5. סיכום הביקור והזנה לנעה ←</button>`}
       `;
     }
 
-    function _filteredInseminators(q) {
-      const s = String(q || '').trim().toLowerCase();
-      const all = CTX.inseminators || [];
-      const sameComp = all.filter(i => i.company === COMPANY);
-      const otherComp = all.filter(i => i.company !== COMPANY);
-      const pool = [...sameComp, ...otherComp];
-      if (!s) return sameComp.length ? sameComp.slice(0, 40) : pool.slice(0, 40);
-      return pool.filter(i => `${i.code || ''} ${i.name || ''}`.toLowerCase().includes(s)).slice(0, 40);
-    }
-
-    function renderInsemMenuHtml(list) {
-      if (!list.length) {
-        const typed = String(INSEM_SEARCH_Q || '').trim();
-        if (typed && /^\d+$/.test(typed)) {
-          return `<button type="button" class="b1-combo-opt" onmousedown="event.preventDefault()" onclick="selectInsemObj('מזריע #${esc(typed)}', '${esc(typed)}')"><span>השתמש במס׳ מזריע <strong>#${esc(typed)}</strong></span><span style="font-size:11px;color:#047857;">הקלד ידנית</span></button>`;
-        }
-        return `<div style="padding:10px 12px;font-size:12px;color:var(--muted);">לא נמצאו מזריעים מתאימים</div>`;
-      }
-      return list.map(i => `
-        <button type="button" class="b1-combo-opt" onmousedown="event.preventDefault()" onclick="selectInsemObj(${JSON.stringify(i.name)}, ${JSON.stringify(i.code || '')})">
-          <span>${i.code ? `<strong>${esc(i.code)}</strong> — ` : ''}${esc(i.name)}</span>
-          <span style="font-size:11px;color:#64748b;">${esc(i.company || '')}</span>
+    function renderInsemDropOnly() {
+      const host = document.getElementById('insDropHost');
+      if (!host) return;
+      const q = INSEM_QUERY.trim().toLowerCase();
+      const matches = (CTX.inseminators || []).filter(i => {
+        if (!q) return !i.company || i.company === COMPANY;
+        return String(i.name || '').toLowerCase().includes(q) || String(i.code || '').toLowerCase().includes(q);
+      }).slice(0, 14);
+      host.style.display = 'block';
+      host.innerHTML = matches.map(i => `
+        <button type="button" class="combo-opt" onmousedown="pickInseminator('${esc(i.name)}')">
+          <span>${esc(i.name)}</span>
+          <span style="color:var(--muted);font-size:12px;">${i.code ? '#' + esc(i.code) : ''}</span>
         </button>
-      `).join('');
+      `).join('') || `<div style="padding:8px 11px;color:var(--muted);font-size:12px;">לא נמצא מזריע — הקלדה תשמר ידנית</div>`;
     }
-
-    function renderInsemMenuOnly() {
-      const m = document.getElementById('b1InsemMenu');
-      if (!m) { renderVisit(); return; }
-      m.style.display = OPEN_INSEM_DROPDOWN ? 'block' : 'none';
-      m.innerHTML = renderInsemMenuHtml(_filteredInseminators(INSEM_SEARCH_Q));
-    }
-
-    function selectInsemObj(nameVal, codeVal) {
-      OPEN_INSEM_DROPDOWN = false;
-      INSEM_SEARCH_Q = '';
-      setActiveInseminator(nameVal, codeVal);
+    function pickInseminator(nm) {
+      INSEM_DROPDOWN_OPEN = false;
+      setActiveInseminator(nm);
       renderVisit();
-      showToast(`מזריע פעיל: ${nameVal}`);
+      showToast(`מזריע: ${nm}`);
     }
-
-    function clearInsemSelection() {
-      OPEN_INSEM_DROPDOWN = false;
-      INSEM_SEARCH_Q = '';
-      setActiveInseminator('', '');
-      renderVisit();
-    }
-
-    function onInsemComboKey(ev) {
-      if (ev.key === 'Enter') {
-        ev.preventDefault();
-        const matches = _filteredInseminators(INSEM_SEARCH_Q);
-        if (matches.length) {
-          selectInsemObj(matches[0].name, matches[0].code || '');
-        } else {
-          const typed = String(INSEM_SEARCH_Q || '').trim();
-          if (typed) {
-            const byCode = _findInseminatorByNum(typed);
-            if (byCode) selectInsemObj(byCode.name, byCode.code || typed);
-            else selectInsemObj(/^\d+$/.test(typed) ? `מזריע #${typed}` : typed, /^\d+$/.test(typed) ? typed : '');
-          }
-        }
-      } else if (ev.key === 'Escape') {
-        OPEN_INSEM_DROPDOWN = false;
+    document.addEventListener('click', (e) => {
+      if (INSEM_DROPDOWN_OPEN && !e.target.closest?.('.combo-wrap')) {
+        const val = document.getElementById('insSearchInput')?.value?.trim();
+        if (val) setActiveInseminator(val);
+        INSEM_DROPDOWN_OPEN = false;
         renderVisit();
-      }
-    }
-
-    function _findInseminatorByNum(rawNum) {
-      const val = String(rawNum || '').trim();
-      if (!val) return null;
-      const norm = (x) => String(x || '').replace(/^0+/, '') || String(x || '');
-      return (CTX.inseminators || []).find(i => i.code && (String(i.code) === val || norm(i.code) === norm(val))) || null;
-    }
-
-    async function assignInsemToToday() {
-      const ins = getActiveInseminator();
-      if (!ins) return;
-      try {
-        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/visits/${encodeURIComponent(WORK_DATE)}/assign-inseminator`, {
-          method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ inseminator_name: ins, company: COMPANY, overwrite_existing: true }),
-        });
-        showToast(`✓ המזריע ${ins} שויך ל-${res.updated_executions || 0} הזרעות היום`);
-        loadOverview(true).then(() => renderVisit()).catch(() => {});
-      } catch (e) {
-        alert(e.message);
-      }
-    }
-
-    function renderBak1CowRow(c) {
-      const cow = c.cow_number;
-      const isDone = c.status === 'completed';
-      const isSkip = c.status === 'skipped';
-      const isExpanded = EXPANDED_WORK_COW === cow;
-      const isBusy = !!BUSY_COWS[cow];
-      const ep = c.effective_primary || {};
-      const recBullText = ep.bull_name ? `${ep.bull_name}${ep.bull_id ? ' (' + ep.bull_id + ')' : ''}` : 'פר בשר';
-      const draft = _getCowDraft(c);
-      const savedEx = (c.executions_today && c.executions_today.length) ? c.executions_today[c.executions_today.length - 1] : null;
-      const selectedLabel = isDone && savedEx
-        ? `${savedEx.bull_name || savedEx.bull_id}${savedEx.bull_id ? ' (' + savedEx.bull_id + ')' : ''}`
-        : (draft.bull_name ? `${draft.bull_name}${draft.bull_id ? ' (' + draft.bull_id + ')' : ''}` : '');
-      const bullDiffers = selectedLabel && ep.bull_id && String(draft.bull_id || '') !== String(ep.bull_id || '');
-      const alts = (c.recommended_bulls || []).slice(1, 3);
-
-      const caughtChip = !isDone && !isSkip
-        ? (c.caught
-            ? `<span class="b1-pill b1-pill-grp">נתפסה ✓</span>`
-            : `<span class="b1-pill" style="background:#fef3c7;color:#92400e;">ממתינה</span>`)
-        : '';
-
-      const noaTag = isDone
-        ? (c.noa_status === 'verified'
-            ? `<span class="b1-pill b1-pill-noa-ok">נעה ✓</span>`
-            : `<span class="b1-pill b1-pill-noa-wait">ממתין לנעה</span>`)
-        : '';
-
-      const infoNoteParts = [];
-      if (ep.forecast_pi != null) infoNoteParts.push(`מ"י ${ep.forecast_pi}`);
-      if (ep.forecast_ecm != null) infoNoteParts.push(`חמ"מ ${ep.forecast_ecm}`);
-      if (ep.inbreeding_pct != null) infoNoteParts.push(`שארות ${ep.inbreeding_pct}%`);
-      if (c.submission_reason) infoNoteParts.push(c.submission_reason);
-      if (c.last_diag) infoNoteParts.push(`אבחנה: ${c.last_diag}`);
-      if ((c.beef_notes || []).length) infoNoteParts.push(c.beef_notes.join(' | '));
-      const infoText = infoNoteParts.join(' · ') || 'אין הערות נוספות';
-
-      return `
-        <div class="b1-cow-row ${isDone ? 'done' : isSkip ? 'skipped' : ''}">
-          <div class="b1-cow-head" onclick="toggleWorkRowExpand('${esc(cow)}')">
-            <div class="b1-cow-chips">
-              <span style="font-size:13px;color:var(--primary-dark);font-weight:900;">${isExpanded ? '▾' : '▸'}</span>
-              <button type="button" class="cow-link" style="font-size:16px;padding:0;" onclick="event.stopPropagation();openCowCard('${esc(cow)}','insem')">${esc(cow)}</button>
-              ${caughtChip}
-              <span class="b1-pill b1-pill-grp">${esc(c.group_num || '—')}</span>
-              ${c.marked_for_exit ? `<span class="b1-pill b1-pill-stop">יציאה</span>` : ''}
-              <span style="font-size:11.5px;font-weight:700;color:var(--muted);">הז. אח׳: ${esc(c.insem_count ?? 0)}${c.last_insem_date ? ' · ' + esc(c.last_insem_date) : ''}</span>
-              <span style="font-size:11.5px;font-weight:700;color:var(--muted);">תח׳: ${esc(c.lactation ?? '—')}</span>
-              <span class="b1-pill b1-pill-rec">פר מומלץ: ${esc(recBullText)}</span>
-              ${(isDone || bullDiffers) && selectedLabel ? `<span class="b1-pill b1-pill-chosen">פר נבחר: ${esc(selectedLabel)}</span>` : ''}
-              ${bullDiffers ? `<span class="b1-pill b1-pill-diff">נבחר פר אחר</span>` : ''}
-              ${alts.map((a, idx) => `<span class="b1-pill b1-pill-alt">חלופה ${idx+2}: ${esc(a.bull_name)} (${esc(a.bull_id)})</span>`).join('')}
-              ${(c.executions_today || []).length > 1 ? `<span class="b1-pill b1-pill-diff">${c.executions_today.length} מנות</span>` : ''}
-              ${noaTag}
-              ${isSkip ? `<span class="b1-pill b1-pill-stop">${esc(c.not_insem_reason || 'לא הוזרעה')}</span>` : ''}
-              <button type="button" title="${esc(infoText)}" onclick="event.stopPropagation();INFO_POPUP_COW=(INFO_POPUP_COW==='${esc(cow)}'?null:'${esc(cow)}');renderVisit();" style="border:1px solid #cbd5e1;background:#fff;border-radius:50%;width:22px;height:22px;font-size:11px;font-weight:900;color:#475569;cursor:pointer;">i</button>
-            </div>
-
-            <div class="b1-seg" onclick="event.stopPropagation()">
-              <button type="button" class="b1-seg-btn ${isDone ? 'active-done' : ''}" ${isBusy ? 'disabled' : ''} onclick="onTapInseminated('${esc(cow)}')">
-                ${isDone ? '✓ הוזרעה' : 'הוזרעה'}
-              </button>
-              <button type="button" class="b1-seg-btn ${isSkip ? 'active-skip' : ''}" ${isBusy ? 'disabled' : ''} onclick="onTapNotInseminated('${esc(cow)}')">
-                לא הוזרעה
-              </button>
-            </div>
-          </div>
-
-          ${INFO_POPUP_COW === cow ? `<div style="margin:0 12px 8px;padding:7px 10px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;font-size:12px;color:#334155;">${esc(infoText)}</div>` : ''}
-
-          ${isExpanded ? renderBak1ExpandedPanel(c, draft, isDone, isSkip, isBusy) : ''}
-        </div>
-      `;
-    }
-
-    function renderBak1ExpandedPanel(c, draft, isDone, isSkip, isBusy) {
-      const cow = c.cow_number;
-      const bullDisplay = draft.bull_name ? `${draft.bull_name}${draft.bull_id ? ' (' + draft.bull_id + ')' : ''}` : (draft.bull_id || 'בחר פר...');
-      const sibaOpts = (CTX.submission_reasons || []).map(s => `<option value="${esc(s)}" ${s === draft.siba ? 'selected' : ''}>${esc(s)}</option>`).join('');
-      const notOpts = (CTX.not_insem_reasons || []).map(s => `<option value="${esc(s)}" ${s === draft.reason ? 'selected' : ''}>${esc(s)}</option>`).join('');
-      const codes = CTX.insem_codes || [];
-      const curCodeObj = codes.find(x => String(x.code) === String(draft.insem_code || '0'));
-      const codeDisplay = curCodeObj ? `${curCodeObj.code} — ${curCodeObj.name}` : (draft.insem_code || '0 — רגיל');
-
-      return `
-        <div class="b1-expanded" onclick="event.stopPropagation()">
-          <div class="b1-edit-grid">
-            <div class="b1-combo-wrap">
-              <div style="font-size:11px;font-weight:800;color:var(--primary-dark);margin-bottom:3px;">פר נבחר (חיפוש לפי שם או מספר פר)</div>
-              <button type="button" class="b1-combo-input" style="text-align:right;cursor:pointer;display:flex;justify-content:space-between;align-items:center;" onclick="toggleBullPicker('${esc(cow)}')">
-                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(bullDisplay)}</span>
-                <span style="font-size:11px;color:#64748b;">▾</span>
-              </button>
-              ${OPEN_BULL_PICKER_COW === cow ? `
-                <div class="b1-combo-menu" style="padding:0;">
-                  <input id="b1BullSearchInp" type="text" placeholder="הקלד מספר פר או שם פר..." value="${esc(BULL_SEARCH_Q)}"
-                    style="width:100%;border:none;border-bottom:1px solid #d1fae5;border-radius:12px 12px 0 0;padding:9px 12px;font-size:13px;font-weight:700;outline:none;"
-                    oninput="onBullSearchInput('${esc(cow)}', this.value)"
-                    onkeydown="onBullSearchKey(event, '${esc(cow)}')" />
-                  <div id="b1BullMenuList" style="max-height:240px;overflow-y:auto;">
-                    ${renderBullPickerMenuHtml(cow, BULL_SEARCH_Q)}
-                  </div>
-                </div>
-              ` : ''}
-            </div>
-
-            <div>
-              <div style="font-size:11px;font-weight:800;color:var(--primary-dark);margin-bottom:3px;">סיבת הגשה</div>
-              <select style="width:100%;height:42px;border-radius:12px;border:1px solid #a7f3d0;font-weight:700;" onchange="onDraftSibaChange('${esc(cow)}', this.value)">${sibaOpts}</select>
-            </div>
-
-            <div class="b1-combo-wrap">
-              <div style="font-size:11px;font-weight:800;color:var(--primary-dark);margin-bottom:3px;">קוד מזריע</div>
-              <button type="button" class="b1-combo-input" style="text-align:right;cursor:pointer;display:flex;justify-content:space-between;align-items:center;" onclick="toggleCodePicker('${esc(cow)}')">
-                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(codeDisplay)}</span>
-                <span style="font-size:11px;color:#64748b;">▾</span>
-              </button>
-              ${OPEN_CODE_PICKER_COW === cow ? `
-                <div class="b1-combo-menu" style="padding:0;">
-                  <input id="b1CodeSearchInp" type="text" placeholder="חיפוש קוד או תיאור..." value="${esc(CODE_SEARCH_Q)}"
-                    style="width:100%;border:none;border-bottom:1px solid #d1fae5;border-radius:12px 12px 0 0;padding:8px 12px;font-size:13px;font-weight:700;outline:none;"
-                    oninput="CODE_SEARCH_Q=this.value;document.getElementById('b1CodeMenuList').innerHTML=renderCodePickerMenuHtml('${esc(cow)}', this.value);" />
-                  <div id="b1CodeMenuList" style="max-height:200px;overflow-y:auto;">
-                    ${renderCodePickerMenuHtml(cow, CODE_SEARCH_Q)}
-                  </div>
-                </div>
-              ` : ''}
-            </div>
-
-            <div style="display:flex;align-items:flex-end;gap:10px;padding-bottom:6px;">
-              <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:800;cursor:pointer;">
-                <input type="checkbox" style="width:18px;height:18px;accent-color:#10b981;" ${draft.is_sexed ? 'checked' : ''} onchange="onDraftSexedChange('${esc(cow)}', this.checked)" />
-                זרמה ממוינת
-              </label>
-              <button type="button" class="btn" style="font-size:12px;" onclick="openCowCard('${esc(cow)}','insem')">🪪 כרטיס פרה</button>
-            </div>
-          </div>
-
-          ${isSkip ? `
-            <div style="margin-top:8px;">
-              <div style="font-size:11px;font-weight:800;color:#991b1b;margin-bottom:3px;">סיבה לא הוזרעה</div>
-              <select style="width:100%;height:38px;border-radius:12px;border:1px solid #fca5a5;font-weight:700;" onchange="onDraftNotReasonChange('${esc(cow)}', this.value)">${notOpts}</select>
-            </div>
-          ` : ''}
-
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-            ${!isDone ? `<button type="button" class="btn btn-mint" style="flex:1;justify-content:center;height:38px;" ${isBusy?'disabled':''} onclick="commitInsemRecord('${esc(cow)}')">✓ שמור והזרע (${esc(draft.bull_name || draft.bull_id || 'פר')})</button>` : ''}
-            ${isDone ? `<button type="button" class="btn btn-outline-mint" style="font-size:12px;" ${isBusy?'disabled':''} onclick="commitInsemRecord('${esc(cow)}', true)">+ הוסף מנת פר שנייה</button>` : ''}
-          </div>
-
-          ${(isDone || isSkip) ? `
-            <button type="button" class="b1-clear-btn" ${isBusy?'disabled':''} onclick="clearCowOutcome('${esc(cow)}')">
-              בטל תוצאה / נקה
-            </button>
-          ` : ''}
-        </div>
-      `;
-    }
-
-    function toggleWorkRowExpand(cowNum) {
-      OPEN_BULL_PICKER_COW = null;
-      OPEN_CODE_PICKER_COW = null;
-      EXPANDED_WORK_COW = (EXPANDED_WORK_COW === cowNum) ? null : cowNum;
-      renderVisit();
-    }
-
-    function toggleBullPicker(cowNum) {
-      OPEN_CODE_PICKER_COW = null;
-      BULL_SEARCH_Q = '';
-      BULL_LOOKUP_RESULT = null;
-      OPEN_BULL_PICKER_COW = (OPEN_BULL_PICKER_COW === cowNum) ? null : cowNum;
-      renderVisit();
-      if (OPEN_BULL_PICKER_COW === cowNum) setTimeout(() => document.getElementById('b1BullSearchInp')?.focus(), 20);
-    }
-
-    function toggleCodePicker(cowNum) {
-      OPEN_BULL_PICKER_COW = null;
-      CODE_SEARCH_Q = '';
-      OPEN_CODE_PICKER_COW = (OPEN_CODE_PICKER_COW === cowNum) ? null : cowNum;
-      renderVisit();
-      if (OPEN_CODE_PICKER_COW === cowNum) setTimeout(() => document.getElementById('b1CodeSearchInp')?.focus(), 20);
-    }
-
-    let _b1BullTimer = null;
-    function onBullSearchInput(cowNum, q) {
-      BULL_SEARCH_Q = q;
-      BULL_LOOKUP_RESULT = null;
-      const listEl = document.getElementById('b1BullMenuList');
-      if (listEl) listEl.innerHTML = renderBullPickerMenuHtml(cowNum, q);
-      const s = String(q || '').trim();
-      clearTimeout(_b1BullTimer);
-      if (s && /^\d{3,}$/.test(s)) {
-        const allLocal = [...(OVERVIEW.company_bulls || []), ...(OVERVIEW.catalog_bulls || []), ...(CTX.beef_bulls || [])];
-        const exact = allLocal.find(b => String(b.bull_id) === s || String(b.bull_id).replace(/^0+/, '') === s.replace(/^0+/, ''));
-        if (!exact) {
-          _b1BullTimer = setTimeout(async () => {
-            try {
-              const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/bulls/lookup?bull_id=${encodeURIComponent(s)}&cow=${encodeURIComponent(cowNum)}`);
-              if (BULL_SEARCH_Q.trim() !== s || OPEN_BULL_PICKER_COW !== cowNum) return;
-              BULL_LOOKUP_RESULT = res;
-              const liveEl = document.getElementById('b1BullMenuList');
-              if (liveEl) liveEl.innerHTML = renderBullPickerMenuHtml(cowNum, BULL_SEARCH_Q);
-            } catch {}
-          }, 180);
-        }
-      }
-    }
-
-    function _matchingBullsForPicker(q) {
-      const s = String(q || '').trim().toLowerCase();
-      const board = OVERVIEW.company_bulls || [];
-      const cat = OVERVIEW.catalog_bulls || [];
-      const beef = (CTX.beef_bulls || []).map(b => ({ ...b, company: 'בשר', is_beef: true }));
-      const seen = new Set();
-      const norm = x => `${String(x.bull_id || '')}|${String(x.bull_name || '').trim()}`;
-
-      const boardHits = [];
-      for (const b of board) {
-        const key = norm(b);
-        if (seen.has(key)) continue;
-        if (!s || `${b.bull_id} ${b.bull_name}`.toLowerCase().includes(s)) {
-          seen.add(key);
-          boardHits.push({ ...b, _group: 'board' });
-        }
-      }
-      const catHits = [];
-      if (s.length >= 2) {
-        for (const b of cat) {
-          const key = norm(b);
-          if (seen.has(key)) continue;
-          if (`${b.bull_id} ${b.bull_name} ${b.company || ''}`.toLowerCase().includes(s)) {
-            seen.add(key);
-            catHits.push({ ...b, _group: 'catalog' });
-            if (catHits.length >= 25) break;
-          }
-        }
-      }
-      const beefHits = [];
-      for (const b of beef) {
-        const key = norm(b);
-        if (seen.has(key)) continue;
-        if (!s || `${b.bull_id} ${b.bull_name} בשר`.toLowerCase().includes(s)) {
-          seen.add(key);
-          beefHits.push({ ...b, _group: 'beef' });
-        }
-      }
-      return { boardHits: boardHits.slice(0, 40), catHits, beefHits: beefHits.slice(0, 15) };
-    }
-
-    function renderBullPickerMenuHtml(cowNum, q) {
-      const { boardHits, catHits, beefHits } = _matchingBullsForPicker(q);
-      const parts = [];
-      for (const b of boardHits) {
-        parts.push(`<button type="button" class="b1-combo-opt" onmousedown="event.preventDefault()" onclick="pickBullForCow('${esc(cowNum)}', ${JSON.stringify(b.bull_id)}, ${JSON.stringify(b.bull_name)}, ${!!b.is_beef}, ${!!b.is_sexed})">
-          <span>${esc(b.bull_name)} (${esc(b.bull_id)})</span>
-          <span style="font-size:11px;color:#047857;">${esc(b.company || COMPANY)}</span>
-        </button>`);
-      }
-      if (catHits.length) {
-        parts.push(`<div style="padding:4px 12px;font-size:10px;font-weight:900;color:#64748b;background:#f8fafc;">קטלוג פרים</div>`);
-        for (const b of catHits) {
-          parts.push(`<button type="button" class="b1-combo-opt" onmousedown="event.preventDefault()" onclick="pickBullForCow('${esc(cowNum)}', ${JSON.stringify(b.bull_id)}, ${JSON.stringify(b.bull_name)}, ${!!b.is_beef}, ${!!b.is_sexed})">
-            <span>${esc(b.bull_name)} (${esc(b.bull_id)})</span>
-            <span style="font-size:11px;color:#64748b;">${esc(b.company || 'קטלוג')}</span>
-          </button>`);
-        }
-      }
-      if (beefHits.length) {
-        parts.push(`<div style="padding:4px 12px;font-size:10px;font-weight:900;color:#991b1b;background:#fef2f2;">פרי בשר</div>`);
-        for (const b of beefHits) {
-          parts.push(`<button type="button" class="b1-combo-opt" onmousedown="event.preventDefault()" onclick="pickBullForCow('${esc(cowNum)}', ${JSON.stringify(b.bull_id)}, ${JSON.stringify(b.bull_name)}, true, false)">
-            <span>🥩 ${esc(b.bull_name)} (${esc(b.bull_id)})</span>
-            <span style="font-size:11px;color:#991b1b;">בשר</span>
-          </button>`);
-        }
-      }
-      const typed = String(q || '').trim();
-      if (typed) {
-        if (BULL_LOOKUP_RESULT && BULL_LOOKUP_RESULT.found) {
-          const r = BULL_LOOKUP_RESULT;
-          parts.unshift(`<button type="button" class="b1-combo-opt" style="background:#ecfdf5;" onmousedown="event.preventDefault()" onclick="pickBullForCow('${esc(cowNum)}', ${JSON.stringify(r.bull_id)}, ${JSON.stringify(r.bull_name)}, ${!!r.is_beef}, false)">
-            <span>✓ ${esc(r.bull_name)} (${esc(r.bull_id)})</span>
-            <span style="font-size:11px;color:#047857;">זוהה בקטלוג${r.inbreeding_pct!=null ? ' · שארות '+r.inbreeding_pct+'%' : ''}</span>
-          </button>`);
-        } else if (/^\d+$/.test(typed)) {
-          parts.push(`<button type="button" class="b1-combo-opt" style="background:#fffbeb;" onmousedown="event.preventDefault()" onclick="pickBullForCow('${esc(cowNum)}', ${JSON.stringify(typed)}, ${JSON.stringify(typed)}, false, false)">
-            <span>השתמש במספר פר #${esc(typed)}</span>
-            <span style="font-size:11px;color:#b45309;">פר מחוץ לרשימה</span>
-          </button>`);
-        }
-      }
-      return parts.length ? parts.join('') : `<div style="padding:10px 12px;font-size:12px;color:var(--muted);">אין תוצאות</div>`;
-    }
-
-    function onBullSearchKey(ev, cowNum) {
-      if (ev.key === 'Enter') {
-        ev.preventDefault();
-        const typed = BULL_SEARCH_Q.trim();
-        const { boardHits, catHits, beefHits } = _matchingBullsForPicker(typed);
-        const exact = [...boardHits, ...catHits, ...beefHits].find(b => String(b.bull_id) === typed || String(b.bull_name || '').toLowerCase() === typed.toLowerCase());
-        const first = exact || boardHits[0] || catHits[0] || beefHits[0];
-        if (first) {
-          pickBullForCow(cowNum, first.bull_id, first.bull_name, !!first.is_beef, !!first.is_sexed);
-        } else if (BULL_LOOKUP_RESULT && BULL_LOOKUP_RESULT.found) {
-          pickBullForCow(cowNum, BULL_LOOKUP_RESULT.bull_id, BULL_LOOKUP_RESULT.bull_name, !!BULL_LOOKUP_RESULT.is_beef, false);
-        } else if (typed) {
-          pickBullForCow(cowNum, /^\d+$/.test(typed) ? typed : '', /^\d+$/.test(typed) ? typed : typed, typed === '66667', false);
-        }
-      } else if (ev.key === 'Escape') {
-        OPEN_BULL_PICKER_COW = null;
-        renderVisit();
-      }
-    }
-
-    function renderCodePickerMenuHtml(cowNum, q) {
-      const s = String(q || '').trim().toLowerCase();
-      const list = [{ code: '0', name: 'ללא / רגיל' }, ...(CTX.insem_codes || []).filter(c => String(c.code) !== '0')];
-      const hits = (!s ? list : list.filter(c => `${c.code} ${c.name}`.toLowerCase().includes(s))).slice(0, 50);
-      if (!hits.length) return `<div style="padding:10px 12px;font-size:12px;color:var(--muted);">לא נמצאו קודים</div>`;
-      return hits.map(ic => `
-        <button type="button" class="b1-combo-opt" onmousedown="event.preventDefault()" onclick="onDraftCodeChange('${esc(cowNum)}', ${JSON.stringify(String(ic.code))})">
-          <span><strong>${esc(ic.code)}</strong> — ${esc(ic.name)}</span>
-        </button>
-      `).join('');
-    }
-
-    async function pickBullForCow(cowNum, bullId, bullName, isBeef, isSexed) {
-      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
-      if (!c) return;
-      const d = _getCowDraft(c);
-      COW_DRAFTS[cowNum] = { ...d, bull_id: bullId || '', bull_name: bullName || bullId || '', is_beef: !!isBeef, is_sexed: !!isSexed };
-      OPEN_BULL_PICKER_COW = null;
-      BULL_SEARCH_Q = '';
-      if (c.status === 'completed') {
-        await commitInsemRecord(cowNum, false);
-      } else {
-        renderVisit();
-      }
-    }
-
-    async function onDraftSibaChange(cowNum, siba) {
-      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
-      if (!c) return;
-      COW_DRAFTS[cowNum] = { ..._getCowDraft(c), siba };
-      if (c.status === 'completed') await commitInsemRecord(cowNum, false);
-    }
-
-    async function onDraftCodeChange(cowNum, code) {
-      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
-      if (!c) return;
-      COW_DRAFTS[cowNum] = { ..._getCowDraft(c), insem_code: code };
-      OPEN_CODE_PICKER_COW = null;
-      CODE_SEARCH_Q = '';
-      if (c.status === 'completed') await commitInsemRecord(cowNum, false);
-      else renderVisit();
-    }
-
-    async function onDraftSexedChange(cowNum, isSexed) {
-      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
-      if (!c) return;
-      COW_DRAFTS[cowNum] = { ..._getCowDraft(c), is_sexed: !!isSexed };
-      if (c.status === 'completed') await commitInsemRecord(cowNum, false);
-    }
-
-    async function onDraftNotReasonChange(cowNum, reason) {
-      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
-      if (!c) return;
-      COW_DRAFTS[cowNum] = { ..._getCowDraft(c), reason };
-      if (c.status === 'skipped') {
-        await commitNotInsemRecord(cowNum, reason);
-      }
-    }
-
-    // Exact BakAI-1 segmented toggle behavior:
-    // Tap 'הוזרעה' when NOT done -> records single insemination immediately.
-    // Tap 'הוזרעה' when ALREADY done -> only toggles inline expanded panel (never submits duplicate!).
-    async function onTapInseminated(cowNum) {
-      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
-      if (!c) return;
-      if (c.status === 'completed') {
-        toggleWorkRowExpand(cowNum);
-        return;
-      }
-      await commitInsemRecord(cowNum, false);
-    }
-
-    async function onTapNotInseminated(cowNum) {
-      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
-      if (!c) return;
-      if (c.status === 'skipped') {
-        toggleWorkRowExpand(cowNum);
-        return;
-      }
-      EXPANDED_WORK_COW = cowNum;
-      await commitNotInsemRecord(cowNum, _getCowDraft(c).reason);
-    }
-
-    async function commitInsemRecord(cowNum, addSecondStraw = false) {
-      if (BUSY_COWS[cowNum]) return;
-      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
-      if (!c) return;
-      const insemName = getActiveInseminator();
-      if (!insemName) {
-        showToast('נא לבחור או להזין מס׳ מזריע למעלה');
-        document.getElementById('b1InsemInput')?.focus();
-        return;
-      }
-      const draft = _getCowDraft(c);
-      if (!draft.bull_id && !draft.bull_name) {
-        EXPANDED_WORK_COW = cowNum;
-        renderVisit();
-        showToast('נא לבחור פר');
-        return;
-      }
-
-      BUSY_COWS[cowNum] = true;
-      const execObj = {
-        bull_id: draft.bull_id || draft.bull_name,
-        bull_name: draft.bull_name || draft.bull_id,
-        inseminator_name: insemName,
-        insem_code: draft.insem_code || '0',
-        is_beef: !!draft.is_beef,
-        is_sexed: !!draft.is_sexed,
-        noa_status: 'pending',
-      };
-      c.status = 'completed';
-      c.caught = true;
-      c.in_visit = true;
-      c.submission_reason = draft.siba;
-      c.chosen_bull_id = execObj.bull_id;
-      c.chosen_bull_name = execObj.bull_name;
-      c.executions_today = addSecondStraw ? [...(c.executions_today || []), execObj] : [execObj];
-      renderVisit();
-      showToast(`✓ פרה ${cowNum} — ${execObj.bull_name}`);
-
-      try {
-        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/record`, {
-          method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({
-            work_date: WORK_DATE,
-            company: COMPANY,
-            bull_id: draft.bull_id || draft.bull_name,
-            bull_name: draft.bull_name,
-            is_beef: !!draft.is_beef,
-            is_sexed: !!draft.is_sexed,
-            inseminator_name: insemName,
-            insem_code: draft.insem_code || '0',
-            submission_reason: draft.siba || '',
-            keep_open_for_second_bull: !!addSecondStraw,
-          }),
-        });
-        await loadOverview(true);
-        renderVisit();
-      } catch (e) {
-        await loadOverview(true).catch(() => {});
-        renderVisit();
-        alert(e.message);
-      } finally {
-        delete BUSY_COWS[cowNum];
-      }
-    }
-
-    async function commitNotInsemRecord(cowNum, reasonVal) {
-      if (BUSY_COWS[cowNum]) return;
-      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
-      if (!c) return;
-      const reason = reasonVal || 'לא דורשת';
-      const actor = getActiveInseminator() || COMPANY;
-      BUSY_COWS[cowNum] = true;
-      c.status = 'skipped';
-      c.not_insem_reason = reason;
-      c.executions_today = [];
-      c.chosen_bull_id = null;
-      c.chosen_bull_name = null;
-      renderVisit();
-      showToast(`פרה ${cowNum} סומנה: לא הוזרעה (${reason})`);
-      try {
-        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/record`, {
-          method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({
-            work_date: WORK_DATE,
-            company: COMPANY,
-            inseminator_name: actor,
-            not_insem: true,
-            not_insem_reason: reason,
-          }),
-        });
-        await loadOverview(true);
-        renderVisit();
-      } catch (e) {
-        await loadOverview(true).catch(() => {});
-        renderVisit();
-        alert(e.message);
-      } finally {
-        delete BUSY_COWS[cowNum];
-      }
-    }
-
-    async function clearCowOutcome(cowNum) {
-      if (BUSY_COWS[cowNum]) return;
-      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
-      if (!c) return;
-      BUSY_COWS[cowNum] = true;
-      delete COW_DRAFTS[cowNum];
-      c.status = 'pending';
-      c.executions_today = [];
-      c.not_insem_reason = null;
-      c.chosen_bull_id = null;
-      c.chosen_bull_name = null;
-      EXPANDED_WORK_COW = null;
-      renderVisit();
-      showToast(`נוקה סימון עבור פרה ${cowNum}`);
-      try {
-        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/undo`, {
-          method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ work_date: WORK_DATE }),
-        });
-        await loadOverview(true);
-        renderVisit();
-      } catch (e) {
-        await loadOverview(true).catch(() => {});
-        renderVisit();
-        alert(e.message);
-      } finally {
-        delete BUSY_COWS[cowNum];
-      }
-    }
-
-    function openVisitSummary() {
-      const rows = visitCows().filter(c => c.status === 'completed' || c.status === 'skipped');
-      const bodyEl = document.getElementById('visitSummaryBody');
-      if (!rows.length) {
-        bodyEl.innerHTML = `<p style="text-align:center;color:var(--muted);padding:20px;">טרם דווחו תוצאות בביקור היום.</p>`;
-      } else {
-        const tblRows = rows.map(c => {
-          const ex = (c.executions_today && c.executions_today.length) ? c.executions_today[c.executions_today.length - 1] : null;
-          const isDone = c.status === 'completed';
-          const noaBadge = isDone
-            ? (c.noa_status === 'verified' ? '<span class="b1-pill b1-pill-noa-ok">נעה ✓</span>' : '<span class="b1-pill b1-pill-noa-wait">ממתין לנעה</span>')
-            : '—';
-          return `
-            <tr>
-              <td><strong>${esc(c.cow_number)}</strong></td>
-              <td>${esc((ex && ex.inseminator_name) || c.recorded_by || getActiveInseminator() || '—')}</td>
-              <td>${isDone ? '✓ הוזרעה' : 'לא הוזרעה'}</td>
-              <td>${esc(ex ? ex.bull_name : '—')}</td>
-              <td>${esc(ex ? ex.bull_id : '—')}</td>
-              <td>${esc(c.insem_count != null ? String((c.insem_count || 0) + (isDone ? 1 : 0)) : '—')}</td>
-              <td>${isDone ? '—' : esc(c.not_insem_reason || '')}</td>
-              <td>${isDone ? esc(c.submission_reason || '') : '—'}</td>
-              <td>${noaBadge}</td>
-            </tr>
-          `;
-        }).join('');
-        bodyEl.innerHTML = `
-          <div class="table-wrap" style="margin-bottom:12px;">
-            <table>
-              <thead>
-                <tr><th>פרה</th><th>מזריע</th><th>תוצאה</th><th>שם פר</th><th>מס׳ פר</th><th>הז׳ #</th><th>סיבה</th><th>סיבת הגשה</th><th>נעה</th></tr>
-              </thead>
-              <tbody>${tblRows}</tbody>
-            </table>
-          </div>
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            <a class="btn btn-outline-mint" style="justify-content:center;padding:10px;" href="/app/noa-outbox/?farm=${encodeURIComponent(FARM_ID)}">📋 עבור לתור הדיווח לנעה</a>
-            <button type="button" class="btn btn-mint" style="justify-content:center;padding:11px;" onclick="downloadVisitCsv()">⬇ הורד דוח CSV</button>
-            <button type="button" class="btn btn-dark" style="justify-content:center;padding:11px;" onclick="completeVisit()">✓ סיים וסגור ביקור</button>
-            <button type="button" class="btn" style="justify-content:center;padding:10px;" onclick="closeVisitSummary()">סגור</button>
-          </div>
-        `;
-      }
-      document.getElementById('visitSummaryModal').classList.add('open');
-    }
-
-    function closeVisitSummary() {
-      document.getElementById('visitSummaryModal').classList.remove('open');
-    }
-
-    function downloadVisitCsv() {
-      const rows = visitCows().filter(c => c.status === 'completed' || c.status === 'skipped');
-      const headers = ['מספר פרה', 'מזריע', 'תוצאה', 'שם פר', 'מספר פר', 'הזרעה #', 'סיבה', 'סיבת הגשה'];
-      const lines = [headers, ...rows.map(c => {
-        const ex = (c.executions_today && c.executions_today.length) ? c.executions_today[c.executions_today.length - 1] : null;
-        const isDone = c.status === 'completed';
-        return [
-          c.cow_number,
-          (ex && ex.inseminator_name) || c.recorded_by || getActiveInseminator() || '',
-          isDone ? 'הוזרעה' : 'לא הוזרעה',
-          ex ? ex.bull_name : '',
-          ex ? ex.bull_id : '',
-          c.insem_count != null ? String((c.insem_count || 0) + (isDone ? 1 : 0)) : '',
-          isDone ? '' : (c.not_insem_reason || ''),
-          isDone ? (c.submission_reason || '') : '',
-        ];
-      })].map(r => r.map(x => `"${String(x ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
-      const blob = new Blob(['\uFEFF' + lines], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `insem_report_${WORK_DATE || new Date().toISOString().slice(0,10)}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-    }
-
-    document.addEventListener('click', () => {
-      if (OPEN_INSEM_DROPDOWN || OPEN_BULL_PICKER_COW || OPEN_CODE_PICKER_COW || INFO_POPUP_COW) {
-        OPEN_INSEM_DROPDOWN = false;
-        OPEN_BULL_PICKER_COW = null;
-        OPEN_CODE_PICKER_COW = null;
-        INFO_POPUP_COW = null;
-        if (VIEW === 'visit' && VISIT_TAB === 'work') renderVisit();
       }
     });
 
-    async function completeVisit() {
-      if (!confirm(`לסמן את ביקור ההזרעות (${WORK_DATE}) כהסתיים?`)) return;
-      closeVisitSummary();
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/visits/${encodeURIComponent(WORK_DATE)}/status`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ status: 'completed' }),
-      });
-      await loadOverview(true);
-      goHome();
-    }
+    function renderWorkCowCard(c) {
+      const isDone = c.status === 'completed';
+      const isSkip = c.status === 'skipped';
+      const isClosed = !SHARE_MODE && isCurrentVisitClosed();
+      const draft = getCowDraft(c);
+      const catchBadge = c.caught
+        ? `<span class="badge b-green">🔒 נתפסה ✓</span>`
+        : `<span class="badge b-amber">⏳ ממתינה לקשירה</span>`;
+      const ex = (c.executions_today && c.executions_today.length) ? c.executions_today[c.executions_today.length - 1] : null;
+      const doneText = isDone
+        ? `<span class="badge b-green">✓ הוזרעה · ${esc((ex && ex.bull_name) || c.chosen_bull_name || draft.bull_name)}${(ex && ex.is_sexed) ? ' (ממוינת)' : ''}</span>`
+        : (isSkip ? `<span class="badge b-red">✗ לא הוזרעה (${esc(c.not_insem_reason || '—')})</span>` : '');
 
-    async function loadPrintSheet() {
-      PRINT_HTML = '<div style="padding:20px;font-family:Arial;text-align:center;">טוען דף המלצות למזריע...</div>';
-      try {
-        PRINT_HTML = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/visits/${encodeURIComponent(WORK_DATE)}/print-sheet?company=${encodeURIComponent(COMPANY)}`);
-      } catch (e) {
-        PRINT_HTML = `<div style="padding:20px;color:red;font-family:Arial;">שגיאה בטעינת הדף: ${esc(e.message)}</div>`;
-      }
-      if (VIEW === 'visit' && VISIT_TAB === 'print') renderVisit();
-    }
-
-    function renderPrintTab() {
-      return `
-        <div class="card">
-          <div class="toolbar">
-            <h3 class="sec-hdr">🖨️ הדפסת המלצות (${esc(COMPANY)})</h3>
-            <div style="display:flex;gap:8px;">
-              <button class="btn" onclick="loadPrintSheet()">↻ רענן</button>
-              <button class="btn btn-mint" onclick="printSheetIframe()">🖨️ הדפס</button>
-            </div>
+      const isExpanded = EXPANDED_WORK_COW === c.cow_number;
+      const top3 = (c.recommended_bulls || []).slice(0, 3);
+      const expandHtml = isExpanded ? `
+        <div class="work-subdrawer">
+          <div style="font-size:12px;font-weight:800;color:var(--primary-dark);">החלפת פר (3 המלצות ראשונות או הזנת מספר פר):</div>
+          <div style="display:flex;flex-direction:column;gap:5px;">
+            ${top3.map((b, i) => `
+              <button type="button" class="bull-pick-pill ${draft.bull_id===b.bull_id?'active':''}"
+                onclick="selectDraftBull('${esc(c.cow_number)}','${esc(b.bull_id)}','${esc(b.bull_name)}',false)">
+                <span>${i+1}. ${esc(b.bull_name)} (#${esc(b.bull_id)})</span>
+                <span style="font-size:11px;opacity:0.85;">חמ״מ ${Math.round(b.forecast_ecm||0)}</span>
+              </button>
+            `).join('')}
+            <button type="button" class="bull-pick-pill ${draft.is_beef?'active':''}"
+              onclick="selectDraftBull('${esc(c.cow_number)}','66667','פר בשר',true)">
+              <span>🥩 פר בשר (66667)</span>
+            </button>
           </div>
-          <iframe id="printSheetFrame" class="print-frame" srcdoc="${esc(PRINT_HTML)}"></iframe>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="text" placeholder="הקלד מספר פר או שם..." value="${esc(BULL_QUERY)}" style="flex:1;font-size:13px;"
+              oninput="BULL_QUERY=this.value;" onkeydown="if(event.key==='Enter') lookupAndSetBull('${esc(c.cow_number)}', this.value)" />
+            <button class="btn btn-soft btn-sm" onclick="lookupAndSetBull('${esc(c.cow_number)}', BULL_QUERY)">בחר פר</button>
+            <button class="btn btn-sm ${draft.is_sexed?'btn-primary':''}" onclick="toggleDraftSexed('${esc(c.cow_number)}')">
+              ${draft.is_sexed ? '✓ ממוינת' : 'זרמה רגילה'}
+            </button>
+          </div>
+        </div>
+      ` : '';
+
+      return `
+        <div class="work-cow-card ${isDone?'done':(isSkip?'skipped':'')}">
+          <div class="work-cow-head">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              ${SHARE_MODE
+                ? `<strong style="font-size:16px;color:var(--primary-dark);">#${esc(c.cow_number)}</strong>`
+                : `<button class="cow-link" style="font-size:16px;" onclick="openCowCard('${esc(c.cow_number)}', 'insem')">#${esc(c.cow_number)}</button>`}
+              ${c.group_num ? `<span class="badge b-gray">ק׳ ${esc(c.group_num)}</span>` : ''}
+              <span style="font-size:11.5px;color:var(--muted);font-weight:700;">הז.#${(c.insem_count ?? 0) + (isDone ? 0 : 1)}</span>
+              ${catchBadge}
+              ${doneText}
+            </div>
+            ${(isDone || isSkip) && !isClosed
+              ? `<button class="btn btn-sm" onclick="undoCow('${esc(c.cow_number)}')">↩ בטל</button>`
+              : ''}
+          </div>
+          ${(!isDone && !isSkip && !isClosed) ? `
+            <div class="work-actions">
+              <button type="button" class="btn-exec-main" onclick="executeCow('${esc(c.cow_number)}')">
+                ✓ הוזרעה · ${esc(draft.bull_name)}${draft.is_sexed ? ' (ממוינת)' : ''}
+              </button>
+              <button type="button" class="btn btn-soft btn-sm" onclick="EXPANDED_WORK_COW = (EXPANDED_WORK_COW==='${esc(c.cow_number)}'?null:'${esc(c.cow_number)}');BULL_QUERY='';renderVisit();">
+                ▾ החלף פר
+              </button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="openSkipModal('${esc(c.cow_number)}')">
+                ✗ לא הוזרעה
+              </button>
+            </div>
+          ` : ''}
+          ${expandHtml}
         </div>
       `;
     }
 
-    function printSheetIframe() {
-      const fr = document.getElementById('printSheetFrame');
-      if (fr && fr.contentWindow) {
-        fr.contentWindow.focus();
-        fr.contentWindow.print();
+    function selectDraftBull(cowNum, bullId, bullName, isBeef) {
+      COW_DRAFTS[cowNum] = { ...(COW_DRAFTS[cowNum] || {}), bull_id: bullId, bull_name: bullName, is_beef: !!isBeef };
+      EXPANDED_WORK_COW = null;
+      renderVisit();
+    }
+    function toggleDraftSexed(cowNum) {
+      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
+      const cur = getCowDraft(c || { cow_number: cowNum });
+      COW_DRAFTS[cowNum] = { ...cur, is_sexed: !cur.is_sexed };
+      renderVisit();
+    }
+    async function lookupAndSetBull(cowNum, rawQ) {
+      const q = String(rawQ || '').trim();
+      if (!q) return;
+      const fromCatalog = (OVERVIEW.catalog_bulls || []).find(b => String(b.bull_id) === q || String(b.bull_name || '').includes(q));
+      if (fromCatalog) {
+        selectDraftBull(cowNum, fromCatalog.bull_id, fromCatalog.bull_name, !!fromCatalog.is_beef);
+        return;
+      }
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/bulls/lookup?bull_id=${encodeURIComponent(q)}&cow=${encodeURIComponent(cowNum)}`);
+        selectDraftBull(cowNum, res.bull_id || q, res.bull_name || q, !!res.is_beef);
+      } catch {
+        selectDraftBull(cowNum, q, q, q === '66667');
       }
     }
 
-    async function initApp() {
+    function executeCow(cowNum) {
+      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
+      if (!c) return;
+      const insName = getActiveInseminator() || 'מזריע';
+      const draft = getCowDraft(c);
+      // Optimistic 0ms update
+      c.status = 'completed';
+      c.chosen_bull_id = draft.bull_id;
+      c.chosen_bull_name = draft.bull_name;
+      c.recorded_by = insName;
+      c.executions_today = [{ bull_id: draft.bull_id, bull_name: draft.bull_name, is_beef: draft.is_beef, is_sexed: draft.is_sexed, inseminator_name: insName, noa_status: 'pending' }];
+      EXPANDED_WORK_COW = null;
+      renderVisit();
+      showToast(`✓ פרה ${cowNum} הוזרעה ב-${draft.bull_name}`);
+
+      api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/record`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          work_date: WORK_DATE,
+          bull_id: draft.bull_id,
+          bull_name: draft.bull_name,
+          company: COMPANY,
+          is_beef: !!draft.is_beef,
+          is_sexed: !!draft.is_sexed,
+          inseminator_name: insName,
+          device_id: DEVICE_ID,
+        }),
+      }).then(() => loadOverview(true)).catch(e => {
+        showToast('שגיאה בשמירה: ' + e.message, 3200);
+        loadOverview(true).then(renderVisit);
+      });
+    }
+
+    function openSkipModal(cowNum) {
+      SKIP_COW_TARGET = cowNum;
+      document.getElementById('skipModalTitle').textContent = `פרה ${cowNum} לא הוזרעה · בחר סיבה`;
+      const reasons = CTX.not_insem_reasons || ['לא דורשת', 'ריר דמי', 'לא נמצאה', 'ציסטה', 'אינה בהזרעה', 'אחר'];
+      document.getElementById('skipReasonsGrid').innerHTML = reasons.map(r => `
+        <button type="button" class="btn" style="padding:10px;" onclick="submitSkipReason('${esc(r)}')">${esc(r)}</button>
+      `).join('');
+      document.getElementById('skipModal').classList.add('open');
+    }
+
+    function submitSkipReason(reason) {
+      const cowNum = SKIP_COW_TARGET;
+      closeSkipModal();
+      if (!cowNum) return;
+      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
+      const insName = getActiveInseminator() || 'מזריע';
+      if (c) {
+        c.status = 'skipped';
+        c.not_insem_reason = reason;
+        renderVisit();
+      }
+      showToast(`פרה ${cowNum} סומנה: ${reason}`);
+      api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/record`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          work_date: WORK_DATE,
+          not_insem: true,
+          not_insem_reason: reason,
+          company: COMPANY,
+          inseminator_name: insName,
+          device_id: DEVICE_ID,
+        }),
+      }).then(() => loadOverview(true)).catch(e => { showToast('שגיאה: ' + e.message); loadOverview(true).then(renderVisit); });
+    }
+
+    function undoCow(cowNum) {
+      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
+      if (c) {
+        c.status = 'pending';
+        c.not_insem_reason = null;
+        c.executions_today = [];
+        renderVisit();
+      }
+      showToast(`בוטל רישום פרה ${cowNum}`);
+      api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/cows/${encodeURIComponent(cowNum)}/undo`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ work_date: WORK_DATE }),
+      }).then(() => loadOverview(true)).catch(() => loadOverview(true).then(renderVisit));
+    }
+
+    /* ================= STEP 5: SUMMARY & NOA OUTBOX TABLE ================= */
+    function renderStep5Summary() {
+      const det = VISIT_DETAILS[WORK_DATE] || { rows: [] };
+      const rows = det.rows || [];
+      const pendingNoa = rows.filter(r => r.noa_status === 'pending').length;
+      const reportedNoa = rows.filter(r => r.noa_status === 'reported' || r.noa_status === 'verified').length;
+      const isClosed = isCurrentVisitClosed();
+
+      const tableRows = rows.map(r => {
+        const typeTxt = r.is_beef ? 'בשר' : (r.is_sexed ? 'ממוינת' : 'רגילה');
+        let stHtml = `<span class="badge b-gray">—</span>`;
+        if (r.noa_status === 'pending') stHtml = `<span class="badge b-amber">ממתין לנעה</span>`;
+        else if (r.noa_status === 'reported' || r.noa_status === 'verified') stHtml = `<span class="badge b-green">דווח בנעה ✓</span>`;
+        else if (r.noa_status === 'skipped') stHtml = `<span class="badge b-gray">דולג</span>`;
+
+        const actHtml = (r.noa_status === 'pending' && r.noa_outbox_id)
+          ? `<button class="btn btn-mint btn-sm" onclick="markNoaReported('${esc(r.noa_outbox_id)}')">✓ הוזן בנעה</button>`
+          : '';
+        return `
+          <tr>
+            <td><button class="cow-link" onclick="openCowCard('${esc(r.cow_number)}', 'insem')">${esc(r.cow_number)}</button></td>
+            <td>${esc(r.bull_name || '—')}</td>
+            <td>${esc(r.bull_id || '—')}</td>
+            <td>${esc(typeTxt)}</td>
+            <td>${esc(r.inseminator_name || '—')}</td>
+            <td>${stHtml}</td>
+            <td>${actHtml}</td>
+          </tr>
+        `;
+      }).join('');
+
+      return `
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <div>
+              <strong style="font-size:15px;color:var(--primary-dark);">5. סיכום ביקור והזנה לנעה (${esc(WORK_DATE)})</strong>
+              <div style="font-size:12px;color:var(--muted);">${rows.length} הזרעות · ${reportedNoa} דווחו בנעה · ${pendingNoa} ממתינות לנעה</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-sm" onclick="openPrintModal()">🖨️ הדפסה</button>
+              <a class="btn btn-soft btn-sm" href="/app/noa-outbox/?farm=${encodeURIComponent(FARM_ID)}">📋 הזנה לנעה</a>
+              ${isClosed ? '' : `<button class="btn btn-primary btn-sm" onclick="completeVisit()">✓ סיים וסגור ביקור</button>`}
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>פרה</th><th>פר</th><th>קוד פר</th><th>סוג מנה</th><th>מזריע</th><th>סטטוס בנעה</th><th>פעולה</th></tr></thead>
+              <tbody>${tableRows || '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:18px;">אין הזרעות רשומות בביקור זה.</td></tr>'}</tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    async function markNoaReported(outboxId) {
+      const det = VISIT_DETAILS[WORK_DATE];
+      if (det && Array.isArray(det.rows)) {
+        const hit = det.rows.find(x => x.noa_outbox_id === outboxId);
+        if (hit) { hit.noa_status = 'reported'; renderVisit(); }
+      }
+      showToast('סומן הוזן בנעה ✓');
+      api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/status`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ queue: 'insem', outbox_id: outboxId, status: 'reported' }),
+      }).catch(() => loadVisitDetails(WORK_DATE, true).then(renderVisit));
+    }
+
+    async function openPrintModal() {
+      document.getElementById('printModal').classList.add('open');
+      document.getElementById('printBody').innerHTML = '<div style="padding:20px;text-align:center;color:var(--muted);">טוען דוח להדפסה...</div>';
+      const res = await fetch(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/visits/${encodeURIComponent(WORK_DATE)}/print-sheet?company=${encodeURIComponent(COMPANY)}`, {
+        credentials: 'same-origin', headers: authHeaders(),
+      });
+      const html = await res.text();
+      document.getElementById('printBody').innerHTML = `<iframe id="printFrame" style="width:100%;height:65vh;border:1px solid var(--border);border-radius:10px;" srcdoc="${esc(html)}"></iframe>`;
+    }
+    function doPrintSheet() {
+      const fr = document.getElementById('printFrame');
+      if (fr && fr.contentWindow) fr.contentWindow.print();
+    }
+
+    async function boot() {
       try {
-        const sr = JSON.parse(sessionStorage.getItem(`bakai_insem_route_${FARM_ID}`) || 'null');
-        if (sr && sr.view) {
-          VIEW = sr.view;
-          HOME_TAB = sr.homeTab || 'main';
-          VISIT_TAB = sr.tab || 'work';
-          if (!WORK_DATE && sr.explicitDate && sr.date) {
-            WORK_DATE = sr.date;
-            EXPLICIT_DATE = true;
-          }
-        }
-      } catch {}
-
-      const cCtx = cacheRead('ctx');
-      const cOv = cacheRead('ov_' + COMPANY);
-      if (cCtx && cOv) {
-        CTX = cCtx;
-        if (CTX.locked_company) COMPANY = CTX.locked_company;
-        if (!WORK_DATE) WORK_DATE = CTX.today || (CTX.dates || [])[0] || cOv.work_date;
-        OVERVIEW = cOv;
-        if (!MSG_DIRTY) MSG_DRAFT = (cOv.active_visit && cOv.active_visit.message_text) ? cOv.active_visit.message_text : buildDefaultMessage();
-        showApp();
-        renderAll();
-      }
-
-      const [me, freshCtx, sv0, freshOv] = await Promise.all([
-        api('/api/auth/me'),
-        api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/context`),
-        api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/state-version`).catch(() => ({})),
-        api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/overview?work_date=${encodeURIComponent(WORK_DATE)}&company=${encodeURIComponent(COMPANY)}`),
-      ]);
-      if (!me || !me.user) { showGate(); return; }
-      showApp();
-      CTX = freshCtx;
-      cacheWrite('ctx', freshCtx);
-      if (CTX.locked_company) COMPANY = CTX.locked_company;
-      if (!EXPLICIT_DATE) WORK_DATE = CTX.today || (CTX.dates || [])[0] || freshOv.work_date || WORK_DATE;
-      if (sv0 && sv0.version) STATE_VER = sv0.version;
-      OVERVIEW = freshOv;
-      cacheWrite('ov_' + COMPANY, freshOv);
-      if (!MSG_DIRTY) {
-        MSG_DRAFT = (freshOv.active_visit && freshOv.active_visit.message_text) ? freshOv.active_visit.message_text : buildDefaultMessage();
-      }
-      if (freshCtx.locked_company && freshOv.company !== freshCtx.locked_company) {
+        CTX = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/context`);
+        if (!WORK_DATE) WORK_DATE = CTX.share_visit_date || CTX.today;
         await loadOverview();
-      }
-      if (VIEW === 'visit' && VISIT_TAB === 'print') loadPrintSheet();
-
-      if (window.initBakaiFabs) {
-        window.initBakaiFabs({
-          isHome: VIEW === 'home' && HOME_TAB === 'main',
-          homeTitle: 'חזרה לדף הראשי של אפליקציית מזריע',
-          addTitle: 'הוסף פרה להזרעה',
-          onHome: goHome,
-          onAdd: () => openAddCowModal(VIEW === 'visit'),
-        });
-      }
-      renderAll();
-    }
-
-    setInterval(async () => {
-      if (document.hidden || document.getElementById('appBody').style.display !== 'block') return;
-      try {
-        const sv = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/state-version`);
-        if (sv.version && sv.version !== STATE_VER) {
-          STATE_VER = sv.version;
-          await loadOverview(true);
-          renderAll();
+        if (!SHARE_MODE && QS.get('date')) {
+          await enterVisitDate(WORK_DATE);
         }
-      } catch {}
-    }, 7000);
-
-    initApp().catch(() => showGate());
+        document.getElementById('gateView').style.display = 'none';
+        document.getElementById('appBody').style.display = 'block';
+        renderAll();
+        if (!SHARE_MODE && window.initBakaiFabs) {
+          window.initBakaiFabs({
+            isHome: VIEW === 'home',
+            homeTitle: 'חזרה לדף הראשי',
+            addTitle: 'הוסף פרה לביקור',
+            onHome: () => goHome(),
+            onAdd: () => openAddCowModal(),
+          });
+        }
+      } catch (e) {
+        if (String(e.message) !== 'נדרשת התחברות') {
+          showToast('שגיאה בטעינה: ' + e.message, 4000);
+        }
+      }
+    }
+    boot();
   </script>
 </body>
 </html>
