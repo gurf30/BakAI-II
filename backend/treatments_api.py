@@ -1306,6 +1306,20 @@ def manage_overview(farm_id: str, request: Request):
         conn.close()
 
 
+@router.post("/manage/sync-bakai1")
+def sync_bakai1_now(farm_id: str, request: Request):
+    """Pull latest Treatments & Injections from live BakAI-1 into BakAI-II Neon."""
+    require_farm_access(request, farm_id, allow_viewer=False, allow_worker=False)
+    from backend.bakai1_sync import sync_bakai1_treatments
+
+    try:
+        return sync_bakai1_treatments(farm_id=farm_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"שגיאה במשיכת נתונים מבקאי 1: {exc}") from exc
+
+
 @router.post("/manage/drugs")
 def upsert_drug(farm_id: str, body: DrugUpsertReq, request: Request):
     require_farm_access(request, farm_id, allow_viewer=False, allow_worker=False)

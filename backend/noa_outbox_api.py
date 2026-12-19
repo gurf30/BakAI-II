@@ -73,7 +73,8 @@ def _drug_matches_noa(app_drug: str, noa_drug_name: str | None, fields: dict[str
         "PENICILLIN": ("פניצילין", "penicillin"),
         "AMOX": ("אמוקסי", "amox"),
         "METRICURE": ("מטריקור", "metricure"),
-        "EXCENEL": ("אקסנל", "excenel"),
+        "EXCENEL": ("אקסנל", "אקסאנל", "excenel"),
+        "ACTIONIS": ("אקטיוניס", "צפטיופור", "actionis"),
         "RIMADYL": ("רימדיל", "rimadyl"),
         "FLUNIXIN": ("פלוניקסין", "flunixin"),
     }

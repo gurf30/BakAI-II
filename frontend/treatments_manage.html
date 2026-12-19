@@ -90,13 +90,14 @@
 <body>
   <div class="topbar">
     <div class="topbar-left">
-      <img src="/logo-512.png" alt="BakAI-II" />
+      <img src="/logo-512.png?v=4" alt="BakAI-II" />
       <div>
         <h1>BakAI-II | מרכז ניהול טיפולים והזרקות (שולחני)</h1>
         <div id="userBadge" style="font-size:12px;opacity:0.85;">טוען הרשאות...</div>
       </div>
     </div>
     <div class="topbar-actions">
+      <button class="btn" id="syncBakai1Btn" onclick="syncFromBakai1()">⬇️ יבא מבקאי 1</button>
       <button class="btn" onclick="window.location.href='/app/noa-outbox/'">📋 הזנה ידנית לנעה</button>
       <button class="btn" onclick="window.location.href='/app/treatments/'">📱 לאפליקציית השטח</button>
       <button class="btn" onclick="window.location.href='/?farm=' + encodeURIComponent(FARM_ID)">🏠 לפורטל בקאי-2</button>
@@ -315,6 +316,20 @@
       renderDrugs();
       renderSysTable();
       renderOutbox();
+    }
+
+    async function syncFromBakai1() {
+      const btn = document.getElementById('syncBakai1Btn');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ מייבא מבקאי 1...'; }
+      try {
+        const res = await api(`/api/farms/${FARM_ID}/treatments/manage/sync-bakai1`, { method: 'POST' });
+        await loadAll();
+        alert(`הייבוא מבקאי 1 הושלם בהצלחה:\nנוספו ${res.inserted} משימות חדשות\nעודכנו כבוצע ${res.marked_done} משימות`);
+      } catch (e) {
+        alert('שגיאה בייבוא מבקאי 1: ' + (e.message || e));
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '⬇️ יבא מבקאי 1'; }
+      }
     }
 
     function populatePickers() {

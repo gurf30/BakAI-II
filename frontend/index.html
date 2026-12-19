@@ -360,7 +360,7 @@
     padding: 12px 8px 10px;
     border-radius: 16px;
     border: 1px solid var(--border);
-    background: linear-gradient(180deg, #ffffff 0%, #f8fbfa 100%);
+    background: linear-gradient(180deg, #ffffff 0%, #F8FAFD 100%);
     color: var(--text);
     text-decoration: none;
     cursor: pointer;
@@ -393,7 +393,7 @@
   .installer-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
   .installer-row {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 10px 12px; border: 1px solid var(--border); border-radius: 14px; background: #fbfdfc;
+    padding: 10px 12px; border: 1px solid var(--border); border-radius: 14px; background: #F8FAFD;
   }
   .installer-row-info { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
   .installer-row-info img { width: 44px; height: 44px; border-radius: 11px; object-fit: cover; border: 1px solid var(--border); flex-shrink: 0; }
@@ -431,7 +431,7 @@
   }
   .panel-header {
     padding: 13px 16px;
-    background: #fbfdfc;
+    background: #F8FAFD;
     border-bottom: 1px solid var(--border);
     display: flex;
     align-items: center;
@@ -447,7 +447,7 @@
     color: var(--brand); background: var(--accent-bg); border: 1px solid var(--accent-border);
     border-radius: 999px; padding: 3px 10px; text-decoration: none;
   }
-  .panel-detail-link:hover { background: #d5e5de; }
+  .panel-detail-link:hover { background: #E2EBF6; }
 
   .alerts-3grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
   .tasks-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
@@ -475,13 +475,13 @@
     white-space: normal; line-height: 1.25; vertical-align: middle; cursor: pointer; user-select: none;
     position: sticky; top: 0; z-index: 1;
   }
-  th:hover { background: #dfeae5; }
+  th:hover { background: #E2EBF6; }
   th.sort-asc::after { content: " ▲"; font-size: 10px; }
   th.sort-desc::after { content: " ▼"; font-size: 10px; }
   #animalsTable th, #animalsTable td { padding: 7px 6px; font-size: 12.5px; }
   #animalsTable th { font-size: 11.5px; }
   td { font-variant-numeric: tabular-nums; }
-  tbody tr:hover { background: #fbfdfc; }
+  tbody tr:hover { background: #F8FAFD; }
   tbody tr.selected-row { background: var(--accent-bg); }
   tbody tr.clickable-row { cursor: pointer; }
 
@@ -490,7 +490,7 @@
     border: 1px solid var(--accent-border); border-radius: 8px;
     padding: 2px 9px; font-weight: 700; cursor: pointer; text-decoration: none;
   }
-  .tag-link:hover { background: #d5e5de; }
+  .tag-link:hover { background: #E2EBF6; }
   .metric-link { color: inherit; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; cursor: pointer; }
   .metric-link:hover { color: var(--brand-2); text-decoration-style: solid; }
 
@@ -535,7 +535,7 @@
   }
   .drawer.open { transform: translateX(0); }
   .drawer-header {
-    padding: 15px 18px; background: linear-gradient(135deg, #eef4f1 0%, #e3efe9 100%);
+    padding: 15px 18px; background: linear-gradient(135deg, #EFF4FA 0%, #E7EEF6 100%);
     border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 10px;
   }
   .drawer-header h2 { margin: 0; font-size: 17px; }
@@ -545,7 +545,7 @@
   .stat-tile { background: var(--mint-soft); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; }
   .stat-tile .lbl { font-size: 11px; color: var(--muted); }
   .stat-tile .val { font-size: 15px; font-weight: 700; margin-top: 2px; }
-  .milk-chart-card { border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; background: #fbfdfc; display: flex; flex-direction: column; gap: 10px; }
+  .milk-chart-card { border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; background: #F8FAFD; display: flex; flex-direction: column; gap: 10px; }
   .milk-chart-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
   .milk-tab-btn { background: var(--surface); color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
   .milk-tab-btn.active { background: var(--accent-bg); color: var(--accent-text); border-color: var(--accent-border); }
@@ -553,7 +553,7 @@
   .event-list { display: flex; flex-direction: column; gap: 10px; }
   .event-item { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: #fcfdff; }
   .event-item.clickable-ev { cursor: pointer; transition: border-color 0.15s, background 0.15s; }
-  .event-item.clickable-ev:hover { border-color: var(--brand); background: #f2f8f5; }
+  .event-item.clickable-ev:hover { border-color: var(--brand); background: #EFF4FA; }
   .event-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
   .event-desc { font-size: 13px; color: var(--text); line-height: 1.5; }
   .ev-more-link { color: var(--brand); font-weight: 700; font-size: 11.5px; text-decoration: underline; cursor: pointer; background: transparent; border: none; padding: 0; font-family: inherit; }
@@ -561,7 +561,7 @@
   .ev-modal-backdrop { position: fixed; inset: 0; background: rgba(15, 27, 24, 0.55); z-index: 120; display: none; align-items: center; justify-content: center; padding: 16px; }
   .ev-modal-backdrop.open { display: flex; }
   .ev-modal-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; max-width: 680px; width: 100%; max-height: 86vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25); }
-  .ev-modal-hdr { padding: 14px 18px; background: linear-gradient(135deg, #eef4f1 0%, #e3efe9 100%); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .ev-modal-hdr { padding: 14px 18px; background: linear-gradient(135deg, #EFF4FA 0%, #E7EEF6 100%); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .ev-modal-body { padding: 16px 18px; overflow-y: auto; }
 
   /* AI Chat Drawer */
@@ -571,7 +571,7 @@
   .starter-chip { background: var(--surface); color: var(--accent-text); border: 1px solid var(--accent-border); border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
   .chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
   .msg { padding: 12px 14px; border-radius: 10px; max-width: 92%; line-height: 1.6; font-size: 14px; }
-  .msg.user { background: #eef4f1; color: #1B365D; border: 1px solid var(--accent-border); align-self: flex-start; font-weight: 600; }
+  .msg.user { background: #EFF4FA; color: #1B365D; border: 1px solid var(--accent-border); align-self: flex-start; font-weight: 600; }
   .msg.bot { background: #fff; color: var(--text); border: 1px solid var(--border); align-self: flex-end; box-shadow: 0 2px 8px rgba(15, 27, 24, 0.04); }
   .msg.bot table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13px; }
   .msg.bot th, .msg.bot td { border: 1px solid var(--border); padding: 6px 8px; text-align: right; white-space: normal; }
@@ -585,7 +585,7 @@
   /* Login Overlay */
   .login-overlay {
     position: fixed; inset: 0; z-index: 100;
-    background: radial-gradient(1200px 600px at 100% -10%, #e3efe9 0%, transparent 60%), var(--bg);
+    background: radial-gradient(1200px 600px at 100% -10%, #E7EEF6 0%, transparent 60%), var(--bg);
     display: flex; align-items: center; justify-content: center; padding: 20px;
   }
   .login-overlay.hidden { display: none; }
@@ -599,7 +599,7 @@
   .login-card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
   .login-card input {
     width: 100%; padding: 13px 10px; border: 1.5px solid var(--border); border-radius: 14px;
-    background: #fbfdfc; font-family: inherit; font-size: 20px; direction: ltr; text-align: center; letter-spacing: 0.28em; outline: none;
+    background: #F8FAFD; font-family: inherit; font-size: 20px; direction: ltr; text-align: center; letter-spacing: 0.28em; outline: none;
   }
   .login-error { color: var(--danger-text); background: var(--danger-bg); border: 1px solid var(--danger-border); border-radius: 8px; padding: 8px 12px; font-size: 13px; display: none; }
 
@@ -1033,11 +1033,17 @@
       <button class="btn" style="padding:5px 11px;" onclick="closeInstallerModal()">סגור ✕</button>
     </div>
     <div class="ev-modal-body">
+      <div id="installerStandaloneNotice" class="os-guide-box hidden" style="margin-top:0;margin-bottom:12px;background:var(--warn-bg);border-color:var(--warn-border);color:var(--warn-text);">
+        <b>אתה נמצא בתוך חלון BakAI-II הראשי המותקן:</b><br>
+        דפדפן Chrome / Safari מאפשר להתקין אפליקציית־בת כאייקון נפרד רק מתוך חלון הדפדפן הרגיל (לא מתוך חלון אפליקציה פתוח).<br>
+        לחץ <b>📲 התקן</b> ליד האפליקציה הרצויה ואז לחץ למעלה <b>⋮ ← "פתח ב-Chrome"</b>, או לחץ <b>📋 העתק קישור</b> והדבק בכרום / ספארי.
+      </div>
       <div class="installer-list" id="appInstallerList"></div>
       <div class="os-guide-box">
-        <b>איך מתקינים אפליקציה נוספת מהטלפון?</b><br>
-        • <b>Android (Chrome):</b> לחיצה על <b>📲 התקן</b> תפתח את האפליקציה בדפדפן עם כפתור <b>התקן עכשיו</b> למעלה (או תפריט <b>⋮</b> ← <b>הוסף למסך הבית</b>).<br>
-        • <b>iPhone / iPad (Safari):</b> לחיצה על <b>📲 התקן</b> תפתח את האפליקציה ב-Safari — שם לחץ על כפתור השיתוף <b>↑</b> ← <b>הוסף למסך הבית</b>.
+        <b>איך מתקינים אפליקציה נוספת מהטלפון או מהמחשב?</b><br>
+        • <b>Android (Chrome):</b> לחיצה על <b>📲 התקן</b> תפתח את האפליקציה עם כפתור <b>התקן עכשיו</b> למעלה (או תפריט <b>⋮</b> ← <b>הוסף למסך הבית</b>). מתוך אפליקציה מותקנת: <b>⋮ ← פתח ב-Chrome</b> קודם.<br>
+        • <b>מחשב (Chrome / Edge):</b> פתח את דף האפליקציה בדפדפן רגיל ולחץ על אייקון ההתקנה שבשורת הכתובת בצד (או <b>⋮ ← שמור ושתף ← התקן...</b>).<br>
+        • <b>iPhone / iPad (Safari):</b> לחץ על כפתור השיתוף <b>↑</b> ← <b>הוסף למסך הבית</b>.
       </div>
     </div>
   </div>
@@ -1228,12 +1234,29 @@ function renderHomeAppsGrid() {
   }).join('');
 }
 
+function copyInstallUrl(relHref, btn) {
+  const full = new URL(relHref, window.location.origin).href;
+  const done = () => {
+    if (!btn) return;
+    const prev = btn.textContent;
+    btn.textContent = '✓ הועתק';
+    setTimeout(() => { btn.textContent = prev; }, 1800);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(full).then(done).catch(() => prompt('העתק קישור לפתיחה בדפדפן:', full));
+  } else {
+    prompt('העתק קישור לפתיחה בדפדפן:', full);
+  }
+}
+
 function renderInstallerModalList() {
   const host = document.getElementById('appInstallerList');
   if (!host) return;
   const isAdmin = isUserAdminRole();
   const pwa = window.bakaiPwa || { isStandalone: () => false, canOneTapInstall: () => false };
   const mainInstalled = !!(pwa.isStandalone && pwa.isStandalone());
+  const notice = document.getElementById('installerStandaloneNotice');
+  if (notice) notice.classList.toggle('hidden', !mainInstalled);
   const rows = [
     `<div class="installer-row" style="border-color:var(--mint-border);background:#EFF4FA;">
       <div class="installer-row-info">
@@ -1265,6 +1288,9 @@ function renderInstallerModalList() {
       </div>
       <div class="installer-row-btns">
         <a class="btn" href="${esc(openHref)}">פתח</a>
+        ${mainInstalled
+          ? `<button type="button" class="btn" title="העתק קישור לפתיחה בדפדפן Chrome / Safari" onclick="copyInstallUrl('${esc(installHref)}', this)">📋 העתק קישור</button>`
+          : ''}
         <a class="btn btn-mint" href="${esc(installHref)}" target="_blank" rel="noopener">📲 התקן</a>
       </div>
     </div>`);
@@ -2034,8 +2060,8 @@ function renderCowMilkSection() {
       <span style="color:#2B4C7E">🧪 ביקורות חלב: ${(reviews || []).length}</span>
     </div>
     <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#fff;border:1px solid var(--border);border-radius:10px;">
-      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#dfe6e3"/>
-      <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#dfe6e3"/>
+      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#D6DFEA"/>
+      <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#D6DFEA"/>
       <text x="${padL - 5}" y="${padT + 6}" text-anchor="end" font-size="10" fill="#1d4ed8">${Math.round(maxKg)}</text>
       <text x="${padL - 5}" y="${padT + plotH}" text-anchor="end" font-size="10" fill="#64748b">0</text>
       ${mSer.map(s => `<polyline points="${s.join(' ')}" fill="none" stroke="#1d4ed8" stroke-width="2.1"/>`).join('')}

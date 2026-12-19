@@ -65,10 +65,13 @@
   }
 
   function showInstallHelp() {
+    const cfg = detectScope();
     if (_isIOS) {
       alert('התקנה באייפון / אייפד (Safari):\n1. לחץ על כפתור השיתוף למטה/למעלה (ריבוע עם חץ ↑)\n2. גלול ובחר "הוסף למסך הבית" (Add to Home Screen)\n3. לחץ "הוסף" (Add).');
+    } else if (isStandalone() && cfg.appKey !== 'main') {
+      alert('נפתחת מתוך חלון האפליקציה הראשית BakAI-II.\nכדי להתקין את האפליקציה הזו כאייקון נפרד:\n1. לחץ בתפריט ⋮ למעלה ← "פתח ב-Chrome" (Open in Chrome) — או העתק קישור והדבק בדפדפן.\n2. בדפדפן הרגיל לחץ על כפתור ההתקנה (בסרגל הכתובת או תפריט ⋮ ← התקן אפליקציה).');
     } else {
-      alert('להתקנת האפליקציה על המכשיר:\nפתח את תפריט הדפדפן (⋮ בצד) ובחר "התקן אפליקציה" או "הוסף למסך הבית".');
+      alert('להתקנת האפליקציה על המכשיר:\n• בטלפון (Chrome): פתח תפריט (⋮ בצד) ← "התקן אפליקציה" / "הוסף למסך הבית".\n• במחשב (Chrome/Edge): לחץ על אייקון ההתקנה בצד שורת הכתובת למעלה, או תפריט ⋮ ← "שמור ושתף" ← "התקן...".');
     }
   }
 
@@ -128,30 +131,52 @@
     ensureInstallBannerIfRequested();
   }
 
+  function copyUrlFromBanner(btn) {
+    const cleanUrl = window.location.href;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(cleanUrl).then(() => {
+        btn.textContent = '✓ הועתק — הדבק ב-Chrome / Safari';
+        setTimeout(() => { btn.textContent = '📋 העתק קישור לדפדפן'; }, 2400);
+      }).catch(() => prompt('העתק קישור לפתיחה בדפדפן:', cleanUrl));
+    } else {
+      prompt('העתק קישור לפתיחה בדפדפן:', cleanUrl);
+    }
+  }
+
   function refreshBannerText() {
     if (!_installBanner) return;
     const sub = _installBanner.querySelector('[data-pwa-sub]');
     const cta = _installBanner.querySelector('[data-pwa-cta]');
+    const copyBtn = _installBanner.querySelector('[data-pwa-copy]');
     if (!sub || !cta) return;
+    const cfg = detectScope();
     if (_deferredPrompt) {
-      sub.textContent = 'מוכן להתקנה! לחץ על הכפתור להוספת האייקון למסך הבית של הטלפון.';
+      sub.textContent = 'מוכן להתקנה! לחץ על הכפתור להוספת האייקון למסך הבית.';
       cta.textContent = '📲 התקן עכשיו';
+      if (copyBtn) copyBtn.style.display = 'none';
+    } else if (isStandalone() && cfg.appKey !== 'main') {
+      sub.textContent = 'נפתח מתוך חלון BakAI-II הראשי — כדי להתקין כאייקון נפרד: תפריט ⋮ למעלה ← "פתח ב-Chrome" (או העתק קישור לדפדפן).';
+      cta.textContent = '📲 איך מתקינים?';
+      if (copyBtn) copyBtn.style.display = 'inline-block';
     } else if (_isIOS) {
       sub.textContent = 'באייפון (Safari): לחץ על שיתוף (↑) ואז "הוסף למסך הבית".';
       cta.textContent = 'איך מתקינים?';
+      if (copyBtn) copyBtn.style.display = 'none';
     } else {
-      sub.textContent = 'אם כפתור ההתקנה לא קפץ: פתח תפריט דפדפן (⋮) ובחר "התקן אפליקציה".';
+      sub.textContent = 'להתקנה: לחץ על אייקון ההתקנה שבשורת הכתובת בצד, או תפריט דפדפן (⋮) ← "התקן אפליקציה".';
       cta.textContent = '📲 הוראות התקנה';
+      if (copyBtn) copyBtn.style.display = 'inline-block';
     }
   }
 
   function ensureInstallBannerIfRequested() {
-    if (isStandalone() || _installBanner) {
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.get('install') !== '1' || qs.get('embed') === '1') return;
+    const cfg = detectScope();
+    if ((isStandalone() && cfg.appKey === 'main') || _installBanner) {
       refreshBannerText();
       return;
     }
-    const qs = new URLSearchParams(window.location.search);
-    if (qs.get('install') !== '1' || qs.get('embed') === '1') return;
 
     const appTitle = (document.title || 'האפליקציה').replace(/^BakAI-II\s*\|\s*/i, '').trim();
     const wrap = document.createElement('div');
@@ -164,12 +189,14 @@
         '<div style="font-weight:800;font-size:14px;">📲 התקנת ' + appTitle.replace(/[<>&]/g, '') + ' למסך הבית</div>' +
         '<div data-pwa-sub style="font-size:12px;opacity:0.92;"></div>' +
       '</div>' +
-      '<div style="display:flex;align-items:center;gap:8px;">' +
+      '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
         '<button type="button" data-pwa-cta style="background:#ffffff;color:#1B365D;border:none;border-radius:10px;padding:8px 14px;font-weight:800;font-size:13px;cursor:pointer;font-family:inherit;"></button>' +
+        '<button type="button" data-pwa-copy style="background:rgba(255,255,255,0.16);color:#fff;border:1px solid rgba(255,255,255,0.35);border-radius:10px;padding:8px 11px;font-weight:700;font-size:12px;cursor:pointer;font-family:inherit;">📋 העתק קישור לדפדפן</button>' +
         '<button type="button" data-pwa-close aria-label="סגור" style="background:rgba(255,255,255,0.18);color:#fff;border:none;border-radius:8px;width:30px;height:30px;font-size:15px;font-weight:700;cursor:pointer;">✕</button>' +
       '</div>';
 
     wrap.querySelector('[data-pwa-cta]').addEventListener('click', triggerInstall);
+    wrap.querySelector('[data-pwa-copy]').addEventListener('click', function () { copyUrlFromBanner(this); });
     wrap.querySelector('[data-pwa-close]').addEventListener('click', function () {
       wrap.remove();
       _installBanner = null;
