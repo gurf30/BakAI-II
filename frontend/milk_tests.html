@@ -221,6 +221,9 @@
     let CAM_ACTIVE = false;
     let CAM_STREAM = null;
     let CAM_TIMER = null;
+    let CAM_DETECTOR = null;
+    let SCAN_IN_FLIGHT = false;
+    let CAM_LOCK_UNTIL = 0;
     let LAST_SCAN_BC = { code: '', at: 0 };
     let SEARCH_Q = '';
     let STATE_VER = 0;
@@ -341,12 +344,23 @@
     }
 
     function stopCamera() {
-      clearInterval(CAM_TIMER); CAM_TIMER = null;
+      clearTimeout(CAM_TIMER);
+      clearInterval(CAM_TIMER);
+      CAM_TIMER = null;
       if (CAM_STREAM) {
         CAM_STREAM.getTracks().forEach(tr => tr.stop());
         CAM_STREAM = null;
       }
       CAM_ACTIVE = false;
+    }
+
+    function attachCameraStream() {
+      if (VIEW !== 'scan' || !CAM_ACTIVE || !CAM_STREAM) return;
+      const vid = document.getElementById('scanVideo');
+      if (vid && vid.srcObject !== CAM_STREAM) {
+        vid.srcObject = CAM_STREAM;
+        if (vid.play) vid.play().catch(() => {});
+      }
     }
 
     function setView(v, dateStr = SELECTED_DATE) {
@@ -382,20 +396,23 @@
     async function loadHome(fresh = false) {
       const data = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/home-overview${fresh ? '?fresh=true' : ''}`);
       HOME = data;
-      if (data.version) STATE_VER = data.version;
+      if (data.version) STATE_VER = Math.max(STATE_VER, Number(data.version) || 0);
       try { localStorage.setItem(`bakai_milk_home_${FARM_ID}`, JSON.stringify(data)); } catch {}
-      renderView();
+      if (VIEW === 'home') renderView();
     }
 
     async function loadDay(tdate, syncBoard = false) {
       const cacheKey = `bakai_milk_day_${FARM_ID}_${tdate}`;
-      try {
-        const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
-        if (cached && cached.candidates) {
-          DAY_DATA = cached;
-          renderView();
-        }
-      } catch {}
+      const sameDayLoaded = DAY_DATA && DAY_DATA.batch && DAY_DATA.batch.batch_date === tdate && (DAY_DATA.candidates || []).length > 0;
+      if (!sameDayLoaded) {
+        try {
+          const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+          if (cached && cached.candidates) {
+            DAY_DATA = cached;
+            renderView();
+          }
+        } catch {}
+      }
       const d = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/day/${encodeURIComponent(tdate)}${syncBoard ? '?sync_board=true' : ''}`);
       DAY_DATA = d;
       try { localStorage.setItem(cacheKey, JSON.stringify(d)); } catch {}
@@ -403,6 +420,9 @@
         const firstPend = (d.candidates || []).findIndex(c => !c.tube_barcode);
         if (SCAN_IDX >= (d.candidates || []).length || (!d.candidates[SCAN_IDX] && firstPend >= 0)) {
           SCAN_IDX = Math.max(0, firstPend);
+        }
+        if (SCAN_IN_FLIGHT || (document.activeElement && document.activeElement.id === 'scanBarcodeInp')) {
+          return;
         }
       }
       renderView();
@@ -412,7 +432,10 @@
       const el = document.getElementById('viewContainer');
       if (VIEW === 'home') el.innerHTML = renderHome();
       else if (VIEW === 'day') el.innerHTML = renderDay();
-      else if (VIEW === 'scan') el.innerHTML = renderScan();
+      else if (VIEW === 'scan') {
+        el.innerHTML = renderScan();
+        attachCameraStream();
+      }
       else if (VIEW === 'summary') el.innerHTML = renderSummary();
       else if (VIEW === 'settings') el.innerHTML = renderSettings();
     }
@@ -974,52 +997,105 @@
       await Promise.all([loadDay(SELECTED_DATE, false), loadHome(true)]);
     }
 
-    async function saveBarcode(candId, rawCode, force = false) {
-      const code = String(rawCode || '').trim();
-      const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/candidates/${encodeURIComponent(candId)}/scan`, {
-        method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ tube_barcode: code, force }),
+    function normBc(s) {
+      return String(s || '').trim().replace(/^0+/, '');
+    }
+
+    async function _postBarcode(candId, code, force) {
+      return api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/candidates/${encodeURIComponent(candId)}/scan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tube_barcode: code, force: !!force }),
       });
-      if (res.conflict && !force) {
-        playBeep(false);
-        if (confirm(`${res.detail}\n\nהאם לשייך בכל זאת ולסמן כהתנגשות?`)) {
-          return saveBarcode(candId, code, true);
+    }
+
+    async function saveBarcode(candId, rawCode, force = false) {
+      if (SCAN_IN_FLIGHT) return;
+      SCAN_IN_FLIGHT = true;
+      const code = String(rawCode || '').trim();
+      try {
+        let res = await _postBarcode(candId, code, force);
+        if (res.conflict && !force) {
+          playBeep(false);
+          CAM_LOCK_UNTIL = Date.now() + 2500;
+          if (!confirm(`${res.detail}\n\nהאם לשייך בכל זאת ולסמן כהתנגשות?`)) {
+            return;
+          }
+          res = await _postBarcode(candId, code, true);
         }
-        return;
+        if (res.version) STATE_VER = Math.max(STATE_VER, Number(res.version) || 0);
+        playBeep(true);
+        showToast(code ? `✓ שויך ברקוד ${code}` : 'נוקה שיוך מבחנה');
+
+        const cands = DAY_DATA.candidates || [];
+        const target = cands.find(c => c.id === candId);
+        if (target) {
+          target.tube_barcode = code;
+          target.barcode_conflict = !!res.conflict;
+          if (!['נשלחה', 'התקבלו תוצאות'].includes(target.status)) {
+            target.status = code ? 'שויכה מבחנה' : 'ממתינה לסריקה';
+          }
+        }
+        if (code) {
+          const nextIdx = cands.findIndex(c => !c.tube_barcode);
+          if (nextIdx >= 0) SCAN_IDX = nextIdx;
+        }
+        try { localStorage.setItem(`bakai_milk_day_${FARM_ID}_${SELECTED_DATE}`, JSON.stringify(DAY_DATA)); } catch {}
+        renderView();
+        await loadDay(SELECTED_DATE, false);
+        loadHome(true).catch(() => {});
+      } catch (e) {
+        playBeep(false);
+        showToast(`שגיאה: ${e.message || 'כשל בשמירה'}`);
+      } finally {
+        SCAN_IN_FLIGHT = false;
       }
-      playBeep(true);
-      showToast(code ? `✓ שויך ברקוד ${code}` : 'נוקה שיוך מבחנה');
-      await loadDay(SELECTED_DATE, false);
-      const nextIdx = (DAY_DATA.candidates || []).findIndex(c => !c.tube_barcode);
-      if (code && nextIdx >= 0) SCAN_IDX = nextIdx;
-      renderView();
-      loadHome(true).catch(() => {});
+    }
+
+    function scheduleCamTick() {
+      clearTimeout(CAM_TIMER);
+      if (!CAM_ACTIVE || !CAM_STREAM) return;
+      CAM_TIMER = setTimeout(async () => {
+        try {
+          if (!CAM_ACTIVE || !CAM_STREAM) return;
+          const vid = document.getElementById('scanVideo');
+          if (VIEW === 'scan' && CAM_DETECTOR && vid && vid.readyState >= 2 && !SCAN_IN_FLIGHT && Date.now() >= CAM_LOCK_UNTIL) {
+            const codes = await CAM_DETECTOR.detect(vid);
+            if (codes && codes.length && codes[0].rawValue) {
+              const bc = codes[0].rawValue.trim();
+              const bcNorm = normBc(bc);
+              const now = Date.now();
+              if (bcNorm) {
+                const existing = (DAY_DATA.candidates || []).find(c => normBc(c.tube_barcode) === bcNorm);
+                if (existing) {
+                  if (bcNorm !== LAST_SCAN_BC.code || (now - LAST_SCAN_BC.at) > 3000) {
+                    LAST_SCAN_BC = { code: bcNorm, at: now };
+                    showToast(`מבחנה ${bc} כבר משויכת לפרה ${existing.cow_number}`);
+                  }
+                } else if (bcNorm !== LAST_SCAN_BC.code || (now - LAST_SCAN_BC.at) > 1500) {
+                  LAST_SCAN_BC = { code: bcNorm, at: now };
+                  CAM_LOCK_UNTIL = now + 1500;
+                  const curCow = (DAY_DATA.candidates || [])[SCAN_IDX];
+                  if (curCow) await saveBarcode(curCow.id, bc);
+                }
+              }
+            }
+          }
+        } catch {}
+        if (CAM_ACTIVE && CAM_STREAM) scheduleCamTick();
+      }, 260);
     }
 
     async function startCamera() {
+      if (CAM_ACTIVE) return;
       try {
         CAM_STREAM = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
         CAM_ACTIVE = true;
-        renderView();
-        const vid = document.getElementById('scanVideo');
-        if (vid) {
-          vid.srcObject = CAM_STREAM;
-          const hasDetector = ('BarcodeDetector' in window);
-          const detector = hasDetector ? new window.BarcodeDetector({ formats: ['code_128', 'code_39', 'ean_13', 'ean_8', 'itf', 'qr_code'] }) : null;
-          CAM_TIMER = setInterval(async () => {
-            if (!CAM_ACTIVE || !detector || !vid || vid.readyState < 2) return;
-            try {
-              const codes = await detector.detect(vid);
-              if (codes && codes.length && codes[0].rawValue) {
-                const bc = codes[0].rawValue.trim();
-                const now = Date.now();
-                if (bc === LAST_SCAN_BC.code && (now - LAST_SCAN_BC.at) < 3000) return;
-                LAST_SCAN_BC = { code: bc, at: now };
-                const curCow = (DAY_DATA.candidates || [])[SCAN_IDX];
-                if (curCow) await saveBarcode(curCow.id, bc);
-              }
-            } catch {}
-          }, 220);
+        if (!CAM_DETECTOR && ('BarcodeDetector' in window)) {
+          CAM_DETECTOR = new window.BarcodeDetector({ formats: ['code_128', 'code_39', 'ean_13', 'ean_8', 'itf', 'qr_code'] });
         }
+        renderView();
+        scheduleCamTick();
       } catch (e) {
         stopCamera();
         alert('לא ניתן לפתוח מצלמה בדפדפן זה — אפשר להקליד או לסרוק עם סורק ברקודים ידני.');
@@ -1138,7 +1214,8 @@
     }
 
     setInterval(async () => {
-      if (document.hidden || document.getElementById('appBody').style.display !== 'block') return;
+      if (document.hidden || document.getElementById('appBody').style.display !== 'block' || SCAN_IN_FLIGHT) return;
+      if (VIEW === 'scan' && document.activeElement && document.activeElement.id === 'scanBarcodeInp') return;
       try {
         const sv = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/state-version`);
         if (sv.version && sv.version !== STATE_VER) {
