@@ -970,7 +970,14 @@ def milk_day_detail(farm_id: str, test_date: str, request: Request, sync_board: 
         sync_info = None
         if sync_board:
             cur.execute(
-                "SELECT 1 FROM milk_sample_candidates WHERE farm_id=%s AND test_date=%s::date AND COALESCE(TRIM(result),'')='';",
+                """
+                SELECT 1
+                FROM milk_sample_candidates c
+                LEFT JOIN milk_sampling_batches b ON b.batch_id = c.batch_id
+                WHERE c.farm_id = %s AND c.test_date = %s::date
+                  AND COALESCE(TRIM(c.result), '') = ''
+                  AND (c.status = 'נשלחה' OR b.sent_at IS NOT NULL OR b.status = 'נשלחה למועצה');
+                """,
                 (farm_id, tdate),
             )
             if cur.fetchone():
@@ -1535,8 +1542,20 @@ def board_login_stage2(farm_id: str, body: Login2Body, request: Request):
             (farm_id, session_tok, phone, bf_id, uf_id, bf_name),
         )
         ver = _bump_version(cur, farm_id)
+        try:
+            today_il = _today_il()
+            sync_res = _sync_results_from_board(
+                cur,
+                farm_id,
+                (today_il - dt.timedelta(days=30)).isoformat(),
+                (today_il + dt.timedelta(days=3)).isoformat(),
+            )
+            if sync_res.get("updated"):
+                ver = _bump_version(cur, farm_id)
+        except Exception:
+            sync_res = None
         conn.commit()
-        return {"response": "success", "farms": board_farms, "board": _get_board_status(cur, farm_id), "version": ver}
+        return {"response": "success", "farms": board_farms, "board": _get_board_status(cur, farm_id), "version": ver, "sync": sync_res}
     finally:
         conn.close()
 

@@ -318,6 +318,7 @@
     let LAST_SCAN_BC = { code: '', at: 0 };
     let SEARCH_Q = '';
     let STATE_VER = 0;
+    let LAST_AUTO_RESULTS_SYNC_AT = 0;
 
     function esc(s) {
       return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -469,7 +470,7 @@
       renderNavTabs();
       renderView();
       if ((v === 'day' || v === 'scan' || v === 'summary' || v === 'form') && SELECTED_DATE) {
-        loadDay(SELECTED_DATE, v === 'day');
+        loadDay(SELECTED_DATE, v === 'day' || v === 'summary');
       }
     }
 
@@ -495,6 +496,45 @@
       if (data.version) STATE_VER = Math.max(STATE_VER, Number(data.version) || 0);
       try { localStorage.setItem(`bakai_milk_home_${FARM_ID}`, JSON.stringify(data)); } catch {}
       if (VIEW === 'home') renderView();
+      maybeAutoSyncHomeResults();
+    }
+
+    async function maybeAutoSyncHomeResults() {
+      const brd = HOME && HOME.board;
+      if (!brd || !brd.connected) return;
+      const hasPending = (HOME.batches || []).some(
+        b => (b.status === 'נשלחה למועצה' || Number(b.sent_cows || 0) > 0) && Number(b.result_cows || 0) < Number(b.total_cows || 0)
+      );
+      if (!hasPending) return;
+      const now = Date.now();
+      if (now - LAST_AUTO_RESULTS_SYNC_AT < 45000) return;
+      LAST_AUTO_RESULTS_SYNC_AT = now;
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/results/sync`, {
+          method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({}),
+        });
+        if (res && res.synced && res.updated > 0) {
+          showToast(`✓ התקבלו ${res.updated} תוצאות ממועצת החלב`);
+          await loadHome(true);
+          if (SELECTED_DATE && (VIEW === 'day' || VIEW === 'summary')) {
+            await loadDay(SELECTED_DATE, false);
+          }
+        }
+      } catch {}
+    }
+
+    async function syncAllPendingResults() {
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/results/sync`, {
+          method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({}),
+        });
+        if (res.synced) {
+          showToast(res.updated ? `✓ עודכנו ${res.updated} תוצאות ממועצת החלב` : 'נבדק מול המועצה — אין תוצאות חדשות');
+          await loadHome(true);
+        } else {
+          alert(res.reason || 'נדרשת התחברות ב־SMS במסך הגדרות');
+        }
+      } catch (e) { alert(e.message); }
     }
 
     async function loadDay(tdate, syncBoard = false) {
@@ -512,6 +552,14 @@
       const d = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/day/${encodeURIComponent(tdate)}${syncBoard ? '?sync_board=true' : ''}`);
       DAY_DATA = d;
       try { localStorage.setItem(cacheKey, JSON.stringify(d)); } catch {}
+      if (d.sync_info) {
+        if (d.sync_info.updated > 0) {
+          showToast(`✓ עודכנו ${d.sync_info.updated} תוצאות ממועצת החלב`);
+          loadHome(true);
+        } else if (d.sync_info.synced === false && d.sync_info.reason && d.sync_info.reason !== 'not_connected') {
+          showToast(`⚠️ מועצת החלב: ${d.sync_info.reason}`);
+        }
+      }
       if (VIEW === 'scan') {
         const firstPend = (d.candidates || []).findIndex(c => !c.tube_barcode);
         if (SCAN_IDX >= (d.candidates || []).length || (!d.candidates[SCAN_IDX] && firstPend >= 0)) {
@@ -588,6 +636,7 @@
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
               <button class="btn btn-mint" style="padding:6px 10px;font-size:12.5px;" onclick="openAddDayModal()">+ יום בדיקה</button>
               <button class="btn" style="padding:6px 10px;font-size:12.5px;" onclick="openCriteriaModal()">⚙️ כללי זימון</button>
+              ${brd.connected ? `<button class="btn" style="padding:6px 10px;font-size:12.5px;" onclick="syncAllPendingResults()">🔄 משוך תוצאות</button>` : ''}
             </div>
             <input type="text" placeholder="🔍 חפש פרה / ברקוד..." value="${esc(SEARCH_Q)}" style="width:170px;max-width:100%;padding:5px 9px;font-size:13px;" oninput="onHomeSearchInput(this.value)" />
           </div>
