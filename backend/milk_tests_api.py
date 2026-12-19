@@ -447,7 +447,7 @@ def _compute_recommendations(
     # 3. Prior milk tests & results from Neon tables
     cur.execute(
         """
-        SELECT cow_number, test_date, category, result, result_date
+        SELECT cow_number, test_date, category, result, result_date, status
         FROM milk_sample_candidates
         WHERE farm_id = %s AND test_kind = 'pregnancyTest';
         """,
@@ -480,6 +480,11 @@ def _compute_recommendations(
             continue
         if tdate > td:
             continue
+        st = _clean(r.get("status"))
+        res_str = str(r.get("result") or "")
+        # Draft/unscanned candidates from an earlier unsent batch were never tested
+        if not res_str.strip() and st not in ("נשלחה", "התקבלו תוצאות"):
+            continue
         p = prior_by_cow.setdefault(cow, {})
         cat = r.get("category") or ""
         if cat == FIRST_CATEGORY and ("first" not in p or tdate > p["first"]):
@@ -488,7 +493,6 @@ def _compute_recommendations(
             p["second"] = tdate
         if cat == DRY_CATEGORY and ("dry" not in p or tdate > p["dry"]):
             p["dry"] = tdate
-        res_str = str(r.get("result") or "")
         if cow not in last_milk_by_cow or tdate > last_milk_by_cow[cow][0]:
             last_milk_by_cow[cow] = (tdate, res_str)
         if "חיוב" in res_str and "שליל" not in res_str:
