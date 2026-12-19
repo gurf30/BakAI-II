@@ -76,13 +76,13 @@
     .cam-box { position: relative; border-radius: 14px; overflow: hidden; background: #0f172a; margin-bottom: 10px; }
     .cam-box video { width: 100%; max-height: 240px; object-fit: cover; display: block; }
     .cam-guide { position: absolute; left: 10%; right: 10%; top: 34%; height: 32%; border: 2px solid #2563EB; border-radius: 10px; pointer-events: none; box-shadow: 0 0 0 9999px rgba(0,0,0,0.32); }
-    .dispatch-preview-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 12px; }
+    .dispatch-preview-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; padding: 4px 0 14px; }
     .dispatch-print-only { display: none; }
     .dispatch-sheet {
-      font-family: 'David Libre', serif;
+      font-family: 'David Libre', 'Arial', sans-serif;
       direction: rtl;
       width: 210mm;
-      max-width: 100%;
+      min-width: 210mm;
       margin: 0 auto;
       background: #fff;
       color: #000;
@@ -100,16 +100,17 @@
     .dispatch-sheet img { max-width: 100%; }
     .dispatch-title-row img.symbol { width: 16mm; height: 18mm; object-fit: contain; max-width: 100%; flex-shrink: 0; }
     .dispatch-lab-box { width: 37mm; height: 17mm; max-width: 100%; box-sizing: border-box; border: 1px solid #000; margin: 4px auto; text-align: center; }
-    .dispatch-lab-box .lab-label { font-family: 'David Libre', serif; font-size: 12px; padding-top: 2px; }
-    .dispatch-details { font-size: 12px; font-weight: 600; margin: 4px 0; }
-    .dispatch-note { font-size: 11.5px; margin: 4px 0 6px; }
-    .dispatch-table { width: 100%; border-collapse: collapse; font-size: 11.5px; table-layout: fixed; }
-    .dispatch-table th, .dispatch-table td { border: 1px solid #000; padding: 2px 5px; height: 21px; text-align: right; overflow: hidden; white-space: nowrap; }
-    .dispatch-table th { background: #f2f2f2; font-weight: 700; text-align: center; }
-    .dispatch-table .c-num { width: 7%; text-align: center; }
-    .dispatch-table .c-cow { width: 20%; }
-    .dispatch-table .c-days { width: 18%; text-align: center; }
-    .dispatch-table .c-date { width: 20%; text-align: center; }
+    .dispatch-lab-box .lab-label { font-family: 'David Libre', 'Arial', sans-serif; font-size: 12px; padding-top: 2px; }
+    .dispatch-details { font-size: 12.5px; font-weight: 600; margin: 4px 0; }
+    .dispatch-note { font-size: 12px; margin: 4px 0 6px; }
+    .dispatch-table { width: 100%; border-collapse: collapse; font-size: 12.5px; line-height: 1.25; table-layout: fixed; }
+    .dispatch-table th, .dispatch-table td { border: 1px solid #000; padding: 3px 6px; min-height: 22px; text-align: right; vertical-align: middle; }
+    .dispatch-table th { background: #f2f2f2; font-weight: 700; text-align: center; white-space: normal; }
+    .dispatch-table .c-num { width: 6%; text-align: center; }
+    .dispatch-table .c-cow { width: 13%; text-align: center; font-weight: 700; }
+    .dispatch-table .c-days { width: 13%; text-align: center; }
+    .dispatch-table .c-date { width: 16%; text-align: center; }
+    .dispatch-table .c-note { width: 52%; text-align: right; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
     .dispatch-commit { font-size: 12px; margin-top: 8px; line-height: 1.7; }
     .dispatch-signatures { display: flex; gap: 10mm; margin-top: 8px; }
     .sig-field { width: 45mm; }
@@ -132,11 +133,12 @@
       .dispatch-print-only { display: block !important; }
       .dispatch-sheet {
         width: 210mm;
+        min-width: 210mm;
         min-height: 297mm;
         padding: 12mm 14mm;
         border: none;
         box-shadow: none;
-        font-family: 'David Libre', serif;
+        font-family: 'David Libre', 'Arial', sans-serif;
       }
     }
   </style>
@@ -927,6 +929,7 @@
       'הזרעה 28+ ימים': 'בדיקה ראשונה',
       'בדיקה חוזרת': 'בדיקה שניה',
       'לפני יבוש': 'לפני יבוש',
+      'ידני': 'ידני',
     };
     const DISPATCH_ROWS = 17;
 
@@ -951,11 +954,14 @@
           } else if (c.days != null && Number(c.days) >= 0) {
             days = String(c.days);
           }
+          const noteLabel = DISPATCH_CATEGORY_NOTE[c.category] || c.category || 'אחר';
+          const barcode = String(c.tube_barcode || '').trim();
           return {
             cow_number: c.cow_number,
             days,
             insDate: fmtDdMmYy(insIso),
-            note: [DISPATCH_CATEGORY_NOTE[c.category] || 'אחר', c.tube_barcode].filter(Boolean).join(' · '),
+            noteLabel,
+            barcode,
           };
         })
         .sort((a, b) => String(a.cow_number).localeCompare(String(b.cow_number), 'he', { numeric: true }));
@@ -965,13 +971,16 @@
       const rowsHtml = Array.from({ length: DISPATCH_ROWS }, (_, i) => {
         const idx = page * DISPATCH_ROWS + i;
         const r = rows[idx] || null;
+        const noteHtml = r
+          ? `${esc(r.noteLabel)}${r.barcode ? ` · <span dir="ltr" style="font-weight:700;unicode-bidi:isolate;">${esc(r.barcode)}</span>` : ''}`
+          : '';
         return `
           <tr>
             <td class="c-num">${idx + 1}</td>
             <td class="c-cow">${r ? esc(r.cow_number) : ''}</td>
             <td class="c-days">${r ? esc(r.days) : ''}</td>
             <td class="c-date">${r ? esc(r.insDate) : ''}</td>
-            <td>${r ? esc(r.note) : ''}</td>
+            <td class="c-note">${noteHtml}</td>
           </tr>
         `;
       }).join('');
@@ -998,7 +1007,7 @@
                 <th class="c-cow">מס' המקנה</th>
                 <th class="c-days">מס' ימים מהזרעה</th>
                 <th class="c-date">תאריך הזרעה</th>
-                <th>הערות</th>
+                <th class="c-note" style="text-align:center;">הערות</th>
               </tr>
             </thead>
             <tbody>${rowsHtml}</tbody>
