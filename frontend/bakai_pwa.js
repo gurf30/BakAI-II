@@ -1,4 +1,4 @@
-/* BakAI-II Per-App PWA Service Worker Registration & Install Prompt Helper */
+/* BakAI-II Per-App PWA Service Worker Registration & Guided Install Helper */
 (function () {
   function detectScope() {
     const p = window.location.pathname || '/';
@@ -16,18 +16,33 @@
     for (const pre of prefixes) {
       if (p === pre || p.startsWith(pre + '/')) {
         const sc = pre === '/app/treatments/manage' ? '/app/treatments/manage' : pre + '/';
-        return { sw: pre + '/sw.js', scope: sc };
+        return { sw: pre + '/sw.js', scope: sc, appKey: pre };
       }
     }
-    return { sw: '/sw.js', scope: '/' };
+    return { sw: '/sw.js', scope: '/', appKey: 'main' };
   }
 
   let _deferredPrompt = null;
   let _installBtn = null;
+  let _installBanner = null;
+  const _ua = navigator.userAgent || '';
+  const _isIOS = /iPhone|iPad|iPod/i.test(_ua);
 
   function isStandalone() {
     return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
       window.navigator.standalone === true;
+  }
+
+  function notifyPwaState() {
+    try {
+      window.dispatchEvent(new CustomEvent('bakai:pwa-state', {
+        detail: {
+          standalone: isStandalone(),
+          canOneTap: !!_deferredPrompt,
+          isIOS: _isIOS,
+        },
+      }));
+    } catch {}
   }
 
   function registerSw() {
@@ -50,10 +65,8 @@
   }
 
   function showInstallHelp() {
-    const ua = navigator.userAgent || '';
-    const isIOS = /iPhone|iPad|iPod/i.test(ua);
-    if (isIOS) {
-      alert('התקנה באייפון / אייפד:\n1. לחץ על כפתור השיתוף בדפדפן (ריבוע עם חץ למעלה)\n2. בחר "הוסף למסך הבית" (Add to Home Screen)\n3. לחץ "הוסף".');
+    if (_isIOS) {
+      alert('התקנה באייפון / אייפד (Safari):\n1. לחץ על כפתור השיתוף למטה/למעלה (ריבוע עם חץ ↑)\n2. גלול ובחר "הוסף למסך הבית" (Add to Home Screen)\n3. לחץ "הוסף" (Add).');
     } else {
       alert('להתקנת האפליקציה על המכשיר:\nפתח את תפריט הדפדפן (⋮ בצד) ובחר "התקן אפליקציה" או "הוסף למסך הבית".');
     }
@@ -64,14 +77,17 @@
       _deferredPrompt.prompt();
       try {
         const choice = await _deferredPrompt.userChoice;
-        if (choice && choice.outcome === 'accepted' && _installBtn) {
-          _installBtn.style.display = 'none';
+        if (choice && choice.outcome === 'accepted') {
+          if (_installBtn) _installBtn.style.display = 'none';
+          if (_installBanner) _installBanner.remove();
         }
       } catch {}
       _deferredPrompt = null;
-      return;
+      notifyPwaState();
+      return true;
     }
     showInstallHelp();
+    return false;
   }
 
   function ensureInstallButton() {
@@ -79,6 +95,12 @@
     if (document.getElementById('bakaiPwaInstallBtn')) return;
     const qs = new URLSearchParams(window.location.search);
     if (qs.get('embed') === '1') return;
+    const cfg = detectScope();
+    if (cfg.appKey === 'main' && document.getElementById('mainInstallBanner')) {
+      /* Main screen renders its own dedicated mobile install card */
+      ensureInstallBannerIfRequested();
+      return;
+    }
 
     const host =
       document.querySelector('.hdr-tools') ||
@@ -103,24 +125,99 @@
     btn.addEventListener('click', triggerInstall);
     host.appendChild(btn);
     _installBtn = btn;
+    ensureInstallBannerIfRequested();
   }
+
+  function refreshBannerText() {
+    if (!_installBanner) return;
+    const sub = _installBanner.querySelector('[data-pwa-sub]');
+    const cta = _installBanner.querySelector('[data-pwa-cta]');
+    if (!sub || !cta) return;
+    if (_deferredPrompt) {
+      sub.textContent = 'מוכן להתקנה! לחץ על הכפתור להוספת האייקון למסך הבית של הטלפון.';
+      cta.textContent = '📲 התקן עכשיו';
+    } else if (_isIOS) {
+      sub.textContent = 'באייפון (Safari): לחץ על שיתוף (↑) ואז "הוסף למסך הבית".';
+      cta.textContent = 'איך מתקינים?';
+    } else {
+      sub.textContent = 'אם כפתור ההתקנה לא קפץ: פתח תפריט דפדפן (⋮) ובחר "התקן אפליקציה".';
+      cta.textContent = '📲 הוראות התקנה';
+    }
+  }
+
+  function ensureInstallBannerIfRequested() {
+    if (isStandalone() || _installBanner) {
+      refreshBannerText();
+      return;
+    }
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.get('install') !== '1' || qs.get('embed') === '1') return;
+
+    const appTitle = (document.title || 'האפליקציה').replace(/^BakAI-II\s*\|\s*/i, '').trim();
+    const wrap = document.createElement('div');
+    wrap.id = 'bakaiGuidedInstallBanner';
+    wrap.className = 'no-print';
+    wrap.dir = 'rtl';
+    wrap.style.cssText = 'position:sticky;top:0;z-index:250;background:linear-gradient(135deg,#064e3b,#047857);color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;box-shadow:0 6px 20px rgba(0,0,0,0.22);font-family:Heebo,system-ui,Arial,sans-serif;';
+    wrap.innerHTML =
+      '<div style="display:flex;flex-direction:column;gap:2px;min-width:190px;flex:1;">' +
+        '<div style="font-weight:800;font-size:14px;">📲 התקנת ' + appTitle.replace(/[<>&]/g, '') + ' למסך הבית</div>' +
+        '<div data-pwa-sub style="font-size:12px;opacity:0.92;"></div>' +
+      '</div>' +
+      '<div style="display:flex;align-items:center;gap:8px;">' +
+        '<button type="button" data-pwa-cta style="background:#ffffff;color:#065f46;border:none;border-radius:10px;padding:8px 14px;font-weight:800;font-size:13px;cursor:pointer;font-family:inherit;"></button>' +
+        '<button type="button" data-pwa-close aria-label="סגור" style="background:rgba(255,255,255,0.18);color:#fff;border:none;border-radius:8px;width:30px;height:30px;font-size:15px;font-weight:700;cursor:pointer;">✕</button>' +
+      '</div>';
+
+    wrap.querySelector('[data-pwa-cta]').addEventListener('click', triggerInstall);
+    wrap.querySelector('[data-pwa-close]').addEventListener('click', function () {
+      wrap.remove();
+      _installBanner = null;
+    });
+    if (document.body) {
+      document.body.insertBefore(wrap, document.body.firstChild);
+      _installBanner = wrap;
+      refreshBannerText();
+    }
+  }
+
+  window.bakaiPwa = {
+    isStandalone,
+    isIOS: () => _isIOS,
+    canOneTapInstall: () => !!_deferredPrompt,
+    triggerInstall,
+    showInstallHelp,
+  };
 
   window.addEventListener('beforeinstallprompt', function (e) {
     e.preventDefault();
     _deferredPrompt = e;
     ensureInstallButton();
     if (_installBtn) _installBtn.style.display = 'inline-flex';
+    refreshBannerText();
+    notifyPwaState();
   });
 
   window.addEventListener('appinstalled', function () {
     _deferredPrompt = null;
     if (_installBtn) _installBtn.style.display = 'none';
+    if (_installBanner) {
+      _installBanner.remove();
+      _installBanner = null;
+    }
+    notifyPwaState();
   });
 
   registerSw();
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', ensureInstallButton);
+    document.addEventListener('DOMContentLoaded', function () {
+      ensureInstallButton();
+      ensureInstallBannerIfRequested();
+      notifyPwaState();
+    });
   } else {
     ensureInstallButton();
+    ensureInstallBannerIfRequested();
+    notifyPwaState();
   }
 })();

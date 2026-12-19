@@ -304,20 +304,119 @@
   .portal-tab:hover { background: var(--mint-soft); color: var(--brand); }
   .portal-tab.active { background: var(--brand); color: #fff; border-color: var(--brand); }
 
-  /* Calm Start Card */
+  /* Calm Start + Mobile-First App Launcher */
+  .install-hero-banner {
+    background: linear-gradient(135deg, #064e3b 0%, #047857 100%);
+    color: #fff;
+    border-radius: var(--radius);
+    padding: 13px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    box-shadow: 0 8px 24px rgba(0, 77, 64, 0.18);
+  }
+  .install-hero-banner .ihb-txt h3 { margin: 0 0 2px; font-size: 15px; font-weight: 800; color: #fff; }
+  .install-hero-banner .ihb-txt p { margin: 0; font-size: 12.5px; opacity: 0.92; line-height: 1.4; }
+  .install-hero-actions { display: flex; align-items: center; gap: 8px; }
+  .btn-install-white {
+    background: #fff; color: #065f46; border: none; border-radius: 11px;
+    padding: 8px 14px; font-family: inherit; font-size: 13px; font-weight: 800; cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+  }
+  .btn-install-dismiss {
+    background: rgba(255,255,255,0.18); color: #fff; border: none; border-radius: 9px;
+    width: 30px; height: 30px; font-size: 14px; font-weight: 700; cursor: pointer;
+  }
+
+  .mobile-launcher-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .launcher-hdr {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  .launcher-hdr h3 { margin: 0; font-size: 16px; font-weight: 800; color: var(--brand); }
+  .launcher-hdr .sub { font-size: 12.5px; color: var(--muted); }
+  .launcher-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .app-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 7px;
+    padding: 12px 8px 10px;
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    background: linear-gradient(180deg, #ffffff 0%, #f8fbfa 100%);
+    color: var(--text);
+    text-decoration: none;
+    cursor: pointer;
+    transition: transform 0.12s, border-color 0.14s, box-shadow 0.14s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .app-tile:hover { transform: translateY(-2px); border-color: var(--active); box-shadow: 0 6px 18px rgba(0,77,64,0.1); }
+  .app-tile:active { transform: scale(0.97); }
+  .app-tile-icon {
+    width: 60px; height: 60px; border-radius: 16px; overflow: hidden;
+    border: 1px solid rgba(0,77,64,0.12); background: #fff;
+    box-shadow: 0 4px 12px rgba(15, 27, 24, 0.08);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .app-tile-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .app-tile-name { font-size: 13px; font-weight: 800; color: var(--brand); line-height: 1.2; }
+  .app-tile-desc { font-size: 11px; color: var(--muted); line-height: 1.25; }
+  .app-tile-badge {
+    position: absolute; top: 7px; left: 7px;
+    background: #dc2626; color: #fff; border-radius: 999px;
+    font-size: 10.5px; font-weight: 800; padding: 1px 6px; min-width: 20px; text-align: center;
+    box-shadow: 0 2px 6px rgba(220,38,38,0.3);
+  }
+  .launcher-footer-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding-top: 10px; border-top: 1px dashed var(--border);
+  }
+
+  /* Sub-App Installer Modal */
+  .installer-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+  .installer-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border: 1px solid var(--border); border-radius: 14px; background: #fbfdfc;
+  }
+  .installer-row-info { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+  .installer-row-info img { width: 44px; height: 44px; border-radius: 11px; object-fit: cover; border: 1px solid var(--border); flex-shrink: 0; }
+  .installer-row-title { font-size: 13.5px; font-weight: 800; color: var(--brand); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .installer-row-sub { font-size: 11.5px; color: var(--muted); line-height: 1.3; }
+  .installer-row-btns { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .os-guide-box {
+    margin-top: 14px; padding: 11px 13px; border-radius: 12px;
+    background: var(--mint-soft); border: 1px solid var(--mint-border); font-size: 12.5px; color: var(--text); line-height: 1.55;
+  }
   .start-calm-card {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 18px 20px;
+    padding: 16px 18px;
     box-shadow: var(--shadow);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: 14px;
     flex-wrap: wrap;
   }
-  .start-calm-card h3 { margin: 0 0 4px; font-size: 16px; color: var(--brand); }
+  .start-calm-card h3 { margin: 0 0 4px; font-size: 15.5px; color: var(--brand); }
   .start-calm-card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
   .start-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
@@ -506,13 +605,32 @@
 
   @media (max-width: 1024px) {
     .pulse-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .launcher-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .alerts-3grid, .tasks-grid { grid-template-columns: 1fr; }
   }
+  @media (max-width: 768px) {
+    .app-tabs-bar { display: none; }
+    .desktop-only { display: none !important; }
+    .tabs-section { order: 1; }
+    .pulse-section { order: 2; }
+    .portal-tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; gap: 6px; padding-bottom: 8px; }
+    .portal-tab { flex: 0 0 auto; padding: 7px 12px; font-size: 12.5px; }
+    .installer-list { grid-template-columns: 1fr; }
+  }
   @media (max-width: 600px) {
-    .app-tabs-bar { padding: 5px 12px; }
-    .topbar { padding: 10px 12px; }
+    .topbar { padding: 8px 12px; gap: 8px; }
+    .brand-text h1 { font-size: 15px; }
+    .topbar-actions .btn { padding: 6px 9px; font-size: 12px; }
     .quick-cow-wrap { order: 3; flex: 1 1 100%; max-width: 100%; }
-    .container { padding: 12px; gap: 14px; }
+    .container { padding: 10px 12px; gap: 12px; }
+    .mobile-launcher-card { padding: 12px; }
+    .launcher-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+    .app-tile { padding: 10px 6px 8px; border-radius: 14px; gap: 5px; }
+    .app-tile-icon { width: 52px; height: 52px; border-radius: 14px; }
+    .app-tile-name { font-size: 12px; }
+    .app-tile-desc { display: none; }
+    .pulse-card { padding: 10px 11px; }
+    .pulse-val { font-size: 20px; }
     .cow-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .drawer { width: 100vw; height: 100dvh; border-right: none; }
   }
@@ -552,8 +670,9 @@
   <div class="topbar-actions">
     <select id="farmSwitcher" class="farm-select" style="display:none;" onchange="switchFarm(this.value)"></select>
     <button class="btn btn-primary" onclick="openAiDrawer()">✨ BakAI</button>
-    <a class="btn" id="advancedPortalBtn" href="/portal-advanced/" title="פתח את דף הפורטל המפורט המלא">📊 פורטל מתקדם</a>
-    <a class="btn" id="securityBtn" href="/app/security/" style="display:none;">🔐 אבטחה</a>
+    <button class="btn btn-mint" id="openInstallerBtn" onclick="openInstallerModal()">📲 אפליקציות</button>
+    <a class="btn desktop-only" id="advancedPortalBtn" href="/portal-advanced/" title="פתח את דף הפורטל המפורט המלא">📊 פורטל מתקדם</a>
+    <a class="btn desktop-only" id="securityBtn" href="/app/security/" style="display:none;">🔐 אבטחה</a>
     <button class="btn" id="moreMenuBtn" onclick="toggleMoreMenu()">⚙️ עוד ▾</button>
     <div class="more-dropdown" id="moreDropdown">
       <div class="more-item" style="cursor:default;color:var(--muted);font-size:12px;">
@@ -561,7 +680,9 @@
         <span id="roleBadge">—</span>
       </div>
       <div class="more-sep"></div>
+      <button class="more-item" onclick="openInstallerModal(); toggleMoreMenu(false);"><span>📲 התקנת אפליקציות לטלפון</span></button>
       <button class="more-item" onclick="loadDashboard(true); toggleMoreMenu(false);"><span>🔄 רענן נתונים</span></button>
+      <a class="more-item" id="moreSecurityBtn" href="/app/security/" style="display:none;"><span>🔐 אבטחה וקודי גישה</span></a>
       <a class="more-item" id="moreManageBtn" href="/app/treatments/manage" style="display:none;"><span>🗂️ ניהול טיפולים ותרופות</span></a>
       <a class="more-item" id="moreAdvancedBtn" href="/portal-advanced/"><span>📊 פורטל מתקדם (מפורט)</span></a>
       <div class="more-item" style="cursor:default;">
@@ -624,8 +745,8 @@
 </nav>
 
 <main class="container">
-  <!-- 1. Expanded Herd Statistics (8 Cards) -->
-  <section>
+  <!-- 1. Expanded Herd Statistics (8 Cards; below App Launcher on phones) -->
+  <section class="pulse-section" id="pulseSection">
     <div class="sec-title-row">
       <h2>דופק העדר וסטטיסטיקות מרכזיות</h2>
       <a href="/portal-advanced/" id="advancedLinkSub" style="font-size:12px;font-weight:700;color:var(--brand);text-decoration:none;">📊 פורטל מתקדם (מפורט) ↗</a>
@@ -674,26 +795,58 @@
     </div>
   </section>
 
-  <!-- 3. Task Tabs (Default = Calm Start) -->
-  <section>
+  <!-- 3. Task Tabs (Default = Mobile-First App Home Screen + Quick Actions) -->
+  <section class="tabs-section" id="tabsSection">
     <div class="portal-tabs" role="tablist">
-      <button class="portal-tab active" data-ptab="start" onclick="switchPortalTab('start')">🏠 התחלה רגועה</button>
+      <button class="portal-tab active" data-ptab="start" onclick="switchPortalTab('start')">🏠 מסך הבית</button>
       <button class="portal-tab" data-ptab="alerts" onclick="switchPortalTab('alerts')">🚨 התראות ומשימות היום</button>
       <button class="portal-tab" data-ptab="groups" onclick="switchPortalTab('groups')">📊 קבוצות ותנובה</button>
       <button class="portal-tab" data-ptab="herd" onclick="switchPortalTab('herd')">🐄 רשימת פרות מלאה</button>
     </div>
 
-    <!-- Tab 1: Calm Start -->
-    <div id="ptab-start" class="ptab-pane">
+    <!-- Tab 1: Phone-First Home Launcher & Install Center -->
+    <div id="ptab-start" class="ptab-pane" style="display:flex;flex-direction:column;gap:12px;margin-top:12px;">
+      <!-- Install Main App Banner (auto-hides once running standalone / dismissed) -->
+      <div id="mainInstallBanner" class="install-hero-banner hidden">
+        <div class="ihb-txt">
+          <h3>📲 התקן את BakAI-II למסך הבית</h3>
+          <p id="mainInstallSub">אפליקציית הפתיחה לטלפון — גישה מהירה לעדר, להתראות ולהתקנת כל שאר האפליקציות.</p>
+        </div>
+        <div class="install-hero-actions">
+          <button type="button" class="btn-install-white" id="mainInstallBtn" onclick="installMainAppNow()">התקן עכשיו</button>
+          <button type="button" class="btn-install-dismiss" aria-label="סגור" onclick="dismissMainInstallBanner()">✕</button>
+        </div>
+      </div>
+
+      <!-- Touch-friendly App Grid -->
+      <div class="mobile-launcher-card">
+        <div class="launcher-hdr">
+          <div>
+            <h3>אפליקציות העבודה ברפת</h3>
+            <div class="sub">בחר אפליקציה לעבודה או התקן אייקונים נפרדים למסך הבית</div>
+          </div>
+          <button type="button" class="btn btn-mint" onclick="openInstallerModal()">📲 התקן אפליקציות נוספות</button>
+        </div>
+        <div class="launcher-grid" id="homeAppsGrid"></div>
+        <div class="launcher-footer-bar">
+          <span style="font-size:12px;color:var(--muted);">💡 לחיצה על כפתור <b>📲 אפליקציות</b> מאפשרת התקנת אייקון נפרד לכל עובד לפי תפקיד.</span>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;">
+            <button class="btn btn-primary" onclick="openAiDrawer()">✨ יועץ רפת BakAI</button>
+            <a class="btn" id="startAdvancedLink" href="/portal-advanced/">📊 פורטל מתקדם</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Secondary Quick Access Card -->
       <div class="start-calm-card">
         <div>
-          <h3>מוכנים לעבודה 👋</h3>
-          <p id="startCalmSummary">בחר אפליקציה למעלה כדי להתחיל, חפש פרה בשורת החיפוש, או עבור ללשוניות המרוכזות להתראות, קבוצות ורשימת העדר.</p>
+          <h3>סיכום מהיר ומשימות 👋</h3>
+          <p id="startCalmSummary">העבר ללשוניות התראות, קבוצות או רשימת פרות מלאה לצפייה מפורטת בדוחות המשק.</p>
         </div>
         <div class="start-actions">
           <button class="btn btn-mint" onclick="switchPortalTab('alerts')">🚨 התראות ומשימות היום</button>
+          <button class="btn" onclick="switchPortalTab('groups')">📊 קבוצות ותנובה</button>
           <button class="btn" onclick="switchPortalTab('herd')">🐄 רשימת פרות מלאה</button>
-          <a class="btn" id="startAdvancedLink" href="/portal-advanced/">📊 פורטל מתקדם</a>
         </div>
       </div>
     </div>
@@ -868,6 +1021,27 @@
   </div>
 </div>
 
+<!-- App Store / Sub-App Installer Modal -->
+<div class="ev-modal-backdrop" id="appInstallerModal" onclick="if(event.target===this) closeInstallerModal()">
+  <div class="ev-modal-card" role="dialog" aria-modal="true" style="max-width:740px;">
+    <div class="ev-modal-hdr">
+      <div>
+        <h3 style="margin:0; font-size:17px; color:var(--brand);">📲 התקנת אפליקציות BakAI-II לטלפון</h3>
+        <div style="font-size:12px; color:var(--muted); margin-top:2px;">התקן את BakAI-II הראשי ובחר אילו אפליקציות נוספות להוסיף כאייקון למסך הבית</div>
+      </div>
+      <button class="btn" style="padding:5px 11px;" onclick="closeInstallerModal()">סגור ✕</button>
+    </div>
+    <div class="ev-modal-body">
+      <div class="installer-list" id="appInstallerList"></div>
+      <div class="os-guide-box">
+        <b>איך מתקינים אפליקציה נוספת מהטלפון?</b><br>
+        • <b>Android (Chrome):</b> לחיצה על <b>📲 התקן</b> תפתח את האפליקציה בדפדפן עם כפתור <b>התקן עכשיו</b> למעלה (או תפריט <b>⋮</b> ← <b>הוסף למסך הבית</b>).<br>
+        • <b>iPhone / iPad (Safari):</b> לחיצה על <b>📲 התקן</b> תפתח את האפליקציה ב-Safari — שם לחץ על כפתור השיתוף <b>↑</b> ← <b>הוסף למסך הבית</b>.
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- AI Assistant Drawer -->
 <aside class="drawer" id="aiDrawer" aria-hidden="true">
   <div class="drawer-header">
@@ -1002,6 +1176,145 @@ function roleLabel(role) {
   return 'צפייה ושאלות בלבד';
 }
 
+const BAKAI_APPS_CATALOG = [
+  { key: 'vet', i18n: 'tab_vet', name: 'ביקור וטרינר', desc: 'בדיקות רופא והקלטה', icon: '/app/vet/icon-192.png?v=2', path: '/app/vet/', installable: true },
+  { key: 'treatments', i18n: 'tab_injections', name: 'טיפולים והזרקות', desc: 'הזרקות יומיות ברפת', icon: '/app/treatments/icon-192.png?v=2', path: '/app/treatments/', installable: true },
+  { key: 'insem', i18n: 'tab_insem', name: 'מזריע (שטח)', desc: 'הזרעות והמלצות ביקור', icon: '/app/insem/icon-192.png?v=2', path: '/app/insem/', installable: true },
+  { key: 'mating', i18n: 'tab_mating', name: 'שידוכים ופרים', desc: 'שידוכים ושארות', icon: '/app/mating/icon-192.png?v=2', path: '/app/mating/', installable: true },
+  { key: 'milk-tests', name: 'בדיקות חלב', desc: 'דגימות וסריקת אצוות', icon: '/app/milk-tests/icon-192.png?v=2', path: '/app/milk-tests/', installable: true },
+  { key: 'noa-outbox', name: 'הזנה לנעה', desc: 'ממתינים לדיווח בנעה', icon: '/app/noa-outbox/icon-192.png?v=2', path: '/app/noa-outbox/', installable: true, badgeId: 'gridNoaBadge' },
+  { key: 'cowcard', i18n: 'tab_cowcard', name: 'כרטיס פרה', desc: 'איתור מהיר והיסטוריה', icon: '/app/cowcard/icon-192.png?v=2', path: '/app/cowcard/', installable: true },
+  { key: 'hoof', i18n: 'tab_hoof', name: 'טילוף ומעקב', desc: 'חריגות תנועה CattleEye', icon: '/brand/app-icons/final_hoof_v3_1024.png', path: '__DRILL_HOOF__', target: '_blank', installable: false },
+  { key: 'treatments-manage', name: 'ניהול טיפולים', desc: 'פרוטוקולים ותרופות', icon: '/app/treatments/icon-192.png?v=2', path: '/app/treatments/manage', installable: true, adminOnly: true },
+  { key: 'security', name: 'אבטחה וקודים', desc: 'קודי גישה לעובדים', icon: '/logo-192.png', path: '/app/security/', installable: true, adminOnly: true },
+];
+
+function appUrlForFarm(app, extraInstall = false) {
+  if (app.path === '__DRILL_HOOF__') return drillUrl('cattleeye_lameness');
+  const sep = app.path.includes('?') ? '&' : '?';
+  let u = `${app.path}${sep}farm=${encodeURIComponent(FARM_ID)}`;
+  if (extraInstall) u += '&install=1';
+  return u;
+}
+
+function isUserAdminRole() {
+  const role = authState.user?.role;
+  return role === 'super_admin' || role === 'farm_admin';
+}
+
+function renderHomeAppsGrid() {
+  const grid = document.getElementById('homeAppsGrid');
+  if (!grid) return;
+  const isAdmin = isUserAdminRole();
+  const lang = localStorage.getItem('bakai_ui_lang') || 'he';
+  const dict = UI_I18N[lang] || UI_I18N.he;
+  const noaN = Number(window.__noaPendingCount || 0);
+  const visible = BAKAI_APPS_CATALOG.filter(a => !a.adminOnly || isAdmin);
+  grid.innerHTML = visible.map(a => {
+    const label = (a.i18n && dict[a.i18n]) ? dict[a.i18n] : a.name;
+    const href = appUrlForFarm(a, false);
+    const targetAttr = a.target === '_blank' ? ' target="_blank" rel="noopener"' : '';
+    const i18nAttr = a.i18n ? ` data-i18n="${esc(a.i18n)}"` : '';
+    const badgeHtml = a.badgeId
+      ? `<span class="app-tile-badge${noaN > 0 ? '' : ' hidden'}" id="${esc(a.badgeId)}">${noaN}</span>`
+      : '';
+    return `<a class="app-tile" href="${esc(href)}"${targetAttr}>
+      ${badgeHtml}
+      <div class="app-tile-icon"><img src="${esc(a.icon)}" alt="${esc(label)}" loading="lazy"></div>
+      <div class="app-tile-name"${i18nAttr}>${esc(label)}</div>
+      <div class="app-tile-desc">${esc(a.desc)}</div>
+    </a>`;
+  }).join('');
+}
+
+function renderInstallerModalList() {
+  const host = document.getElementById('appInstallerList');
+  if (!host) return;
+  const isAdmin = isUserAdminRole();
+  const pwa = window.bakaiPwa || { isStandalone: () => false, canOneTapInstall: () => false };
+  const mainInstalled = !!(pwa.isStandalone && pwa.isStandalone());
+  const rows = [
+    `<div class="installer-row" style="border-color:var(--mint-border);background:#f2faf7;">
+      <div class="installer-row-info">
+        <img src="/logo-192.png" alt="BakAI-II">
+        <div>
+          <div class="installer-row-title">BakAI-II (אפליקציה ראשית)</div>
+          <div class="installer-row-sub">מסך הפתיחה לטלפון, דופק העדר ויועץ AI</div>
+        </div>
+      </div>
+      <div class="installer-row-btns">
+        ${mainInstalled
+          ? '<span class="pill active" style="cursor:default;">✓ מותקן</span>'
+          : '<button type="button" class="btn btn-primary" onclick="installMainAppNow()">📲 התקן</button>'}
+      </div>
+    </div>`
+  ];
+  for (const a of BAKAI_APPS_CATALOG) {
+    if (!a.installable) continue;
+    if (a.adminOnly && !isAdmin) continue;
+    const openHref = appUrlForFarm(a, false);
+    const installHref = appUrlForFarm(a, true);
+    rows.push(`<div class="installer-row">
+      <div class="installer-row-info">
+        <img src="${esc(a.icon)}" alt="${esc(a.name)}" loading="lazy">
+        <div>
+          <div class="installer-row-title">${esc(a.name)}</div>
+          <div class="installer-row-sub">${esc(a.desc)}</div>
+        </div>
+      </div>
+      <div class="installer-row-btns">
+        <a class="btn" href="${esc(openHref)}">פתח</a>
+        <a class="btn btn-mint" href="${esc(installHref)}" target="_blank" rel="noopener">📲 התקן</a>
+      </div>
+    </div>`);
+  }
+  host.innerHTML = rows.join('');
+}
+
+function openInstallerModal() {
+  renderInstallerModalList();
+  document.getElementById('appInstallerModal').classList.add('open');
+}
+function closeInstallerModal() {
+  document.getElementById('appInstallerModal').classList.remove('open');
+}
+
+function refreshMainInstallBanner() {
+  const banner = document.getElementById('mainInstallBanner');
+  if (!banner) return;
+  const dismissed = localStorage.getItem('bakai_main_install_dismissed') === '1';
+  const pwa = window.bakaiPwa;
+  const standalone = pwa && pwa.isStandalone && pwa.isStandalone();
+  if (standalone || dismissed) {
+    banner.classList.add('hidden');
+    return;
+  }
+  banner.classList.remove('hidden');
+  const sub = document.getElementById('mainInstallSub');
+  const btn = document.getElementById('mainInstallBtn');
+  if (pwa && pwa.canOneTapInstall && pwa.canOneTapInstall()) {
+    if (sub) sub.textContent = 'לחץ "התקן עכשיו" להוספת אייקון BakAI-II למסך הבית של הטלפון.';
+    if (btn) btn.textContent = '📲 התקן עכשיו';
+  } else if (pwa && pwa.isIOS && pwa.isIOS()) {
+    if (sub) sub.textContent = 'באייפון (Safari): לחץ על כפתור השיתוף (↑) ואז "הוסף למסך הבית".';
+    if (btn) btn.textContent = 'איך מתקינים?';
+  } else {
+    if (sub) sub.textContent = 'אפליקציית הפתיחה לטלפון — גישה מהירה לעדר ולהתקנת כל שאר האפליקציות.';
+    if (btn) btn.textContent = '📲 התקן למסך הבית';
+  }
+}
+function installMainAppNow() {
+  if (window.bakaiPwa && window.bakaiPwa.triggerInstall) window.bakaiPwa.triggerInstall();
+}
+function dismissMainInstallBanner() {
+  localStorage.setItem('bakai_main_install_dismissed', '1');
+  refreshMainInstallBanner();
+}
+window.addEventListener('bakai:pwa-state', () => {
+  refreshMainInstallBanner();
+  if (document.getElementById('appInstallerModal')?.classList.contains('open')) renderInstallerModalList();
+});
+
 function syncAppLinks() {
   const f = encodeURIComponent(FARM_ID);
   const map = {
@@ -1027,8 +1340,12 @@ function syncAppLinks() {
   if (hoof) hoof.href = drillUrl('cattleeye_lameness');
   const sec = document.getElementById('securityBtn');
   if (sec) sec.href = `/app/security/?farm=${f}`;
+  const mSec = document.getElementById('moreSecurityBtn');
+  if (mSec) mSec.href = `/app/security/?farm=${f}`;
   const mng = document.getElementById('moreManageBtn');
   if (mng) mng.href = `/app/treatments/manage?farm=${f}`;
+  renderHomeAppsGrid();
+  if (document.getElementById('appInstallerModal')?.classList.contains('open')) renderInstallerModalList();
 }
 
 function applyAuthUi(data) {
@@ -1044,6 +1361,8 @@ function applyAuthUi(data) {
   document.getElementById('logoutBtn').style.display = 'flex';
   const isAdmin = role === 'super_admin' || role === 'farm_admin';
   document.getElementById('securityBtn').style.display = isAdmin ? 'inline-flex' : 'none';
+  const mSec = document.getElementById('moreSecurityBtn');
+  if (mSec) mSec.style.display = isAdmin ? 'flex' : 'none';
   document.getElementById('moreManageBtn').style.display = isAdmin ? 'flex' : 'none';
   document.getElementById('tileManageLink').classList.toggle('hidden', !isAdmin);
 
@@ -1183,11 +1502,13 @@ async function loadDashboard(forceReloadAnimals = false) {
     fetchJson(`/api/farms/${FARM_ID}/noa-outbox/queues`).then((qd) => {
       const n = Number(qd?.counts?.total_pending || 0);
       window.__noaPendingCount = n;
-      const b = document.getElementById('tileNoaBadge');
-      if (b) {
-        b.textContent = String(n);
-        b.classList.toggle('hidden', n <= 0);
-      }
+      ['tileNoaBadge', 'gridNoaBadge'].forEach(id => {
+        const b = document.getElementById(id);
+        if (b) {
+          b.textContent = String(n);
+          b.classList.toggle('hidden', n <= 0);
+        }
+      });
       const noaTxt = document.getElementById('noaPendingMiniTxt');
       if (noaTxt) noaTxt.textContent = ` · לנעה: ${n}`;
     }).catch(() => {});
@@ -1917,6 +2238,7 @@ function openDeepLinkedView() {
   }
   const qTab = qs.get('tab');
   if (qTab && ['start', 'alerts', 'groups', 'herd'].includes(qTab)) switchPortalTab(qTab);
+  if (qs.get('install_apps') === '1') openInstallerModal();
   const qCow = qs.get('cow');
   if (qCow && qCow.trim()) { openCowCard(qCow.trim()); return; }
   if (window.location.hash === '#chat') openAiDrawer();
@@ -1939,6 +2261,7 @@ function goHome(evt) {
   if (evt && (evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.button === 1)) return true;
   if (evt) evt.preventDefault();
   closeDrawers();
+  closeInstallerModal();
   toggleMoreMenu(false);
   switchPortalTab('start');
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1979,6 +2302,8 @@ document.addEventListener('click', function(evt) {
 
 async function initApp() {
   setUiLang(localStorage.getItem('bakai_ui_lang') || 'he');
+  renderHomeAppsGrid();
+  refreshMainInstallBanner();
   try {
     const me = await fetchJson('/api/auth/me');
     if (me.session_token) saveStoredSessionToken(me.session_token);
