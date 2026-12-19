@@ -476,7 +476,7 @@
 
     function renderNavTabs() {
       const bar = document.getElementById('navTabsBar');
-      const dLabel = SELECTED_DATE ? ` (${fmtDateHe(SELECTED_DATE).slice(0,5)})` : '';
+      const dLabel = SELECTED_DATE ? ` (<span dir="ltr">${fmtShortDate(SELECTED_DATE)}</span>)` : '';
       const tabs = [
         { id: 'home', lbl: '🏠 ימי בדיקה' },
         ...(SELECTED_DATE ? [
@@ -695,7 +695,7 @@
               ${HOME.orphans.slice(0, 30).map(o => `
                 <span class="pill ${String(o.result||'').includes('חיוב') && !String(o.result||'').includes('שליל') ? 'p-pos' : 'p-neg'}" style="padding:2px 6px;">
                   <button class="cow-link" style="font-size:11.5px;" onclick="openCowCard('${esc(o.cow_number)}')">${esc(o.cow_number)}</button>
-                  · ${fmtShortDate(o.test_date).slice(0,5)} · ${String(o.result||'').includes('חיוב') && !String(o.result||'').includes('שליל') ? 'חיובי' : 'שלילי'}
+                  · <span dir="ltr">${fmtShortDate(o.test_date)}</span> · ${String(o.result||'').includes('חיוב') && !String(o.result||'').includes('שליל') ? 'חיובי' : 'שלילי'}
                 </span>
               `).join('')}
             </div>
