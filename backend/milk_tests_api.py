@@ -1340,6 +1340,48 @@ def assign_barcode(farm_id: str, candidate_id: str, body: ScanBody, request: Req
         conn.close()
 
 
+@router.post("/batches/{test_date}/clear-scans")
+def clear_batch_scans(farm_id: str, test_date: str, request: Request):
+    """Clear all unscanned/unsent barcode assignments on a test day so operator can restart cleanly."""
+    require_farm_access(request, farm_id, allow_worker=True)
+    tdate = _d10(test_date)
+    if not tdate:
+        raise HTTPException(status_code=400, detail="תאריך לא תקין")
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_milk_schema(conn)
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT status, sent_at FROM milk_sampling_batches WHERE farm_id=%s AND batch_date=%s::date LIMIT 1;",
+            (farm_id, tdate),
+        )
+        brow = cur.fetchone()
+        if brow and (brow.get("sent_at") is not None or brow.get("status") in ("נשלחה למועצה", "התקבלו תוצאות")):
+            raise HTTPException(status_code=409, detail="לא ניתן לאפס שיוכים אחרי שהאצווה נשלחה למועצה")
+        cur.execute(
+            """
+            UPDATE milk_sample_candidates
+            SET tube_barcode = NULL,
+                scan_time = NULL,
+                barcode_conflict = FALSE,
+                status = 'ממתינה לסריקה',
+                updated_at = NOW()
+            WHERE farm_id = %s
+              AND test_date = %s::date
+              AND test_kind = 'pregnancyTest'
+              AND status NOT IN ('נשלחה', 'התקבלו תוצאות')
+              AND COALESCE(TRIM(result), '') = '';
+            """,
+            (farm_id, tdate),
+        )
+        cleared = cur.rowcount
+        ver = _bump_version(cur, farm_id)
+        conn.commit()
+        return {"ok": True, "cleared": cleared, "version": ver}
+    finally:
+        conn.close()
+
+
 class DeleteCandidatesBody(BaseModel):
     candidate_ids: list[str]
 

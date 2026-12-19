@@ -808,6 +808,8 @@
         if (inpAfter) inpAfter.dataset.candId = curCow.id;
       }
       if (tbody) tbody.innerHTML = _renderScanTableRowsHtml(cands);
+      const clrBtn = document.getElementById('scanClearAllBtn');
+      if (clrBtn) clrBtn.style.display = (!isSent && scannedCnt > 0) ? 'inline-flex' : 'none';
     }
 
     function renderScan() {
@@ -833,9 +835,12 @@
         </div>
 
         <div class="card" style="padding:8px 10px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;flex-wrap:wrap;">
             <strong style="font-size:13px;">רשימת סריקה (${cands.length})</strong>
-            <button class="btn btn-mint" style="padding:5px 10px;font-size:12px;" onclick="goScanSummary()">לסיכום ושליחה ←</button>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button id="scanClearAllBtn" class="btn btn-danger" style="padding:5px 9px;font-size:12px;display:${(!isSent && scannedCnt > 0) ? 'inline-flex' : 'none'};" onclick="clearAllBarcodes()">🗑️ בטל שיוכים</button>
+              <button class="btn btn-mint" style="padding:5px 10px;font-size:12px;" onclick="goScanSummary()">לסיכום ושליחה ←</button>
+            </div>
           </div>
           <div class="day-tbl-wrap">
             <table class="day-tbl">
@@ -1269,6 +1274,56 @@
     async function goScanSummary() {
       if (!(await ensureCurrentScanSaved())) return;
       setView('summary');
+    }
+
+    function clearAllBarcodes() {
+      const cands = DAY_DATA.candidates || [];
+      const scanned = cands.filter(c => !!c.tube_barcode && !c.result && c.status !== 'נשלחה');
+      if (!scanned.length) return;
+      if (!confirm(`לבטל את כל ${scanned.length} שיוכי המבחנות של יום ${fmtShortDate(SELECTED_DATE)} ולהתחיל מהתחלה?`)) return;
+
+      const snapshot = cands.map(c => ({
+        id: c.id,
+        tube_barcode: c.tube_barcode,
+        barcode_conflict: c.barcode_conflict,
+        status: c.status,
+        _saveState: c._saveState,
+      }));
+      cands.forEach(c => {
+        if (!c.result && c.status !== 'נשלחה' && c.status !== 'התקבלו תוצאות') {
+          c.tube_barcode = '';
+          c.barcode_conflict = false;
+          c._saveState = '';
+          c.status = 'ממתינה לסריקה';
+        }
+      });
+      DAY_DATA.duplicate_barcodes = {};
+      SCAN_IDX = 0;
+      LAST_ASSIGNED_CAND_ID = '';
+      LAST_SCAN_BC = { code: '', at: 0 };
+      const tdate = SELECTED_DATE;
+      try { localStorage.setItem(`bakai_milk_day_${FARM_ID}_${tdate}`, JSON.stringify(DAY_DATA)); } catch {}
+      const inp = document.getElementById('scanBarcodeInp');
+      if (inp) inp.value = '';
+      showToast('✓ כל השיוכים בוטלו — מתחילים מהתחלה');
+      renderView();
+
+      enqueueBgSync(async () => {
+        try {
+          const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/batches/${encodeURIComponent(tdate)}/clear-scans`, {
+            method: 'POST',
+          });
+          if (res.version) STATE_VER = Math.max(STATE_VER, Number(res.version) || 0);
+          if (PENDING_MUTATIONS <= 1) loadHome(true).catch(() => {});
+        } catch (e) {
+          snapshot.forEach(s => {
+            const c = cands.find(x => x.id === s.id);
+            if (c) Object.assign(c, s);
+          });
+          renderView();
+          alert(e.message || 'שגיאה באיפוס השיוכים');
+        }
+      });
     }
 
     function scheduleCamTick() {
