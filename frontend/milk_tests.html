@@ -53,13 +53,6 @@
     .p-neg { background: #ffe4e6; color: #9f1239; border: 1px solid #fda4af; }
     .p-warn { background: #fef2f2; color: #b91c1c; border: 1px solid #fca5a5; }
     .cow-link { font-weight: 900; font-size: 16px; color: var(--primary); text-decoration: underline; text-underline-offset: 3px; background: none; border: none; cursor: pointer; padding: 0; font-family: inherit; }
-    .day-card { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; }
-    .day-card:hover { border-color: var(--mint); box-shadow: 0 3px 12px rgba(37,99,235,0.12); }
-    .cand-row { background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; }
-    .cand-row.scanned { border-color: #16a34a; background: #f0fdf4; }
-    .cand-row.conflict { border-color: #dc2626; background: #fef2f2; }
-    .cand-row.pos { border-color: #16a34a; background: #f0fdf4; }
-    .cand-row.neg { border-color: #fb7185; background: #fff1f2; }
     .day-tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     .day-tbl { width: 100%; border-collapse: collapse; font-size: calc(12.5px * var(--font-scale)); }
     .day-tbl th { background: #EFF4FA; color: var(--primary); font-weight: 800; padding: 6px 5px; text-align: right; border-bottom: 2px solid var(--border); white-space: nowrap; font-size: calc(11.5px * var(--font-scale)); }
@@ -69,7 +62,10 @@
     .day-tbl tr.cand-tr.pos td { background: #f0fdf4; }
     .day-tbl tr.cand-tr.neg td { background: #fff1f2; }
     .day-tbl .cow-link { font-size: calc(14px * var(--font-scale)); }
+    .day-tbl tr.clickable-row { cursor: pointer; }
+    .day-tbl tr.clickable-row:hover td { background: #f8fafc; }
     .act-mini { padding: 3px 6px; font-size: 12px; border-radius: 7px; line-height: 1.1; }
+    .compact-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
     input[type=text], input[type=number], input[type=date], input[type=password], input[type=tel], select { border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 10px; font-family: inherit; font-size: 14px; background: #fff; }
     .gate-box { max-width: 360px; margin: 45px auto; background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 24px; text-align: center; }
     .modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,0.55); display: none; align-items: center; justify-content: center; padding: 14px; z-index: 60; }
@@ -194,6 +190,21 @@
     </div>
   </div>
 
+  <!-- Criteria Settings Modal -->
+  <div id="criteriaModal" class="modal-bg no-print" onclick="if(event.target===this) closeModal('criteriaModal')">
+    <div class="modal-box" style="max-width:420px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;color:var(--primary);">⚙️ כללי זימון (Neon)</h3>
+        <button class="btn" onclick="closeModal('criteriaModal')">✕</button>
+      </div>
+      <div id="criteriaModalBody" style="display:flex;flex-direction:column;gap:10px;font-size:13.5px;font-weight:700;"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+        <button class="btn" onclick="closeModal('criteriaModal')">ביטול</button>
+        <button class="btn btn-mint" onclick="saveCriteria()">💾 שמור כללים</button>
+      </div>
+    </div>
+  </div>
+
   <div id="milkToast" class="toast-bar no-print"></div>
 
   <script>
@@ -254,6 +265,53 @@
     function closeAppsModal() { document.getElementById('appsModal').classList.remove('open'); }
     function openModal(id) { document.getElementById(id).classList.add('open'); }
     function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+    function openCriteriaModal() {
+      const cr = HOME.criteria || {};
+      const body = document.getElementById('criteriaModalBody');
+      if (body) {
+        body.innerHTML = `
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:6px 8px;border:1px solid var(--border);border-radius:10px;">
+            <input type="checkbox" id="crFirst" ${cr.first !== false ? 'checked' : ''} style="width:18px;height:18px;accent-color:#2563EB;" />
+            <span>הזרעה 28+ ימים</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:6px 8px;border:1px solid var(--border);border-radius:10px;flex-wrap:wrap;">
+            <input type="checkbox" id="crSecond" ${cr.second ? 'checked' : ''} style="width:18px;height:18px;accent-color:#2563EB;" />
+            <span>בדיקה חוזרת מ־</span>
+            <input type="number" id="crSecDays" value="${cr.secondMinDays || 55}" style="width:66px;padding:4px 8px;" />
+            <span>ימים</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:6px 8px;border:1px solid var(--border);border-radius:10px;flex-wrap:wrap;">
+            <input type="checkbox" id="crDry" ${cr.dry !== false ? 'checked' : ''} style="width:18px;height:18px;accent-color:#2563EB;" />
+            <span>לפני יבוש מ־</span>
+            <input type="number" id="crDryDays" value="${cr.dryMinDays || 190}" style="width:70px;padding:4px 8px;" />
+            <span>ימי הריון</span>
+          </label>
+        `;
+      }
+      openModal('criteriaModal');
+    }
+    function shortCat(catRaw) {
+      const s = String(catRaw || '');
+      if (s.includes('28')) return '28+';
+      if (s.includes('חוזרת')) return 'חוזרת';
+      if (s.includes('יבוש')) return 'יבוש';
+      return s || 'בדיקה';
+    }
+    function shortResult(resTxt, statusTxt) {
+      if (resTxt) {
+        const isPos = resTxt.includes('חיוב') && !resTxt.includes('שליל');
+        const isNeg = resTxt.includes('שליל');
+        return `<span class="pill ${isPos ? 'p-pos' : (isNeg ? 'p-neg' : 'p-open')}" style="padding:2px 6px;">${isPos ? '✓ חיובי' : (isNeg ? '✕ שלילי' : esc(resTxt))}</span>`;
+      }
+      if (statusTxt === 'נשלחה') return `<span class="pill p-sent" style="padding:2px 6px;">נשלחה</span>`;
+      if (statusTxt === 'שויכה מבחנה') return `<span class="pill p-done" style="padding:2px 6px;">נסרקה</span>`;
+      return `<span style="color:var(--muted);font-size:11.5px;font-weight:700;">ממתינה</span>`;
+    }
+    function fmtShortDate(iso) {
+      if (!iso) return '—';
+      const s = String(iso).slice(0, 10);
+      return `${s.slice(8,10)}/${s.slice(5,7)}/${s.slice(2,4)}`;
+    }
     function openCowCard(cowNum) {
       if (window.openBakAICowCard) window.openBakAICowCard(cowNum, { farmId: FARM_ID, mode: 'full' });
       else window.open(`/app/cowcard/?cow=${encodeURIComponent(cowNum)}&farm=${encodeURIComponent(FARM_ID)}`, '_blank');
@@ -359,128 +417,157 @@
       else if (VIEW === 'settings') el.innerHTML = renderSettings();
     }
 
+    function buildHomeSearchHtml(qRaw) {
+      const qTrim = String(qRaw || '').trim();
+      if (!qTrim) return '';
+      const hits = (HOME.recent_samples || [])
+        .filter(s => String(s.cow_number).includes(qTrim) || String(s.tube_barcode || '').includes(qTrim))
+        .slice(0, 12);
+      if (!hits.length) return `<div style="font-size:12px;color:var(--muted);margin-top:6px;">אין תוצאות עבור "${esc(qTrim)}".</div>`;
+      return `
+        <div class="day-tbl-wrap" style="margin-top:8px;">
+          <table class="day-tbl">
+            <thead><tr><th>פרה</th><th>תאריך</th><th>סוג</th><th>סטטוס</th></tr></thead>
+            <tbody>
+              ${hits.map(s => `
+                <tr>
+                  <td><button class="cow-link" onclick="openCowCard('${esc(s.cow_number)}')">${esc(s.cow_number)}</button></td>
+                  <td dir="ltr">${fmtShortDate(s.test_date)}</td>
+                  <td>${esc(shortCat(s.category))}</td>
+                  <td>${shortResult(s.result, s.status)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
+    function onHomeSearchInput(val) {
+      SEARCH_Q = val;
+      const box = document.getElementById('homeSearchHits');
+      if (box) box.innerHTML = buildHomeSearchHtml(val);
+    }
+
     function renderHome() {
       const brd = HOME.board || {};
-      const connBanner = brd.connected
-        ? `<div class="card" style="background:#EFF4FA;border-color:#93C5FD;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <div>
-              <strong style="color:#166534;">✓ מחובר למועצת החלב</strong> · משק ${esc(brd.board_farm_id)} (${esc(brd.board_farm_name || 'גורפינקל')})
+      const connWarn = brd.connected ? '' : `
+        <div class="card" style="background:#fffbeb;border-color:#fcd34d;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;" onclick="setView('settings')">
+          <strong style="color:#92400e;font-size:12.5px;">🔑 מועצת החלב לא מחוברת — לחץ לחיבור SMS</strong>
+          <span style="font-size:12px;font-weight:800;color:#92400e;">חבר ←</span>
+        </div>`;
+
+      const topCard = `
+        <div class="card" style="padding:9px 11px;">
+          <div class="compact-bar">
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <button class="btn btn-mint" style="padding:6px 10px;font-size:12.5px;" onclick="openAddDayModal()">+ יום בדיקה</button>
+              <button class="btn" style="padding:6px 10px;font-size:12.5px;" onclick="openCriteriaModal()">⚙️ כללי זימון</button>
             </div>
-            <button class="btn" style="font-size:12px;" onclick="setView('settings')">הגדרות חיבור</button>
+            <input type="text" placeholder="🔍 חפש פרה / ברקוד..." value="${esc(SEARCH_Q)}" style="width:170px;max-width:100%;padding:5px 9px;font-size:13px;" oninput="onHomeSearchInput(this.value)" />
+          </div>
+          <div id="homeSearchHits">${buildHomeSearchHtml(SEARCH_Q)}</div>
+        </div>
+      `;
+
+      const batches = HOME.batches || [];
+      const batchesHtml = batches.length
+        ? `<div class="card" style="padding:6px 8px;">
+            <div class="day-tbl-wrap">
+              <table class="day-tbl">
+                <thead>
+                  <tr>
+                    <th>תאריך</th>
+                    <th>סטטוס</th>
+                    <th>פרות</th>
+                    <th>נסרקו</th>
+                    <th>תוצ'</th>
+                    <th>חי'/של'</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${batches.map(b => {
+                    const stShort = b.status === 'התקבלו תוצאות' ? 'התקבלו' : (b.status === 'נשלחה למועצה' ? 'נשלחה' : 'פתוחה');
+                    const stCls = b.status === 'התקבלו תוצאות' ? 'p-done' : (b.status === 'נשלחה למועצה' ? 'p-sent' : 'p-open');
+                    const isOpen = (b.status === 'פתוחה' || b.status === 'בהכנה') && !b.sent_at && !(b.result_cows > 0);
+                    const pn = (b.positive_cows || b.negative_cows)
+                      ? `<span style="color:#166534;font-weight:800;">✓${b.positive_cows||0}</span> <span style="color:#9f1239;font-weight:800;">✕${b.negative_cows||0}</span>`
+                      : '—';
+                    return `
+                      <tr class="clickable-row" onclick="setView('day', '${esc(b.batch_date)}')">
+                        <td style="font-weight:900;color:var(--primary);" dir="ltr">${fmtShortDate(b.batch_date)}</td>
+                        <td><span class="pill ${stCls}" style="padding:1px 6px;">${stShort}</span></td>
+                        <td style="font-weight:700;">${b.total_cows || 0}</td>
+                        <td>${b.scanned_cows || 0}</td>
+                        <td>${b.result_cows || 0}</td>
+                        <td>${pn}</td>
+                        <td style="text-align:left;" onclick="event.stopPropagation()">
+                          ${isOpen && HOME.user_role !== 'farm_worker' ? `<button class="btn btn-danger act-mini" title="מחק יום" onclick="deleteBatchDay('${esc(b.batch_date)}')">🗑️</button>` : ''}
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
           </div>`
-        : `<div class="card" style="background:#fffbeb;border-color:#fcd34d;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <div>
-              <strong style="color:#92400e;">🔑 חיבור למועצת החלב ממתין לקוד SMS</strong> · משק ${esc(brd.board_farm_id || '333')}
-            </div>
-            <button class="btn btn-mint" onclick="setView('settings')">חבר עכשיו (SMS) ←</button>
-          </div>`;
-
-      const cr = HOME.criteria || {};
-      const rulesCard = `
-        <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
-            <strong style="color:var(--primary);">⚙️ כללי זימון להמלצות (Neon)</strong>
-            <button class="btn btn-primary" style="padding:5px 12px;font-size:12px;" onclick="saveCriteria()">💾 שמור כללים</button>
-          </div>
-          <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:13px;font-weight:700;">
-            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
-              <input type="checkbox" id="crFirst" ${cr.first !== false ? 'checked' : ''} /> הזרעה 28+ ימים
-            </label>
-            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
-              <input type="checkbox" id="crSecond" ${cr.second ? 'checked' : ''} /> בדיקה חוזרת (מ־
-              <input type="number" id="crSecDays" value="${cr.secondMinDays || 55}" style="width:62px;padding:3px 6px;" /> ימים)
-            </label>
-            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
-              <input type="checkbox" id="crDry" ${cr.dry !== false ? 'checked' : ''} /> לפני יבוש (מ־
-              <input type="number" id="crDryDays" value="${cr.dryMinDays || 190}" style="width:66px;padding:3px 6px;" /> ימי הריון)
-            </label>
-          </div>
-        </div>
-      `;
-
-      const qTrim = SEARCH_Q.trim();
-      const searchHits = qTrim
-        ? (HOME.recent_samples || []).filter(s => String(s.cow_number).includes(qTrim) || String(s.tube_barcode || '').includes(qTrim)).slice(0, 12)
-        : [];
-      const searchCard = `
-        <div class="card">
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <strong style="color:var(--primary);">🔍 חיפוש תוצאה לפי מספר פרה או ברקוד</strong>
-            <input type="text" placeholder="הקלד מספר פרה..." value="${esc(SEARCH_Q)}" style="flex:1;min-width:160px;" oninput="SEARCH_Q=this.value;renderView();" />
-          </div>
-          ${searchHits.length ? `
-            <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;">
-              ${searchHits.map(s => `
-                <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border:1px solid var(--border);border-radius:10px;background:#f8fafc;">
-                  <div>
-                    <button class="cow-link" onclick="openCowCard('${esc(s.cow_number)}')">${esc(s.cow_number)}</button>
-                    <span style="font-size:12px;color:var(--muted);margin-right:8px;">${fmtDateHe(s.test_date)} · ${esc(s.category)}</span>
-                  </div>
-                  ${renderResultPill(s.result, s.status)}
-                </div>
-              `).join('')}
-            </div>
-          ` : (qTrim ? `<p style="font-size:12px;color:var(--muted);margin:8px 0 0;">לא נמצאו דגימות עבור "${esc(qTrim)}".</p>` : '')}
-        </div>
-      `;
-
-      const batchesHtml = (HOME.batches || []).length
-        ? HOME.batches.map(b => {
-            const stCls = b.status === 'התקבלו תוצאות' ? 'p-done' : (b.status === 'נשלחה למועצה' ? 'p-sent' : 'p-open');
-            const isOpen = (b.status === 'פתוחה' || b.status === 'בהכנה') && !b.sent_at && !(b.result_cows > 0);
-            return `
-              <div class="day-card" onclick="setView('day', '${esc(b.batch_date)}')">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <div style="display:flex;align-items:center;gap:10px;">
-                    <strong style="font-size:17px;color:var(--primary);" dir="ltr">${fmtDateHe(b.batch_date)}</strong>
-                    <span class="pill ${stCls}">${esc(b.status)}</span>
-                  </div>
-                  <div style="display:flex;align-items:center;gap:6px;">
-                    ${isOpen && HOME.user_role !== 'farm_worker' ? `<button class="btn btn-danger" style="padding:4px 9px;font-size:11px;" onclick="event.stopPropagation();deleteBatchDay('${esc(b.batch_date)}')">מחק</button>` : ''}
-                    <span style="font-size:13px;font-weight:900;color:var(--primary2);">פתח ←</span>
-                  </div>
-                </div>
-                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:12px;font-weight:700;color:var(--muted);">
-                  <span>🐄 ${b.total_cows || 0} פרות</span>
-                  <span>🧪 ${b.scanned_cows || 0} נסרקו</span>
-                  <span>📩 ${b.result_cows || 0} תוצאות</span>
-                  ${b.positive_cows ? `<span class="pill p-pos">✓ חיובי: ${b.positive_cows}</span>` : ''}
-                  ${b.negative_cows ? `<span class="pill p-neg">✕ שלילי: ${b.negative_cows}</span>` : ''}
-                </div>
-              </div>
-            `;
-          }).join('')
-        : `<div class="card" style="text-align:center;color:var(--muted);">אין ימי בדיקה עדיין. לחץ למטה על ➕ לפתיחת יום בדיקה.</div>`;
+        : `<div class="card" style="text-align:center;color:var(--muted);padding:18px;">אין ימי בדיקה עדיין. לחץ "+ יום בדיקה".</div>`;
 
       const orphansHtml = (HOME.orphans || []).length
-        ? `<div class="card">
-            <h3 style="margin:0 0 8px;font-size:14px;color:var(--primary);">תוצאות היסטוריות נוספות ממועצת החלב (${HOME.orphans.length})</h3>
-            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+        ? `<details class="card" style="padding:8px 12px;">
+            <summary style="cursor:pointer;font-size:12.5px;font-weight:800;color:var(--primary);">תוצאות היסטוריות נוספות מהמועצה (${HOME.orphans.length})</summary>
+            <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;">
               ${HOME.orphans.slice(0, 30).map(o => `
-                <span class="pill ${String(o.result||'').includes('חיוב') && !String(o.result||'').includes('שליל') ? 'p-pos' : 'p-neg'}">
-                  <button class="cow-link" style="font-size:12px;" onclick="openCowCard('${esc(o.cow_number)}')">${esc(o.cow_number)}</button>
-                  · ${fmtDateHe(o.test_date).slice(0,5)} · ${esc(o.result)}
+                <span class="pill ${String(o.result||'').includes('חיוב') && !String(o.result||'').includes('שליל') ? 'p-pos' : 'p-neg'}" style="padding:2px 6px;">
+                  <button class="cow-link" style="font-size:11.5px;" onclick="openCowCard('${esc(o.cow_number)}')">${esc(o.cow_number)}</button>
+                  · ${fmtShortDate(o.test_date).slice(0,5)} · ${String(o.result||'').includes('חיוב') && !String(o.result||'').includes('שליל') ? 'חיובי' : 'שלילי'}
                 </span>
               `).join('')}
             </div>
-          </div>` : '';
+          </details>` : '';
 
-      return `${connBanner}${rulesCard}${searchCard}
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <h2 style="margin:0;font-size:16px;color:var(--primary);">ימי בדיקה ואצוות (${(HOME.batches||[]).length})</h2>
-          <button class="btn btn-mint" onclick="openAddDayModal()">+ יום בדיקה חדש</button>
-        </div>
-        ${batchesHtml}${orphansHtml}`;
+      return `${connWarn}${topCard}${batchesHtml}${orphansHtml}`;
     }
 
-    function renderResultPill(resTxt, statusTxt) {
-      if (resTxt) {
-        const isPos = resTxt.includes('חיוב') && !resTxt.includes('שליל');
-        return `<span class="pill ${isPos ? 'p-pos' : 'p-neg'}">${isPos ? '✓ ' : ''}${esc(resTxt)}</span>`;
+    function parseShortCowMeta(c) {
+      const det = String(c.cow_details || '');
+      let grp = '—';
+      const gm = det.match(/חולבות\s*(\d+)/);
+      if (gm) grp = `ח${gm[1]}`;
+      else if (det) grp = det.split('·')[0].trim().slice(0, 6) || '—';
+
+      const lm = det.match(/תחלובה\s*(\d+)/);
+      const lact = lm ? lm[1] : '—';
+
+      const dm = det.match(/(\d+)\s*ימ["״]?ח/);
+      const dim = dm ? dm[1] : '—';
+
+      const catShort = shortCat(c.category);
+
+      let daysVal = '—';
+      if (c.days != null) {
+        daysVal = String(c.days);
+      } else if (c.days_pregnant != null) {
+        daysVal = String(c.days_pregnant);
+      } else if (c.insemination_date && SELECTED_DATE) {
+        const d0 = new Date(c.insemination_date + 'T00:00:00');
+        const d1 = new Date(SELECTED_DATE + 'T00:00:00');
+        const diff = Math.round((d1 - d0) / 86400000);
+        if (Number.isFinite(diff) && diff >= 0) daysVal = String(diff);
       }
-      if (statusTxt === 'נשלחה') return `<span class="pill p-sent">נשלחה למעבדה</span>`;
-      if (statusTxt === 'שויכה מבחנה') return `<span class="pill p-done">שויכה מבחנה</span>`;
-      return `<span class="pill p-open">${esc(statusTxt || 'ממתינה לסריקה')}</span>`;
+
+      const resTxt = String(c.result || '');
+      const isPos = resTxt.includes('חיוב') && !resTxt.includes('שליל');
+      const isNeg = resTxt.includes('שליל');
+      let stHtml = '';
+      if (c.result) {
+        stHtml = shortResult(c.result, c.status);
+      } else if (c.tube_barcode) {
+        stHtml = `<span class="pill ${c.barcode_conflict ? 'p-warn' : 'p-done'}" style="padding:2px 6px;" dir="ltr">${c.barcode_conflict ? '⚠️' : '🧪'} ${esc(c.tube_barcode)}</span>`;
+      } else {
+        stHtml = shortResult('', c.status);
+      }
+      return { grp, lact, dim, catShort, daysVal, stHtml, isPos, isNeg };
     }
 
     function renderDay() {
@@ -492,76 +579,35 @@
       const resCnt = cands.filter(c => !!c.result).length;
       const posCnt = cands.filter(c => String(c.result||'').includes('חיוב') && !String(c.result||'').includes('שליל')).length;
       const negCnt = cands.filter(c => String(c.result||'').includes('שליל')).length;
+      const stShort = !b ? 'חדש' : (b.status === 'התקבלו תוצאות' ? 'התקבלו' : (b.status === 'נשלחה למועצה' ? 'נשלחה' : 'פתוחה'));
 
       const headerCard = `
-        <div class="card" style="background:linear-gradient(135deg,#1B365D,#2B4C7E);color:#fff;">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <div class="card" style="background:linear-gradient(135deg,#1B365D,#2B4C7E);color:#fff;padding:10px 12px;">
+          <div class="compact-bar">
             <div>
-              <div style="font-size:12px;opacity:0.88;font-weight:700;">יום בדיקה · ${esc(b ? b.status : 'חדש')}</div>
-              <div style="font-size:21px;font-weight:900;" dir="ltr">${fmtDateHe(SELECTED_DATE)}</div>
-              <div style="font-size:12px;margin-top:2px;">${cands.length} פרות · ${scannedCnt} נסרקו · ${resCnt} תוצאות ${resCnt ? `(✓ ${posCnt} חיובי · ✕ ${negCnt} שלילי)` : ''}</div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:19px;font-weight:900;" dir="ltr">${fmtShortDate(SELECTED_DATE)}</span>
+                <span class="pill" style="background:rgba(255,255,255,0.18);color:#fff;">${esc(stShort)}</span>
+              </div>
+              <div style="font-size:12px;opacity:0.92;margin-top:2px;">${cands.length} פרות · ${scannedCnt} נסרקו · ${resCnt} תוצ'${resCnt ? ` (✓${posCnt} ✕${negCnt})` : ''}</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               ${!isSent ? `
-                <button class="btn" style="background:#fff;color:#1B365D;" onclick="openRecommendationsModal()">✨ הצג מועמדות (Neon)</button>
-                <button class="btn btn-mint" onclick="openModal('addCowModal');setTimeout(()=>document.getElementById('manCowInp').focus(),40);">➕ הוסף פרה</button>
-                <button class="btn" style="background:#EFF4FA;color:#1B365D;" onclick="setView('scan')">📷 סריקת מבחנות</button>
+                <button class="btn" style="background:#fff;color:#1B365D;padding:6px 10px;font-size:12.5px;" onclick="openRecommendationsModal()">✨ מועמדות</button>
+                <button class="btn btn-mint" style="padding:6px 10px;font-size:12.5px;" onclick="openModal('addCowModal');setTimeout(()=>document.getElementById('manCowInp').focus(),40);">➕ פרה</button>
               ` : `
-                <button class="btn" style="background:#fff;color:#1B365D;" onclick="syncDayResults()">🔄 משוך תוצאות ממועצת החלב</button>
+                <button class="btn" style="background:#fff;color:#1B365D;padding:6px 10px;font-size:12.5px;" onclick="syncDayResults()">🔄 משוך תוצאות</button>
               `}
+              <button class="btn" style="background:rgba(255,255,255,0.16);color:#fff;border-color:rgba(255,255,255,0.35);padding:6px 10px;font-size:12.5px;" onclick="openCriteriaModal()">⚙️ כללים</button>
             </div>
           </div>
         </div>
       `;
 
       const conflictBanner = Object.keys(dupMap).length
-        ? `<div class="card" style="background:#fef2f2;border-color:#dc2626;color:#991b1b;font-weight:800;">
-            ⚠️ התראת ברקוד כפול! יש לסרוק מחדש מבחנה שונה לפני שליחה: ${Object.entries(dupMap).map(([bc, cw]) => `ברקוד ${bc} בפרות ${cw.join(', ')}`).join(' · ')}
+        ? `<div class="card" style="background:#fef2f2;border-color:#dc2626;color:#991b1b;font-weight:800;padding:8px 12px;font-size:12.5px;">
+            ⚠️ ברקוד כפול: ${Object.entries(dupMap).map(([bc, cw]) => `${bc} (${cw.join(', ')})`).join(' · ')}
           </div>` : '';
-
-      function parseShortCowMeta(c) {
-        const det = String(c.cow_details || '');
-        let grp = '—';
-        const gm = det.match(/חולבות\s*(\d+)/);
-        if (gm) grp = `ח${gm[1]}`;
-        else if (det) grp = det.split('·')[0].trim().slice(0, 6) || '—';
-
-        const lm = det.match(/תחלובה\s*(\d+)/);
-        const lact = lm ? lm[1] : '—';
-
-        const dm = det.match(/(\d+)\s*ימ["״]?ח/);
-        const dim = dm ? dm[1] : '—';
-
-        const catRaw = String(c.category || '');
-        let catShort = catRaw || 'בדיקה';
-        if (catRaw.includes('28')) catShort = '28+';
-        else if (catRaw.includes('חוזרת')) catShort = 'חוזרת';
-        else if (catRaw.includes('יבוש')) catShort = 'יבוש';
-
-        let daysVal = '—';
-        if (c.days_pregnant != null) {
-          daysVal = String(c.days_pregnant);
-        } else if (c.insemination_date && SELECTED_DATE) {
-          const d0 = new Date(c.insemination_date + 'T00:00:00');
-          const d1 = new Date(SELECTED_DATE + 'T00:00:00');
-          const diff = Math.round((d1 - d0) / 86400000);
-          if (Number.isFinite(diff) && diff >= 0) daysVal = String(diff);
-        }
-
-        const isPos = String(c.result || '').includes('חיוב') && !String(c.result || '').includes('שליל');
-        const isNeg = String(c.result || '').includes('שליל');
-        let stHtml = '';
-        if (c.result) {
-          stHtml = `<span class="pill ${isPos ? 'p-pos' : (isNeg ? 'p-neg' : 'p-open')}" style="padding:2px 6px;">${isPos ? '✓ חיובי' : (isNeg ? '✕ שלילי' : esc(c.result))}</span>`;
-        } else if (c.tube_barcode) {
-          stHtml = `<span class="pill ${c.barcode_conflict ? 'p-warn' : 'p-done'}" style="padding:2px 6px;" dir="ltr">${c.barcode_conflict ? '⚠️' : '🧪'} ${esc(c.tube_barcode)}</span>`;
-        } else if (c.status === 'נשלחה') {
-          stHtml = `<span class="pill p-sent" style="padding:2px 6px;">נשלחה</span>`;
-        } else {
-          stHtml = `<span style="color:var(--muted);font-size:11.5px;font-weight:700;">ממתינה</span>`;
-        }
-        return { grp, lact, dim, catShort, daysVal, stHtml, isPos, isNeg };
-      }
 
       const listHtml = cands.length
         ? `<div class="card" style="padding:6px 8px;">
@@ -604,21 +650,21 @@
               </table>
             </div>
           </div>`
-        : `<div class="card" style="text-align:center;color:var(--muted);padding:24px;">
-            אין עדיין פרות ביום בדיקה זה.<br/><br/>
-            ${!isSent ? `<button class="btn btn-mint" onclick="openRecommendationsModal()">✨ הצג והוסף מועמדות מ־Neon</button>` : ''}
+        : `<div class="card" style="text-align:center;color:var(--muted);padding:18px;">
+            אין עדיין פרות ביום בדיקה זה.
+            ${!isSent ? `<div style="margin-top:10px;"><button class="btn btn-mint" onclick="openRecommendationsModal()">✨ הצג מועמדות (Neon)</button></div>` : ''}
           </div>`;
 
       const logsHtml = (DAY_DATA.send_logs || []).length
-        ? `<div class="card">
-            <h3 style="margin:0 0 8px;font-size:14px;color:var(--primary);">לוג משלוח למועצת החלב</h3>
+        ? `<details class="card" style="padding:8px 12px;">
+            <summary style="cursor:pointer;font-size:12.5px;font-weight:800;color:var(--primary);">לוג משלוחים למועצה (${DAY_DATA.send_logs.length})</summary>
             ${DAY_DATA.send_logs.map(l => `
-              <div style="font-size:12px;border-top:1px solid var(--border);padding:6px 0;">
-                <strong>${esc(l.response_status)}</strong> · ${esc((l.sent_at || '').slice(0,16).replace('T',' '))}
-                <div style="color:var(--muted);margin-top:2px;">${esc(l.payload_summary)}</div>
+              <div style="font-size:12px;border-top:1px solid var(--border);padding:5px 0;margin-top:4px;">
+                <strong>${esc(l.response_status)}</strong> · <span dir="ltr">${esc((l.sent_at || '').slice(0,16).replace('T',' '))}</span>
+                <div style="color:var(--muted);">${esc(l.payload_summary)}</div>
               </div>
             `).join('')}
-          </div>` : '';
+          </details>` : '';
 
       return `${headerCard}${conflictBanner}${listHtml}${logsHtml}`;
     }
@@ -626,36 +672,36 @@
     function renderScan() {
       const cands = DAY_DATA.candidates || [];
       if (!cands.length) {
-        return `<div class="card" style="text-align:center;">אין פרות ביום בדיקה זה לסריקה. <br/><br/><button class="btn btn-mint" onclick="setView('day')">חזור למועמדות</button></div>`;
+        return `<div class="card" style="text-align:center;padding:18px;">אין פרות לסריקה.<div style="margin-top:10px;"><button class="btn btn-mint" onclick="setView('day')">חזור למועמדות</button></div></div>`;
       }
       if (SCAN_IDX >= cands.length) SCAN_IDX = 0;
       const curCow = cands[SCAN_IDX];
       const scannedCnt = cands.filter(c => !!c.tube_barcode).length;
       const pct = Math.round((scannedCnt / cands.length) * 100);
       const isSent = !!(DAY_DATA.batch && (DAY_DATA.batch.status === 'נשלחה למועצה' || DAY_DATA.batch.sent_at));
+      const curMeta = parseShortCowMeta(curCow);
 
       return `
-        <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-weight:800;">
-            <span>סריקת מבחנות · ${fmtDateHe(SELECTED_DATE)}</span>
+        <div class="card" style="padding:9px 12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;font-weight:800;font-size:13px;">
+            <span dir="ltr">${fmtShortDate(SELECTED_DATE)}</span>
             <span>נסרקו ${scannedCnt}/${cands.length} (${pct}%)</span>
           </div>
-          <div style="height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+          <div style="height:6px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
             <div style="height:100%;width:${pct}%;background:#2563EB;transition:width 0.2s;"></div>
           </div>
         </div>
 
-        <div class="card" style="border-color:var(--mint);">
+        <div class="card" style="border-color:var(--mint);padding:10px 12px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">
             <button class="btn" onclick="SCAN_IDX=(SCAN_IDX-1+${cands.length})%${cands.length};renderView();">→ הקודמת</button>
             <div style="text-align:center;">
-              <div style="font-size:11px;color:var(--muted);font-weight:700;">פרה #${SCAN_IDX+1} מתוך ${cands.length}</div>
-              <button class="cow-link" style="font-size:26px;" onclick="openCowCard('${esc(curCow.cow_number)}')">${esc(curCow.cow_number)}</button>
-              <div>
-                <span class="pill p-open">${esc(curCow.category)}</span>
-                ${curCow.tube_barcode ? `<span class="pill ${curCow.barcode_conflict ? 'p-warn' : 'p-done'}">🧪 ${esc(curCow.tube_barcode)}</span>` : `<span class="pill p-sent">ממתינה לסריקה</span>`}
+              <div style="font-size:11px;color:var(--muted);font-weight:700;">#${SCAN_IDX+1}/${cands.length} · ${esc(curMeta.grp)} · תח' ${esc(curMeta.lact)}</div>
+              <button class="cow-link" style="font-size:25px;" onclick="openCowCard('${esc(curCow.cow_number)}')">${esc(curCow.cow_number)}</button>
+              <div style="display:flex;gap:6px;justify-content:center;align-items:center;margin-top:2px;">
+                <span class="pill p-open">${esc(curMeta.catShort)}</span>
+                ${curCow.tube_barcode ? `<span class="pill ${curCow.barcode_conflict ? 'p-warn' : 'p-done'}" dir="ltr">🧪 ${esc(curCow.tube_barcode)}</span>` : `<span class="pill p-sent">ממתינה</span>`}
               </div>
-              <div style="font-size:12px;color:var(--muted);margin-top:3px;">${esc(curCow.cow_details || '')}</div>
             </div>
             <button class="btn" onclick="SCAN_IDX=(SCAN_IDX+1)%${cands.length};renderView();">הבאה ←</button>
           </div>
@@ -667,27 +713,36 @@
             </div>
             <button class="btn btn-danger" style="width:100%;justify-content:center;margin-bottom:8px;" onclick="stopCamera();renderView();">⏹️ עצור מצלמה</button>
           ` : `
-            <button class="btn btn-primary" style="width:100%;justify-content:center;margin-bottom:8px;" onclick="startCamera()" ${isSent ? 'disabled' : ''}>📷 הפעל מצלמה לסריקת ברקוד</button>
+            <button class="btn btn-primary" style="width:100%;justify-content:center;margin-bottom:8px;" onclick="startCamera()" ${isSent ? 'disabled' : ''}>📷 סרוק במצלמה</button>
           `}
 
-          <div style="display:flex;gap:8px;">
-            <input id="scanBarcodeInp" type="text" placeholder="סרוק עם סורק / הקלד ברקוד מבחנה..." value="${esc(curCow.tube_barcode || '')}" style="flex:1;font-weight:800;" ${isSent ? 'disabled' : ''} onkeydown="if(event.key==='Enter'){event.preventDefault();saveBarcode('${esc(curCow.id)}', this.value);}" />
+          <div style="display:flex;gap:6px;">
+            <input id="scanBarcodeInp" type="text" placeholder="ברקוד מבחנה..." value="${esc(curCow.tube_barcode || '')}" style="flex:1;font-weight:800;padding:7px 9px;" ${isSent ? 'disabled' : ''} onkeydown="if(event.key==='Enter'){event.preventDefault();saveBarcode('${esc(curCow.id)}', this.value);}" />
             <button class="btn btn-mint" onclick="saveBarcode('${esc(curCow.id)}', document.getElementById('scanBarcodeInp').value)" ${isSent ? 'disabled' : ''}>שמור ✓</button>
             ${curCow.tube_barcode && !isSent ? `<button class="btn btn-danger" onclick="saveBarcode('${esc(curCow.id)}', '')">נקה</button>` : ''}
           </div>
         </div>
 
-        <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-            <strong>רשימת פרות ומבחנות (${cands.length})</strong>
-            <button class="btn btn-mint" onclick="setView('summary')">לסיכום ושליחה ←</button>
+        <div class="card" style="padding:8px 10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <strong style="font-size:13px;">רשימת סריקה (${cands.length})</strong>
+            <button class="btn btn-mint" style="padding:5px 10px;font-size:12px;" onclick="setView('summary')">לסיכום ושליחה ←</button>
           </div>
-          ${cands.map((c, idx) => `
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border-bottom:1px solid var(--border);cursor:pointer;${idx===SCAN_IDX ? 'background:#EFF4FA;font-weight:800;' : ''}" onclick="SCAN_IDX=${idx};renderView();">
-              <span>${esc(c.cow_number)} <span style="font-size:11px;color:var(--muted);">(${esc(c.category)})</span></span>
-              <span>${c.tube_barcode ? (c.barcode_conflict ? `⚠️ ${esc(c.tube_barcode)}` : `✓ ${esc(c.tube_barcode)}`) : '— ממתינה —'}</span>
-            </div>
-          `).join('')}
+          <div class="day-tbl-wrap">
+            <table class="day-tbl">
+              <thead><tr><th>#</th><th>פרה</th><th>סוג</th><th>ברקוד</th></tr></thead>
+              <tbody>
+                ${cands.map((c, idx) => `
+                  <tr class="clickable-row" style="${idx===SCAN_IDX ? 'background:#EFF4FA;font-weight:800;' : ''}" onclick="SCAN_IDX=${idx};renderView();">
+                    <td>${idx+1}</td>
+                    <td><strong>${esc(c.cow_number)}</strong></td>
+                    <td>${esc(shortCat(c.category))}</td>
+                    <td dir="ltr">${c.tube_barcode ? (c.barcode_conflict ? `⚠️ ${esc(c.tube_barcode)}` : `✓ ${esc(c.tube_barcode)}`) : '—'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
         </div>
       `;
     }
@@ -702,57 +757,51 @@
       const canDispatch = !isSent && scanned.length > 0 && missing.length === 0 && Object.keys(dupMap).length === 0;
 
       return `
-        <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <div class="card" style="padding:10px 12px;">
+          <div class="compact-bar">
             <div>
-              <h2 style="margin:0;color:var(--primary);">סיכום ושליחה למועצת החלב · ${fmtDateHe(SELECTED_DATE)}</h2>
-              <div style="font-size:13px;color:var(--muted);margin-top:3px;">
-                סה״כ ${cands.length} דגימות · ${scanned.length} משויכות למבחנה · ${missing.length} חסרות מבחנה
-              </div>
+              <strong style="font-size:15px;color:var(--primary);" dir="ltr">${fmtShortDate(SELECTED_DATE)}</strong>
+              <span style="font-size:12.5px;color:var(--muted);margin-right:8px;">${cands.length} דגימות · ${scanned.length} סרוקות · ${missing.length} חסרות</span>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn no-print" onclick="window.print()">🖨️ הדפס טופס</button>
-              <button class="btn btn-mint no-print" onclick="dispatchToBoard()" ${canDispatch ? '' : 'disabled'}>
-                ${isSent ? '✓ כבר נשלח למועצה' : '🚀 שלח דגימות למועצת החלב'}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn no-print" style="padding:6px 10px;font-size:12.5px;" onclick="window.print()">🖨️ הדפס</button>
+              <button class="btn btn-mint no-print" style="padding:6px 10px;font-size:12.5px;" onclick="dispatchToBoard()" ${canDispatch ? '' : 'disabled'}>
+                ${isSent ? '✓ נשלח למועצה' : '🚀 שלח למועצה'}
               </button>
             </div>
           </div>
 
           ${missing.length && !isSent ? `
-            <div style="margin-top:10px;padding:9px 12px;border-radius:10px;background:#fffbeb;border:1px solid #fcd34d;color:#92400e;font-weight:800;font-size:13px;">
-              ⚠️ לא ניתן לשלוח עדיין — חסר ברקוד מבחנה עבור פרות: ${missing.map(m => m.cow_number).join(', ')}
-              <button class="btn" style="margin-right:8px;padding:3px 10px;" onclick="setView('scan')">עבור לסריקה</button>
+            <div style="margin-top:8px;padding:7px 10px;border-radius:8px;background:#fffbeb;border:1px solid #fcd34d;color:#92400e;font-weight:800;font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span>⚠️ חסר ברקוד: ${missing.map(m => m.cow_number).join(', ')}</span>
+              <button class="btn act-mini" onclick="setView('scan')">לסריקה ←</button>
             </div>` : ''}
 
           ${Object.keys(dupMap).length ? `
-            <div style="margin-top:10px;padding:9px 12px;border-radius:10px;background:#fef2f2;border:1px solid #dc2626;color:#991b1b;font-weight:800;font-size:13px;">
-              ⚠️ התנגשות ברקודים כפולים! יש לתקן לפני שליחה.
+            <div style="margin-top:8px;padding:7px 10px;border-radius:8px;background:#fef2f2;border:1px solid #dc2626;color:#991b1b;font-weight:800;font-size:12.5px;">
+              ⚠️ ברקוד כפול — יש לתקן לפני שליחה.
             </div>` : ''}
         </div>
 
-        <div class="card">
-          <table style="width:100%;border-collapse:collapse;font-size:13px;">
-            <thead>
-              <tr style="background:#f8fafc;color:var(--primary);">
-                <th style="padding:7px;text-align:right;border-bottom:1px solid var(--border);">#</th>
-                <th style="padding:7px;text-align:right;border-bottom:1px solid var(--border);">מספר פרה</th>
-                <th style="padding:7px;text-align:right;border-bottom:1px solid var(--border);">קטגוריה</th>
-                <th style="padding:7px;text-align:right;border-bottom:1px solid var(--border);">ברקוד מבחנה</th>
-                <th style="padding:7px;text-align:right;border-bottom:1px solid var(--border);">סטטוס / תוצאה</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${cands.map((c, i) => `
-                <tr>
-                  <td style="padding:7px;border-bottom:1px solid var(--border);">${i+1}</td>
-                  <td style="padding:7px;border-bottom:1px solid var(--border);"><button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}')">${esc(c.cow_number)}</button></td>
-                  <td style="padding:7px;border-bottom:1px solid var(--border);">${esc(c.category)}</td>
-                  <td style="padding:7px;border-bottom:1px solid var(--border);font-weight:800;">${esc(c.tube_barcode || 'חסר!')}</td>
-                  <td style="padding:7px;border-bottom:1px solid var(--border);">${renderResultPill(c.result, c.status)}</td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
+        <div class="card" style="padding:6px 8px;">
+          <div class="day-tbl-wrap">
+            <table class="day-tbl">
+              <thead>
+                <tr><th>#</th><th>פרה</th><th>סוג</th><th>ברקוד</th><th>סטטוס</th></tr>
+              </thead>
+              <tbody>
+                ${cands.map((c, i) => `
+                  <tr>
+                    <td>${i+1}</td>
+                    <td><button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}')">${esc(c.cow_number)}</button></td>
+                    <td>${esc(shortCat(c.category))}</td>
+                    <td style="font-weight:800;" dir="ltr">${esc(c.tube_barcode || 'חסר!')}</td>
+                    <td>${shortResult(c.result, c.status)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
         </div>
       `;
     }
@@ -760,36 +809,33 @@
     function renderSettings() {
       const brd = (DAY_DATA.board && DAY_DATA.board.board_farm_id) ? DAY_DATA.board : (HOME.board || {});
       return `
-        <div class="card" style="max-width:520px;">
-          <h3 style="margin:0 0 8px;color:var(--primary);">⚙️ חיבור מרכזי למועצת החלב (נשמר ב־Neon)</h3>
-          <p style="font-size:12.5px;color:var(--muted);margin:0 0 12px;">
-            החיבור מבוסס קוד SMS חד־פעמי ונשמר בשרת Neon — כך שכל טלפון ומחשב שלך ברפת יעבדו עם אותו סשן פעיל.
-          </p>
-          <div style="padding:10px;border-radius:10px;background:${brd.connected ? '#EFF4FA' : '#fffbeb'};border:1px solid ${brd.connected ? '#93C5FD' : '#fcd34d'};margin-bottom:12px;font-size:13px;font-weight:700;">
-            סטטוס: ${brd.connected ? `✓ מחובר למשק ${esc(brd.board_farm_id)} (${esc(brd.board_farm_name || 'גורפינקל שגיא-נ')})` : 'לא מחובר — נדרש אימות SMS'}
+        <div class="card" style="max-width:480px;padding:12px 14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+            <strong style="color:var(--primary);font-size:15px;">⚙️ חיבור למועצת החלב</strong>
+            <span class="pill ${brd.connected ? 'p-done' : 'p-sent'}">${brd.connected ? `✓ מחובר (${esc(brd.board_farm_id)})` : 'נדרש אימות SMS'}</span>
           </div>
 
-          <div style="display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;flex-direction:column;gap:9px;">
             <div>
-              <label style="font-size:12px;font-weight:800;">טלפון מורשה במועצת החלב</label>
-              <div style="display:flex;gap:8px;margin-top:4px;">
-                <input id="boardPhoneInp" type="tel" value="${esc(brd.cellphone || localStorage.getItem('milkBoardPhone') || '052-6132565')}" style="flex:1;" />
-                <button class="btn btn-primary" onclick="sendBoardSms()">📩 שלח קוד SMS</button>
+              <label style="font-size:12px;font-weight:800;">טלפון מורשה</label>
+              <div style="display:flex;gap:6px;margin-top:3px;">
+                <input id="boardPhoneInp" type="tel" value="${esc(brd.cellphone || localStorage.getItem('milkBoardPhone') || '052-6132565')}" style="flex:1;padding:6px 9px;" />
+                <button class="btn btn-primary" style="padding:6px 10px;font-size:12.5px;" onclick="sendBoardSms()">📩 שלח SMS</button>
               </div>
             </div>
             <div>
-              <label style="font-size:12px;font-weight:800;">קוד SMS שהתקבל (5 ספרות)</label>
-              <div style="display:flex;gap:8px;margin-top:4px;">
-                <input id="boardOtpInp" type="text" inputmode="numeric" placeholder="קוד..." style="flex:1;" onkeydown="if(event.key==='Enter') verifyBoardOtp();" />
-                <button class="btn btn-mint" onclick="verifyBoardOtp()">✓ אמת וחבר</button>
+              <label style="font-size:12px;font-weight:800;">קוד אימות (SMS)</label>
+              <div style="display:flex;gap:6px;margin-top:3px;">
+                <input id="boardOtpInp" type="text" inputmode="numeric" placeholder="קוד 5 ספרות..." style="flex:1;padding:6px 9px;" onkeydown="if(event.key==='Enter') verifyBoardOtp();" />
+                <button class="btn btn-mint" style="padding:6px 10px;font-size:12.5px;" onclick="verifyBoardOtp()">✓ אמת וחבר</button>
               </div>
             </div>
-            <div style="border-top:1px solid var(--border);padding-top:10px;">
-              <label style="font-size:12px;font-weight:800;">משק משויך במועצה (עבור רפת גורפינקל = 333)</label>
-              <div style="display:flex;gap:8px;margin-top:4px;">
-                <input id="boardFarmIdInp" type="text" value="${esc(brd.board_farm_id || '333')}" style="width:110px;" />
-                <input id="boardFarmNameInp" type="text" value="${esc(brd.board_farm_name || 'גורפינקל שגיא-נ')}" style="flex:1;" />
-                <button class="btn" onclick="saveBoardFarmLink()">שמור שיוך</button>
+            <div style="border-top:1px solid var(--border);padding-top:9px;">
+              <label style="font-size:12px;font-weight:800;">שיוך משק במועצה (גורפינקל = 333)</label>
+              <div style="display:flex;gap:6px;margin-top:3px;">
+                <input id="boardFarmIdInp" type="text" value="${esc(brd.board_farm_id || '333')}" style="width:90px;padding:6px 9px;" />
+                <input id="boardFarmNameInp" type="text" value="${esc(brd.board_farm_name || 'גורפינקל שגיא-נ')}" style="flex:1;padding:6px 9px;" />
+                <button class="btn" style="padding:6px 10px;font-size:12.5px;" onclick="saveBoardFarmLink()">שמור</button>
               </div>
             </div>
           </div>
@@ -820,17 +866,20 @@
     }
 
     async function saveCriteria() {
+      const next = {
+        first: document.getElementById('crFirst').checked,
+        second: document.getElementById('crSecond').checked,
+        dry: document.getElementById('crDry').checked,
+        secondMinDays: Number(document.getElementById('crSecDays').value) || 55,
+        dryMinDays: Number(document.getElementById('crDryDays').value) || 190,
+      };
       await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/criteria`, {
         method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({
-          first: document.getElementById('crFirst').checked,
-          second: document.getElementById('crSecond').checked,
-          dry: document.getElementById('crDry').checked,
-          secondMinDays: Number(document.getElementById('crSecDays').value) || 55,
-          dryMinDays: Number(document.getElementById('crDryDays').value) || 190,
-        }),
+        body: JSON.stringify(next),
       });
-      showToast('✓ כללי הזימון נשמרו ב־Neon');
+      HOME.criteria = next;
+      closeModal('criteriaModal');
+      showToast('✓ כללי הזימון נשמרו');
       loadHome(true);
     }
 
@@ -864,15 +913,17 @@
           </div>
         </div>
         <div style="max-height:52vh;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:6px;margin-bottom:10px;">
-          ${ms.map(m => `
-            <label style="display:flex;align-items:flex-start;gap:8px;padding:6px;border-bottom:1px solid #f1f5f9;cursor:pointer;">
-              <input type="checkbox" style="width:18px;height:18px;margin-top:2px;accent-color:#2563EB;" ${RECS_SELECTED.has(m.cow_number) ? 'checked' : ''} onchange="if(this.checked) RECS_SELECTED.add('${esc(m.cow_number)}'); else RECS_SELECTED.delete('${esc(m.cow_number)}'); renderRecsModal();" />
-              <div style="flex:1;">
-                <div><strong>${esc(m.cow_number)}</strong> · <span class="pill p-open">${esc(m.category)}</span></div>
-                <div style="font-size:11.5px;color:var(--muted);">${esc((m.reasons||[]).join(' · '))} · ${esc(m.cow_details || '')}</div>
+          ${ms.map(m => {
+            const meta = parseShortCowMeta(m);
+            return `
+            <label style="display:flex;align-items:center;gap:8px;padding:6px 5px;border-bottom:1px solid #f1f5f9;cursor:pointer;">
+              <input type="checkbox" style="width:18px;height:18px;accent-color:#2563EB;flex-shrink:0;" ${RECS_SELECTED.has(m.cow_number) ? 'checked' : ''} onchange="if(this.checked) RECS_SELECTED.add('${esc(m.cow_number)}'); else RECS_SELECTED.delete('${esc(m.cow_number)}'); renderRecsModal();" />
+              <div style="flex:1;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:13px;">
+                <div><strong>${esc(m.cow_number)}</strong> · <span class="pill p-open" style="padding:1px 6px;">${esc(meta.catShort)}</span> · <span style="color:var(--muted);">${esc(meta.grp)} · תח' ${esc(meta.lact)}</span></div>
+                <span style="font-size:12px;font-weight:700;color:var(--primary);">${esc(meta.daysVal)} י'</span>
               </div>
             </label>
-          `).join('')}
+          `; }).join('')}
         </div>
         <button class="btn btn-mint" style="width:100%;justify-content:center;padding:11px;" onclick="confirmAddRecommended()" ${RECS_SELECTED.size ? '' : 'disabled'}>
           ➕ הוסף ${RECS_SELECTED.size} מועמדות ליום הבדיקה
