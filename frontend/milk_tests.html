@@ -366,7 +366,11 @@
       }
     }
 
-    function setView(v, dateStr = SELECTED_DATE) {
+    async function setView(v, dateStr = SELECTED_DATE) {
+      const wasScan = (VIEW === 'scan' && v !== 'scan');
+      if (wasScan && PENDING_MUTATIONS > 0) {
+        if (!(await ensureCurrentScanSaved())) return;
+      }
       if (v !== 'scan') stopCamera();
       VIEW = v;
       if (dateStr) SELECTED_DATE = dateStr;
@@ -438,8 +442,12 @@
       if (VIEW === 'home') el.innerHTML = renderHome();
       else if (VIEW === 'day') el.innerHTML = renderDay();
       else if (VIEW === 'scan') {
-        el.innerHTML = renderScan();
-        attachCameraStream();
+        if (document.getElementById('scanCowCard') && (DAY_DATA.candidates || []).length) {
+          updateScanUi();
+        } else {
+          el.innerHTML = renderScan();
+          attachCameraStream();
+        }
       }
       else if (VIEW === 'summary') el.innerHTML = renderSummary();
       else if (VIEW === 'settings') el.innerHTML = renderSettings();
@@ -697,77 +705,143 @@
       return `${headerCard}${conflictBanner}${listHtml}${logsHtml}`;
     }
 
-    function renderScan() {
+    function _scanStateParts() {
       const cands = DAY_DATA.candidates || [];
-      if (!cands.length) {
-        return `<div class="card" style="text-align:center;padding:18px;">אין פרות לסריקה.<div style="margin-top:10px;"><button class="btn btn-mint" onclick="setView('day')">חזור למועמדות</button></div></div>`;
-      }
       if (SCAN_IDX >= cands.length) SCAN_IDX = 0;
       const curCow = cands[SCAN_IDX];
       const scannedCnt = cands.filter(c => !!c.tube_barcode).length;
-      const pct = Math.round((scannedCnt / cands.length) * 100);
+      const pct = cands.length ? Math.round((scannedCnt / cands.length) * 100) : 0;
       const isSent = !!(DAY_DATA.batch && (DAY_DATA.batch.status === 'נשלחה למועצה' || DAY_DATA.batch.sent_at));
-      const curMeta = parseShortCowMeta(curCow);
+      const curMeta = curCow ? parseShortCowMeta(curCow) : null;
+      return { cands, curCow, scannedCnt, pct, isSent, curMeta };
+    }
 
+    function _renderScanProgressHtml(scannedCnt, totalCnt, pct) {
       return `
-        <div class="card" style="padding:9px 12px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;font-weight:800;font-size:13px;">
-            <span dir="ltr">${fmtShortDate(SELECTED_DATE)}</span>
-            <span>נסרקו ${scannedCnt}/${cands.length} (${pct}%)</span>
-          </div>
-          <div style="height:6px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
-            <div style="height:100%;width:${pct}%;background:#2563EB;transition:width 0.2s;"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;font-weight:800;font-size:13px;">
+          <span dir="ltr">${fmtShortDate(SELECTED_DATE)}</span>
+          <span>נסרקו ${scannedCnt}/${totalCnt} (${pct}%)</span>
+        </div>
+        <div style="height:6px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+          <div style="height:100%;width:${pct}%;background:#2563EB;transition:width 0.2s;"></div>
+        </div>`;
+    }
+
+    function _renderScanCowHeaderHtml(cands, curCow, curMeta) {
+      const prevIdx = (SCAN_IDX - 1 + cands.length) % cands.length;
+      const nextIdx = (SCAN_IDX + 1) % cands.length;
+      let bcPill = `<span class="pill p-sent">ממתינה</span>`;
+      if (curCow.tube_barcode) {
+        if (curCow._saveState === 'saving') {
+          bcPill = `<span class="pill p-sent" dir="ltr">🧪 ${esc(curCow.tube_barcode)} · שומר...</span>`;
+        } else if (curCow._saveState === 'error') {
+          bcPill = `<span class="pill p-warn" dir="ltr">⚠️ ${esc(curCow.tube_barcode)} · שגיאה</span>`;
+        } else if (curCow.barcode_conflict) {
+          bcPill = `<span class="pill p-warn" dir="ltr">⚠️ ${esc(curCow.tube_barcode)}</span>`;
+        } else {
+          bcPill = `<span class="pill p-done" dir="ltr">✓ 🧪 ${esc(curCow.tube_barcode)}</span>`;
+        }
+      }
+      return `
+        <button class="btn" onclick="goScanCow(${prevIdx})">→ הקודמת</button>
+        <div style="text-align:center;">
+          <div style="font-size:11px;color:var(--muted);font-weight:700;">#${SCAN_IDX+1}/${cands.length} · ${esc(curMeta.grp)} · תח' ${esc(curMeta.lact)}</div>
+          <button class="cow-link" style="font-size:25px;" onclick="openCowCard('${esc(curCow.cow_number)}')">${esc(curCow.cow_number)}</button>
+          <div style="display:flex;gap:6px;justify-content:center;align-items:center;margin-top:2px;flex-wrap:wrap;">
+            <span class="pill p-open">${esc(curMeta.catShort)}</span>
+            ${bcPill}
           </div>
         </div>
+        <button class="btn" onclick="goScanCow(${nextIdx}, { requireAssigned: true })">הבאה ←</button>`;
+    }
 
-        <div class="card" style="border-color:var(--mint);padding:10px 12px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">
-            <button class="btn" onclick="SCAN_IDX=(SCAN_IDX-1+${cands.length})%${cands.length};renderView();">→ הקודמת</button>
-            <div style="text-align:center;">
-              <div style="font-size:11px;color:var(--muted);font-weight:700;">#${SCAN_IDX+1}/${cands.length} · ${esc(curMeta.grp)} · תח' ${esc(curMeta.lact)}</div>
-              <button class="cow-link" style="font-size:25px;" onclick="openCowCard('${esc(curCow.cow_number)}')">${esc(curCow.cow_number)}</button>
-              <div style="display:flex;gap:6px;justify-content:center;align-items:center;margin-top:2px;">
-                <span class="pill p-open">${esc(curMeta.catShort)}</span>
-                ${curCow.tube_barcode ? `<span class="pill ${curCow.barcode_conflict ? 'p-warn' : 'p-done'}" dir="ltr">🧪 ${esc(curCow.tube_barcode)}</span>` : `<span class="pill p-sent">ממתינה</span>`}
-              </div>
-            </div>
-            <button class="btn" onclick="SCAN_IDX=(SCAN_IDX+1)%${cands.length};renderView();">הבאה ←</button>
+    function _renderScanCamHtml(isSent) {
+      return CAM_ACTIVE
+        ? `<div class="cam-box">
+             <video id="scanVideo" autoplay playsinline muted></video>
+             <div class="cam-guide"></div>
+           </div>
+           <button class="btn btn-danger" style="width:100%;justify-content:center;margin-bottom:8px;" onclick="stopCamera();updateScanCamShell();">⏹️ עצור מצלמה</button>`
+        : `<button class="btn btn-primary" style="width:100%;justify-content:center;margin-bottom:8px;" onclick="startCamera()" ${isSent ? 'disabled' : ''}>📷 סרוק במצלמה</button>`;
+    }
+
+    function _renderScanInputHtml(curCow, isSent) {
+      return `
+        <input id="scanBarcodeInp" type="text" placeholder="ברקוד מבחנה..." value="${esc(curCow.tube_barcode || '')}" style="flex:1;font-weight:800;padding:7px 9px;" ${isSent ? 'disabled' : ''} onkeydown="if(event.key==='Enter'){event.preventDefault();saveBarcode('${esc(curCow.id)}', this.value);}" />
+        <button class="btn btn-mint" onclick="saveBarcode('${esc(curCow.id)}', document.getElementById('scanBarcodeInp').value)" ${isSent ? 'disabled' : ''}>שמור ✓</button>
+        ${curCow.tube_barcode && !isSent ? `<button class="btn btn-danger" onclick="saveBarcode('${esc(curCow.id)}', '')">נקה</button>` : ''}`;
+    }
+
+    function _renderScanTableRowsHtml(cands) {
+      return cands.map((c, idx) => `
+        <tr class="clickable-row" style="${idx===SCAN_IDX ? 'background:#EFF4FA;font-weight:800;' : ''}" onclick="goScanCow(${idx})">
+          <td>${idx+1}</td>
+          <td><strong>${esc(c.cow_number)}</strong></td>
+          <td>${esc(shortCat(c.category))}</td>
+          <td dir="ltr">${c.tube_barcode ? (c._saveState === 'saving' ? `⏳ ${esc(c.tube_barcode)}` : (c.barcode_conflict ? `⚠️ ${esc(c.tube_barcode)}` : `✓ ${esc(c.tube_barcode)}`)) : '—'}</td>
+        </tr>
+      `).join('');
+    }
+
+    function updateScanCamShell() {
+      const shell = document.getElementById('scanCamContainer');
+      if (!shell) return;
+      const { isSent } = _scanStateParts();
+      shell.innerHTML = _renderScanCamHtml(isSent);
+      attachCameraStream();
+    }
+
+    function updateScanUi() {
+      const { cands, curCow, scannedCnt, pct, isSent, curMeta } = _scanStateParts();
+      if (!curCow) return;
+      const prog = document.getElementById('scanProgressCard');
+      const hdr = document.getElementById('scanCowHeaderWrap');
+      const inpWrap = document.getElementById('scanInputWrap');
+      const tbody = document.getElementById('scanTableBody');
+      if (prog) prog.innerHTML = _renderScanProgressHtml(scannedCnt, cands.length, pct);
+      if (hdr) hdr.innerHTML = _renderScanCowHeaderHtml(cands, curCow, curMeta);
+      if (inpWrap) {
+        const activeInp = document.getElementById('scanBarcodeInp');
+        const editing = activeInp && document.activeElement === activeInp && activeInp.dataset.candId === curCow.id;
+        if (!editing) inpWrap.innerHTML = _renderScanInputHtml(curCow, isSent);
+        const inpAfter = document.getElementById('scanBarcodeInp');
+        if (inpAfter) inpAfter.dataset.candId = curCow.id;
+      }
+      if (tbody) tbody.innerHTML = _renderScanTableRowsHtml(cands);
+    }
+
+    function renderScan() {
+      const { cands, curCow, scannedCnt, pct, isSent, curMeta } = _scanStateParts();
+      if (!cands.length) {
+        return `<div class="card" style="text-align:center;padding:18px;">אין פרות לסריקה.<div style="margin-top:10px;"><button class="btn btn-mint" onclick="setView('day')">חזור למועמדות</button></div></div>`;
+      }
+      return `
+        <div id="scanProgressCard" class="card" style="padding:9px 12px;">
+          ${_renderScanProgressHtml(scannedCnt, cands.length, pct)}
+        </div>
+
+        <div id="scanCowCard" class="card" style="border-color:var(--mint);padding:10px 12px;">
+          <div id="scanCowHeaderWrap" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">
+            ${_renderScanCowHeaderHtml(cands, curCow, curMeta)}
           </div>
-
-          ${CAM_ACTIVE ? `
-            <div class="cam-box">
-              <video id="scanVideo" autoplay playsinline muted></video>
-              <div class="cam-guide"></div>
-            </div>
-            <button class="btn btn-danger" style="width:100%;justify-content:center;margin-bottom:8px;" onclick="stopCamera();renderView();">⏹️ עצור מצלמה</button>
-          ` : `
-            <button class="btn btn-primary" style="width:100%;justify-content:center;margin-bottom:8px;" onclick="startCamera()" ${isSent ? 'disabled' : ''}>📷 סרוק במצלמה</button>
-          `}
-
-          <div style="display:flex;gap:6px;">
-            <input id="scanBarcodeInp" type="text" placeholder="ברקוד מבחנה..." value="${esc(curCow.tube_barcode || '')}" style="flex:1;font-weight:800;padding:7px 9px;" ${isSent ? 'disabled' : ''} onkeydown="if(event.key==='Enter'){event.preventDefault();saveBarcode('${esc(curCow.id)}', this.value);}" />
-            <button class="btn btn-mint" onclick="saveBarcode('${esc(curCow.id)}', document.getElementById('scanBarcodeInp').value)" ${isSent ? 'disabled' : ''}>שמור ✓</button>
-            ${curCow.tube_barcode && !isSent ? `<button class="btn btn-danger" onclick="saveBarcode('${esc(curCow.id)}', '')">נקה</button>` : ''}
+          <div id="scanCamContainer">
+            ${_renderScanCamHtml(isSent)}
+          </div>
+          <div id="scanInputWrap" style="display:flex;gap:6px;">
+            ${_renderScanInputHtml(curCow, isSent)}
           </div>
         </div>
 
         <div class="card" style="padding:8px 10px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
             <strong style="font-size:13px;">רשימת סריקה (${cands.length})</strong>
-            <button class="btn btn-mint" style="padding:5px 10px;font-size:12px;" onclick="setView('summary')">לסיכום ושליחה ←</button>
+            <button class="btn btn-mint" style="padding:5px 10px;font-size:12px;" onclick="goScanSummary()">לסיכום ושליחה ←</button>
           </div>
           <div class="day-tbl-wrap">
             <table class="day-tbl">
               <thead><tr><th>#</th><th>פרה</th><th>סוג</th><th>ברקוד</th></tr></thead>
-              <tbody>
-                ${cands.map((c, idx) => `
-                  <tr class="clickable-row" style="${idx===SCAN_IDX ? 'background:#EFF4FA;font-weight:800;' : ''}" onclick="SCAN_IDX=${idx};renderView();">
-                    <td>${idx+1}</td>
-                    <td><strong>${esc(c.cow_number)}</strong></td>
-                    <td>${esc(shortCat(c.category))}</td>
-                    <td dir="ltr">${c.tube_barcode ? (c.barcode_conflict ? `⚠️ ${esc(c.tube_barcode)}` : `✓ ${esc(c.tube_barcode)}`) : '—'}</td>
-                  </tr>
-                `).join('')}
+              <tbody id="scanTableBody">
+                ${_renderScanTableRowsHtml(cands)}
               </tbody>
             </table>
           </div>
@@ -1083,7 +1157,7 @@
       const codeNorm = normBc(code);
       const cands = DAY_DATA.candidates || [];
       const target = cands.find(c => c.id === candId);
-      if (!target) return;
+      if (!target) return Promise.resolve(false);
 
       // Reject duplicate barcode immediately and preserve first cow's assignment
       if (codeNorm) {
@@ -1095,62 +1169,106 @@
           const inp = document.getElementById('scanBarcodeInp');
           if (inp) inp.value = target.tube_barcode || '';
           alert(`⚠️ ברקוד ${code} כבר משויך לפרה ${existing.cow_number}.\nהשיוך נשאר לפרה הראשונה בלבד!`);
-          return;
+          return Promise.resolve(false);
         }
       }
 
-      // Apply optimistically at 0ms
+      // Show barcode on current cow immediately and mark as saving
       const prevState = {
         tube_barcode: target.tube_barcode,
         status: target.status,
         barcode_conflict: target.barcode_conflict,
       };
-      const prevIdx = SCAN_IDX;
       target.tube_barcode = code;
       target.barcode_conflict = false;
+      target._saveState = 'saving';
       if (!['נשלחה', 'התקבלו תוצאות'].includes(target.status)) {
         target.status = code ? 'שויכה מבחנה' : 'ממתינה לסריקה';
       }
       DAY_DATA.duplicate_barcodes = {};
-      if (code) {
-        LAST_ASSIGNED_CAND_ID = candId;
-        const nextIdx = cands.findIndex(c => !c.tube_barcode);
-        if (nextIdx >= 0) SCAN_IDX = nextIdx;
-      }
+      if (code) LAST_ASSIGNED_CAND_ID = candId;
       playBeep(true);
-      showToast(code ? `✓ שויך ${code}` : 'נוקה שיוך מבחנה');
+      showToast(code ? `נסרק ${code} — שומר...` : 'מנקה שיוך...');
       try { localStorage.setItem(`bakai_milk_day_${FARM_ID}_${SELECTED_DATE}`, JSON.stringify(DAY_DATA)); } catch {}
+      const inpNow = document.getElementById('scanBarcodeInp');
+      if (inpNow) inpNow.value = code;
       renderView();
 
       const syncDate = SELECTED_DATE;
-      enqueueBgSync(async () => {
+      return enqueueBgSync(async () => {
         try {
           const res = await _postBarcode(candId, code);
           if (res.conflict) {
             target.tube_barcode = prevState.tube_barcode;
             target.status = prevState.status;
             target.barcode_conflict = prevState.barcode_conflict;
-            SCAN_IDX = prevIdx;
+            target._saveState = '';
             try { localStorage.setItem(`bakai_milk_day_${FARM_ID}_${syncDate}`, JSON.stringify(DAY_DATA)); } catch {}
             playBeep(false);
             renderView();
             alert(`⚠️ ${res.detail}`);
-            return;
+            return false;
           }
+          target._saveState = 'saved';
           if (res.version) STATE_VER = Math.max(STATE_VER, Number(res.version) || 0);
+          try { localStorage.setItem(`bakai_milk_day_${FARM_ID}_${syncDate}`, JSON.stringify(DAY_DATA)); } catch {}
+          renderView();
+          showToast(code ? `✓ ברקוד ${code} נשמר לפרה ${target.cow_number}` : '✓ נוקה שיוך מבחנה');
           if (PENDING_MUTATIONS <= 1) {
             loadHome(true).catch(() => {});
           }
+          return true;
         } catch (e) {
           target.tube_barcode = prevState.tube_barcode;
           target.status = prevState.status;
           target.barcode_conflict = prevState.barcode_conflict;
-          SCAN_IDX = prevIdx;
+          target._saveState = 'error';
           playBeep(false);
           renderView();
           showToast(`שגיאת שמירה — שוחזר מצב קודם (${e.message || 'שגיאה'})`, 3200);
+          return false;
         }
       });
+    }
+
+    async function ensureCurrentScanSaved() {
+      const cands = DAY_DATA.candidates || [];
+      const curCow = cands[SCAN_IDX];
+      if (!curCow) return true;
+      const inp = document.getElementById('scanBarcodeInp');
+      const typed = inp ? String(inp.value || '').trim() : String(curCow.tube_barcode || '').trim();
+      if (typed !== String(curCow.tube_barcode || '').trim()) {
+        const ok = await saveBarcode(curCow.id, typed);
+        if (!ok) return false;
+      }
+      if (PENDING_MUTATIONS > 0 || curCow._saveState === 'saving') {
+        showToast('⏳ מוודא שהמבחנה נשמרה...');
+        await BG_SYNC_CHAIN;
+      }
+      if (curCow._saveState === 'error') {
+        playBeep(false);
+        alert('שמירת הברקוד נכשלה — יש לוודא שהברקוד נשמר לפני המעבר.');
+        return false;
+      }
+      return true;
+    }
+
+    async function goScanCow(targetIdx, opts = {}) {
+      if (!(await ensureCurrentScanSaved())) return;
+      const curCow = (DAY_DATA.candidates || [])[SCAN_IDX];
+      if (opts.requireAssigned && curCow && !curCow.tube_barcode) {
+        playBeep(false);
+        if (!confirm(`לפרה ${curCow.cow_number} עדיין לא שויכה ונשמרה מבחנה.\nלעבור בכל זאת לפרה הבאה?`)) {
+          return;
+        }
+      }
+      SCAN_IDX = targetIdx;
+      renderView();
+    }
+
+    async function goScanSummary() {
+      if (!(await ensureCurrentScanSaved())) return;
+      setView('summary');
     }
 
     function scheduleCamTick() {
@@ -1167,21 +1285,22 @@
               const bcNorm = normBc(bc);
               const now = Date.now();
               if (bcNorm) {
+                const curCow = (DAY_DATA.candidates || [])[SCAN_IDX];
                 const existing = (DAY_DATA.candidates || []).find(c => normBc(c.tube_barcode) === bcNorm);
                 if (existing) {
                   if (bcNorm !== LAST_SCAN_BC.code || (now - LAST_SCAN_BC.at) > 3000) {
                     LAST_SCAN_BC = { code: bcNorm, at: now };
-                    const justScanned = (existing.id === LAST_ASSIGNED_CAND_ID);
-                    if (!justScanned) {
+                    if (curCow && existing.id === curCow.id) {
+                      showToast(`✓ מבחנה ${bc} כבר משויכת לפרה ${curCow.cow_number}`, 2200);
+                    } else {
                       playBeep(false);
                       if (navigator.vibrate) navigator.vibrate(150);
+                      showToast(`⚠️ מבחנה ${bc} כבר משויכת לפרה ${existing.cow_number} — נשאר לראשונה בלבד`, 2800);
                     }
-                    showToast(`⚠️ מבחנה ${bc} כבר משויכת לפרה ${existing.cow_number} — נשאר לראשונה בלבד`, 2800);
                   }
                 } else if (bcNorm !== LAST_SCAN_BC.code || (now - LAST_SCAN_BC.at) > 1500) {
                   LAST_SCAN_BC = { code: bcNorm, at: now };
                   CAM_LOCK_UNTIL = now + 1400;
-                  const curCow = (DAY_DATA.candidates || [])[SCAN_IDX];
                   if (curCow) saveBarcode(curCow.id, bc);
                 }
               }
@@ -1200,7 +1319,7 @@
         if (!CAM_DETECTOR && ('BarcodeDetector' in window)) {
           CAM_DETECTOR = new window.BarcodeDetector({ formats: ['code_128', 'code_39', 'ean_13', 'ean_8', 'itf', 'qr_code'] });
         }
-        renderView();
+        updateScanCamShell();
         scheduleCamTick();
       } catch (e) {
         stopCamera();
