@@ -1597,12 +1597,21 @@ class SetNoaBullBody(BaseModel):
 
 
 @router.get("/bulls/noa-search")
-def search_noa_bulls(farm_id: str, request: Request, q: str = "", breed: str = "", limit: int = 40):
-    """Search official NOA table 806 bulls by name, bull number, and/or breed (e.g. שרולה)."""
+def search_noa_bulls(
+    farm_id: str,
+    request: Request,
+    q: str = "",
+    breed: str = "",
+    company: str = "",
+    include_all_noa: bool = False,
+    limit: int = 40,
+):
+    """Search official NOA table 806 bulls filtered to the relevant company (+ beef bulls), by name, number, and/or breed."""
     require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
     lim = max(1, min(100, int(limit or 40)))
     tokens = [t.strip() for t in (q or "").split() if t.strip()]
     breed_q = _clean(breed)
+    comp_norm = _normalize_company(company)
 
     conn = resolve_farm_db_conn(farm_id)
     try:
@@ -1614,6 +1623,17 @@ def search_noa_bulls(farm_id: str, request: Request, q: str = "", breed: str = "
         id_expr = "COALESCE(NULLIF(r.item_code, ''), r.row_data->>'זיהוי פר', '')"
         name_expr = "COALESCE(NULLIF(r.row_data->>'שם פר', ''), NULLIF(r.item_name, ''), NULLIF(bc.bull_name, ''), '')"
         breed_expr = "COALESCE(NULLIF(r.row_data->>'גזע הפר', ''), NULLIF(bc.raw_payload->>'breed', ''), '')"
+
+        if comp_norm in ("פריון", "שיאון"):
+            rival = "שיאון" if comp_norm == "פריון" else "פריון"
+            if include_all_noa:
+                clauses.append("COALESCE(bc.company, 'נעה') <> %s")
+                params.append(rival)
+            else:
+                clauses.append("COALESCE(bc.company, 'נעה') IN (%s, 'בשר')")
+                params.append(comp_norm)
+        elif comp_norm == "בשר":
+            clauses.append("(COALESCE(bc.company, '') = 'בשר' OR COALESCE(bc.is_beef, FALSE) = TRUE)")
 
         for tok in tokens:
             like = f"%{tok}%"
@@ -1640,16 +1660,20 @@ def search_noa_bulls(farm_id: str, request: Request, q: str = "", breed: str = "
               AND {id_expr} <> ''
             ORDER BY
               ({id_expr} = %s) DESC,
+              (COALESCE(bc.company, '') = %s) DESC,
               COALESCE(bc.on_board, FALSE) DESC,
               COALESCE(bc.is_active, FALSE) DESC,
+              (COALESCE(bc.raw_payload->>'available_noa', '') = 'כן') DESC,
               CASE WHEN {name_expr} IN ('', 'לא ידוע') THEN 1 ELSE 0 END,
               {name_expr},
               {id_expr}
             LIMIT %s;
         """
-        cur.execute(sql, [*params, exact_tok, lim])
+        cur.execute(sql, [*params, exact_tok, comp_norm or "", lim])
         rows = [dict(r) for r in cur.fetchall()]
         return {
+            "company": comp_norm or "",
+            "include_all_noa": bool(include_all_noa),
             "rows": rows,
             "breeds": ["שרולה", "הולשטיין", "בלגי כחול", "סימנטל/פלקווי", "אנגוס שחור", "לימוזין", "מונטבלירד", "ג'רסי"],
         }
@@ -1723,16 +1747,19 @@ def set_execution_noa_bull(farm_id: str, exec_id: str, body: SetNoaBullBody, req
 
 
 @router.get("/bulls/lookup")
-def lookup_insem_bull(farm_id: str, bull_id: str, request: Request, cow: str | None = None):
+def lookup_insem_bull(farm_id: str, bull_id: str, request: Request, cow: str | None = None, company: str | None = None):
     require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
     bid = _clean(bull_id)
     if not bid:
         return {"found": False, "bull_id": ""}
+    comp_norm = _normalize_company(company)
     conn = resolve_farm_db_conn(farm_id)
     try:
         _ensure_insem_schema(conn)
         cur = conn.cursor()
         bull, ref_name = _lookup_any_bull(cur, farm_id, bid)
+        if bull and comp_norm in ("פריון", "שיאון") and bull.get("company") in ("פריון", "שיאון") and bull.get("company") != comp_norm:
+            return {"found": False, "bull_id": bid, "bull_name": bid, "company": None, "in_noa": False}
         in_noa = bool(_noa_bull_id_set(cur, [bid]))
         inb_pct = None
         if bull and cow and not bull.get("is_beef"):

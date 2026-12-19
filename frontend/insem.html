@@ -1188,13 +1188,16 @@
     async function lookupAndSetBull(cowNum, rawQ, closeDrawer = true) {
       const q = String(rawQ || '').trim();
       if (!q) return;
-      const fromCatalog = (OVERVIEW.catalog_bulls || []).find(b => String(b.bull_id) === q || String(b.bull_name || '').includes(q));
+      const fromCatalog = (OVERVIEW.catalog_bulls || []).find(b =>
+        (!COMPANY || !b.company || b.company === COMPANY || b.is_beef || b.company === 'בשר') &&
+        (String(b.bull_id) === q || String(b.bull_name || '').includes(q))
+      );
       if (fromCatalog) {
         selectDraftBull(cowNum, fromCatalog.bull_id, fromCatalog.bull_name, !!fromCatalog.is_beef, closeDrawer);
         return;
       }
       try {
-        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/bulls/lookup?bull_id=${encodeURIComponent(q)}&cow=${encodeURIComponent(cowNum)}`);
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/bulls/lookup?bull_id=${encodeURIComponent(q)}&cow=${encodeURIComponent(cowNum)}&company=${encodeURIComponent(COMPANY || '')}`);
         selectDraftBull(cowNum, res.bull_id || q, res.bull_name || q, !!res.is_beef, closeDrawer);
       } catch {
         selectDraftBull(cowNum, q, q, q === '66667', closeDrawer);
@@ -1411,6 +1414,8 @@
 
     let NOA_BULL_TARGET_EXEC = null;
     let NOA_BULL_BREED = '';
+    let NOA_BULL_COMPANY = '';
+    let NOA_BULL_INCLUDE_ALL = false;
     let NOA_BULL_TIMER = null;
     const NOA_BREEDS_DEFAULT = ['הכל', 'שרולה', 'הולשטיין', 'בלגי כחול', 'סימנטל/פלקווי', 'אנגוס שחור', 'לימוזין'];
 
@@ -1419,15 +1424,28 @@
       const row = (det.rows || []).find(x => x.exec_id === execId);
       if (!row) return;
       NOA_BULL_TARGET_EXEC = execId;
+      NOA_BULL_COMPANY = row.company || COMPANY || '';
+      NOA_BULL_INCLUDE_ALL = false;
       NOA_BULL_BREED = row.is_beef ? 'שרולה' : '';
       document.getElementById('noaBullModalTitle').textContent = `בחר פר לנעה — פרה #${row.cow_number}`;
-      document.getElementById('noaBullModalSub').textContent =
-        `המזריע רשם את פר ${row.bull_name || ''} (${row.bull_id || ''}) שאינו קיים בטבלת הפרים של נעה. איזה פר להזין בנעה במקום?`;
+      document.getElementById('noaBullModalSub').innerHTML =
+        `המזריע רשם את פר <b>${esc(row.bull_name || '')} (${esc(row.bull_id || '')})</b> שאינו קיים בנעה. איזה פר להזין במקום?` +
+        `<div style="margin-top:4px;font-size:11.5px;color:var(--primary-dark);display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">` +
+        `<span>סינון פעיל: <b>${esc(NOA_BULL_COMPANY || 'ללא הגבלה')} (+ פרים מבשר)</b></span>` +
+        `<button type="button" id="noaScopeToggleBtn" class="btn btn-sm" style="padding:2px 8px;font-size:11px;" onclick="toggleIncludeAllNoa()">הרחב לכלל פרים בנעה</button>` +
+        `</div>`;
       document.getElementById('noaBullSearchInput').value = '';
       renderNoaBreedChips(NOA_BREEDS_DEFAULT);
       document.getElementById('noaBullModal').classList.add('open');
       runNoaBullSearch();
       setTimeout(() => document.getElementById('noaBullSearchInput').focus(), 80);
+    }
+
+    function toggleIncludeAllNoa() {
+      NOA_BULL_INCLUDE_ALL = !NOA_BULL_INCLUDE_ALL;
+      const btn = document.getElementById('noaScopeToggleBtn');
+      if (btn) btn.textContent = NOA_BULL_INCLUDE_ALL ? 'סנן חזרה לחברה + בשר בלבד' : 'הרחב לכלל פרים בנעה';
+      runNoaBullSearch();
     }
 
     function closeNoaBullModal() {
@@ -1460,7 +1478,7 @@
       const q = (document.getElementById('noaBullSearchInput').value || '').trim();
       box.innerHTML = '<div style="padding:14px;text-align:center;color:var(--muted);font-size:12.5px;">מחפש פר בנעה...</div>';
       try {
-        const url = `/api/farms/${encodeURIComponent(FARM_ID)}/insem/bulls/noa-search?q=${encodeURIComponent(q)}&breed=${encodeURIComponent(NOA_BULL_BREED)}&limit=40`;
+        const url = `/api/farms/${encodeURIComponent(FARM_ID)}/insem/bulls/noa-search?q=${encodeURIComponent(q)}&breed=${encodeURIComponent(NOA_BULL_BREED)}&company=${encodeURIComponent(NOA_BULL_COMPANY)}&include_all_noa=${NOA_BULL_INCLUDE_ALL ? '1' : '0'}&limit=40`;
         const d = await api(url);
         const rows = d.rows || [];
         if (Array.isArray(d.breeds)) renderNoaBreedChips(d.breeds);
