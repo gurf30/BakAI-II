@@ -647,6 +647,7 @@
       onkeypress="if(event.key==='Enter') submitLogin()">
     <div class="login-error" id="loginError"></div>
     <button class="btn btn-primary" style="width:100%;justify-content:center;padding:13px;border-radius:14px;" id="loginBtn" onclick="submitLogin()">כניסה</button>
+    <button type="button" class="btn btn-mint hidden" id="loginInstallBtn" style="width:100%;justify-content:center;padding:11px;border-radius:14px;" onclick="installMainAppNow()">📲 התקן את BakAI-II למסך הבית</button>
     <div style="font-size:12px; color:var(--muted); text-align:center;">
       הסשן נשמר ל-30 ימים · היסטוריית שיחה ב-180 ימים האחרונים
     </div>
@@ -1281,10 +1282,21 @@ function closeInstallerModal() {
 
 function refreshMainInstallBanner() {
   const banner = document.getElementById('mainInstallBanner');
+  const loginInstallBtn = document.getElementById('loginInstallBtn');
+  const pwa = window.bakaiPwa;
+  const standalone = !!(pwa && pwa.isStandalone && pwa.isStandalone());
+  if (loginInstallBtn) {
+    loginInstallBtn.classList.toggle('hidden', standalone);
+    if (pwa && pwa.canOneTapInstall && pwa.canOneTapInstall()) {
+      loginInstallBtn.textContent = '📲 התקן עכשיו למסך הבית';
+    } else if (pwa && pwa.isIOS && pwa.isIOS()) {
+      loginInstallBtn.textContent = '📲 התקנה באייפון (Safari)';
+    } else {
+      loginInstallBtn.textContent = '📲 התקן את BakAI-II למסך הבית';
+    }
+  }
   if (!banner) return;
   const dismissed = localStorage.getItem('bakai_main_install_dismissed') === '1';
-  const pwa = window.bakaiPwa;
-  const standalone = pwa && pwa.isStandalone && pwa.isStandalone();
   if (standalone || dismissed) {
     banner.classList.add('hidden');
     return;
