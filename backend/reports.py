@@ -965,7 +965,7 @@ def render_cattleeye_report_html(
     background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 2px 5px;
     cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
   }
-  .ce-spark-btn:hover { border-color: #2B4C7E; box-shadow: 0 1px 4px rgba(0, 77, 64, 0.14); }
+  .ce-spark-btn:hover { border-color: #2B4C7E; box-shadow: 0 1px 4px rgba(27, 54, 93, 0.14); }
   .vid-btn {
     padding: 3px 9px; border-radius: 999px; border: 1px solid #cbd5e1; background: #f8fafc;
     color: #0f172a; font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none;

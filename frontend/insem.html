@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>מזריע · BakAI-II</title>
-  <link rel="icon" type="image/png" sizes="192x192" href="/app/insem/icon-192.png?v=3" />
-  <link rel="icon" type="image/png" sizes="512x512" href="/app/insem/icon-512.png?v=3" />
-  <link rel="apple-touch-icon" href="/app/insem/icon-512.png?v=3" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/app/insem/icon-192.png?v=4" />
+  <link rel="icon" type="image/png" sizes="512x512" href="/app/insem/icon-512.png?v=4" />
+  <link rel="apple-touch-icon" href="/app/insem/icon-512.png?v=4" />
   <link rel="manifest" href="/app/insem/manifest.json" />
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
@@ -47,17 +47,17 @@
     .font-btns button { border: none; background: transparent; padding: 3px 7px; font-weight: 800; cursor: pointer; color: var(--primary-dark); font-size: 12px; }
     .font-btns button.active { background: var(--primary-dark); color: #fff; }
 
-    .stepper-bar { display: flex; gap: 5px; overflow-x: auto; padding: 7px 0 1px; scrollbar-width: none; }
+    .stepper-bar { display: flex; gap: 4px; overflow-x: auto; padding: 6px 0 1px; scrollbar-width: none; }
     .stepper-bar::-webkit-scrollbar { display: none; }
     .step-pill {
-      height: 34px; padding: 0 9px; border-radius: 10px; border: 1px solid var(--border);
-      background: #fff; color: var(--muted); font-weight: 800; font-size: 12px;
-      white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; font-family: inherit;
+      height: 32px; padding: 0 7px; border-radius: 10px; border: 1px solid var(--border);
+      background: #fff; color: var(--muted); font-weight: 800; font-size: 11.5px;
+      white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; gap: 3px; font-family: inherit; flex-shrink: 0;
     }
     @media (max-width: 560px) {
       .font-btns-hdr, .farm-pill { display: none; }
     }
-    .step-pill.active { background: var(--primary); color: #fff; border-color: var(--primary); box-shadow: 0 2px 8px rgba(4,120,87,0.22); }
+    .step-pill.active { background: var(--primary); color: #fff; border-color: var(--primary); box-shadow: 0 2px 8px rgba(27,54,93,0.22); }
     .step-num { width: 18px; height: 18px; border-radius: 50%; background: rgba(0,0,0,0.08); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
     .step-pill.active .step-num { background: rgba(255,255,255,0.25); }
 
@@ -138,7 +138,7 @@
     <div class="hdr-inner">
       <div class="hdr-top">
         <div class="brand-group">
-          <img src="/app/insem/icon-192.png?v=3" class="logo-img" alt="מזריע" />
+          <img src="/app/insem/icon-192.png?v=4" class="logo-img" alt="מזריע" />
           <span class="app-title" id="hdrAppTitle">מזריע</span>
           <span class="farm-pill" id="hdrFarmPill">0320013</span>
           <span class="share-pill" id="hdrSharePill" style="display:none;">🔗 קישור 6 שעות</span>
@@ -160,7 +160,7 @@
 
   <main class="main-wrap">
     <div id="gateView" class="gate-box" style="display:none;">
-      <img src="/app/insem/icon-192.png?v=3" alt="מזריע" style="width:68px;height:68px;border-radius:16px;margin-bottom:10px;" />
+      <img src="/app/insem/icon-192.png?v=4" alt="מזריע" style="width:68px;height:68px;border-radius:16px;margin-bottom:10px;" />
       <h3 style="margin:0 0 10px;">כניסה למזריע</h3>
       <input id="codeInput" type="password" inputmode="numeric" placeholder="קוד גישה..." style="width:100%;text-align:center;font-size:16px;font-weight:700;margin-bottom:10px;" onkeydown="if(event.key==='Enter') submitCode()" />
       <button class="btn btn-primary" style="width:100%;" onclick="submitCode()">כניסה</button>
@@ -455,7 +455,7 @@
             { k: 'message', n: '2', label: 'הודעה' },
             { k: 'binding', n: '3', label: 'קשירה' },
             { k: 'work', n: '4', label: 'מזריע' },
-            { k: 'summary', n: '5', label: 'סיכום ונעה' },
+            { k: 'summary', n: '5', label: 'סיכום' },
           ];
       bar.innerHTML = steps.map(s => `
         <button type="button" class="step-pill ${STEP === s.k ? 'active' : ''}" onclick="switchStep('${s.k}')">
@@ -1267,39 +1267,87 @@
     function renderStep5Summary() {
       const det = VISIT_DETAILS[WORK_DATE] || { rows: [] };
       const rows = det.rows || [];
+      const execCowSet = new Set(rows.map(r => String(r.cow_number)));
+      const visitList = visitCows();
+      const missingVisitCows = visitList.filter(c => !execCowSet.has(String(c.cow_number)));
+      const pendingWorkCows = missingVisitCows.filter(c => c.status !== 'skipped');
+      const skippedWorkCows = missingVisitCows.filter(c => c.status === 'skipped');
+
       const pendingNoa = rows.filter(r => r.noa_status === 'pending').length;
       const reportedNoa = rows.filter(r => r.noa_status === 'reported' || r.noa_status === 'verified').length;
+      const totalInSummary = new Set([...rows.map(r => String(r.cow_number)), ...visitList.map(c => String(c.cow_number))]).size;
       const isClosed = isCurrentVisitClosed();
 
-      const tableRows = rows.map(r => {
-        const typeTxt = r.is_beef ? 'בשר' : (r.is_sexed ? 'ממוינת' : 'רגילה');
-        let stHtml = `<span class="badge b-gray">—</span>`;
-        if (r.noa_status === 'pending') stHtml = `<span class="badge b-amber">ממתין לנעה</span>`;
-        else if (r.noa_status === 'reported' || r.noa_status === 'verified') stHtml = `<span class="badge b-green">דווח בנעה ✓</span>`;
-        else if (r.noa_status === 'skipped') stHtml = `<span class="badge b-gray">דולג</span>`;
+      const unified = [
+        ...rows.map(r => ({ kind: 'exec', cow_number: String(r.cow_number), r })),
+        ...missingVisitCows.map(c => ({ kind: 'visit', cow_number: String(c.cow_number), c })),
+      ].sort((a, b) => (Number(a.cow_number) || 999999) - (Number(b.cow_number) || 999999) || a.cow_number.localeCompare(b.cow_number));
 
-        const actHtml = (r.noa_status === 'pending' && r.noa_outbox_id)
-          ? `<button class="btn btn-mint btn-sm" onclick="markNoaReported('${esc(r.noa_outbox_id)}')">✓ הוזן בנעה</button>`
-          : '';
+      const tableRows = unified.map(item => {
+        if (item.kind === 'exec') {
+          const r = item.r;
+          const typeTxt = r.is_beef ? 'בשר' : (r.is_sexed ? 'ממוינת' : 'רגילה');
+          let stHtml = `<span class="badge b-gray">—</span>`;
+          if (r.noa_status === 'pending') stHtml = `<span class="badge b-amber">ממתין לנעה</span>`;
+          else if (r.noa_status === 'reported' || r.noa_status === 'verified') stHtml = `<span class="badge b-green">דווח בנעה ✓</span>`;
+          else if (r.noa_status === 'skipped') stHtml = `<span class="badge b-gray">דולג</span>`;
+
+          const actHtml = (r.noa_status === 'pending' && r.noa_outbox_id)
+            ? `<button class="btn btn-mint btn-sm" onclick="markNoaReported('${esc(r.noa_outbox_id)}')">✓ הוזן לנעה</button>`
+            : '';
+          const bullLine = `${esc(r.bull_name || '—')}${r.bull_id ? ` (${esc(r.bull_id)})` : ''}`;
+          const metaLine = [r.inseminator_name, typeTxt].filter(Boolean).map(esc).join(' · ');
+          return `
+            <tr>
+              <td><button class="cow-link" onclick="openCowCard('${esc(r.cow_number)}', 'insem')">${esc(r.cow_number)}</button></td>
+              <td><div style="font-weight:700;">${bullLine}</div><div style="font-size:11px;color:var(--muted);">${metaLine}</div></td>
+              <td>${stHtml}</td>
+              <td>${actHtml}</td>
+            </tr>
+          `;
+        }
+        const c = item.c;
+        const isSkipped = c.status === 'skipped';
+        const hintBull = c.chosen_bull_name || (c.recommended_bulls && c.recommended_bulls[0]?.bull_name) || '—';
+        const hintLine = c.chosen_bull_id ? `${esc(hintBull)} (${esc(c.chosen_bull_id)})` : esc(hintBull);
+        const stHtml = isSkipped
+          ? `<span class="badge b-red">✗ לא הוזרעה${c.skip_reason ? ' · ' + esc(c.skip_reason) : ''}</span>`
+          : `<span class="badge b-amber">⏳ טרם הוזנה</span>`;
+        const actHtml = isClosed
+          ? `<span style="font-size:11px;color:var(--muted);">ביקור סגור</span>`
+          : `<button class="btn btn-primary btn-sm" onclick="STEP='work';renderAll()">למזריע ←</button>`;
         return `
-          <tr>
-            <td><button class="cow-link" onclick="openCowCard('${esc(r.cow_number)}', 'insem')">${esc(r.cow_number)}</button></td>
-            <td>${esc(r.bull_name || '—')}</td>
-            <td>${esc(r.bull_id || '—')}</td>
-            <td>${esc(typeTxt)}</td>
-            <td>${esc(r.inseminator_name || '—')}</td>
+          <tr style="${isSkipped ? '' : 'background:#fffdf5;'}">
+            <td><button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}', 'insem')">${esc(c.cow_number)}</button></td>
+            <td><div style="font-weight:700;color:var(--muted);">${hintLine}</div><div style="font-size:11px;color:var(--muted);">${c.caught ? 'נתפסה ✓' : 'טרם נתפסה'}</div></td>
             <td>${stHtml}</td>
             <td>${actHtml}</td>
           </tr>
         `;
       }).join('');
 
+      const pendingBanner = (pendingWorkCows.length > 0 && !isClosed) ? `
+        <div style="margin-bottom:10px;padding:8px 11px;border-radius:10px;background:var(--warn-bg);border:1px solid var(--warn-border);color:var(--warn-text);font-size:12px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span>⏳ ${pendingWorkCows.length} פרות מהביקור טרם הוזנו בדף מזריע</span>
+          <button class="btn btn-primary btn-sm" onclick="STEP='work';renderAll()">לדף מזריע ←</button>
+        </div>
+      ` : '';
+
+      const subParts = [
+        `${totalInSummary} בביקור`,
+        `${rows.length} הוזרעו`,
+        pendingWorkCows.length ? `${pendingWorkCows.length} טרם הוזנו` : null,
+        skippedWorkCows.length ? `${skippedWorkCows.length} לא הוזרעו` : null,
+        `${reportedNoa} דווחו בנעה`,
+        `${pendingNoa} ממתינות לנעה`,
+      ].filter(Boolean).join(' · ');
+
       return `
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
             <div>
               <strong style="font-size:15px;color:var(--primary-dark);">5. סיכום ביקור והזנה לנעה (${esc(WORK_DATE)})</strong>
-              <div style="font-size:12px;color:var(--muted);">${rows.length} הזרעות · ${reportedNoa} דווחו בנעה · ${pendingNoa} ממתינות לנעה</div>
+              <div style="font-size:12px;color:var(--muted);">${subParts}</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button class="btn btn-sm" onclick="openPrintModal()">🖨️ הדפסה</button>
@@ -1307,10 +1355,11 @@
               ${isClosed ? '' : `<button class="btn btn-primary btn-sm" onclick="completeVisit()">✓ סיים וסגור ביקור</button>`}
             </div>
           </div>
+          ${pendingBanner}
           <div class="table-wrap">
             <table>
-              <thead><tr><th>פרה</th><th>פר</th><th>קוד פר</th><th>סוג מנה</th><th>מזריע</th><th>סטטוס בנעה</th><th>פעולה</th></tr></thead>
-              <tbody>${tableRows || '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:18px;">אין הזרעות רשומות בביקור זה.</td></tr>'}</tbody>
+              <thead><tr><th>פרה</th><th>פר ומזריע</th><th>סטטוס</th><th>פעולה</th></tr></thead>
+              <tbody>${tableRows || '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:18px;">אין פרות בביקור זה.</td></tr>'}</tbody>
             </table>
           </div>
         </div>

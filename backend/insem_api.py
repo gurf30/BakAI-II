@@ -2021,17 +2021,17 @@ def print_recommendation_sheet(
   .brand {{ display: flex; align-items: center; gap: 8px; }}
   .brand img {{ width: 42px; height: 42px; border-radius: 10px; }}
   .title-wrap {{ text-align: center; margin: 4px 0 6px; }}
-  .title-box {{ display: inline-block; border: 2px solid #004d40; color: #004d40; font-size: 19px; font-weight: bold; padding: 4px 36px; border-radius: 6px; }}
-  .instr {{ color: #047857; text-align: center; font-size: 12px; line-height: 1.45; margin-bottom: 8px; font-weight: bold; }}
+  .title-box {{ display: inline-block; border: 2px solid #1B365D; color: #1B365D; font-size: 19px; font-weight: bold; padding: 4px 36px; border-radius: 6px; }}
+  .instr {{ color: #2B4C7E; text-align: center; font-size: 12px; line-height: 1.45; margin-bottom: 8px; font-weight: bold; }}
   table {{ width: 100%; border-collapse: collapse; font-size: 10.5px; table-layout: fixed; }}
   th, td {{ border: 1px solid #000; padding: 4px 3px; text-align: center; overflow-wrap: break-word; }}
-  th {{ font-weight: bold; font-size: 9.5px; background: #ecfdf5; color: #004d40; }}
+  th {{ font-weight: bold; font-size: 9.5px; background: #EFF4FA; color: #1B365D; }}
   td.note {{ text-align: right; }}
   .flag {{ color: #dc2626; font-weight: bold; }}
   .legend-wrap {{ display: flex; justify-content: space-between; margin-top: 10px; font-size: 10px; }}
   .footer {{ display: flex; justify-content: space-between; margin-top: 10px; font-size: 11px; font-weight: bold; align-items: center; border-top: 1px solid #ccc; padding-top: 4px; }}
   .print-btn-bar {{ text-align: left; margin-bottom: 8px; }}
-  .print-btn {{ background: #047857; color: #fff; border: none; padding: 7px 14px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 13px; }}
+  .print-btn {{ background: #1B365D; color: #fff; border: none; padding: 7px 14px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 13px; }}
   @media print {{ .no-print {{ display: none !important; }} body {{ padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }} }}
 </style>
 </head>
@@ -2041,7 +2041,7 @@ def print_recommendation_sheet(
   </div>
   <div class="top">
     <div class="brand">
-      <img src="/static/bakai_logo.png" alt="BakAI-II" />
+      <img src="/logo.png?v=4" alt="BakAI-II" />
       <span>משק גורפינקל ({html_lib.escape(farm_id)}) · בקאי 2</span>
     </div>
     <div class="date">{date_slash}</div>

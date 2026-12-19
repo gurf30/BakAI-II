@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>BakAI-II | פורטל מתקדם (מפורט) — רפת גורפינקל (0320013)</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="icon" type="image/png" href="/logo-512.png?v=3">
-<link rel="apple-touch-icon" href="/logo-512.png?v=3">
+<link rel="icon" type="image/png" href="/logo-512.png?v=4">
+<link rel="apple-touch-icon" href="/logo-512.png?v=4">
 <script src="/static/bakai_app_fabs.js" defer></script>
 <script src="/static/bakai_pwa.js" defer></script>
 <meta name="theme-color" content="#1B365D">
@@ -124,7 +124,7 @@
   .lang-btn.active {
     background: #ffffff;
     color: var(--brand);
-    box-shadow: 0 1px 4px rgba(0, 77, 64, 0.14);
+    box-shadow: 0 1px 4px rgba(27, 54, 93, 0.14);
   }
   .app-tabs-bar {
     height: 44px;
@@ -229,7 +229,7 @@
     transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
   }
   .kpi-card.clickable { cursor: pointer; }
-  .kpi-card.clickable:hover { transform: translateY(-2px); border-color: var(--brand); box-shadow: 0 8px 22px rgba(0, 77, 64, 0.09); }
+  .kpi-card.clickable:hover { transform: translateY(-2px); border-color: var(--brand); box-shadow: 0 8px 22px rgba(27, 54, 93, 0.09); }
   .kpi-label { font-size: 13px; color: var(--muted); font-weight: 600; }
   .kpi-value { font-size: 28px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
   .kpi-sub { font-size: 13px; color: var(--muted); }
@@ -960,7 +960,7 @@
 
 <div class="login-overlay hidden" id="loginOverlay">
   <div class="login-card">
-    <div class="bakai-logo"><img src="/logo.png" alt="בקאי"></div>
+    <div class="bakai-logo"><img src="/logo.png?v=4" alt="בקאי"></div>
     <h2>בקאי — כניסה למערכת</h2>
     <p>הזן קוד גישה אישי (מנהל-על, מנהל רפת או קוד צפייה וצ׳אט לרפת מסוימת) כדי להתחבר מכל מחשב או טלפון.</p>
     <input type="password" id="accessCodeInput" placeholder="••••••" autocomplete="current-password"
@@ -975,7 +975,7 @@
 
 <header class="topbar">
   <a class="brand" id="homeBrandLink" href="/" onclick="goHome(event)" title="דף הבית — חזרה לדף הפתיחה" style="text-decoration:none; color:inherit; cursor:pointer;">
-    <div class="bakai-logo"><img src="/logo.png" alt="בקאי"></div>
+    <div class="bakai-logo"><img src="/logo.png?v=4" alt="בקאי"></div>
     <div class="brand-text">
       <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
         <h1 id="topbarTitle">בקאי — פורטל מתקדם | רפת גורפינקל (0320013)</h1>
@@ -1005,39 +1005,39 @@
 
 <nav class="app-tabs-bar" aria-label="מודולי בקאי">
   <button class="app-tab active" data-app="portal" onclick="selectAppTab('portal')">
-    <img src="/brand/app-icons/final_portal_v6_1024.png" alt="פורטל המשק">
+    <img src="/brand/app-icons/final_portal_v6_1024.png?v=4" alt="פורטל המשק">
     <span data-i18n="tab_portal">פורטל המשק</span>
   </button>
   <button class="app-tab" data-app="milk" onclick="selectAppTab('milk')">
-    <img src="/brand/app-icons/final_milk_v2_1024.png" alt="בדיקות חלב">
+    <img src="/brand/app-icons/final_milk_v2_1024.png?v=4" alt="בדיקות חלב">
     <span data-i18n="tab_milk">תנובה ובדיקות חלב</span>
   </button>
   <button class="app-tab" data-app="vet" onclick="selectAppTab('vet')">
-    <img src="/app/vet/icon.png" alt="ביקור וטרינר">
+    <img src="/app/vet/icon.png?v=4" alt="ביקור וטרינר">
     <span data-i18n="tab_vet">ביקור וטרינר</span>
   </button>
   <button class="app-tab" data-app="injections" onclick="selectAppTab('injections')">
-    <img src="/brand/app-icons/final_injections_v5_1024.png" alt="הזרקות יומית">
+    <img src="/brand/app-icons/final_injections_v5_1024.png?v=4" alt="הזרקות יומית">
     <span data-i18n="tab_injections">הזרקות וטיפולים</span>
   </button>
   <button class="app-tab" data-app="hoof" onclick="selectAppTab('hoof')">
-    <img src="/brand/app-icons/final_hoof_v3_1024.png" alt="טילוף ומעקב">
+    <img src="/brand/app-icons/final_hoof_v3_1024.png?v=4" alt="טילוף ומעקב">
     <span data-i18n="tab_hoof">טילוף ומעקב</span>
   </button>
   <button class="app-tab" data-app="mating" onclick="selectAppTab('mating')">
-    <img src="/app/mating/icon.png" alt="מערכת שידוכים">
+    <img src="/app/mating/icon.png?v=4" alt="מערכת שידוכים">
     <span data-i18n="tab_mating">מערכת שידוכים</span>
   </button>
   <button class="app-tab" data-app="insem" onclick="selectAppTab('insem')">
-    <img src="/app/insem/icon.png" alt="מזריע שטח">
+    <img src="/app/insem/icon.png?v=4" alt="מזריע שטח">
     <span data-i18n="tab_insem">מזריע (שטח)</span>
   </button>
   <button class="app-tab" data-app="milk-tests" onclick="selectAppTab('milk-tests')">
-    <img src="/app/milk-tests/icon.png" alt="בדיקות חלב">
+    <img src="/app/milk-tests/icon.png?v=4" alt="בדיקות חלב">
     <span>בדיקות חלב</span>
   </button>
   <button class="app-tab" data-app="cowcard" onclick="selectAppTab('cowcard')">
-    <img src="/app/cowcard/icon.png" alt="כרטיס פרה">
+    <img src="/app/cowcard/icon.png?v=4" alt="כרטיס פרה">
     <span data-i18n="tab_cowcard">כרטיס פרה</span>
   </button>
 </nav>
@@ -2552,7 +2552,7 @@ function renderCowMilkSection() {
       ${renderDots(fatSer.dots, '#d97706', 1.9)}
       ${renderDots(protSer.dots, '#2B4C7E', 1.9)}
 
-      <rect id="cowMilkZoomBand" x="${padL}" y="${padT}" width="0" height="${plotH}" fill="rgba(0, 77, 64, 0.14)" stroke="#1B365D" stroke-width="1" stroke-dasharray="3 2" style="display:none; pointer-events:none;"/>
+      <rect id="cowMilkZoomBand" x="${padL}" y="${padT}" width="0" height="${plotH}" fill="rgba(27, 54, 93, 0.14)" stroke="#1B365D" stroke-width="1" stroke-dasharray="3 2" style="display:none; pointer-events:none;"/>
       <line id="cowMilkHoverLine" x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#1B365D" stroke-width="1" stroke-dasharray="2 2" style="display:none; pointer-events:none;"/>
 
       <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair"

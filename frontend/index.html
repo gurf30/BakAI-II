@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>BakAI-II | פורטל המשק</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="icon" type="image/png" href="/logo-512.png?v=3">
-<link rel="apple-touch-icon" href="/logo-512.png?v=3">
+<link rel="icon" type="image/png" href="/logo-512.png?v=4">
+<link rel="apple-touch-icon" href="/logo-512.png?v=4">
 <script src="/static/bakai_app_fabs.js" defer></script>
 <script src="/static/bakai_pwa.js" defer></script>
 <meta name="theme-color" content="#1B365D">
@@ -192,7 +192,7 @@
     border: none; background: transparent; color: var(--muted); font-family: inherit;
     font-size: 11px; font-weight: 700; padding: 3px 7px; border-radius: 999px; cursor: pointer;
   }
-  .lang-btn.active { background: #fff; color: var(--brand); box-shadow: 0 1px 3px rgba(0,77,64,0.16); }
+  .lang-btn.active { background: #fff; color: var(--brand); box-shadow: 0 1px 3px rgba(27,54,93,0.16); }
 
   /* Main Container */
   .container {
@@ -367,11 +367,11 @@
     transition: transform 0.12s, border-color 0.14s, box-shadow 0.14s;
     -webkit-tap-highlight-color: transparent;
   }
-  .app-tile:hover { transform: translateY(-2px); border-color: var(--active); box-shadow: 0 6px 18px rgba(0,77,64,0.1); }
+  .app-tile:hover { transform: translateY(-2px); border-color: var(--active); box-shadow: 0 6px 18px rgba(27,54,93,0.1); }
   .app-tile:active { transform: scale(0.97); }
   .app-tile-icon {
     width: 60px; height: 60px; border-radius: 16px; overflow: hidden;
-    border: 1px solid rgba(0,77,64,0.12); background: #fff;
+    border: 1px solid rgba(27,54,93,0.12); background: #fff;
     box-shadow: 0 4px 12px rgba(15, 27, 24, 0.08);
     display: flex; align-items: center; justify-content: center; flex-shrink: 0;
   }
@@ -640,7 +640,7 @@
 
 <div class="login-overlay hidden" id="loginOverlay">
   <div class="login-card">
-    <div class="bakai-logo"><img src="/logo.png?v=3" alt="בקאי"></div>
+    <div class="bakai-logo"><img src="/logo.png?v=4" alt="בקאי"></div>
     <h2>בקאי — כניסה למערכת</h2>
     <p>הזן קוד גישה אישי (מנהל-על, מנהל רפת או קוד צפייה וצ׳אט) כדי להתחבר מכל מחשב או טלפון.</p>
     <input type="password" id="accessCodeInput" placeholder="••••••" autocomplete="current-password"
@@ -656,7 +656,7 @@
 
 <header class="topbar">
   <a class="brand" id="homeBrandLink" href="/" onclick="goHome(event)" title="חזרה לדף הראשי">
-    <div class="bakai-logo"><img src="/logo.png?v=3" alt="בקאי"></div>
+    <div class="bakai-logo"><img src="/logo.png?v=4" alt="בקאי"></div>
     <div class="brand-text">
       <h1 id="topbarTitle">רפת גורפינקל (0320013)</h1>
       <div class="sub" id="dataFreshnessLine">טוען נתונים מ-Neon DB...</div>
@@ -703,44 +703,44 @@
 
 <nav class="app-tabs-bar" aria-label="אפליקציות הרפת">
   <a class="app-tab active" href="/" onclick="goHome(event)">
-    <img src="/brand/app-icons/final_portal_v6_1024.png" alt="פורטל">
+    <img src="/brand/app-icons/final_portal_v6_1024.png?v=4" alt="פורטל">
     <span data-i18n="tab_portal">פורטל המשק</span>
   </a>
   <a class="app-tab" data-app-link="vet" href="/app/vet/">
-    <img src="/app/vet/icon-192.png?v=3" alt="ביקור וטרינר">
+    <img src="/app/vet/icon-192.png?v=4" alt="ביקור וטרינר">
     <span data-i18n="tab_vet">ביקור וטרינר</span>
   </a>
   <a class="app-tab" data-app-link="treatments" href="/app/treatments/">
-    <img src="/app/treatments/icon-192.png?v=3" alt="טיפולים והזרקות">
+    <img src="/app/treatments/icon-192.png?v=4" alt="טיפולים והזרקות">
     <span data-i18n="tab_injections">טיפולים והזרקות</span>
   </a>
   <a class="app-tab" data-app-link="insem" href="/app/insem/">
-    <img src="/app/insem/icon-192.png?v=3" alt="מזריע שטח">
+    <img src="/app/insem/icon-192.png?v=4" alt="מזריע שטח">
     <span data-i18n="tab_insem">מזריע (שטח)</span>
   </a>
   <a class="app-tab" data-app-link="mating" href="/app/mating/">
-    <img src="/app/mating/icon-192.png?v=3" alt="מערכת שידוכים">
+    <img src="/app/mating/icon-192.png?v=4" alt="מערכת שידוכים">
     <span data-i18n="tab_mating">שידוכים ופרים</span>
   </a>
   <a class="app-tab" data-app-link="milk-tests" href="/app/milk-tests/">
-    <img src="/app/milk-tests/icon-192.png?v=3" alt="בדיקות חלב">
+    <img src="/app/milk-tests/icon-192.png?v=4" alt="בדיקות חלב">
     <span>בדיקות חלב</span>
   </a>
   <a class="app-tab" data-app-link="noa-outbox" href="/app/noa-outbox/">
-    <img src="/app/noa-outbox/icon-192.png?v=3" alt="הזנה לנעה">
+    <img src="/app/noa-outbox/icon-192.png?v=4" alt="הזנה לנעה">
     <span>הזנה לנעה</span>
     <span class="app-tab-badge hidden" id="tileNoaBadge">0</span>
   </a>
   <a class="app-tab" id="tileHoofLink" href="#" target="_blank" rel="noopener">
-    <img src="/brand/app-icons/final_hoof_v3_1024.png?v=3" alt="טילוף CattleEye">
+    <img src="/brand/app-icons/final_hoof_v3_1024.png?v=4" alt="טילוף CattleEye">
     <span data-i18n="tab_hoof">טילוף ומעקב</span>
   </a>
   <a class="app-tab" data-app-link="cowcard" href="/app/cowcard/">
-    <img src="/app/cowcard/icon-192.png?v=3" alt="כרטיס פרה">
+    <img src="/app/cowcard/icon-192.png?v=4" alt="כרטיס פרה">
     <span data-i18n="tab_cowcard">כרטיס פרה</span>
   </a>
   <a class="app-tab" id="tileManageLink" data-app-link="treatments-manage" href="/app/treatments/manage">
-    <img src="/app/treatments/icon-192.png?v=3" alt="ניהול טיפולים">
+    <img src="/app/treatments/icon-192.png?v=4" alt="ניהול טיפולים">
     <span>ניהול טיפולים</span>
   </a>
 </nav>
@@ -1178,16 +1178,16 @@ function roleLabel(role) {
 }
 
 const BAKAI_APPS_CATALOG = [
-  { key: 'vet', i18n: 'tab_vet', name: 'ביקור וטרינר', desc: 'בדיקות רופא והקלטה', icon: '/app/vet/icon-192.png?v=3', path: '/app/vet/', installable: true },
-  { key: 'treatments', i18n: 'tab_injections', name: 'טיפולים והזרקות', desc: 'הזרקות יומיות ברפת', icon: '/app/treatments/icon-192.png?v=3', path: '/app/treatments/', installable: true },
-  { key: 'insem', i18n: 'tab_insem', name: 'מזריע (שטח)', desc: 'הזרעות והמלצות ביקור', icon: '/app/insem/icon-192.png?v=3', path: '/app/insem/', installable: true },
-  { key: 'mating', i18n: 'tab_mating', name: 'שידוכים ופרים', desc: 'שידוכים ושארות', icon: '/app/mating/icon-192.png?v=3', path: '/app/mating/', installable: true },
-  { key: 'milk-tests', name: 'בדיקות חלב', desc: 'דגימות וסריקת אצוות', icon: '/app/milk-tests/icon-192.png?v=3', path: '/app/milk-tests/', installable: true },
-  { key: 'noa-outbox', name: 'הזנה לנעה', desc: 'ממתינים לדיווח בנעה', icon: '/app/noa-outbox/icon-192.png?v=3', path: '/app/noa-outbox/', installable: true, badgeId: 'gridNoaBadge' },
-  { key: 'cowcard', i18n: 'tab_cowcard', name: 'כרטיס פרה', desc: 'איתור מהיר והיסטוריה', icon: '/app/cowcard/icon-192.png?v=3', path: '/app/cowcard/', installable: true },
-  { key: 'hoof', i18n: 'tab_hoof', name: 'טילוף ומעקב', desc: 'חריגות תנועה CattleEye', icon: '/brand/app-icons/final_hoof_v3_1024.png?v=3', path: '__DRILL_HOOF__', target: '_blank', installable: false },
-  { key: 'treatments-manage', name: 'ניהול טיפולים', desc: 'פרוטוקולים ותרופות', icon: '/app/treatments/icon-192.png?v=3', path: '/app/treatments/manage', installable: true, adminOnly: true },
-  { key: 'security', name: 'אבטחה וקודים', desc: 'קודי גישה לעובדים', icon: '/logo-192.png?v=3', path: '/app/security/', installable: true, adminOnly: true },
+  { key: 'vet', i18n: 'tab_vet', name: 'ביקור וטרינר', desc: 'בדיקות רופא והקלטה', icon: '/app/vet/icon-192.png?v=4', path: '/app/vet/', installable: true },
+  { key: 'treatments', i18n: 'tab_injections', name: 'טיפולים והזרקות', desc: 'הזרקות יומיות ברפת', icon: '/app/treatments/icon-192.png?v=4', path: '/app/treatments/', installable: true },
+  { key: 'insem', i18n: 'tab_insem', name: 'מזריע (שטח)', desc: 'הזרעות והמלצות ביקור', icon: '/app/insem/icon-192.png?v=4', path: '/app/insem/', installable: true },
+  { key: 'mating', i18n: 'tab_mating', name: 'שידוכים ופרים', desc: 'שידוכים ושארות', icon: '/app/mating/icon-192.png?v=4', path: '/app/mating/', installable: true },
+  { key: 'milk-tests', name: 'בדיקות חלב', desc: 'דגימות וסריקת אצוות', icon: '/app/milk-tests/icon-192.png?v=4', path: '/app/milk-tests/', installable: true },
+  { key: 'noa-outbox', name: 'הזנה לנעה', desc: 'ממתינים לדיווח בנעה', icon: '/app/noa-outbox/icon-192.png?v=4', path: '/app/noa-outbox/', installable: true, badgeId: 'gridNoaBadge' },
+  { key: 'cowcard', i18n: 'tab_cowcard', name: 'כרטיס פרה', desc: 'איתור מהיר והיסטוריה', icon: '/app/cowcard/icon-192.png?v=4', path: '/app/cowcard/', installable: true },
+  { key: 'hoof', i18n: 'tab_hoof', name: 'טילוף ומעקב', desc: 'חריגות תנועה CattleEye', icon: '/brand/app-icons/final_hoof_v3_1024.png?v=4', path: '__DRILL_HOOF__', target: '_blank', installable: false },
+  { key: 'treatments-manage', name: 'ניהול טיפולים', desc: 'פרוטוקולים ותרופות', icon: '/app/treatments/icon-192.png?v=4', path: '/app/treatments/manage', installable: true, adminOnly: true },
+  { key: 'security', name: 'אבטחה וקודים', desc: 'קודי גישה לעובדים', icon: '/logo-192.png?v=4', path: '/app/security/', installable: true, adminOnly: true },
 ];
 
 function appUrlForFarm(app, extraInstall = false) {
@@ -1237,7 +1237,7 @@ function renderInstallerModalList() {
   const rows = [
     `<div class="installer-row" style="border-color:var(--mint-border);background:#EFF4FA;">
       <div class="installer-row-info">
-        <img src="/logo-192.png?v=3" alt="BakAI-II">
+        <img src="/logo-192.png?v=4" alt="BakAI-II">
         <div>
           <div class="installer-row-title">BakAI-II (אפליקציה ראשית)</div>
           <div class="installer-row-sub">מסך הפתיחה לטלפון, דופק העדר ויועץ AI</div>

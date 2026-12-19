@@ -175,8 +175,8 @@ def pwa_manifest():
         "dir": "rtl",
         "lang": "he",
         "icons": [
-            {"src": "/logo-192.png?v=3", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-512.png?v=3", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            {"src": "/logo-192.png?v=4", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/logo-512.png?v=4", "sizes": "512x512", "type": "image/png", "purpose": "any"},
         ],
     }, headers={"Cache-Control": "no-cache"})
 
@@ -1452,13 +1452,13 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
         ev_meta = {
             "CALVING": ("המ", "#b3261e", "המלטה"),
             "INSEM": ("הז", "#1d4ed8", "הזרעה"),
-            "PREG_CHECK": ("הר", "#0b7a63", "בדיקת הריון"),
+            "PREG_CHECK": ("הר", "#2563EB", "בדיקת הריון"),
             "DIAG_TREAT": ("ט", "#d97706", "אבחנה וטיפול"),
             "DRY_OFF": ("יב", "#64748b", "ייבוש"),
             "ABORTION": ("הפ", "#991b1b", "הפלה"),
             "EXIT": ("יצ", "#475569", "יציאה"),
             "AFIMILK_DISTRESS": ("מצ", "#dc2626", "מצוקה"),
-            "VET_VISIT": ("רו", "#004d40", "זימון רופא"),
+            "VET_VISIT": ("רו", "#1B365D", "זימון רופא"),
             "NOA_EVENT": ("א", "#7c3aed", "אירוע נעה"),
         }
         for row in cur.fetchall():
@@ -3073,7 +3073,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v16-navy';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v17-navy';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -3142,13 +3142,17 @@ def serve_portal_advanced():
 
 def _brand_png(filename: str) -> FileResponse:
     p = Path("frontend/brand/logos") / filename
-    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai2_logo_512.png"), media_type="image/png")
+    return FileResponse(
+        p if p.exists() else Path("frontend/brand/logos/bakai2_logo_512.png"),
+        media_type="image/png",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 def _app_manifest_icons(prefix: str) -> list[dict]:
     return [
-        {"src": f"/app/{prefix}/icon-192.png?v=3", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-        {"src": f"/app/{prefix}/icon-512.png?v=3", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        {"src": f"/app/{prefix}/icon-192.png?v=4", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+        {"src": f"/app/{prefix}/icon-512.png?v=4", "sizes": "512x512", "type": "image/png", "purpose": "any"},
     ]
 
 
@@ -3238,7 +3242,7 @@ def serve_treatments_spa(full_path: str = ""):
 @app.get("/logo.png")
 def serve_logo():
     p = Path("frontend/brand/logos/bakai2_logo_official.png")
-    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_official.png"), media_type="image/png")
+    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_official.png"), media_type="image/png", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/palette-preview")
@@ -3250,19 +3254,19 @@ def serve_palette_preview():
 @app.get("/logo-192.png")
 def serve_logo_192():
     p = Path("frontend/brand/logos/bakai2_logo_192.png")
-    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_192.png"), media_type="image/png")
+    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_192.png"), media_type="image/png", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/logo-64.png")
 def serve_logo_64():
     p = Path("frontend/brand/logos/bakai2_logo_64.png")
-    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_64.png"), media_type="image/png")
+    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_64.png"), media_type="image/png", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/logo-512.png")
 def serve_logo_512():
     p = Path("frontend/brand/logos/bakai2_logo_512.png")
-    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_512.png"), media_type="image/png")
+    return FileResponse(p if p.exists() else Path("frontend/brand/logos/bakai_logo_512.png"), media_type="image/png", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/static/bakai_cowcard_modal.js")
@@ -3515,8 +3519,8 @@ def security_pwa_manifest():
         "dir": "rtl",
         "lang": "he",
         "icons": [
-            {"src": "/logo-192.png?v=3", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-            {"src": "/logo-512.png?v=3", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            {"src": "/logo-192.png?v=4", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/logo-512.png?v=4", "sizes": "512x512", "type": "image/png", "purpose": "any"},
         ],
     })
 
@@ -3566,7 +3570,7 @@ def serve_brand_app_icon(icon_name: str):
     target = Path("frontend/brand/app-icons") / safe_name
     if safe_name != icon_name or not target.exists() or target.suffix.lower() != ".png":
         raise HTTPException(status_code=404, detail="Brand icon not found")
-    return FileResponse(target, media_type="image/png")
+    return FileResponse(target, media_type="image/png", headers={"Cache-Control": "no-cache"})
 
 
 INBOX_DIR = Path("backend/received_files")
