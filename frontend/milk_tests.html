@@ -9,6 +9,7 @@
   <link rel="apple-touch-icon" href="/app/milk-tests/icon-512.png?v=4" />
   <link rel="manifest" href="/app/milk-tests/manifest.json" />
   <meta name="theme-color" content="#1B365D" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=David+Libre:wght@400;500;700&family=Gveret+Levin&display=swap" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
   <script src="/static/bakai_app_fabs.js" defer></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
@@ -75,7 +76,69 @@
     .cam-box { position: relative; border-radius: 14px; overflow: hidden; background: #0f172a; margin-bottom: 10px; }
     .cam-box video { width: 100%; max-height: 240px; object-fit: cover; display: block; }
     .cam-guide { position: absolute; left: 10%; right: 10%; top: 34%; height: 32%; border: 2px solid #2563EB; border-radius: 10px; pointer-events: none; box-shadow: 0 0 0 9999px rgba(0,0,0,0.32); }
-    @media print { .no-print, .sticky-header { display: none !important; } body { background: #fff; } }
+    .dispatch-preview-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 12px; }
+    .dispatch-print-only { display: none; }
+    .dispatch-sheet {
+      font-family: 'David Libre', serif;
+      direction: rtl;
+      width: 210mm;
+      max-width: 100%;
+      margin: 0 auto;
+      background: #fff;
+      color: #000;
+      padding: 10mm 12mm;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      border: 1px solid #cbd5e1;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+    }
+    .dispatch-title-row { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; }
+    .dispatch-title { flex: 1; text-align: center; font-weight: 700; font-size: 14px; margin: 0; color: #000; }
+    .dispatch-sep { border: none; border-top: 1.5px solid #000; margin: 0 0 6px; }
+    .dispatch-sheet img { max-width: 100%; }
+    .dispatch-title-row img.symbol { width: 16mm; height: 18mm; object-fit: contain; max-width: 100%; flex-shrink: 0; }
+    .dispatch-lab-box { width: 37mm; height: 17mm; max-width: 100%; box-sizing: border-box; border: 1px solid #000; margin: 4px auto; text-align: center; }
+    .dispatch-lab-box .lab-label { font-family: 'David Libre', serif; font-size: 12px; padding-top: 2px; }
+    .dispatch-details { font-size: 12px; font-weight: 600; margin: 4px 0; }
+    .dispatch-note { font-size: 11.5px; margin: 4px 0 6px; }
+    .dispatch-table { width: 100%; border-collapse: collapse; font-size: 11.5px; table-layout: fixed; }
+    .dispatch-table th, .dispatch-table td { border: 1px solid #000; padding: 2px 5px; height: 21px; text-align: right; overflow: hidden; white-space: nowrap; }
+    .dispatch-table th { background: #f2f2f2; font-weight: 700; text-align: center; }
+    .dispatch-table .c-num { width: 7%; text-align: center; }
+    .dispatch-table .c-cow { width: 20%; }
+    .dispatch-table .c-days { width: 18%; text-align: center; }
+    .dispatch-table .c-date { width: 20%; text-align: center; }
+    .dispatch-commit { font-size: 12px; margin-top: 8px; line-height: 1.7; }
+    .dispatch-signatures { display: flex; gap: 10mm; margin-top: 8px; }
+    .sig-field { width: 45mm; }
+    .sig-value { text-align: center; border-bottom: 1px solid #000; padding-bottom: 2px; min-height: 18px; font-size: 12px; }
+    .sig-value.sig-hand { font-family: 'Gveret Levin', 'David Libre', serif; font-size: 15px; }
+    .sig-label { font-size: 10px; margin-top: 2px; text-align: center; }
+    .dispatch-footer { margin-top: auto; padding-top: 9mm; }
+    .dispatch-footer img { width: 100%; height: auto; object-fit: contain; display: block; }
+    .dispatch-sheet + .dispatch-sheet { page-break-before: always; }
+    @media screen {
+      .dispatch-sheet + .dispatch-sheet { margin-top: 10mm; border-top: 2px dashed #999; }
+    }
+    @media print {
+      @page { size: A4 portrait; margin: 0; }
+      html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
+      body > *:not(.main-wrap) { display: none !important; }
+      .no-print, .sticky-header { display: none !important; }
+      .main-wrap { max-width: none !important; width: 100% !important; margin: 0 !important; padding: 0 !important; }
+      .dispatch-preview-wrap { overflow: visible !important; padding: 0 !important; }
+      .dispatch-print-only { display: block !important; }
+      .dispatch-sheet {
+        width: 210mm;
+        min-height: 297mm;
+        padding: 12mm 14mm;
+        border: none;
+        box-shadow: none;
+        font-family: 'David Libre', serif;
+      }
+    }
   </style>
 </head>
 <body>
@@ -380,7 +443,7 @@
       }
       renderNavTabs();
       renderView();
-      if ((v === 'day' || v === 'scan' || v === 'summary') && SELECTED_DATE) {
+      if ((v === 'day' || v === 'scan' || v === 'summary' || v === 'form') && SELECTED_DATE) {
         loadDay(SELECTED_DATE, v === 'day');
       }
     }
@@ -394,6 +457,7 @@
           { id: 'day', lbl: `📋 מועמדות${dLabel}` },
           { id: 'scan', lbl: '📷 סריקת מבחנות' },
           { id: 'summary', lbl: '🚀 סיכום ושליחה' },
+          { id: 'form', lbl: '🖨️ טופס טע-02-07' },
         ] : []),
         { id: 'settings', lbl: '⚙️ מועצת החלב' },
       ];
@@ -450,6 +514,7 @@
         }
       }
       else if (VIEW === 'summary') el.innerHTML = renderSummary();
+      else if (VIEW === 'form') el.innerHTML = renderDispatchForm();
       else if (VIEW === 'settings') el.innerHTML = renderSettings();
     }
 
@@ -634,6 +699,7 @@
               ` : `
                 <button class="btn" style="background:#fff;color:#1B365D;padding:6px 10px;font-size:12.5px;" onclick="syncDayResults()">🔄 משוך תוצאות</button>
               `}
+              ${scannedCnt > 0 ? `<button class="btn" style="background:#fff;color:#1B365D;padding:6px 10px;font-size:12.5px;" onclick="setView('form')">🖨️ טופס טע-02-07</button>` : ''}
               <button class="btn" style="background:rgba(255,255,255,0.16);color:#fff;border-color:rgba(255,255,255,0.35);padding:6px 10px;font-size:12.5px;" onclick="openCriteriaModal()">⚙️ כללים</button>
             </div>
           </div>
@@ -857,6 +923,136 @@
       `;
     }
 
+    const DISPATCH_CATEGORY_NOTE = {
+      'הזרעה 28+ ימים': 'בדיקה ראשונה',
+      'בדיקה חוזרת': 'בדיקה שניה',
+      'לפני יבוש': 'לפני יבוש',
+    };
+    const DISPATCH_ROWS = 17;
+
+    function fmtDdMmYy(iso) {
+      const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (!m) return '';
+      return `${m[3]}/${m[2]}/${m[1].slice(2)}`;
+    }
+
+    function buildDispatchRows() {
+      const cands = DAY_DATA.candidates || [];
+      const eligible = cands.filter(c => !!c.tube_barcode || ['שויכה מבחנה', 'נשלחה', 'התקבלו תוצאות'].includes(c.status));
+      return eligible
+        .map(c => {
+          const insIso = /^\d{4}-\d{2}-\d{2}/.test(String(c.insemination_date || '')) ? String(c.insemination_date).slice(0, 10) : '';
+          let days = '';
+          if (insIso && SELECTED_DATE) {
+            const d0 = new Date(insIso + 'T00:00:00');
+            const d1 = new Date(SELECTED_DATE + 'T00:00:00');
+            const diff = Math.round((d1 - d0) / 86400000);
+            if (Number.isFinite(diff) && diff >= 0) days = String(diff);
+          } else if (c.days != null && Number(c.days) >= 0) {
+            days = String(c.days);
+          }
+          return {
+            cow_number: c.cow_number,
+            days,
+            insDate: fmtDdMmYy(insIso),
+            note: [DISPATCH_CATEGORY_NOTE[c.category] || 'אחר', c.tube_barcode].filter(Boolean).join(' · '),
+          };
+        })
+        .sort((a, b) => String(a.cow_number).localeCompare(String(b.cow_number), 'he', { numeric: true }));
+    }
+
+    function renderDispatchSheetHtml(page, pageCount, rows, testDate) {
+      const rowsHtml = Array.from({ length: DISPATCH_ROWS }, (_, i) => {
+        const idx = page * DISPATCH_ROWS + i;
+        const r = rows[idx] || null;
+        return `
+          <tr>
+            <td class="c-num">${idx + 1}</td>
+            <td class="c-cow">${r ? esc(r.cow_number) : ''}</td>
+            <td class="c-days">${r ? esc(r.days) : ''}</td>
+            <td class="c-date">${r ? esc(r.insDate) : ''}</td>
+            <td>${r ? esc(r.note) : ''}</td>
+          </tr>
+        `;
+      }).join('');
+
+      return `
+        <div class="dispatch-sheet">
+          <div class="dispatch-title-row">
+            <h1 class="dispatch-title">טופס משלוח בדיקת הריון בחלב - טופס טע-02-07 מהדורה: 21.05.03</h1>
+            <img src="/app/milk-tests/milk-board-barcode.jpg" alt="לוגו מועצת החלב" class="symbol" />
+          </div>
+          <hr class="dispatch-sep" />
+          ${page > 0 ? `<div class="dispatch-details" style="text-align:center;">המשך — עמוד ${page + 1} מתוך ${pageCount}</div>` : ''}
+          <div class="dispatch-lab-box">
+            <div class="lab-label">מס' רשום במעבדה</div>
+          </div>
+          <div class="dispatch-details">
+            שם המשק: גורפינקל שגיא ודורית | ישוב: כפר ורבורג | תאריך: ${esc(testDate)} | נייד: 0526132565
+          </div>
+          <div class="dispatch-note">הערה: יש לדגום את החלב החל מ- 28 ימים מהזרעה</div>
+          <table class="dispatch-table">
+            <thead>
+              <tr>
+                <th class="c-num">מס.</th>
+                <th class="c-cow">מס' המקנה</th>
+                <th class="c-days">מס' ימים מהזרעה</th>
+                <th class="c-date">תאריך הזרעה</th>
+                <th>הערות</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+          <div class="dispatch-commit">
+            <div>הנני מתחייב בזאת לשלם עבור עלות הבדיקות למועצת החלב</div>
+            <div class="dispatch-signatures">
+              <div class="sig-field">
+                <div class="sig-value">שגיא ודורית גורפינקל</div>
+                <div class="sig-label">שם המגדל</div>
+              </div>
+              <div class="sig-field">
+                <div class="sig-value sig-hand">שגיא גורפינקל</div>
+                <div class="sig-label">חתימה</div>
+              </div>
+            </div>
+          </div>
+          <div class="dispatch-footer">
+            <img src="/app/milk-tests/milk-board-logo.jpg" alt="מועצת החלב" />
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDispatchSheetsHtml() {
+      const rows = buildDispatchRows();
+      const testDate = fmtDdMmYy(SELECTED_DATE);
+      const pageCount = Math.max(1, Math.ceil(rows.length / DISPATCH_ROWS));
+      return Array.from({ length: pageCount }, (_, p) => renderDispatchSheetHtml(p, pageCount, rows, testDate)).join('');
+    }
+
+    function renderDispatchForm() {
+      const rows = buildDispatchRows();
+      const testDate = fmtDdMmYy(SELECTED_DATE);
+      return `
+        <div class="card no-print" style="padding:10px 12px;">
+          <div class="compact-bar">
+            <div>
+              <strong style="font-size:15px;color:var(--primary);">🖨️ טופס משלוח טע-02-07</strong>
+              <span style="font-size:12.5px;color:var(--muted);margin-right:8px;" dir="ltr">${esc(testDate)}</span>
+              <span style="font-size:12.5px;color:var(--muted);margin-right:6px;">· ${rows.length ? `${rows.length} דגימות ימולאו בטופס` : 'אין דגימות — הטופס יודפס ריק'}</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-primary" style="padding:7px 14px;font-size:13px;" onclick="window.print()">🖨️ הדפסה</button>
+              <button class="btn" style="padding:7px 12px;font-size:13px;" onclick="setView('summary')">חזרה לסיכום</button>
+            </div>
+          </div>
+        </div>
+        <div class="dispatch-preview-wrap">
+          ${renderDispatchSheetsHtml()}
+        </div>
+      `;
+    }
+
     function renderSummary() {
       const b = DAY_DATA.batch;
       const cands = DAY_DATA.candidates || [];
@@ -867,15 +1063,15 @@
       const canDispatch = !isSent && scanned.length > 0 && missing.length === 0 && Object.keys(dupMap).length === 0;
 
       return `
-        <div class="card" style="padding:10px 12px;">
+        <div class="card no-print" style="padding:10px 12px;">
           <div class="compact-bar">
             <div>
               <strong style="font-size:15px;color:var(--primary);" dir="ltr">${fmtShortDate(SELECTED_DATE)}</strong>
               <span style="font-size:12.5px;color:var(--muted);margin-right:8px;">${cands.length} דגימות · ${scanned.length} סרוקות · ${missing.length} חסרות</span>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn no-print" style="padding:6px 10px;font-size:12.5px;" onclick="window.print()">🖨️ הדפס</button>
-              <button class="btn btn-mint no-print" style="padding:6px 10px;font-size:12.5px;" onclick="dispatchToBoard()" ${canDispatch ? '' : 'disabled'}>
+              <button class="btn btn-primary" style="padding:6px 10px;font-size:12.5px;" onclick="setView('form')">🖨️ טופס טע-02-07</button>
+              <button class="btn btn-mint" style="padding:6px 10px;font-size:12.5px;" onclick="dispatchToBoard()" ${canDispatch ? '' : 'disabled'}>
                 ${isSent ? '✓ נשלח למועצה' : '🚀 שלח למועצה'}
               </button>
             </div>
@@ -893,7 +1089,7 @@
             </div>` : ''}
         </div>
 
-        <div class="card" style="padding:6px 8px;">
+        <div class="card no-print" style="padding:6px 8px;">
           <div class="day-tbl-wrap">
             <table class="day-tbl">
               <thead>
@@ -912,6 +1108,10 @@
               </tbody>
             </table>
           </div>
+        </div>
+
+        <div class="dispatch-print-only">
+          ${renderDispatchSheetsHtml()}
         </div>
       `;
     }
@@ -1492,7 +1692,7 @@
       }
       renderNavTabs();
       renderView();
-      if ((VIEW === 'day' || VIEW === 'scan' || VIEW === 'summary') && SELECTED_DATE) {
+      if ((VIEW === 'day' || VIEW === 'scan' || VIEW === 'summary' || VIEW === 'form') && SELECTED_DATE) {
         loadDay(SELECTED_DATE, VIEW === 'day');
       }
     }
@@ -1505,7 +1705,7 @@
         if (sv.version && sv.version !== STATE_VER) {
           STATE_VER = sv.version;
           await loadHome(true);
-          if ((VIEW === 'day' || VIEW === 'scan' || VIEW === 'summary') && SELECTED_DATE) {
+          if ((VIEW === 'day' || VIEW === 'scan' || VIEW === 'summary' || VIEW === 'form') && SELECTED_DATE) {
             await loadDay(SELECTED_DATE, false);
           }
         }

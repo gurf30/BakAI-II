@@ -3413,6 +3413,24 @@ def serve_milk_tests_icon_192():
     return _brand_png("bakai2_milk_tests_icon_192.png")
 
 
+@app.get("/app/milk-tests/milk-board-barcode.jpg")
+def serve_milk_board_barcode():
+    return FileResponse(
+        Path("frontend/brand/milk_board/milk_board_barcode.jpg"),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+@app.get("/app/milk-tests/milk-board-logo.jpg")
+def serve_milk_board_logo():
+    return FileResponse(
+        Path("frontend/brand/milk_board/milk_board_logo.jpg"),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
 @app.get("/app/vet")
 @app.get("/app/vet/")
 def serve_vet_app():
