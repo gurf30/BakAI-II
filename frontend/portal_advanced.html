@@ -1853,8 +1853,9 @@ function renderDailyTasks(data) {
     tBody.innerHTML = '<tr><td colspan="5" class="empty-state">אין טיפולים ב-7 הימים האחרונים.</td></tr>';
   } else {
     tBody.innerHTML = treatments.map(t => {
-      const txParts = [t.treatment, t.medication].filter(x => x && x !== 'כללי');
-      const txText = txParts.length ? txParts.join(' · ') : (t.treatment || t.medication || '—');
+      const isNoTx = (x) => { const s = String(x ?? '').trim(); return !s || /^(כללי|ללא|ללא טיפול|ללא תרופה|אין|אין טיפול|אין תרופה|none|null|-|—)$/i.test(s); };
+      const txParts = [t.treatment, t.medication].filter(x => !isNoTx(x));
+      const txText = txParts.length ? txParts.join(' · ') : '—';
       return `
         <tr>
           <td><button class="tag-link" onclick="openCowCard('${esc(t.farm_tag)}')">${esc(t.farm_tag)}</button></td>
@@ -2056,8 +2057,8 @@ function getEventAllFieldEntries(ev) {
       vm.results.forEach((res, idx) => {
         const pfx = vm.results.length > 1 ? `תוצאה #${idx + 1} · ` : '';
         if (res.diagnosis) out.push([`${pfx}אבחנה (תוצאת ביקור)`, res.diagnosis]);
-        if (res.treatment) out.push([`${pfx}טיפול (תוצאת ביקור)`, res.treatment]);
-        if (res.medication && res.medication !== 'כללי') out.push([`${pfx}תרופה`, res.medication]);
+        if (!isEmptyTxVal(res.treatment)) out.push([`${pfx}טיפול (תוצאת ביקור)`, res.treatment]);
+        if (!isEmptyTxVal(res.medication)) out.push([`${pfx}תרופה`, res.medication]);
         if (res.vet_name) out.push([`${pfx}רופא מטפל`, res.vet_name]);
         if (res.notes) out.push([`${pfx}הערות רופא`, res.notes]);
       });
@@ -2068,6 +2069,7 @@ function getEventAllFieldEntries(ev) {
     if (skip.has(k) || seenKeys.has(k)) continue;
     const cv = cleanEvVal(rawV);
     if (!cv) continue;
+    if ((k === 'טיפול' || k === 'תרופה') && isEmptyTxVal(cv)) continue;
     seenKeys.add(k);
     out.push([k, cv]);
   }
@@ -2123,6 +2125,11 @@ function closeEventDetailModal() {
   document.getElementById('eventDetailModal')?.classList.remove('open');
 }
 
+function isEmptyTxVal(v) {
+  const s = cleanEvVal(v);
+  return !s || /^(כללי|ללא|ללא טיפול|ללא תרופה|אין|אין טיפול|אין תרופה|none|null|-|—)$/i.test(s);
+}
+
 function formatEventDetails(ev) {
   const p = ev.payload || {};
   const f = p.fields || p;
@@ -2162,8 +2169,8 @@ function formatEventDetails(ev) {
     const notes = cleanEvVal(f['הערות'] || f['notes']) || rx('הערות');
     const parts = [];
     if (diag) parts.push(`אבחנה: <strong>${esc(diag)}</strong>`);
-    if (treat && treat !== 'כללי') parts.push(`טיפול: <strong>${esc(treat)}</strong>`);
-    if (med && med !== 'כללי') parts.push(`תרופה: <strong>${esc(med)}</strong>`);
+    if (!isEmptyTxVal(treat)) parts.push(`טיפול: <strong>${esc(treat)}</strong>`);
+    if (!isEmptyTxVal(med)) parts.push(`תרופה: <strong>${esc(med)}</strong>`);
     if (vet) parts.push(`רופא: ${esc(vet)}`);
     if (notes) parts.push(`הערות: ${esc(notes)}`);
     return parts.join(' · ') || esc(desc || p.event_type || 'טיפול');
@@ -2179,8 +2186,8 @@ function formatEventDetails(ev) {
       const resStr = results.map(r => {
         const sub = [];
         if (r.diagnosis) sub.push(`אבחנה: <strong>${esc(r.diagnosis)}</strong>`);
-        const medSuffix = (r.medication && r.medication !== 'כללי') ? ` (${esc(r.medication)})` : '';
-        if (r.treatment) sub.push(`טיפול: <strong>${esc(r.treatment)}</strong>${medSuffix}`);
+        const medSuffix = !isEmptyTxVal(r.medication) ? ` (${esc(r.medication)})` : '';
+        if (!isEmptyTxVal(r.treatment)) sub.push(`טיפול: <strong>${esc(r.treatment)}</strong>${medSuffix}`);
         else if (medSuffix) sub.push(`תרופה: <strong>${esc(r.medication)}</strong>`);
         return sub.join(' · ');
       }).filter(Boolean).join(' | ');

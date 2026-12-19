@@ -135,6 +135,10 @@
       return snapAgeMonths != null ? `${Number(snapAgeMonths).toFixed(1)} חוד'` : '';
     };
     const cleanEvVal = (v) => String(v ?? '').trim();
+    const isEmptyTxVal = (v) => {
+      const s = cleanEvVal(v);
+      return !s || /^(כללי|ללא|ללא טיפול|ללא תרופה|אין|אין טיפול|אין תרופה|none|null|-|—)$/i.test(s);
+    };
 
     if (EMBED) {
       document.getElementById('topbar').classList.add('embed');
@@ -318,8 +322,8 @@
         const notes = cleanEvVal(f['הערות'] || f['notes']) || rx('הערות');
         const parts = [];
         if (diag) parts.push(`אבחנה: <strong>${esc(diag)}</strong>`);
-        if (treat && treat !== 'כללי') parts.push(`טיפול: <strong>${esc(treat)}</strong>`);
-        if (med && med !== 'כללי') parts.push(`תרופה: <strong>${esc(med)}</strong>`);
+        if (!isEmptyTxVal(treat)) parts.push(`טיפול: <strong>${esc(treat)}</strong>`);
+        if (!isEmptyTxVal(med)) parts.push(`תרופה: <strong>${esc(med)}</strong>`);
         if (vet) parts.push(`רופא: ${esc(vet)}`);
         if (notes) parts.push(`הערות: ${esc(notes)}`);
         return parts.join(' · ') || esc(desc || p.event_type || 'טיפול');
@@ -351,7 +355,11 @@
       const ev = (window.__currentCowEvents || [])[idx];
       if (!ev) return;
       const f = (ev.payload && ev.payload.fields) || ev.payload || {};
-      const entries = Object.entries(f).filter(([k, v]) => v !== null && v !== '' && typeof v !== 'object');
+      const entries = Object.entries(f).filter(([k, v]) => {
+        if (v === null || v === '' || typeof v === 'object') return false;
+        if ((k === 'טיפול' || k === 'תרופה') && isEmptyTxVal(v)) return false;
+        return true;
+      });
       document.getElementById('evModalTitle').textContent = `${CATEGORY_LABELS[ev.event_category] || ev.event_category} · ${ev.date || ''}`;
       document.getElementById('evModalSub').textContent = `מקור: ${ev.source_system || '—'}`;
       document.getElementById('evModalBody').innerHTML = entries.length

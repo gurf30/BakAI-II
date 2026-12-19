@@ -415,6 +415,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
               seen.add('חמ"מ עובר צפוי');
             }}
           }}
+          const isNoTx = (v) => {{ const s = String(v ?? '').trim(); return !s || /^(כללי|ללא|ללא טיפול|ללא תרופה|אין|אין טיפול|אין תרופה|none|null|-|—)$/i.test(s); }};
           if (ev.vet_meta) {{
             const vm = ev.vet_meta;
             if (vm.reason) {{
@@ -423,8 +424,8 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
             }}
             (vm.results || []).forEach((res) => {{
               if (res.diagnosis) entries.push(['אבחנה (תוצאת ביקור)', res.diagnosis]);
-              if (res.treatment) entries.push(['טיפול (תוצאת ביקור)', res.treatment]);
-              if (res.medication && res.medication !== 'כללי') entries.push(['תרופה', res.medication]);
+              if (!isNoTx(res.treatment)) entries.push(['טיפול (תוצאת ביקור)', res.treatment]);
+              if (!isNoTx(res.medication)) entries.push(['תרופה', res.medication]);
               if (res.vet_name) entries.push(['רופא מטפל', res.vet_name]);
               if (res.notes) entries.push(['הערות רופא', res.notes]);
             }});
@@ -433,6 +434,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
             if (skip.has(k) || seen.has(k)) continue;
             const cv = cleanRepEvVal(v);
             if (!cv) continue;
+            if ((k === 'טיפול' || k === 'תרופה') && isNoTx(cv)) continue;
             seen.add(k);
             entries.push([k, cv]);
           }}
@@ -463,11 +465,29 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
             }} else if (ev.event_category === 'VET_VISIT' || ev.event_category === 'VET_VISIT_DETAIL') {{
               const vm = ev.vet_meta || {{}};
               const rsn = vm.reason || cleanRepEvVal(f['סיבת זימון']) || cleanRepEvVal(f['תאור סיבה']) || 'ביקור רופא';
+              const isNoTx = (v) => {{ const s = String(v ?? '').trim(); return !s || /^(כללי|ללא|ללא טיפול|ללא תרופה|אין|אין טיפול|אין תרופה|none|null|-|—)$/i.test(s); }};
               const resTxt = (vm.results || []).map(r => [
                 r.diagnosis ? `אבחנה: <b>${{escHtml(r.diagnosis)}}</b>` : '',
-                r.treatment ? `טיפול: <b>${{escHtml(r.treatment)}}</b>${{(r.medication && r.medication !== 'כללי') ? ' (' + escHtml(r.medication) + ')' : ''}}` : '',
+                !isNoTx(r.treatment) ? `טיפול: <b>${{escHtml(r.treatment)}}</b>${{(!isNoTx(r.medication)) ? ' (' + escHtml(r.medication) + ')' : ''}}` : (!isNoTx(r.medication) ? `תרופה: <b>${{escHtml(r.medication)}}</b>` : ''),
               ].filter(Boolean).join(' · ')).filter(Boolean).join(' | ');
               det = `זימון: <b>${{escHtml(rsn)}}</b>${{resTxt ? ' → ' + resTxt : ''}}`;
+            }} else if (ev.event_category === 'DIAG_TREAT') {{
+              const isNoTx = (v) => {{ const s = String(v ?? '').trim(); return !s || /^(כללי|ללא|ללא טיפול|ללא תרופה|אין|אין טיפול|אין תרופה|none|null|-|—)$/i.test(s); }};
+              const dsc = cleanRepEvVal(f['תאור הארוע']);
+              const rx = (lbl) => {{
+                const m = dsc.match(new RegExp(`(?:^|,)\\s*${{lbl}}:\\s*(.+?)(?=(?:,\\s*(?:אבחנה|תרופה|טיפול|הערות|רופא|סיבת זימון):)|$)`));
+                return m ? m[1].trim() : '';
+              }};
+              const diag = cleanRepEvVal(f['אבחנה']) || rx('אבחנה');
+              const tr = cleanRepEvVal(f['טיפול']) || rx('טיפול');
+              const md = cleanRepEvVal(f['תרופה']) || rx('תרופה');
+              const nt = cleanRepEvVal(f['הערות']) || rx('הערות');
+              det = [
+                diag ? `אבחנה: <b>${{escHtml(diag)}}</b>` : '',
+                !isNoTx(tr) ? `טיפול: <b>${{escHtml(tr)}}</b>` : '',
+                !isNoTx(md) ? `תרופה: <b>${{escHtml(md)}}</b>` : '',
+                nt ? `הערות: ${{escHtml(nt)}}` : '',
+              ].filter(Boolean).join(' · ') || escHtml(dsc || ev.event_category);
             }} else {{
               det = escHtml([f['אבחנה'], f['טיפול'], f['תרופה'], f['תאור הארוע']].filter(Boolean).map(cleanRepEvVal).join(' · ') || ev.event_category);
             }}
