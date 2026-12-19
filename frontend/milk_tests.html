@@ -772,15 +772,18 @@
         ${curCow.tube_barcode && !isSent ? `<button class="btn btn-danger" onclick="saveBarcode('${esc(curCow.id)}', '')">נקה</button>` : ''}`;
     }
 
-    function _renderScanTableRowsHtml(cands) {
-      return cands.map((c, idx) => `
+    function _renderScanTableRowsHtml(cands, isSent) {
+      return cands.map((c, idx) => {
+        const canClr = !isSent && !!c.tube_barcode && !c.result && c.status !== 'נשלחה' && c.status !== 'התקבלו תוצאות';
+        return `
         <tr class="clickable-row" style="${idx===SCAN_IDX ? 'background:#EFF4FA;font-weight:800;' : ''}" onclick="goScanCow(${idx})">
           <td>${idx+1}</td>
           <td><strong>${esc(c.cow_number)}</strong></td>
           <td>${esc(shortCat(c.category))}</td>
           <td dir="ltr">${c.tube_barcode ? (c._saveState === 'saving' ? `⏳ ${esc(c.tube_barcode)}` : (c.barcode_conflict ? `⚠️ ${esc(c.tube_barcode)}` : `✓ ${esc(c.tube_barcode)}`)) : '—'}</td>
+          ${!isSent ? `<td style="text-align:left;" onclick="event.stopPropagation()">${canClr ? `<button class="btn btn-danger act-mini" title="בטל שיוך" onclick="saveBarcode('${esc(c.id)}', '')">✕</button>` : ''}</td>` : ''}
         </tr>
-      `).join('');
+      `; }).join('');
     }
 
     function updateScanCamShell() {
@@ -807,7 +810,7 @@
         const inpAfter = document.getElementById('scanBarcodeInp');
         if (inpAfter) inpAfter.dataset.candId = curCow.id;
       }
-      if (tbody) tbody.innerHTML = _renderScanTableRowsHtml(cands);
+      if (tbody) tbody.innerHTML = _renderScanTableRowsHtml(cands, isSent);
       const clrBtn = document.getElementById('scanClearAllBtn');
       if (clrBtn) clrBtn.style.display = (!isSent && scannedCnt > 0) ? 'inline-flex' : 'none';
     }
@@ -844,9 +847,9 @@
           </div>
           <div class="day-tbl-wrap">
             <table class="day-tbl">
-              <thead><tr><th>#</th><th>פרה</th><th>סוג</th><th>ברקוד</th></tr></thead>
+              <thead><tr><th>#</th><th>פרה</th><th>סוג</th><th>ברקוד</th>${!isSent ? '<th></th>' : ''}</tr></thead>
               <tbody id="scanTableBody">
-                ${_renderScanTableRowsHtml(cands)}
+                ${_renderScanTableRowsHtml(cands, isSent)}
               </tbody>
             </table>
           </div>
@@ -1196,7 +1199,8 @@
       showToast(code ? `נסרק ${code} — שומר...` : 'מנקה שיוך...');
       try { localStorage.setItem(`bakai_milk_day_${FARM_ID}_${SELECTED_DATE}`, JSON.stringify(DAY_DATA)); } catch {}
       const inpNow = document.getElementById('scanBarcodeInp');
-      if (inpNow) inpNow.value = code;
+      const activeCid = inpNow ? (inpNow.dataset.candId || (cands[SCAN_IDX] && cands[SCAN_IDX].id)) : '';
+      if (inpNow && activeCid === candId) inpNow.value = code;
       renderView();
 
       const syncDate = SELECTED_DATE;
