@@ -50,9 +50,12 @@
     .stepper-bar { display: flex; gap: 5px; overflow-x: auto; padding: 7px 0 1px; scrollbar-width: none; }
     .stepper-bar::-webkit-scrollbar { display: none; }
     .step-pill {
-      height: 35px; padding: 0 11px; border-radius: 10px; border: 1px solid var(--border);
-      background: #fff; color: var(--muted); font-weight: 800; font-size: 12.5px;
-      white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; font-family: inherit;
+      height: 34px; padding: 0 9px; border-radius: 10px; border: 1px solid var(--border);
+      background: #fff; color: var(--muted); font-weight: 800; font-size: 12px;
+      white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; font-family: inherit;
+    }
+    @media (max-width: 560px) {
+      .font-btns-hdr, .farm-pill { display: none; }
     }
     .step-pill.active { background: var(--primary); color: #fff; border-color: var(--primary); box-shadow: 0 2px 8px rgba(4,120,87,0.22); }
     .step-num { width: 18px; height: 18px; border-radius: 50%; background: rgba(0,0,0,0.08); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
@@ -105,7 +108,7 @@
 
     /* Ultra-simple Inseminator Work Card */
     .work-cow-card { background: #fff; border: 1.5px solid #cbd5e1; border-radius: 14px; padding: 10px 11px; margin-bottom: 8px; transition: border-color 0.12s, background 0.12s; }
-    .work-cow-card.done { border-color: #16a34a; background: #f0fdf4; }
+    .work-cow-card.done { border-color: #2B4C7E; background: #EFF4FA; }
     .work-cow-card.skipped { border-color: #fca5a5; background: #fef7f7; }
     .work-cow-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
     .work-actions { display: flex; gap: 6px; margin-top: 8px; align-items: stretch; }
@@ -141,7 +144,7 @@
           <span class="share-pill" id="hdrSharePill" style="display:none;">🔗 קישור 6 שעות</span>
         </div>
         <div class="hdr-tools">
-          <div class="font-btns">
+          <div class="font-btns font-btns-hdr">
             <button type="button" onclick="setFontScale(0.9)" data-fs="0.9">A</button>
             <button type="button" class="active" onclick="setFontScale(1)" data-fs="1">A</button>
             <button type="button" onclick="setFontScale(1.15)" data-fs="1.15">A</button>
@@ -184,6 +187,14 @@
         <a class="btn" href="/app/treatments/">💉 טיפולים</a>
         <a class="btn" href="/app/noa-outbox/">📋 הזנה לנעה</a>
         <a class="btn" href="/app/cowcard/">🪪 כרטיס פרה</a>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+        <span style="font-size:12.5px;font-weight:800;color:var(--muted);">גודל גופן:</span>
+        <div class="font-btns">
+          <button type="button" onclick="setFontScale(0.9)" data-fs="0.9">קטן A</button>
+          <button type="button" class="active" onclick="setFontScale(1)" data-fs="1">רגיל A</button>
+          <button type="button" onclick="setFontScale(1.15)" data-fs="1.15">גדול A</button>
+        </div>
       </div>
     </div>
   </div>
@@ -276,7 +287,7 @@
     let MSG_DIRTY = false;
     let _toastTimer = null;
 
-    function esc(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function esc(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
     function showToast(msg, ms = 2200) {
       const el = document.getElementById('insemToast');
       if (!el) return;
@@ -683,11 +694,11 @@
         const checked = Boolean(c.in_visit && !c.deferred);
         const top3 = (c.recommended_bulls || []).slice(0, 3);
         const bullsHtml = top3.length
-          ? top3.map((b, i) => `<span class="badge ${i===0?'b-green':'b-gray'}" style="margin:1px;">${i+1}. ${esc(b.bull_name)}</span>`).join('')
+          ? top3.map((b, i) => `<span class="badge ${i===0?'b-blue':'b-gray'}" style="margin:1px;">${i+1}. ${esc(b.bull_name)}</span>`).join('')
           : `<span class="badge b-red">🥩 פר בשר</span>`;
         const stBadge = c.status === 'completed'
-          ? `<span class="badge b-blue">הוזרעה</span>`
-          : (checked ? `<span class="badge b-green">בביקור</span>` : `<span class="badge b-amber">נדחה</span>`);
+          ? `<span class="badge b-green">הוזרעה ✓</span>`
+          : (checked ? `<span class="badge b-blue">בביקור</span>` : `<span class="badge b-amber">נדחה</span>`);
         const nextNo = Number(c.insem_count || 0) + (c.status === 'completed' ? 0 : 1);
         return `
           <tr class="${checked ? '' : 'row-deferred'}">
@@ -944,12 +955,15 @@
     }
     function getCowDraft(c) {
       if (COW_DRAFTS[c.cow_number]) return COW_DRAFTS[c.cow_number];
+      const savedEx = (Array.isArray(c.executions_today) && c.executions_today.length) ? c.executions_today[c.executions_today.length - 1] : null;
       const ep = c.effective_primary || {};
+      const bid = (savedEx && savedEx.bull_id) || ep.bull_id || '66667';
+      const bname = (savedEx && savedEx.bull_name) || ep.bull_name || 'פר בשר';
       return {
-        bull_id: ep.bull_id || '66667',
-        bull_name: ep.bull_name || 'פר בשר',
-        is_beef: Boolean(ep.is_beef || ep.bull_id === '66667' || c.offer_beef),
-        is_sexed: Boolean(ep.is_sexed),
+        bull_id: bid,
+        bull_name: bname,
+        is_beef: savedEx ? Boolean(savedEx.is_beef) : Boolean(ep.is_beef || ep.bull_id === '66667' || c.offer_beef),
+        is_sexed: savedEx ? Boolean(savedEx.is_sexed) : Boolean(ep.is_sexed),
       };
     }
 
@@ -1009,7 +1023,7 @@
             <button class="chip-btn ${!WORK_FILTER?'active':''}" onclick="WORK_FILTER=null;renderVisit()">הכל (${cows.length})</button>
             <button class="chip-btn ${WORK_FILTER==='pending'?'active':''}" onclick="WORK_FILTER='pending';renderVisit()">ממתינות (${pendCnt})</button>
             <button class="chip-btn ${WORK_FILTER==='done'?'active':''}" onclick="WORK_FILTER='done';renderVisit()">טופלו (${doneCnt})</button>
-            <span class="badge b-green" style="padding:4px 9px;">נתפסו: ${caughtCnt}/${cows.length}</span>
+            <span class="badge b-blue" style="padding:4px 9px;">נתפסו: ${caughtCnt}/${cows.length}</span>
           </div>
           <button class="btn btn-sm" onclick="WORK_SORT=(WORK_SORT==='group'?'cow':'group');localStorage.setItem('insem_sort',WORK_SORT);renderVisit();">
             מיון: ${WORK_SORT==='group'?'קבוצה':'מס׳ פרה'}
@@ -1057,39 +1071,47 @@
       const isClosed = !SHARE_MODE && isCurrentVisitClosed();
       const draft = getCowDraft(c);
       const catchBadge = c.caught
-        ? `<span class="badge b-green">🔒 נתפסה ✓</span>`
+        ? `<span class="badge b-blue">🔒 נתפסה ✓</span>`
         : `<span class="badge b-amber">⏳ ממתינה לקשירה</span>`;
-      const ex = (c.executions_today && c.executions_today.length) ? c.executions_today[c.executions_today.length - 1] : null;
+      const execList = Array.isArray(c.executions_today) ? c.executions_today : [];
       const doneText = isDone
-        ? `<span class="badge b-green">✓ הוזרעה · ${esc((ex && ex.bull_name) || c.chosen_bull_name || draft.bull_name)}${(ex && ex.is_sexed) ? ' (ממוינת)' : ''}</span>`
+        ? (execList.length
+            ? execList.map(ex => `<span class="badge b-green">✓ הוזרעה · ${esc(ex.bull_name || draft.bull_name)}${ex.is_sexed ? ' (ממוינת)' : ''}</span>`).join(' ')
+            : `<span class="badge b-green">✓ הוזרעה · ${esc(c.chosen_bull_name || draft.bull_name)}</span>`)
         : (isSkip ? `<span class="badge b-red">✗ לא הוזרעה (${esc(c.not_insem_reason || '—')})</span>` : '');
 
       const isExpanded = EXPANDED_WORK_COW === c.cow_number;
       const top3 = (c.recommended_bulls || []).slice(0, 3);
       const expandHtml = isExpanded ? `
         <div class="work-subdrawer">
-          <div style="font-size:12px;font-weight:800;color:var(--primary-dark);">החלפת פר (3 המלצות ראשונות או הזנת מספר פר):</div>
+          <div style="font-size:12px;font-weight:800;color:var(--primary-dark);">${isDone ? 'עדכון הזרעה או הוספת מנה נוספת:' : 'החלפת פר (3 המלצות ראשונות או הזנת מספר פר):'}</div>
           <div style="display:flex;flex-direction:column;gap:5px;">
             ${top3.map((b, i) => `
               <button type="button" class="bull-pick-pill ${draft.bull_id===b.bull_id?'active':''}"
-                onclick="selectDraftBull('${esc(c.cow_number)}','${esc(b.bull_id)}','${esc(b.bull_name)}',false)">
+                onclick="selectDraftBull('${esc(c.cow_number)}','${esc(b.bull_id)}','${esc(b.bull_name)}',false,${isDone ? 'false' : 'true'})">
                 <span>${i+1}. ${esc(b.bull_name)} (#${esc(b.bull_id)})</span>
                 <span style="font-size:11px;opacity:0.85;">חמ״מ ${Math.round(b.forecast_ecm||0)}</span>
               </button>
             `).join('')}
             <button type="button" class="bull-pick-pill ${draft.is_beef?'active':''}"
-              onclick="selectDraftBull('${esc(c.cow_number)}','66667','פר בשר',true)">
+              onclick="selectDraftBull('${esc(c.cow_number)}','66667','פר בשר',true,${isDone ? 'false' : 'true'})">
               <span>🥩 פר בשר (66667)</span>
             </button>
           </div>
           <div style="display:flex;gap:6px;align-items:center;">
             <input type="text" placeholder="הקלד מספר פר או שם..." value="${esc(BULL_QUERY)}" style="flex:1;font-size:13px;"
-              oninput="BULL_QUERY=this.value;" onkeydown="if(event.key==='Enter') lookupAndSetBull('${esc(c.cow_number)}', this.value)" />
-            <button class="btn btn-soft btn-sm" onclick="lookupAndSetBull('${esc(c.cow_number)}', BULL_QUERY)">בחר פר</button>
+              oninput="BULL_QUERY=this.value;" onkeydown="if(event.key==='Enter') lookupAndSetBull('${esc(c.cow_number)}', this.value, ${isDone ? 'false' : 'true'})" />
+            <button class="btn btn-soft btn-sm" onclick="lookupAndSetBull('${esc(c.cow_number)}', BULL_QUERY, ${isDone ? 'false' : 'true'})">בחר פר</button>
             <button class="btn btn-sm ${draft.is_sexed?'btn-primary':''}" onclick="toggleDraftSexed('${esc(c.cow_number)}')">
               ${draft.is_sexed ? '✓ ממוינת' : 'זרמה רגילה'}
             </button>
           </div>
+          ${isDone ? `
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="executeCow('${esc(c.cow_number)}', false)">✓ עדכן הזרעה (${esc(draft.bull_name)})</button>
+              <button type="button" class="btn btn-soft btn-sm" onclick="executeCow('${esc(c.cow_number)}', true)">+ הוסף מנה נוספת</button>
+            </div>
+          ` : ''}
         </div>
       ` : '';
 
@@ -1106,7 +1128,10 @@
               ${doneText}
             </div>
             ${(isDone || isSkip) && !isClosed
-              ? `<button class="btn btn-sm" onclick="undoCow('${esc(c.cow_number)}')">↩ בטל</button>`
+              ? `<div style="display:flex;gap:5px;">
+                  ${isDone ? `<button class="btn btn-soft btn-sm" onclick="EXPANDED_WORK_COW=(EXPANDED_WORK_COW==='${esc(c.cow_number)}'?null:'${esc(c.cow_number)}');BULL_QUERY='';renderVisit();">✎ ערוך</button>` : ''}
+                  <button class="btn btn-sm" onclick="undoCow('${esc(c.cow_number)}')">↩ בטל</button>
+                </div>`
               : ''}
           </div>
           ${(!isDone && !isSkip && !isClosed) ? `
@@ -1127,9 +1152,9 @@
       `;
     }
 
-    function selectDraftBull(cowNum, bullId, bullName, isBeef) {
+    function selectDraftBull(cowNum, bullId, bullName, isBeef, closeDrawer = true) {
       COW_DRAFTS[cowNum] = { ...(COW_DRAFTS[cowNum] || {}), bull_id: bullId, bull_name: bullName, is_beef: !!isBeef };
-      EXPANDED_WORK_COW = null;
+      if (closeDrawer) EXPANDED_WORK_COW = null;
       renderVisit();
     }
     function toggleDraftSexed(cowNum) {
@@ -1138,33 +1163,33 @@
       COW_DRAFTS[cowNum] = { ...cur, is_sexed: !cur.is_sexed };
       renderVisit();
     }
-    async function lookupAndSetBull(cowNum, rawQ) {
+    async function lookupAndSetBull(cowNum, rawQ, closeDrawer = true) {
       const q = String(rawQ || '').trim();
       if (!q) return;
       const fromCatalog = (OVERVIEW.catalog_bulls || []).find(b => String(b.bull_id) === q || String(b.bull_name || '').includes(q));
       if (fromCatalog) {
-        selectDraftBull(cowNum, fromCatalog.bull_id, fromCatalog.bull_name, !!fromCatalog.is_beef);
+        selectDraftBull(cowNum, fromCatalog.bull_id, fromCatalog.bull_name, !!fromCatalog.is_beef, closeDrawer);
         return;
       }
       try {
         const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/bulls/lookup?bull_id=${encodeURIComponent(q)}&cow=${encodeURIComponent(cowNum)}`);
-        selectDraftBull(cowNum, res.bull_id || q, res.bull_name || q, !!res.is_beef);
+        selectDraftBull(cowNum, res.bull_id || q, res.bull_name || q, !!res.is_beef, closeDrawer);
       } catch {
-        selectDraftBull(cowNum, q, q, q === '66667');
+        selectDraftBull(cowNum, q, q, q === '66667', closeDrawer);
       }
     }
 
-    function executeCow(cowNum) {
+    function executeCow(cowNum, addExtra = false) {
       const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
       if (!c) return;
       const insName = getActiveInseminator() || 'מזריע';
       const draft = getCowDraft(c);
-      // Optimistic 0ms update
       c.status = 'completed';
       c.chosen_bull_id = draft.bull_id;
       c.chosen_bull_name = draft.bull_name;
       c.recorded_by = insName;
-      c.executions_today = [{ bull_id: draft.bull_id, bull_name: draft.bull_name, is_beef: draft.is_beef, is_sexed: draft.is_sexed, inseminator_name: insName, noa_status: 'pending' }];
+      const newExec = { bull_id: draft.bull_id, bull_name: draft.bull_name, is_beef: draft.is_beef, is_sexed: draft.is_sexed, inseminator_name: insName, noa_status: 'pending' };
+      c.executions_today = addExtra && Array.isArray(c.executions_today) ? [...c.executions_today, newExec] : [newExec];
       EXPANDED_WORK_COW = null;
       renderVisit();
       showToast(`✓ פרה ${cowNum} הוזרעה ב-${draft.bull_name}`);
@@ -1179,6 +1204,7 @@
           is_beef: !!draft.is_beef,
           is_sexed: !!draft.is_sexed,
           inseminator_name: insName,
+          keep_open_for_second_bull: !!addExtra,
           device_id: DEVICE_ID,
         }),
       }).then(() => loadOverview(true)).catch(e => {
