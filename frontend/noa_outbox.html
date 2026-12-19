@@ -208,10 +208,11 @@
       return `<button class="btn" style="font-weight:800;color:var(--brand);" onclick="window.openBakAICowCard && window.openBakAICowCard('${esc(cow)}', {farmId:'${esc(FARM_ID)}', mode:'full'})">${esc(cow)}</button>`;
     }
 
-    function statusBadge(s) {
+    function statusBadge(s, errMsg) {
       if (s === 'sent' || s === 'verified') return '<span class="badge b-sent">✓ הוזן בנעה</span>';
       if (s === 'skipped') return '<span class="badge b-skipped">⏭️ דולג</span>';
       if (s === 'failed') return '<span class="badge" style="background:#fef2f2;color:#b91c1c;">שגיאה</span>';
+      if (s === 'needs_review') return `<span class="badge b-pending" title="${esc(errMsg || '')}">⚠️ ${esc(errMsg || 'דורש השלמת פר')}</span>`;
       return '<span class="badge b-pending">⏳ ממתין להזנה</span>';
     }
 
@@ -309,7 +310,7 @@
             <td><strong>${esc(r.app_drug)}</strong></td>
             <td>${r.noa_drug_code ? `<strong>${esc(r.noa_drug_code)}</strong> · ` : ''}${esc(r.noa_drug_name || '—')}</td>
             <td>${esc(r.dose || '—')} · ${esc(r.times_per_day || '1')}x · ${r.repeat_days || 1} ימים</td>
-            <td>${statusBadge(r.status)}</td>
+            <td>${statusBadge(r.status, r.error_message)}</td>
             <td style="white-space:nowrap;">${actionBtns(qSingular, r)}</td>
           </tr>`).join('')}</tbody>`;
       } else if (ACTIVE_Q === 'vet') {
@@ -327,7 +328,7 @@
             <td>${r.noa_drug_code ? `<strong>${r.noa_drug_code}</strong> · ` : ''}${esc(r.drug_name || '—')}</td>
             <td>${r.vet_bcs != null ? esc(r.vet_bcs) : '—'}</td>
             <td style="font-size:12px;">${esc(r.examined_by || '')} ${esc(r.notes || '')}</td>
-            <td>${statusBadge(r.status)}</td>
+            <td>${statusBadge(r.status, r.error_message)}</td>
             <td style="white-space:nowrap;">${actionBtns(qSingular, r)}</td>
           </tr>`).join('')}</tbody>`;
       } else {
@@ -346,7 +347,7 @@
             <td>${r.is_sexed ? '✓ ממוינת' : 'רגילה'}</td>
             <td>${esc(r.inseminator_name || '—')}</td>
             <td style="font-size:12px;">${r.embryo_ecm_bv ?? '—'} / ${r.inbreeding_pct ?? '—'}%</td>
-            <td>${statusBadge(r.status)}</td>
+            <td>${statusBadge(r.status, r.error_message)}</td>
             <td style="white-space:nowrap;">${actionBtns(qSingular, r)}</td>
           </tr>`).join('')}</tbody>`;
       }

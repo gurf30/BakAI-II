@@ -134,6 +134,8 @@ def _ensure_insem_schema(conn) -> None:
                 ALTER TABLE insem_candidates ADD COLUMN IF NOT EXISTS not_insem_reason TEXT;
                 ALTER TABLE insem_candidates ADD COLUMN IF NOT EXISTS deferred BOOLEAN NOT NULL DEFAULT FALSE;
                 ALTER TABLE insem_executions ADD COLUMN IF NOT EXISTS insem_code TEXT;
+                ALTER TABLE insem_executions ADD COLUMN IF NOT EXISTS noa_bull_id TEXT;
+                ALTER TABLE insem_executions ADD COLUMN IF NOT EXISTS noa_bull_name TEXT;
             """)
         conn.commit()
         _SCHEMA_READY = True
@@ -1080,7 +1082,8 @@ def get_visit_details(farm_id: str, visit_date: str, request: Request):
             visit_meta["message_sent_at"] = visit_meta["message_sent_at"].isoformat() if visit_meta.get("message_sent_at") else None
 
         cur.execute("""
-            SELECT ex.exec_id::text AS exec_id, ex.cow_number, ex.bull_id, ex.bull_name, ex.company,
+            SELECT ex.exec_id::text AS exec_id, ex.cow_number, ex.bull_id, ex.bull_name,
+                   ex.noa_bull_id, ex.noa_bull_name, ex.company,
                    ex.is_beef, ex.is_sexed, ex.inseminator_name, ex.insem_code,
                    ex.insem_time::text AS insem_time, ex.embryo_ecm_bv, ex.inbreeding_pct,
                    o.outbox_id::text AS noa_outbox_id, o.status AS noa_status
@@ -1098,6 +1101,20 @@ def get_visit_details(farm_id: str, visit_date: str, request: Request):
                     d[k] = float(d[k])
             app_rows.append(d)
             seen_cows.add(d["cow_number"])
+
+        noa_valid_ids = _noa_bull_id_set(
+            cur,
+            [str(r.get("bull_id") or "") for r in app_rows] + [str(r.get("noa_bull_id") or "") for r in app_rows],
+        )
+        for r in app_rows:
+            bid_trim = _clean(r.get("bull_id")).lstrip("0") or _clean(r.get("bull_id"))
+            in_noa = bool(bid_trim and bid_trim in noa_valid_ids)
+            r["bull_in_noa"] = in_noa
+            r["needs_noa_bull_map"] = (
+                (not in_noa)
+                and (not _clean(r.get("noa_bull_id")))
+                and (r.get("noa_status") not in ("verified", "skipped"))
+            )
 
         cur.execute("""
             SELECT a.farm_tag AS cow_number, e.payload
@@ -1135,6 +1152,8 @@ def get_visit_details(farm_id: str, visit_date: str, request: Request):
                 }
         for v in led_map.values():
             v.pop("_score", None)
+            v["bull_in_noa"] = True
+            v["needs_noa_bull_map"] = False
             app_rows.append(v)
 
         return {"farm_id": farm_id, "visit_date": vdate.isoformat(), "visit": visit_meta, "rows": app_rows}
@@ -1510,6 +1529,37 @@ class RecordInsemBody(BaseModel):
     keep_open_for_second_bull: bool = False
 
 
+def _noa_bull_id_set(cur, bull_ids: list[str]) -> set[str]:
+    """Return set of trimmed bull IDs that genuinely exist in NOA table 806 (farm_reference_rows)."""
+    cleaned = [(_clean(b).lstrip("0") or _clean(b)) for b in bull_ids if _clean(b)]
+    if not cleaned:
+        return set()
+    cur.execute("""
+        SELECT DISTINCT LTRIM(COALESCE(NULLIF(item_code, ''), row_data->>'זיהוי פר', ''), '0') AS tid
+        FROM farm_reference_rows
+        WHERE table_key IN ('bulls', 'all_bulls', 'sire_bulls')
+          AND LTRIM(COALESCE(NULLIF(item_code, ''), row_data->>'זיהוי פר', ''), '0') = ANY(%s);
+    """, (cleaned,))
+    found = {
+        str(r["tid"] if isinstance(r, dict) else r[0]).strip()
+        for r in cur.fetchall()
+        if (r["tid"] if isinstance(r, dict) else r[0])
+    }
+    missing = [b for b in cleaned if b not in found]
+    if missing:
+        cur.execute("""
+            SELECT DISTINCT LTRIM(bull_id, '0') AS tid
+            FROM bull_catalog
+            WHERE farm_id = '0320013' AND source IN ('noa_806', 'noa_bulls_est')
+              AND LTRIM(bull_id, '0') = ANY(%s);
+        """, (missing,))
+        for r in cur.fetchall():
+            val = r["tid"] if isinstance(r, dict) else r[0]
+            if val:
+                found.add(str(val).strip())
+    return found
+
+
 def _lookup_any_bull(cur, farm_id: str, bull_id: str) -> tuple[dict | None, str | None]:
     """Find bull in bull_catalog (even off-board/inactive) or farm_reference_rows by exact or zero-trimmed ID."""
     bid = _clean(bull_id)
@@ -1528,16 +1578,148 @@ def _lookup_any_bull(cur, farm_id: str, bull_id: str) -> tuple[dict | None, str 
     if bull:
         return dict(bull), bull.get("bull_name")
     cur.execute("""
-        SELECT item_code, item_name
+        SELECT COALESCE(NULLIF(item_code, ''), row_data->>'זיהוי פר') AS code,
+               COALESCE(NULLIF(row_data->>'שם פר', ''), item_name) AS name
         FROM farm_reference_rows
         WHERE table_key IN ('bulls', 'all_bulls', 'sire_bulls')
-          AND (item_code = %s OR LTRIM(item_code, '0') = %s)
+          AND LTRIM(COALESCE(NULLIF(item_code, ''), row_data->>'זיהוי פר', ''), '0') = %s
         LIMIT 1;
-    """, (bid, trim_id))
+    """, (trim_id,))
     ref_row = cur.fetchone()
-    if ref_row and ref_row.get("item_name"):
-        return None, str(ref_row["item_name"]).strip()
+    if ref_row and ref_row.get("name"):
+        return None, str(ref_row["name"]).strip()
     return None, None
+
+
+class SetNoaBullBody(BaseModel):
+    noa_bull_id: str
+    noa_bull_name: str | None = None
+
+
+@router.get("/bulls/noa-search")
+def search_noa_bulls(farm_id: str, request: Request, q: str = "", breed: str = "", limit: int = 40):
+    """Search official NOA table 806 bulls by name, bull number, and/or breed (e.g. שרולה)."""
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    lim = max(1, min(100, int(limit or 40)))
+    tokens = [t.strip() for t in (q or "").split() if t.strip()]
+    breed_q = _clean(breed)
+
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_insem_schema(conn)
+        cur = conn.cursor()
+        clauses = ["r.table_key = 'bulls'"]
+        params: list[Any] = [farm_id]
+
+        id_expr = "COALESCE(NULLIF(r.item_code, ''), r.row_data->>'זיהוי פר', '')"
+        name_expr = "COALESCE(NULLIF(r.row_data->>'שם פר', ''), NULLIF(r.item_name, ''), NULLIF(bc.bull_name, ''), '')"
+        breed_expr = "COALESCE(NULLIF(r.row_data->>'גזע הפר', ''), NULLIF(bc.raw_payload->>'breed', ''), '')"
+
+        for tok in tokens:
+            like = f"%{tok}%"
+            clauses.append(f"({id_expr} ILIKE %s OR {name_expr} ILIKE %s OR {breed_expr} ILIKE %s)")
+            params.extend([like, like, like])
+        if breed_q:
+            clauses.append(f"{breed_expr} ILIKE %s")
+            params.append(f"%{breed_q}%")
+
+        exact_tok = tokens[0] if len(tokens) == 1 else ""
+        sql = f"""
+            SELECT {id_expr} AS bull_id,
+                   {name_expr} AS bull_name,
+                   {breed_expr} AS breed,
+                   COALESCE(bc.company, '') AS company,
+                   COALESCE(bc.is_beef, ({breed_expr} NOT IN ('', 'הולשטיין'))) AS is_beef,
+                   COALESCE(bc.on_board, FALSE) AS on_board,
+                   COALESCE(bc.is_active, FALSE) AS is_active
+            FROM farm_reference_rows r
+            LEFT JOIN bull_catalog bc
+              ON bc.farm_id = %s
+             AND LTRIM(bc.bull_id, '0') = LTRIM({id_expr}, '0')
+            WHERE {' AND '.join(clauses)}
+              AND {id_expr} <> ''
+            ORDER BY
+              ({id_expr} = %s) DESC,
+              COALESCE(bc.on_board, FALSE) DESC,
+              COALESCE(bc.is_active, FALSE) DESC,
+              CASE WHEN {name_expr} IN ('', 'לא ידוע') THEN 1 ELSE 0 END,
+              {name_expr},
+              {id_expr}
+            LIMIT %s;
+        """
+        cur.execute(sql, [*params, exact_tok, lim])
+        rows = [dict(r) for r in cur.fetchall()]
+        return {
+            "rows": rows,
+            "breeds": ["שרולה", "הולשטיין", "בלגי כחול", "סימנטל/פלקווי", "אנגוס שחור", "לימוזין", "מונטבלירד", "ג'רסי"],
+        }
+    finally:
+        conn.close()
+
+
+@router.post("/executions/{exec_id}/noa-bull")
+def set_execution_noa_bull(farm_id: str, exec_id: str, body: SetNoaBullBody, request: Request):
+    """Map an insemination execution whose bull is absent from NOA to an official NOA substitute bull."""
+    require_farm_access(request, farm_id, allow_worker=True)
+    nid = _clean(body.noa_bull_id)
+    if not nid:
+        raise HTTPException(status_code=400, detail="נא לבחור פר תקין מנעה")
+
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_insem_schema(conn)
+        cur = conn.cursor()
+        trim_nid = nid.lstrip("0") or nid
+        cur.execute("""
+            SELECT COALESCE(NULLIF(r.item_code, ''), r.row_data->>'זיהוי פר') AS bull_id,
+                   COALESCE(NULLIF(r.row_data->>'שם פר', ''), NULLIF(r.item_name, ''), NULLIF(bc.bull_name, ''), %s) AS bull_name,
+                   COALESCE(NULLIF(r.row_data->>'גזע הפר', ''), NULLIF(bc.raw_payload->>'breed', ''), '') AS breed
+            FROM farm_reference_rows r
+            LEFT JOIN bull_catalog bc
+              ON bc.farm_id = %s AND LTRIM(bc.bull_id, '0') = LTRIM(COALESCE(NULLIF(r.item_code, ''), r.row_data->>'זיהוי פר', ''), '0')
+            WHERE r.table_key IN ('bulls', 'all_bulls', 'sire_bulls')
+              AND LTRIM(COALESCE(NULLIF(r.item_code, ''), r.row_data->>'זיהוי פר', ''), '0') = %s
+            LIMIT 1;
+        """, (_clean(body.noa_bull_name) or nid, farm_id, trim_nid))
+        ref_bull = cur.fetchone()
+        if not ref_bull:
+            raise HTTPException(status_code=400, detail=f"פר {nid} אינו נמצא בטבלת הפרים הרשמית של נעה (806)")
+
+        official_id = str(ref_bull["bull_id"]).strip()
+        official_name = _clean(ref_bull.get("bull_name")) or _clean(body.noa_bull_name) or official_id
+
+        cur.execute("""
+            UPDATE insem_executions
+            SET noa_bull_id = %s, noa_bull_name = %s
+            WHERE farm_id = %s AND exec_id = %s::uuid
+            RETURNING exec_id::text AS exec_id, cow_number, work_date;
+        """, (official_id, official_name, farm_id, exec_id))
+        updated = cur.fetchone()
+        if not updated:
+            raise HTTPException(status_code=404, detail="רשומת הזרעה לא נמצאה")
+
+        cur.execute("""
+            UPDATE noa_insem_outbox
+            SET bull_id = %s,
+                bull_name = %s,
+                status = CASE WHEN status = 'needs_review' THEN 'pending' ELSE status END,
+                error_message = NULL,
+                updated_at = NOW()
+            WHERE farm_id = %s AND exec_id = %s::uuid;
+        """, (official_id, official_name, farm_id, exec_id))
+
+        ver = _bump(cur, farm_id)
+        conn.commit()
+        return {
+            "ok": True,
+            "exec_id": exec_id,
+            "noa_bull_id": official_id,
+            "noa_bull_name": official_name,
+            "breed": ref_bull.get("breed") or "",
+            "version": ver,
+        }
+    finally:
+        conn.close()
 
 
 @router.get("/bulls/lookup")
@@ -1551,12 +1733,14 @@ def lookup_insem_bull(farm_id: str, bull_id: str, request: Request, cow: str | N
         _ensure_insem_schema(conn)
         cur = conn.cursor()
         bull, ref_name = _lookup_any_bull(cur, farm_id, bid)
+        in_noa = bool(_noa_bull_id_set(cur, [bid]))
         inb_pct = None
         if bull and cow and not bull.get("is_beef"):
             ped = _get_pedigree_engine(cur, farm_id)
             inb_pct = ped.pair_pct(_clean(cow), str(bull["bull_id"]), bull.get("bull_name"))
         return {
             "found": bool(bull or ref_name),
+            "in_noa": in_noa,
             "bull_id": str(bull["bull_id"]) if bull else bid,
             "bull_name": (bull.get("bull_name") if bull else None) or ref_name or bid,
             "company": bull.get("company") if bull else None,
@@ -1698,6 +1882,8 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
                     criteria_passed = %s,
                     criteria_note = NULLIF(%s,''),
                     notes = NULLIF(%s,''),
+                    noa_bull_id = NULL,
+                    noa_bull_name = NULL,
                     created_by = %s
                 WHERE exec_id = %s::uuid;
             """, (
@@ -1772,29 +1958,33 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
                     VALUES (%s, 'INSEM', %s, 'APP_INSEM', %s);
                 """, (ar["animal_uuid"], dt.datetime.now(dt.timezone.utc), Json(ev_payload)))
 
+        bull_in_noa = bool(_noa_bull_id_set(cur, [bid]))
+        ob_status = "pending" if bull_in_noa else "needs_review"
+        ob_err = None if bull_in_noa else f"פר {bid} אינו קיים בנעה — יש לבחור פר חלופי בסיכום"
+
         if updated_existing:
             cur.execute("SELECT outbox_id::text AS outbox_id, status FROM noa_insem_outbox WHERE farm_id=%s AND exec_id=%s::uuid LIMIT 1;", (farm_id, exec_id))
             ob = cur.fetchone()
             if ob:
-                if ob["status"] in ("pending", "skipped", "error"):
+                if ob["status"] in ("pending", "needs_review", "skipped", "error"):
                     cur.execute("""
                         UPDATE noa_insem_outbox
                         SET company = %s, bull_id = %s, bull_name = %s, inseminator_name = %s,
-                            status = 'pending', error_message = NULL, updated_at = NOW()
+                            status = %s, error_message = %s, updated_at = NOW()
                         WHERE outbox_id = %s::uuid;
-                    """, (comp, bid, bname, actor, ob["outbox_id"]))
+                    """, (comp, bid, bname, actor, ob_status, ob_err, ob["outbox_id"]))
             else:
                 cur.execute("""
                     INSERT INTO noa_insem_outbox (
-                        farm_id, exec_id, cow_number, work_date, company, bull_id, bull_name, inseminator_name, status
-                    ) VALUES (%s, %s::uuid, %s, %s, %s, %s, %s, %s, 'pending');
-                """, (farm_id, exec_id, cow, wdate, comp, bid, bname, actor))
+                        farm_id, exec_id, cow_number, work_date, company, bull_id, bull_name, inseminator_name, status, error_message
+                    ) VALUES (%s, %s::uuid, %s, %s, %s, %s, %s, %s, %s, %s);
+                """, (farm_id, exec_id, cow, wdate, comp, bid, bname, actor, ob_status, ob_err))
         else:
             cur.execute("""
                 INSERT INTO noa_insem_outbox (
-                    farm_id, exec_id, cow_number, work_date, company, bull_id, bull_name, inseminator_name, status
-                ) VALUES (%s, %s::uuid, %s, %s, %s, %s, %s, %s, 'pending');
-            """, (farm_id, exec_id, cow, wdate, comp, bid, bname, actor))
+                    farm_id, exec_id, cow_number, work_date, company, bull_id, bull_name, inseminator_name, status, error_message
+                ) VALUES (%s, %s::uuid, %s, %s, %s, %s, %s, %s, %s, %s);
+            """, (farm_id, exec_id, cow, wdate, comp, bid, bname, actor, ob_status, ob_err))
 
         if not body.keep_open_for_second_bull:
             cur.execute("""

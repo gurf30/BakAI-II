@@ -234,6 +234,20 @@
     </div>
   </div>
 
+  <!-- NOA Substitute Bull Picker Modal -->
+  <div id="noaBullModal" class="modal-bg no-print" onclick="if(event.target===this) closeNoaBullModal()">
+    <div class="modal-box" style="max-width:560px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h3 style="margin:0;color:var(--primary-dark);" id="noaBullModalTitle">בחר פר חלופי להזנה בנעה</h3>
+        <button class="btn btn-sm" onclick="closeNoaBullModal()">✕</button>
+      </div>
+      <div id="noaBullModalSub" style="font-size:12.5px;color:var(--warn-text);background:var(--warn-bg);border:1px solid var(--warn-border);border-radius:10px;padding:7px 10px;margin-bottom:9px;font-weight:700;"></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;" id="noaBullBreedChips"></div>
+      <input id="noaBullSearchInput" type="search" placeholder="חפש לפי שם, מספר פר או גזע (לדוגמה: שרולה)..." style="width:100%;margin-bottom:9px;" oninput="debouncedNoaBullSearch()" />
+      <div id="noaBullResults" style="max-height:46vh;overflow-y:auto;border:1px solid var(--border);border-radius:10px;background:#F8FAFD;"></div>
+    </div>
+  </div>
+
   <!-- Print Sheet Modal -->
   <div id="printModal" class="modal-bg no-print" onclick="if(event.target===this) closePrintModal()">
     <div class="modal-box" style="max-width:860px;">
@@ -1281,7 +1295,8 @@
       const pendingWorkCows = missingVisitCows.filter(c => c.status !== 'skipped');
       const skippedWorkCows = missingVisitCows.filter(c => c.status === 'skipped');
 
-      const pendingNoa = rows.filter(r => r.noa_status === 'pending').length;
+      const missingNoaBulls = rows.filter(r => r.needs_noa_bull_map);
+      const pendingNoa = rows.filter(r => r.noa_status === 'pending' || r.noa_status === 'needs_review').length;
       const reportedNoa = rows.filter(r => r.noa_status === 'reported' || r.noa_status === 'verified').length;
       const totalInSummary = new Set([...rows.map(r => String(r.cow_number)), ...visitList.map(c => String(c.cow_number))]).size;
       const isClosed = isCurrentVisitClosed();
@@ -1295,20 +1310,30 @@
         if (item.kind === 'exec') {
           const r = item.r;
           const typeTxt = r.is_beef ? 'בשר' : (r.is_sexed ? 'ממוינת' : 'רגילה');
+          const needsMap = Boolean(r.needs_noa_bull_map);
           let stHtml = `<span class="badge b-gray">—</span>`;
-          if (r.noa_status === 'pending') stHtml = `<span class="badge b-amber">ממתין לנעה</span>`;
+          if (needsMap) stHtml = `<span class="badge b-amber">⚠️ פר אינו בנעה</span>`;
+          else if (r.noa_status === 'pending') stHtml = `<span class="badge b-amber">ממתין לנעה</span>`;
+          else if (r.noa_status === 'needs_review') stHtml = `<span class="badge b-amber">ממתין להשלמה</span>`;
           else if (r.noa_status === 'reported' || r.noa_status === 'verified') stHtml = `<span class="badge b-green">דווח בנעה ✓</span>`;
           else if (r.noa_status === 'skipped') stHtml = `<span class="badge b-gray">דולג</span>`;
 
-          const actHtml = (r.noa_status === 'pending' && r.noa_outbox_id)
-            ? `<button class="btn btn-mint btn-sm" onclick="markNoaReported('${esc(r.noa_outbox_id)}')">✓ הוזן לנעה</button>`
-            : '';
+          let actHtml = '';
+          if (needsMap && r.exec_id) {
+            actHtml = `<button class="btn btn-primary btn-sm" onclick="openNoaBullModal('${esc(r.exec_id)}')">🔎 בחר פר לנעה</button>`;
+          } else if ((r.noa_status === 'pending' || r.noa_status === 'needs_review') && r.noa_outbox_id) {
+            actHtml = `<button class="btn btn-mint btn-sm" onclick="markNoaReported('${esc(r.noa_outbox_id)}')">✓ הוזן לנעה</button>`;
+          }
+
           const bullLine = `${esc(r.bull_name || '—')}${r.bull_id ? ` (${esc(r.bull_id)})` : ''}`;
+          const noaSubLine = r.noa_bull_id
+            ? `<div style="font-size:11px;color:var(--primary);font-weight:800;">לנעה: ${esc(r.noa_bull_name || r.noa_bull_id)} (${esc(r.noa_bull_id)}) ${r.exec_id ? `<button type="button" style="border:none;background:none;color:#2563EB;cursor:pointer;font-size:11px;font-weight:800;padding:0 3px;font-family:inherit;" onclick="openNoaBullModal('${esc(r.exec_id)}')">✏️ שנה</button>` : ''}</div>`
+            : '';
           const metaLine = [r.inseminator_name, typeTxt].filter(Boolean).map(esc).join(' · ');
           return `
-            <tr>
+            <tr style="${needsMap ? 'background:#fffbeb;' : ''}">
               <td><button class="cow-link" onclick="openCowCard('${esc(r.cow_number)}', 'insem')">${esc(r.cow_number)}</button></td>
-              <td><div style="font-weight:700;">${bullLine}</div><div style="font-size:11px;color:var(--muted);">${metaLine}</div></td>
+              <td><div style="font-weight:700;">${bullLine}</div>${noaSubLine}<div style="font-size:11px;color:var(--muted);">${metaLine}</div></td>
               <td>${stHtml}</td>
               <td>${actHtml}</td>
             </tr>
@@ -1333,6 +1358,15 @@
           </tr>
         `;
       }).join('');
+
+      const missingBullBanner = missingNoaBulls.length > 0 ? `
+        <div style="margin-bottom:10px;padding:9px 12px;border-radius:10px;background:#fef3c7;border:1.5px solid #f59e0b;color:#78350f;font-size:12.5px;font-weight:700;">
+          <div>⚠️ ${missingNoaBulls.length === 1 ? 'הוזרע פר שאינו קיים בנעה — איזה פר להזין בנעה במקום?' : `${missingNoaBulls.length} הזרעות עם פר שאינו קיים בנעה — איזה פר להזין בנעה במקום?`}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+            ${missingNoaBulls.map(r => `<button class="btn btn-primary btn-sm" onclick="openNoaBullModal('${esc(r.exec_id)}')">פרה #${esc(r.cow_number)} (${esc(r.bull_id)}) ← בחר פר לנעה</button>`).join('')}
+          </div>
+        </div>
+      ` : '';
 
       const pendingBanner = (pendingWorkCows.length > 0 && !isClosed) ? `
         <div style="margin-bottom:10px;padding:8px 11px;border-radius:10px;background:var(--warn-bg);border:1px solid var(--warn-border);color:var(--warn-text);font-size:12px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1363,6 +1397,7 @@
               ${isClosed ? '' : `<button class="btn btn-primary btn-sm" onclick="completeVisit()">✓ סיים וסגור ביקור</button>`}
             </div>
           </div>
+          ${missingBullBanner}
           ${pendingBanner}
           <div class="table-wrap">
             <table>
@@ -1372,6 +1407,96 @@
           </div>
         </div>
       `;
+    }
+
+    let NOA_BULL_TARGET_EXEC = null;
+    let NOA_BULL_BREED = '';
+    let NOA_BULL_TIMER = null;
+    const NOA_BREEDS_DEFAULT = ['הכל', 'שרולה', 'הולשטיין', 'בלגי כחול', 'סימנטל/פלקווי', 'אנגוס שחור', 'לימוזין'];
+
+    function openNoaBullModal(execId) {
+      const det = VISIT_DETAILS[WORK_DATE] || { rows: [] };
+      const row = (det.rows || []).find(x => x.exec_id === execId);
+      if (!row) return;
+      NOA_BULL_TARGET_EXEC = execId;
+      NOA_BULL_BREED = row.is_beef ? 'שרולה' : '';
+      document.getElementById('noaBullModalTitle').textContent = `בחר פר לנעה — פרה #${row.cow_number}`;
+      document.getElementById('noaBullModalSub').textContent =
+        `המזריע רשם את פר ${row.bull_name || ''} (${row.bull_id || ''}) שאינו קיים בטבלת הפרים של נעה. איזה פר להזין בנעה במקום?`;
+      document.getElementById('noaBullSearchInput').value = '';
+      renderNoaBreedChips(NOA_BREEDS_DEFAULT);
+      document.getElementById('noaBullModal').classList.add('open');
+      runNoaBullSearch();
+      setTimeout(() => document.getElementById('noaBullSearchInput').focus(), 80);
+    }
+
+    function closeNoaBullModal() {
+      NOA_BULL_TARGET_EXEC = null;
+      document.getElementById('noaBullModal').classList.remove('open');
+    }
+
+    function renderNoaBreedChips(breeds) {
+      const list = breeds && breeds.length ? ['הכל', ...breeds.filter(b => b && b !== 'הכל')] : NOA_BREEDS_DEFAULT;
+      document.getElementById('noaBullBreedChips').innerHTML = list.map(b => {
+        const val = b === 'הכל' ? '' : b;
+        const act = NOA_BULL_BREED === val;
+        return `<button type="button" class="btn btn-sm ${act ? 'btn-primary' : ''}" onclick="setNoaBullBreed('${esc(val)}')">${esc(b)}</button>`;
+      }).join('');
+    }
+
+    function setNoaBullBreed(b) {
+      NOA_BULL_BREED = b || '';
+      renderNoaBreedChips(NOA_BREEDS_DEFAULT);
+      runNoaBullSearch();
+    }
+
+    function debouncedNoaBullSearch() {
+      clearTimeout(NOA_BULL_TIMER);
+      NOA_BULL_TIMER = setTimeout(runNoaBullSearch, 160);
+    }
+
+    async function runNoaBullSearch() {
+      const box = document.getElementById('noaBullResults');
+      const q = (document.getElementById('noaBullSearchInput').value || '').trim();
+      box.innerHTML = '<div style="padding:14px;text-align:center;color:var(--muted);font-size:12.5px;">מחפש פר בנעה...</div>';
+      try {
+        const url = `/api/farms/${encodeURIComponent(FARM_ID)}/insem/bulls/noa-search?q=${encodeURIComponent(q)}&breed=${encodeURIComponent(NOA_BULL_BREED)}&limit=40`;
+        const d = await api(url);
+        const rows = d.rows || [];
+        if (Array.isArray(d.breeds)) renderNoaBreedChips(d.breeds);
+        if (!rows.length) {
+          box.innerHTML = '<div style="padding:16px;text-align:center;color:var(--muted);font-size:12.5px;">לא נמצאו פרים תואמים בטבלת נעה (806).</div>';
+          return;
+        }
+        box.innerHTML = rows.map(b => `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border);background:#fff;">
+            <div>
+              <div style="font-weight:800;font-size:13.5px;color:var(--primary-dark);">${esc(b.bull_name || b.bull_id)} <span dir="ltr" style="color:var(--muted);font-weight:700;">#${esc(b.bull_id)}</span></div>
+              <div style="font-size:11.5px;color:var(--muted);">גזע: <b>${esc(b.breed || '—')}</b>${b.company ? ` · ${esc(b.company)}` : ''}</div>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="selectSubstituteNoaBull('${esc(b.bull_id)}', '${esc(b.bull_name || b.bull_id)}')">בחר ✓</button>
+          </div>
+        `).join('');
+      } catch (e) {
+        box.innerHTML = `<div style="padding:14px;text-align:center;color:var(--danger-text);font-size:12.5px;">שגיאה בחיפוש: ${esc(e.message)}</div>`;
+      }
+    }
+
+    async function selectSubstituteNoaBull(bullId, bullName) {
+      if (!NOA_BULL_TARGET_EXEC) return;
+      const execId = NOA_BULL_TARGET_EXEC;
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/executions/${encodeURIComponent(execId)}/noa-bull`, {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ noa_bull_id: bullId, noa_bull_name: bullName }),
+        });
+        closeNoaBullModal();
+        await loadVisitDetails(WORK_DATE, true);
+        renderVisit();
+        showToast(`נשמר להזנה בנעה: ${res.noa_bull_name} (${res.noa_bull_id}) ✓`);
+      } catch (e) {
+        showToast('שגיאה בשמירה: ' + e.message, 3500);
+      }
     }
 
     async function markNoaReported(outboxId) {
