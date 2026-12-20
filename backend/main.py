@@ -20,6 +20,7 @@ from backend.vet_api import router as vet_router
 from backend.mating_api import router as mating_router
 from backend.insem_api import router as insem_router
 from backend.noa_outbox_api import router as noa_outbox_router
+from backend.robot_insem_api import router as robot_insem_router
 from backend.milk_tests_api import router as milk_tests_router
 from backend.history_backfill import router as history_backfill_router, sync_farm_backfill_queue
 
@@ -123,6 +124,7 @@ app.include_router(vet_router)
 app.include_router(mating_router)
 app.include_router(insem_router)
 app.include_router(noa_outbox_router)
+app.include_router(robot_insem_router)
 app.include_router(milk_tests_router)
 app.include_router(history_backfill_router)
 

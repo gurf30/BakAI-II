@@ -155,7 +155,7 @@ public class NOACore {
 }
 "@
 
-$script:__bk_CoreVersion = '1.21.2.1'
+$script:__bk_CoreVersion = '1.22.0'
 
 # ---------------------------------------------------------------------------
 # BACKWARD COMPATIBILITY (v1.3.0). A stable robot must never break because of the core.
@@ -211,7 +211,7 @@ public class NoaBanner {
 public class NoaBannerForm : Form {
   protected override bool ShowWithoutActivation { get { return true; } }
   protected override CreateParams CreateParams {
-    get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x00000008; return cp; }
+    get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x00000008 | 0x00000020; return cp; }
   }
 }
 "@
@@ -242,7 +242,7 @@ function Show-Banner($subject, $rangeText, $stages){
   try {
     # one banner form per run; never recreate it per stage (orphan forms used to stay on screen)
     if($script:__bk_BannerForm -and -not $script:__bk_BannerForm.IsDisposed){ Wait-Pump 100; return $true }
-    $scr = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     $bandH = 150
     $f = New-Object NoaBannerForm
     $f.FormBorderStyle = 'None'; $f.TopMost = $true; $f.ShowInTaskbar = $false; $f.StartPosition = 'Manual'
@@ -281,14 +281,40 @@ function Show-Banner($subject, $rangeText, $stages){
     try { [BkTop]::TopMost($f.Handle) } catch {}
     Log ('BANNER topmost=' + $(try { [BkTop]::IsTopMost($f.Handle) } catch { $false }) + ' band=' + $bandH + ' top=' + $f.Top + ' width=' + $f.Width)
     Log ("BANNER: " + $subject + " | " + $rangeText)
+    Show-BannerMirrors $subject $rangeText
     return $true
   } catch { Log ("WARN: banner could not be shown: " + $_.Exception.Message); return $false }
+}
+function Show-BannerMirrors($subject, $rangeText){
+  $script:__bk_BannerMirrors = @()
+  $script:__bk_BannerMirrorStages = @()
+  foreach($screen in [System.Windows.Forms.Screen]::AllScreens){
+    if($screen.Primary){ continue }
+    $area = $screen.Bounds
+    $bandH = 150
+    $m = New-Object NoaBannerForm
+    $m.FormBorderStyle = 'None'; $m.TopMost = $true; $m.ShowInTaskbar = $false; $m.StartPosition = 'Manual'
+    $m.RightToLeft = 'Yes'
+    $m.BackColor = [System.Drawing.Color]::FromArgb(200,0,0)
+    $m.Width = $area.Width; $m.Height = $bandH
+    $m.Left = $area.Left; $m.Top = $area.Top + [int](($area.Height - $bandH)/2)
+    $lab = New-Object System.Windows.Forms.Label
+    $lab.ForeColor = [System.Drawing.Color]::White; $lab.BackColor = [System.Drawing.Color]::Transparent
+    $lab.Font = New-Object System.Drawing.Font('Segoe UI', 18, [System.Drawing.FontStyle]::Bold)
+    $lab.Dock = 'Fill'; $lab.TextAlign = 'MiddleCenter'
+    $lab.Text = $script:__bk_BannerTitle
+    $m.Controls.Add($lab)
+    $m.Show()
+    $script:__bk_BannerMirrors += $m
+    $script:__bk_BannerMirrorStages += $lab
+  }
 }
 function Set-Stage($n, $total, $text){
   if(-not $script:__bk_BannerStage){ return }
   try {
     $elapsed = [int]((Get-Date) - $script:__bk_BannerStart).TotalSeconds
     $script:__bk_BannerStage.Text = ($script:__bk_WStep + " " + $n + "/" + $total + " : " + $text + "     |     " + $script:__bk_WPassed + " " + $elapsed + " " + $script:__bk_WSec)
+    foreach($lab in @($script:__bk_BannerMirrorStages)){ if($lab){ $lab.Text = $script:__bk_BannerStage.Text } }
     [System.Windows.Forms.Application]::DoEvents()
     [void](Set-BannerTopMost)
     Log ("STAGE " + $n + "/" + $total + ": " + $text)
@@ -302,6 +328,9 @@ function Hide-Banner(){
       Log ("banner closed after " + $life + "s of run")
       $script:__bk_BannerForm.Close(); $script:__bk_BannerForm = $null; $script:__bk_BannerStage = $null
     }
+    foreach($m in @($script:__bk_BannerMirrors)){ try { if($m -and -not $m.IsDisposed){ $m.Close() } } catch {} }
+    $script:__bk_BannerMirrors = @()
+    $script:__bk_BannerMirrorStages = @()
   } catch {}
   try { [System.Windows.Forms.Application]::DoEvents() } catch {}
 }
@@ -313,14 +342,17 @@ function Assert-CoreVersion($min){
 }
 
 if (-not $script:__bk_NoaLogFile) {
-  $logDir = if ($script:BakaiNoaShare) { $script:BakaiNoaShare } else { 'C:\AIShare\NOAShare' }
+  $logDir = $script:BakaiLogDir
+  if (-not $logDir) { $logDir = $script:BakaiNoaShare }
+  if (-not $logDir) { $logDir = 'C:\BakAI2_Data\logs' }
+  if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
   $script:__bk_NoaLogFile = Join-Path $logDir 'noa_export_robot.log'
 }
 $script:__bk_NoaFocusHwnd = [IntPtr]::Zero
 $script:__bk_NoaPid       = [uint32]0
 $script:__bk_LastMouse    = [System.Windows.Forms.Cursor]::Position
 $script:__bk_LastInput    = 0
-$script:__bk_MouseLimitPx = 2       # any real pointer move; robot moves are declared via Mark-OwnInput
+$script:__bk_MouseLimitPx = 16      # ignore a single sensor jitter; a real grab crosses this
 
 function Log($m){
   $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $m"
@@ -329,6 +361,7 @@ function Log($m){
 }
 function Test-Human {
   if ($script:__bk_Stopping) { return }
+  if ($script:__bk_HandsOffWait) { return }
   # The 5 second warning is not the run. Keyboard and mouse stop the robot only after that warning.
   if (-not $script:__bk_HumanGuardArmed) { return }
   # Low-level mouse hook: any non-injected move or button, outside the robot's own-input window, stops now.
@@ -336,7 +369,14 @@ function Test-Human {
     $ev = [BkMouse]::LastTicks
     $mine = ([BkMouse]::LastInjected) -or ($ev -le [int64]$script:__bk_SelfUntilTicks)
     if(($ev -gt $script:__bk_MouseMark.Ticks) -and -not $mine){
-      Stop-Human ("mouse moved x=$([BkMouse]::LastX) y=$([BkMouse]::LastY)") 9
+      $btn = [BkMouse]::LastMsg
+      $dx = [math]::Abs([BkMouse]::LastX - $script:__bk_LastMouse.X)
+      $dy = [math]::Abs([BkMouse]::LastY - $script:__bk_LastMouse.Y)
+      $moved = [math]::Max($dx, $dy) -ge $script:__bk_MouseLimitPx
+      $clicked = ($btn -eq 0x0201 -or $btn -eq 0x0204 -or $btn -eq 0x0207)
+      if($moved -or $clicked){
+        Stop-Human ("mouse moved x=$([BkMouse]::LastX) y=$([BkMouse]::LastY)") 9
+      }
     }
     if($ev -gt $script:__bk_MouseMark.Ticks){ $script:__bk_MouseMark = Get-Date }
   } else {
@@ -481,6 +521,7 @@ public class BkMouse {
   static bool _lastInjected = false;
   static int _lastX = 0;
   static int _lastY = 0;
+  static int _lastMsg = 0;
   public static void Start(){
     if(_thread != null) return;
     _proc = HookProc;
@@ -500,7 +541,7 @@ public class BkMouse {
         if(msg == 0x0200 || msg == 0x0201 || msg == 0x0204 || msg == 0x0207 || msg == 0x020A){
           MSLLHOOKSTRUCT m = (MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(MSLLHOOKSTRUCT));
           bool injected = (m.flags & 0x01) != 0;
-          _lastTicks = DateTime.Now.Ticks; _lastInjected = injected; _lastX = m.x; _lastY = m.y;
+          _lastTicks = DateTime.Now.Ticks; _lastInjected = injected; _lastX = m.x; _lastY = m.y; _lastMsg = msg;
         }
       }
     } catch {}
@@ -511,6 +552,7 @@ public class BkMouse {
   public static bool LastInjected { get { return _lastInjected; } }
   public static int LastX { get { return _lastX; } }
   public static int LastY { get { return _lastY; } }
+  public static int LastMsg { get { return _lastMsg; } }
 }
 "@
 }
@@ -575,6 +617,7 @@ function Test-Keyboard {
 function Stop-Human($reason, $code){
   if ($script:__bk_Stopping) { exit $code }
   $script:__bk_Stopping = $true
+  try { Release-StuckKeys } catch {}
   Log "STOPPED: $reason"
   # v1.17.0 (owner 28/11/2026: "I touched the keyboard and got no alert, or it was too short"):
   # a stop used to be a log line only - the banner closed with the run and the person at the PC
@@ -800,7 +843,10 @@ function Set-ControlText($control, $text){
 function Test-Handle($h){ return ($h -is [IntPtr] -and $h.ToInt64() -ne 0) }
 function Save-Diag($tag){
   try {
-    $dir = 'C:\AIShare\NOAShare\_robot_test'; New-Item -ItemType Directory -Force $dir | Out-Null
+    $dir = $script:BakaiLogDir
+    if (-not $dir) { $dir = 'C:\BakAI2_Data\logs' }
+    $dir = Join-Path $dir '_robot_test'
+    New-Item -ItemType Directory -Force $dir | Out-Null
     $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
     $bmp = New-Object System.Drawing.Bitmap $b.Width,$b.Height
     $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
@@ -812,8 +858,8 @@ function Save-Diag($tag){
 # R1 - farm identity only (standard section 1)
 function Get-BakaiFarmGuardPath {
   if ($script:BakaiFarmGuard -and (Test-Path -LiteralPath $script:BakaiFarmGuard)) { return $script:BakaiFarmGuard }
-  $fallback = 'C:\AIShare\AutoCopy\Bakai_FarmGuard.ps1'
-  if (Test-Path -LiteralPath $fallback) { return $fallback }
+  $local = Join-Path $PSScriptRoot 'Bakai_FarmGuard.ps1'
+  if (Test-Path -LiteralPath $local) { return $local }
   return $null
 }
 function Assert-Identity(){
@@ -862,7 +908,9 @@ function Start-NoaSession($subject, $rangeText, $stages){
     try { Hide-Banner } catch {}
     exit 20
   }
-  Set-Stage 1 $stages.Count 'בדיקת זהות ובידוד חלונות'
+  # The warning is on screen before the human guard is armed and before NOA is touched.
+  Wait-Pump 5000
+  Set-Stage 1 $stages.Count (([char]0x05D1).ToString() + [char]0x05D3 + [char]0x05D9 + [char]0x05E7 + [char]0x05EA + ' ' + [char]0x05D6 + [char]0x05D4 + [char]0x05D5 + [char]0x05EA)
   $p = Enter-NoaReady
   if(-not (Assert-NoaForeground 'initialization')){ Hide-Banner; exit 13 }
   return $p
@@ -2070,6 +2118,7 @@ function Set-BannerTopMost(){
   try {
     if($script:__bk_BannerForm -and -not $script:__bk_BannerForm.IsDisposed){
       [BkTop]::TopMost($script:__bk_BannerForm.Handle)
+      foreach($m in @($script:__bk_BannerMirrors)){ try { if($m -and -not $m.IsDisposed){ [BkTop]::TopMost($m.Handle) } } catch {} }
       return [BkTop]::IsTopMost($script:__bk_BannerForm.Handle)
     }
   } catch {}
@@ -2222,4 +2271,110 @@ function Test-NoaScreenTitle {
         }
     } catch {}
     return $false
+}
+
+function Wait-Until {
+  param(
+    [scriptblock]$Condition,
+    [int]$TimeoutMs = 8000,
+    [int]$SliceMs = 150,
+    [string]$Why = 'condition'
+  )
+  $end = (Get-Date).AddMilliseconds($TimeoutMs)
+  while ((Get-Date) -lt $end) {
+    try { if (& $Condition) { return $true } } catch {}
+    Wait-Pump $SliceMs
+  }
+  Log ("Wait-Until timed out: " + $Why)
+  return $false
+}
+
+function Wait-HandsOff {
+  param([int]$TimeoutSec = 120, [int]$QuietMs = 2000)
+  $script:__bk_HandsOffWait = $true
+  $quietFrom = Get-Date
+  $deadline = (Get-Date).AddSeconds($TimeoutSec)
+  $mouse0 = [System.Windows.Forms.Cursor]::Position
+  $kb0 = 0
+  try { if ('BkHook' -as [type]) { $kb0 = [BkHook]::LastTicks } } catch {}
+  Log 'waiting until the keyboard and mouse are idle'
+  while ((Get-Date) -lt $deadline) {
+    Wait-Pump 200
+    $pos = [System.Windows.Forms.Cursor]::Position
+    $moved = ([math]::Abs($pos.X - $mouse0.X) + [math]::Abs($pos.Y - $mouse0.Y)) -ge $script:__bk_MouseLimitPx
+    $keyed = $false
+    try { if (('BkHook' -as [type]) -and [BkHook]::LastTicks -gt $kb0 -and -not [BkHook]::LastInjected) { $keyed = $true } } catch {}
+    if ($moved -or $keyed) {
+      $quietFrom = Get-Date
+      $mouse0 = $pos
+      try { if ('BkHook' -as [type]) { $kb0 = [BkHook]::LastTicks } } catch {}
+    } elseif (((Get-Date) - $quietFrom).TotalMilliseconds -ge $QuietMs) {
+      $script:__bk_HandsOffWait = $false
+      $script:__bk_KbMark = Get-Date
+      $script:__bk_MouseMark = Get-Date
+      $script:__bk_LastMouse = [System.Windows.Forms.Cursor]::Position
+      Log 'hands off - robot continues'
+      return $true
+    }
+  }
+  $script:__bk_HandsOffWait = $false
+  Log 'hands-off wait timed out'
+  return $false
+}
+
+function Assert-NoaHebrewLayout {
+  param($procObj)
+  if (-not ('BkLang' -as [type])) {
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public class BkLang {
+  [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint idThread);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr LoadKeyboardLayout(string klid, uint flags);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  public static int LangOf(IntPtr h){
+    uint pid; uint tid = GetWindowThreadProcessId(h, out pid);
+    return (int)(GetKeyboardLayout(tid).ToInt64() & 0xFFFF);
+  }
+}
+"@
+  }
+  $h = Get-NoaMainHandle $procObj
+  if ($h -eq [IntPtr]::Zero) { Log 'Hebrew layout: NOA window missing'; return $false }
+  $heb = [BkLang]::LoadKeyboardLayout('0000040D', 1)
+  [void][BkLang]::PostMessage($h, 0x0050, [IntPtr]::Zero, $heb)
+  $ok = Wait-Until -TimeoutMs 2500 -Why 'hebrew keyboard 0x040D' -Condition { ([BkLang]::LangOf($h) -eq 0x040D) }
+  if (-not $ok) { Log ('Hebrew layout not active, current=0x' + ('{0:X4}' -f [BkLang]::LangOf($h))) }
+  return $ok
+}
+
+function Enter-BakaiRobotLock {
+  param([string]$FarmId)
+  $name = 'Global\BakAI2_NoaDrive'
+  if ($FarmId) { $name = $name + '_' + (($FarmId -replace '\D','').TrimStart('0')) }
+  $script:__bk_RobotMutex = New-Object System.Threading.Mutex($false, $name)
+  $got = $false
+  try { $got = $script:__bk_RobotMutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+  if (-not $got) {
+    Log 'another BakAI robot holds the NOA lock - exit 10'
+    return $false
+  }
+  $parentId = 0
+  try { $parentId = [int](Get-CimInstance Win32_Process -Filter ("ProcessId=" + $PID)).ParentProcessId } catch {}
+  $robotFile = '-File\s+\S*(Bakai2_InsemEntry|Bakai2_Export|Bakai2_MilkDaily|Bakai2_MilkReviewDetail|Bakai2_HerdData|NOA_Export|NOA_Import|Run-DailyExports|Run-MilkReviewSync|Run-VetVisitSync|Run-HerdData)\.ps1'
+  $others = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object {
+    $_.ProcessId -ne $PID -and $_.ProcessId -ne $parentId -and $_.CommandLine -and ($_.CommandLine -match $robotFile)
+  })
+  if ($others.Count -gt 0) {
+    Log ('another NOA robot is running pid ' + $others[0].ProcessId + ' - exit 10')
+    try { $script:__bk_RobotMutex.ReleaseMutex() } catch {}
+    return $false
+  }
+  return $true
+}
+
+function Exit-BakaiRobotLock {
+  try { if ($script:__bk_RobotMutex) { $script:__bk_RobotMutex.ReleaseMutex() } } catch {}
+  $script:__bk_RobotMutex = $null
 }

@@ -1,13 +1,34 @@
-﻿function Resolve-BakaiPaths {
+﻿function Get-BakaiRepoRoot {
+    $here = $PSScriptRoot
+    if (-not $here) { $here = Split-Path -Parent $MyInvocation.MyCommand.Path }
+    $edge = Split-Path -Parent $here
+    return (Split-Path -Parent $edge)
+}
+
+function Read-BakaiEnvFile([string]$Path) {
+    $map = @{}
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $map }
+    foreach ($line in (Get-Content -LiteralPath $Path -Encoding UTF8)) {
+        if ($line -match '^\s*([^#][^=]+?)\s*=\s*(.+?)\s*$') {
+            $map[$matches[1].Trim()] = $matches[2].Trim().Trim('"').Trim("'")
+        }
+    }
+    return $map
+}
+
+function Resolve-BakaiPaths {
     param(
         [string]$ConfigPath = "",
         [string]$ExportDir = ""
     )
 
+    $dataRoot = "C:\BakAI2_Data"
+    if ($env:BAKAI_DATA_ROOT) { $dataRoot = $env:BAKAI_DATA_ROOT }
+
     $candidates = @()
     if ($ConfigPath) { $candidates += $ConfigPath }
     if ($env:BAKAI_CONFIG) { $candidates += $env:BAKAI_CONFIG }
-    $candidates += "C:\BakAI2_Data\config\farm_identity.json"
+    $candidates += (Join-Path $dataRoot "config\farm_identity.json")
 
     $found = $candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
     $cfg = $null
@@ -15,28 +36,55 @@
         $cfg = Get-Content -LiteralPath $found -Raw -Encoding UTF8 | ConvertFrom-Json
     }
 
+    $repo = Get-BakaiRepoRoot
+    $envMap = Read-BakaiEnvFile (Join-Path $repo ".env.local")
+
     $noaExport = $ExportDir
     if ([string]::IsNullOrWhiteSpace($noaExport) -and $cfg) { $noaExport = [string]$cfg.noa_export_dir }
-    if ([string]::IsNullOrWhiteSpace($noaExport)) { $noaExport = "C:\BakAI2_Data\exports\noa" }
+    if ([string]::IsNullOrWhiteSpace($noaExport)) { $noaExport = Join-Path $dataRoot "exports\noa" }
 
     $noaExe = ""
     $guard = ""
     $share = ""
     $afimilk = ""
     $icba = ""
+    $farmId = ""
+    $apiUrl = ""
     if ($cfg) {
         $noaExe = [string]$cfg.noa_exe
         $guard = [string]$cfg.farm_guard
         $share = [string]$cfg.noa_share_dir
         $afimilk = [string]$cfg.afimilk_export_dir
         $icba = [string]$cfg.icba_source_path
+        $farmId = [string]$cfg.farm_id
+        $apiUrl = [string]$cfg.backend_url
     }
-    if ([string]::IsNullOrWhiteSpace($noaExe)) { $noaExe = "C:\Program Files\NOA\hlv\application\noa.exe" }
-    if ([string]::IsNullOrWhiteSpace($guard)) { $guard = "C:\AIShare\AutoCopy\Bakai_FarmGuard.ps1" }
-    if ([string]::IsNullOrWhiteSpace($share)) { $share = "C:\AIShare\NOAShare" }
-    if ([string]::IsNullOrWhiteSpace($afimilk)) { $afimilk = "C:\BakAI2_Data\exports\afimilk" }
+    if ([string]::IsNullOrWhiteSpace($noaExe)) {
+        $noaExe = Join-Path ${env:ProgramFiles} "NOA\hlv\application\noa.exe"
+    }
+    $localGuard = Join-Path $PSScriptRoot "Bakai_FarmGuard.ps1"
+    if ([string]::IsNullOrWhiteSpace($guard) -or -not (Test-Path -LiteralPath $guard)) {
+        if (Test-Path -LiteralPath $localGuard) { $guard = $localGuard }
+    }
+    if ([string]::IsNullOrWhiteSpace($share)) { $share = Join-Path $dataRoot "logs" }
+    if ([string]::IsNullOrWhiteSpace($afimilk)) { $afimilk = Join-Path $dataRoot "exports\afimilk" }
+    if ([string]::IsNullOrWhiteSpace($apiUrl)) { $apiUrl = [string]$envMap["CORE_API_URL"] }
+    if ([string]::IsNullOrWhiteSpace($apiUrl)) { $apiUrl = [string]$envMap["BAKAI_API_URL"] }
+    if ([string]::IsNullOrWhiteSpace($apiUrl)) { $apiUrl = [string]$envMap["NEXT_PUBLIC_API_URL"] }
+    if ([string]::IsNullOrWhiteSpace($apiUrl)) { $apiUrl = "http://127.0.0.1:8000" }
+
+    $apiKey = [string]$envMap["API_KEY"]
+    if ([string]::IsNullOrWhiteSpace($apiKey)) { $apiKey = [string]$envMap["AGENT_API_KEY"] }
+    if ([string]::IsNullOrWhiteSpace($apiKey)) { $apiKey = [string]$envMap["BAKAI_API_KEY"] }
+    if ([string]::IsNullOrWhiteSpace($apiKey) -and $cfg) { $apiKey = [string]$cfg.agent_api_key }
 
     $script:BakaiConfigPath = $found
+    $script:BakaiDataRoot = $dataRoot
+    $script:BakaiLogDir = Join-Path $dataRoot "logs"
+    $script:BakaiRepoRoot = $repo
+    $script:BakaiFarmId = $farmId
+    $script:BakaiApiUrl = $apiUrl.TrimEnd("/")
+    $script:BakaiApiKey = $apiKey
     $script:BakaiNoaExe = $noaExe
     $script:BakaiFarmGuard = $guard
     $script:BakaiNoaShare = $share

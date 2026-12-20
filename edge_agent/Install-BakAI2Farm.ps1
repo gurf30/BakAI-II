@@ -123,7 +123,11 @@ $identObj = [ordered]@{
     afimilk_export_dir = (Join-Path $dataRoot "exports\afimilk")
     cattleeye_export_dir = (Join-Path $dataRoot "exports\cattleeye")
     backend_url = $backendUrl
+    farm_guard = (Join-Path $RepoRoot "edge_agent\robot_runner\Bakai_FarmGuard.ps1")
 }
+$noaGuess = Join-Path ${env:ProgramFiles} "NOA\hlv\application\noa.exe"
+if ($existingIdent.noa_exe) { $identObj["noa_exe"] = $existingIdent.noa_exe }
+elseif (Test-Path -LiteralPath $noaGuess) { $identObj["noa_exe"] = $noaGuess }
 if ($existingIdent.cattleeye_farm_id) { $identObj["cattleeye_farm_id"] = $existingIdent.cattleeye_farm_id }
 if ($existingIdent.agent_api_key) { $identObj["agent_api_key"] = $existingIdent.agent_api_key }
 
