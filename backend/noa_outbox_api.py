@@ -20,6 +20,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from backend.auth import require_farm_access, resolve_farm_db_conn
+from backend.insem_api import resolve_inseminator_noa_code, resolve_submission_reason_code
 from backend.treatments_api import _enqueue_noa_outbox
 
 try:
@@ -426,8 +427,10 @@ def _reconcile_recent_unreported(cur, farm_id: str, days: int = 7) -> dict[str, 
     # --- 3. Inseminations: executions from last 7 days missing in events_ledger/outbox ---
     cur.execute("""
         SELECT ex.exec_id::text AS exec_id, ex.cow_number, ex.work_date, ex.company,
-               ex.bull_id, ex.bull_name, ex.inseminator_name
+               ex.bull_id, ex.bull_name, ex.inseminator_name, ex.inseminator_noa_code,
+               COALESCE(c.submission_reason, c.source, 'פדומטר') AS siba
         FROM insem_executions ex
+        LEFT JOIN insem_candidates c ON c.candidate_id = ex.candidate_id
         WHERE ex.farm_id = %s
           AND ex.work_date BETWEEN %s AND %s
           AND NOT EXISTS (
@@ -462,13 +465,17 @@ def _reconcile_recent_unreported(cur, farm_id: str, days: int = 7) -> dict[str, 
         ))
         if cur.fetchone():
             continue
+        noa_code, _ = resolve_inseminator_noa_code(cur, farm_id, ex.get("inseminator_name"), ex.get("inseminator_noa_code"))
+        siba_clean, siba_code = resolve_submission_reason_code(cur, ex.get("siba"))
         cur.execute("""
             INSERT INTO noa_insem_outbox (
-                farm_id, exec_id, cow_number, work_date, company, bull_id, bull_name, inseminator_name, status
-            ) VALUES (%s, %s::uuid, %s, %s, %s, %s, %s, %s, 'pending');
+                farm_id, exec_id, cow_number, work_date, company, bull_id, bull_name,
+                inseminator_name, inseminator_noa_code, submission_reason, submission_reason_code, status
+            ) VALUES (%s, %s::uuid, %s, %s, %s, %s, %s, %s, NULLIF(%s,''), %s, %s, 'pending');
         """, (
             farm_id, ex["exec_id"], ex["cow_number"], ex["work_date"],
             ex["company"], ex["bull_id"], ex["bull_name"], ex["inseminator_name"],
+            noa_code or "", siba_clean, siba_code,
         ))
         added["insem"] += 1
 
@@ -528,12 +535,15 @@ def _fetch_all_queues(cur, farm_id: str) -> dict[str, Any]:
     # 3. Inseminations Outbox
     cur.execute("""
         SELECT o.outbox_id::text AS outbox_id, o.cow_number, o.work_date, o.company,
-               o.bull_id, o.bull_name, o.inseminator_name, o.status, o.error_message,
-               o.created_at, o.updated_at,
+               o.bull_id, o.bull_name, o.inseminator_name, o.inseminator_noa_code,
+               COALESCE(NULLIF(o.submission_reason,''), c.submission_reason, c.source, 'פדומטר') AS submission_reason,
+               o.submission_reason_code,
+               o.status, o.error_message, o.created_at, o.updated_at,
                ex.is_beef, ex.is_sexed, ex.insem_time::text AS insem_time,
                ex.embryo_ecm_bv, ex.inbreeding_pct, ex.notes
         FROM noa_insem_outbox o
         LEFT JOIN insem_executions ex ON ex.exec_id = o.exec_id
+        LEFT JOIN insem_candidates c ON c.candidate_id = ex.candidate_id
         WHERE o.farm_id = %s
         ORDER BY
             CASE o.status WHEN 'pending' THEN 0 WHEN 'needs_review' THEN 1 ELSE 2 END,
@@ -546,6 +556,14 @@ def _fetch_all_queues(cur, farm_id: str) -> dict[str, Any]:
         d["work_date"] = _d10(d.get("work_date"))
         d["created_at"] = _iso(d.get("created_at"))
         d["updated_at"] = _iso(d.get("updated_at"))
+        if not d.get("inseminator_noa_code") and d.get("inseminator_name"):
+            nc, _ = resolve_inseminator_noa_code(cur, farm_id, d["inseminator_name"])
+            if nc:
+                d["inseminator_noa_code"] = nc
+        if not d.get("submission_reason_code"):
+            sc, scode = resolve_submission_reason_code(cur, d.get("submission_reason"))
+            d["submission_reason"] = sc
+            d["submission_reason_code"] = scode
         for k in ("embryo_ecm_bv", "inbreeding_pct"):
             if d.get(k) is not None:
                 d[k] = float(d[k])
@@ -845,9 +863,9 @@ def export_outbox_csv(farm_id: str, queue: str, request: Request, status_filter:
             for r in rows:
                 writer.writerow([r.get("visit_date"), r.get("cow_number"), r.get("visit_reason"), r.get("diag_name"), r.get("noa_diag_code"), r.get("treat_name"), r.get("noa_treat_code"), r.get("drug_name"), r.get("noa_drug_code"), r.get("vet_bcs"), r.get("notes"), r.get("status")])
         elif queue == "insem":
-            writer.writerow(["תאריך הזרעה", "שעה", "פרה", "חברה", "קוד פר", "שם פר", "ממוינת", "מזריע", "חמ\"מ עובר", "שארות %", "סטטוס"])
+            writer.writerow(["תאריך הזרעה", "שעה", "פרה", "חברה", "קוד פר", "שם פר", "ממוינת", "מזריע", "קוד מזריע נעה", "סיבת הגשה", "קוד סיבה 808", "חמ\"מ עובר", "שארות %", "סטטוס"])
             for r in rows:
-                writer.writerow([r.get("work_date"), r.get("insem_time"), r.get("cow_number"), r.get("company"), r.get("bull_id"), r.get("bull_name"), "כן" if r.get("is_sexed") else "לא", r.get("inseminator_name"), r.get("embryo_ecm_bv"), r.get("inbreeding_pct"), r.get("status")])
+                writer.writerow([r.get("work_date"), r.get("insem_time"), r.get("cow_number"), r.get("company"), r.get("bull_id"), r.get("bull_name"), "כן" if r.get("is_sexed") else "לא", r.get("inseminator_name"), r.get("inseminator_noa_code"), r.get("submission_reason"), r.get("submission_reason_code"), r.get("embryo_ecm_bv"), r.get("inbreeding_pct"), r.get("status")])
         else:
             writer.writerow(["תאריך", "פרה", "תרופה באפליקציה", "קוד תרופה נעה", "שם תרופה נעה", "אבחנה", "קוד אבחנה", "קוד טיפול", "פועל", "מינון", "פעמים ביום", "ימים", "סטטוס", "שורה להזנה"])
             for r in rows:

@@ -107,6 +107,7 @@
             <option value="pending">ממתינים להזנה בלבד</option>
             <option value="all">כל הרשומות (כולל שהוזנו)</option>
           </select>
+          <button id="insemMapBtn" class="btn" style="display:none;" onclick="openInsemMapModal()">⚙️ מיפוי מזריעים לנעה</button>
           <button class="btn" onclick="exportCsv()">📥 ייצא לאקסל / CSV</button>
         </div>
       </div>
@@ -116,6 +117,17 @@
           <table id="outboxTable"></table>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Inseminator NOA Code Mapping Modal -->
+  <div id="insemMapModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:80;align-items:center;justify-content:center;padding:14px;" onclick="if(event.target===this) closeInsemMapModal()">
+    <div style="background:#fff;border-radius:14px;max-width:540px;width:100%;padding:16px;max-height:86vh;overflow:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;color:#1B365D;">⚙️ מיפוי מזריעים לקודי נעה</h3>
+        <button class="btn" onclick="closeInsemMapModal()">✕</button>
+      </div>
+      <div id="insemMapBody" style="font-size:13px;">טוען...</div>
     </div>
   </div>
 
@@ -161,6 +173,8 @@
       const inp = document.getElementById('dateFilterInput');
       if (inp) inp.value = DATE_FILTER || '';
       if (wrap) wrap.style.display = (DATE_FILTER || ACTIVE_Q === 'insem') ? 'inline-flex' : 'none';
+      const mb = document.getElementById('insemMapBtn');
+      if (mb) mb.style.display = (ACTIVE_Q === 'insem') ? 'inline-flex' : 'none';
     }
 
     function setDateFilter(val) {
@@ -335,22 +349,86 @@
         tbl.innerHTML = `
           <thead><tr>
             <th>תאריך הזרעה</th><th>שעה</th><th>פרה</th><th>חברה</th><th>קוד פר</th>
-            <th>שם פר</th><th>ממוינת</th><th>שם מזריע</th><th>חמ"מ עובר / שארות</th><th>סטטוס</th><th>פעולה</th>
+            <th>שם פר</th><th>ממוינת</th><th>מזריע (קוד נעה)</th><th>סיבת הגשה</th><th>חמ"מ עובר / שארות</th><th>סטטוס</th><th>פעולה</th>
           </tr></thead>
-          <tbody>${rows.map(r => `<tr>
-            <td>${esc(r.work_date)}</td>
-            <td>${esc(r.insem_time || '—')}</td>
-            <td>${cowBtn(r.cow_number)}</td>
-            <td><strong>${esc(r.company || '—')}</strong></td>
-            <td><strong>${esc(r.bull_id)}</strong></td>
-            <td>${esc(r.bull_name || '—')}</td>
-            <td>${r.is_sexed ? '✓ ממוינת' : 'רגילה'}</td>
-            <td>${esc(r.inseminator_name || '—')}</td>
-            <td style="font-size:12px;">${r.embryo_ecm_bv ?? '—'} / ${r.inbreeding_pct ?? '—'}%</td>
-            <td>${statusBadge(r.status, r.error_message)}</td>
-            <td style="white-space:nowrap;">${actionBtns(qSingular, r)}</td>
-          </tr>`).join('')}</tbody>`;
+          <tbody>${rows.map(r => {
+            const iCode = r.inseminator_noa_code
+              ? `<span style="background:#EFF4FA;color:#1B365D;border:1px solid #B6C7DE;border-radius:6px;padding:1px 6px;font-weight:800;font-size:11.5px;" dir="ltr">${esc(r.inseminator_noa_code)}</span>`
+              : `<button type="button" class="btn" style="padding:2px 6px;font-size:11px;background:#fef3c7;border-color:#f59e0b;color:#92400e;" onclick="openInsemMapModal('${esc(r.inseminator_name || '')}')">🔗 שייך קוד</button>`;
+            const sibaHtml = `${r.submission_reason_code ? `<strong dir="ltr">${esc(r.submission_reason_code)}</strong> · ` : ''}${esc(r.submission_reason || 'פדומטר')}`;
+            return `<tr>
+              <td>${esc(r.work_date)}</td>
+              <td>${esc(r.insem_time || '—')}</td>
+              <td>${cowBtn(r.cow_number)}</td>
+              <td><strong>${esc(r.company || '—')}</strong></td>
+              <td><strong>${esc(r.bull_id)}</strong></td>
+              <td>${esc(r.bull_name || '—')}</td>
+              <td>${r.is_sexed ? '✓ ממוינת' : 'רגילה'}</td>
+              <td>${esc(r.inseminator_name || '—')} ${iCode}</td>
+              <td style="font-size:12px;">${sibaHtml}</td>
+              <td style="font-size:12px;">${r.embryo_ecm_bv ?? '—'} / ${r.inbreeding_pct ?? '—'}%</td>
+              <td>${statusBadge(r.status, r.error_message)}</td>
+              <td style="white-space:nowrap;">${actionBtns(qSingular, r)}</td>
+            </tr>`;
+          }).join('')}</tbody>`;
       }
+    }
+
+    let INSEM_MAP_DATA = null;
+    function closeInsemMapModal() { document.getElementById('insemMapModal').style.display = 'none'; }
+    async function openInsemMapModal(prefillName = '') {
+      const m = document.getElementById('insemMapModal');
+      const body = document.getElementById('insemMapBody');
+      m.style.display = 'flex';
+      body.innerHTML = 'טוען טבלת מזריעים מנעה...';
+      try {
+        INSEM_MAP_DATA = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/noa-mapping`);
+        const list = INSEM_MAP_DATA.inseminators || [];
+        const aliases = INSEM_MAP_DATA.aliases || [];
+        const unmapped = INSEM_MAP_DATA.unmapped_names || [];
+        const defSrc = prefillName || unmapped[0] || '';
+        body.innerHTML = `
+          ${unmapped.length ? `<div style="background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:8px 10px;margin-bottom:10px;color:#92400e;font-weight:700;">שמות ללא קוד נעה פתוחים: ${unmapped.map(x => `<button type="button" class="btn" style="padding:2px 7px;font-size:11px;margin:2px;" onclick="document.getElementById('mapSrcName').value='${esc(x)}'">${esc(x)}</button>`).join('')}</div>` : ''}
+          <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin-bottom:12px;">
+            <div style="font-weight:800;margin-bottom:6px;">הוסף / עדכן שיוך מזריע לקוד נעה:</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <input id="mapSrcName" type="text" value="${esc(defSrc)}" placeholder="שם באפליקציה (למשל מנהל / שגיא)..." style="flex:1;min-width:160px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;" />
+              <select id="mapNoaSel" style="flex:1;min-width:180px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;">
+                <option value="">בחר מזריע וקוד מנעה...</option>
+                ${list.map(x => `<option value="${esc(x.item_code)}" data-nm="${esc(x.item_name)}">${esc(x.item_code)} · ${esc(x.item_name)}${x.is_active ? '' : ' (לא פעיל)'}</option>`).join('')}
+              </select>
+              <button type="button" class="btn btn-mint" onclick="saveInsemAlias()">שמור שיוך</button>
+            </div>
+          </div>
+          ${aliases.length ? `<div style="margin-bottom:12px;"><strong>שיוכים ידניים שמורים:</strong>
+            <table style="width:100%;border-collapse:collapse;margin-top:5px;font-size:12px;">
+              <thead><tr style="background:#EFF4FA;"><th style="padding:5px;border:1px solid #e2e8f0;">שם באפליקציה</th><th style="padding:5px;border:1px solid #e2e8f0;">קוד נעה</th><th style="padding:5px;border:1px solid #e2e8f0;">שם בנעה</th></tr></thead>
+              <tbody>${aliases.map(a => `<tr><td style="padding:5px;border:1px solid #e2e8f0;">${esc(a.source_name)}</td><td style="padding:5px;border:1px solid #e2e8f0;font-weight:800;" dir="ltr">${esc(a.noa_code)}</td><td style="padding:5px;border:1px solid #e2e8f0;">${esc(a.noa_name || '')}</td></tr>`).join('')}</tbody>
+            </table></div>` : ''}
+          <details>
+            <summary style="cursor:pointer;font-weight:800;color:#1B365D;">רשימת מזריעים פעילים בנעה (${list.filter(x => x.is_active).length})</summary>
+            <div style="max-height:220px;overflow:auto;margin-top:6px;display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:12px;">
+              ${list.filter(x => x.is_active).map(x => `<div style="padding:3px 6px;border:1px solid #e2e8f0;border-radius:6px;"><strong dir="ltr">${esc(x.item_code)}</strong> · ${esc(x.item_name)}</div>`).join('')}
+            </div>
+          </details>
+        `;
+      } catch (e) { body.innerHTML = `<div style="color:#b91c1c;">${esc(e.message)}</div>`; }
+    }
+    async function saveInsemAlias() {
+      const src = document.getElementById('mapSrcName').value.trim();
+      const sel = document.getElementById('mapNoaSel');
+      const code = sel.value;
+      const opt = sel.options[sel.selectedIndex];
+      const noaName = opt ? (opt.dataset.nm || '') : '';
+      if (!src || !code) { alert('נא להזין שם ולבחור קוד נעה'); return; }
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/noa-mapping`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ source_name: src, noa_code: code, noa_name: noaName }),
+        });
+        await Promise.all([loadQueues(), openInsemMapModal('')]);
+        if (res.updated_outbox > 0) alert(`✓ נשמר השיוך (${src} ← ${code}) ועודכנו ${res.updated_outbox} שורות בתור.`);
+      } catch (e) { alert(e.message); }
     }
 
     async function reconcileWeek() {

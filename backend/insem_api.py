@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 import html as html_lib
+import re
 import threading
 import time
 from typing import Any
@@ -134,8 +135,20 @@ def _ensure_insem_schema(conn) -> None:
                 ALTER TABLE insem_candidates ADD COLUMN IF NOT EXISTS not_insem_reason TEXT;
                 ALTER TABLE insem_candidates ADD COLUMN IF NOT EXISTS deferred BOOLEAN NOT NULL DEFAULT FALSE;
                 ALTER TABLE insem_executions ADD COLUMN IF NOT EXISTS insem_code TEXT;
+                ALTER TABLE insem_executions ADD COLUMN IF NOT EXISTS inseminator_noa_code TEXT;
                 ALTER TABLE insem_executions ADD COLUMN IF NOT EXISTS noa_bull_id TEXT;
                 ALTER TABLE insem_executions ADD COLUMN IF NOT EXISTS noa_bull_name TEXT;
+                CREATE TABLE IF NOT EXISTS insem_code_aliases (
+                    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+                    source_name TEXT NOT NULL,
+                    noa_code VARCHAR(24) NOT NULL,
+                    noa_name TEXT,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    PRIMARY KEY (farm_id, source_name)
+                );
+                ALTER TABLE noa_insem_outbox ADD COLUMN IF NOT EXISTS inseminator_noa_code TEXT;
+                ALTER TABLE noa_insem_outbox ADD COLUMN IF NOT EXISTS submission_reason TEXT;
+                ALTER TABLE noa_insem_outbox ADD COLUMN IF NOT EXISTS submission_reason_code TEXT;
             """)
         conn.commit()
         _SCHEMA_READY = True
@@ -183,6 +196,150 @@ def _infer_inseminator_company(name: str) -> str:
     s = name.strip()
     if s.endswith("- פ") or s.endswith("-פ") or "פריון" in s:
         return "פריון"
+    return "שיאון"
+
+
+REASONS_808_MAP: dict[str, str] = {
+    "תקין": "0",
+    "אחרי P.G עד 3 ימים": "1",
+    "אחרי P.G עד 4 ימים": "2",
+    "אחרי P.G עד 5 ימים": "3",
+    "אחרי P.G": "3", "אחרי פ.ג": "3", "אחרי PG": "3", "אחרי ב.ה.": "3",
+    "אחרי 2 זריקות P.G": "4",
+    "שתל באוזן": "5",
+    "פריד בנרתיק": "6", "פריד בנרתק": "6",
+    "לפי בדיקת פרוגסטרון": "7", "פרוגסטרון": "7",
+    "אחרי הורדת ג.צהוב": "8", "הורדת ג.צהוב": "8",
+    "הקפאה כיוונית": "9",
+    "ארגז הקפאה": "10",
+    "דורשת מאתמול": "11",
+    "עמדה": "12",
+    "קפצה": "13",
+    "ברחה": "14",
+    "ריר בלבד": "15",
+    "דרישה שקטה": "16",
+    "לפי רופא": "17", "מרופא": "17",
+    "זרמה פרטית": "18",
+    "הזרעה בחצי מנה": "19", "חצי מנה": "19",
+    "זירמה טריה": "21",
+    "לפי רפתן": "23",
+    "פדומטר": "24",
+    "אובסינק": "46", "סינכרון": "46",
+    "GRNH בהזרעה": "72", "GRNH": "72",
+    "הזרעה להשתלת עוברים": "90", "השתלת עוברים": "90",
+    "אחרי שטיפת עובר": "93", "שטיפת עובר": "93",
+}
+
+
+def _norm_insem_name(name: str | None) -> str:
+    s = _clean(name)
+    if not s:
+        return ""
+    s = re.sub(r"[-–]\s*(פ|פריון|שיאון)\s*$", "", s).strip()
+    s = re.sub(r"\s+(פ|פריון|שיאון)\s*$", "", s).strip()
+    return re.sub(r"[\s\-–'\"]+", "", s).lower()
+
+
+def resolve_inseminator_noa_code(
+    cur,
+    farm_id: str,
+    name: str | None,
+    explicit_code: str | None = None,
+) -> tuple[str | None, str | None]:
+    """Resolve NOA table-inseminators numeric worker code from explicit code, farm alias, or farm_reference_rows."""
+    exp = re.sub(r"\D", "", str(explicit_code or ""))
+    if exp:
+        cur.execute(
+            """
+            SELECT item_code, item_name FROM farm_reference_rows
+            WHERE table_key = 'inseminators' AND TRIM(item_code) = %s
+            ORDER BY COALESCE(is_active, TRUE) DESC LIMIT 1;
+            """,
+            (exp,),
+        )
+        r = cur.fetchone()
+        return exp, (r["item_name"] if r else _clean(name) or None)
+
+    nm = _clean(name)
+    if not nm:
+        return None, None
+    if nm.isdigit():
+        return nm, nm
+
+    # 1. Explicit farm-level alias override
+    cur.execute(
+        """
+        SELECT noa_code, noa_name FROM insem_code_aliases
+        WHERE farm_id = %s AND LOWER(TRIM(source_name)) = LOWER(TRIM(%s))
+        LIMIT 1;
+        """,
+        (farm_id, nm),
+    )
+    al = cur.fetchone()
+    if al and _clean(al.get("noa_code")):
+        return re.sub(r"\D", "", al["noa_code"]) or _clean(al["noa_code"]), al.get("noa_name") or nm
+
+    # 2. Exact item_name match in NOA reference table (prefer active)
+    cur.execute(
+        """
+        SELECT item_code, item_name FROM farm_reference_rows
+        WHERE table_key = 'inseminators' AND TRIM(item_name) = %s
+        ORDER BY CASE WHEN is_active IS TRUE THEN 0 WHEN is_active IS NULL THEN 1 ELSE 2 END, item_code
+        LIMIT 1;
+        """,
+        (nm,),
+    )
+    ex = cur.fetchone()
+    if ex and _clean(ex.get("item_code")):
+        return re.sub(r"\D", "", ex["item_code"]) or _clean(ex["item_code"]), ex["item_name"]
+
+    # 3. Unambiguous normalized match across active NOA inseminators
+    target = _norm_insem_name(nm)
+    if target:
+        cur.execute(
+            """
+            SELECT item_code, item_name FROM farm_reference_rows
+            WHERE table_key = 'inseminators' AND COALESCE(is_active, TRUE) = TRUE;
+            """
+        )
+        matches = [
+            r for r in cur.fetchall()
+            if _clean(r.get("item_code")) and _norm_insem_name(r.get("item_name")) == target
+        ]
+        codes = {re.sub(r"\D", "", m["item_code"]) for m in matches if re.sub(r"\D", "", m["item_code"])}
+        if len(codes) == 1:
+            return next(iter(codes)), matches[0]["item_name"]
+
+    return None, nm
+
+
+def resolve_submission_reason_code(cur, reason: str | None) -> tuple[str, str]:
+    """Resolve NOA table-808 submission reason code."""
+    s = _clean(reason)
+    if not s or s.lower() in ("manual", "manual_add"):
+        return "תקין", "0"
+    if s.lower() in ("afimilk_heat", "afimilk", "pedometer"):
+        return "פדומטר", "24"
+    if s.isdigit():
+        return s, s
+    if s in REASONS_808_MAP:
+        return s, REASONS_808_MAP[s]
+    cur.execute(
+        """
+        SELECT item_code, item_name FROM farm_reference_rows
+        WHERE table_key = 'insem_reasons' AND TRIM(item_name) = %s
+        LIMIT 1;
+        """,
+        (s,),
+    )
+    r = cur.fetchone()
+    if r and _clean(r.get("item_code")):
+        return s, _clean(r["item_code"])
+    norm_s = " ".join(s.replace(".", "").split())
+    for k, v in REASONS_808_MAP.items():
+        if " ".join(k.replace(".", "").split()) == norm_s:
+            return s, v
+    return s, "0"
     return "שיאון"
 
 
@@ -637,7 +794,7 @@ def insem_context(farm_id: str, request: Request):
         cur.execute("""
             SELECT item_code, item_name
             FROM farm_reference_rows
-            WHERE table_key = 'insem_codes' AND is_active = TRUE
+            WHERE table_key = 'insem_codes' AND COALESCE(is_active, TRUE) = TRUE
             ORDER BY item_code;
         """)
         insem_codes = [{"code": r["item_code"], "name": r["item_name"]} for r in cur.fetchall() if r.get("item_name")]
@@ -1868,7 +2025,9 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
         cand = cur.fetchone()
         cand_id = cand["candidate_id"] if cand else None
         siba = _clean(body.submission_reason) or (cand.get("submission_reason") if cand else None) or (cand.get("source") if cand else "פדומטר")
+        siba_clean, siba_code = resolve_submission_reason_code(cur, siba)
         insem_code_val = _clean(body.insem_code)
+        noa_insem_code, _ = resolve_inseminator_noa_code(cur, farm_id, actor)
         now_time = dt.datetime.now(IL_TZ).time().replace(microsecond=0)
 
         cur.execute("""
@@ -1910,6 +2069,7 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
                     is_sexed = %s,
                     inseminator_name = %s,
                     insem_code = NULLIF(%s,''),
+                    inseminator_noa_code = NULLIF(%s,''),
                     embryo_ecm_bv = %s,
                     inbreeding_pct = %s,
                     criteria_passed = %s,
@@ -1921,7 +2081,7 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
                 WHERE exec_id = %s::uuid;
             """, (
                 cand_id, now_time, comp, bid, bname, is_beef, bool(body.is_sexed),
-                actor, insem_code_val, embryo_ecm, inb_pct, crit_passed, crit_note,
+                actor, insem_code_val, noa_insem_code or "", embryo_ecm, inb_pct, crit_passed, crit_note,
                 _clean(body.notes), actor, exec_id,
             ))
             updated_existing = True
@@ -1930,12 +2090,12 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
                 INSERT INTO insem_executions (
                     farm_id, candidate_id, work_date, insem_time, cow_number, company,
                     bull_id, bull_name, is_beef, is_sexed, inseminator_name, insem_code,
-                    embryo_ecm_bv, inbreeding_pct, criteria_passed, criteria_note, notes, created_by
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NULLIF(%s,''), %s, %s, %s, NULLIF(%s,''), NULLIF(%s,''), %s)
+                    inseminator_noa_code, embryo_ecm_bv, inbreeding_pct, criteria_passed, criteria_note, notes, created_by
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NULLIF(%s,''), NULLIF(%s,''), %s, %s, %s, NULLIF(%s,''), NULLIF(%s,''), %s)
                 RETURNING exec_id::text AS exec_id;
             """, (
                 farm_id, cand_id, wdate, now_time, cow, comp, bid, bname, is_beef,
-                bool(body.is_sexed), actor, insem_code_val, embryo_ecm, inb_pct,
+                bool(body.is_sexed), actor, insem_code_val, noa_insem_code or "", embryo_ecm, inb_pct,
                 crit_passed, crit_note, _clean(body.notes), actor,
             ))
             exec_id = cur.fetchone()["exec_id"]
@@ -1992,8 +2152,15 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
                 """, (ar["animal_uuid"], dt.datetime.now(dt.timezone.utc), Json(ev_payload)))
 
         bull_in_noa = bool(_noa_bull_id_set(cur, [bid]))
-        ob_status = "pending" if bull_in_noa else "needs_review"
-        ob_err = None if bull_in_noa else f"פר {bid} אינו קיים בנעה — יש לבחור פר חלופי בסיכום"
+        if not bull_in_noa:
+            ob_status = "needs_review"
+            ob_err = f"פר {bid} אינו קיים בנעה — יש לבחור פר חלופי בסיכום"
+        elif not noa_insem_code:
+            ob_status = "needs_review"
+            ob_err = f"חסר קוד מזריע בנעה עבור '{actor}' — יש לשייך קוד מזריע"
+        else:
+            ob_status = "pending"
+            ob_err = None
 
         if updated_existing:
             cur.execute("SELECT outbox_id::text AS outbox_id, status FROM noa_insem_outbox WHERE farm_id=%s AND exec_id=%s::uuid LIMIT 1;", (farm_id, exec_id))
@@ -2003,21 +2170,28 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
                     cur.execute("""
                         UPDATE noa_insem_outbox
                         SET company = %s, bull_id = %s, bull_name = %s, inseminator_name = %s,
+                            inseminator_noa_code = NULLIF(%s,''),
+                            submission_reason = %s,
+                            submission_reason_code = %s,
                             status = %s, error_message = %s, updated_at = NOW()
                         WHERE outbox_id = %s::uuid;
-                    """, (comp, bid, bname, actor, ob_status, ob_err, ob["outbox_id"]))
+                    """, (comp, bid, bname, actor, noa_insem_code or "", siba_clean, siba_code, ob_status, ob_err, ob["outbox_id"]))
             else:
                 cur.execute("""
                     INSERT INTO noa_insem_outbox (
-                        farm_id, exec_id, cow_number, work_date, company, bull_id, bull_name, inseminator_name, status, error_message
-                    ) VALUES (%s, %s::uuid, %s, %s, %s, %s, %s, %s, %s, %s);
-                """, (farm_id, exec_id, cow, wdate, comp, bid, bname, actor, ob_status, ob_err))
+                        farm_id, exec_id, cow_number, work_date, company, bull_id, bull_name,
+                        inseminator_name, inseminator_noa_code, submission_reason, submission_reason_code,
+                        status, error_message
+                    ) VALUES (%s, %s::uuid, %s, %s, %s, %s, %s, %s, NULLIF(%s,''), %s, %s, %s, %s);
+                """, (farm_id, exec_id, cow, wdate, comp, bid, bname, actor, noa_insem_code or "", siba_clean, siba_code, ob_status, ob_err))
         else:
             cur.execute("""
                 INSERT INTO noa_insem_outbox (
-                    farm_id, exec_id, cow_number, work_date, company, bull_id, bull_name, inseminator_name, status, error_message
-                ) VALUES (%s, %s::uuid, %s, %s, %s, %s, %s, %s, %s, %s);
-            """, (farm_id, exec_id, cow, wdate, comp, bid, bname, actor, ob_status, ob_err))
+                    farm_id, exec_id, cow_number, work_date, company, bull_id, bull_name,
+                    inseminator_name, inseminator_noa_code, submission_reason, submission_reason_code,
+                    status, error_message
+                ) VALUES (%s, %s::uuid, %s, %s, %s, %s, %s, %s, NULLIF(%s,''), %s, %s, %s, %s);
+            """, (farm_id, exec_id, cow, wdate, comp, bid, bname, actor, noa_insem_code or "", siba_clean, siba_code, ob_status, ob_err))
 
         if not body.keep_open_for_second_bull:
             cur.execute("""
@@ -2309,5 +2483,122 @@ def print_recommendation_sheet(
 </body>
 </html>"""
         return HTMLResponse(content=html_doc)
+    finally:
+        conn.close()
+
+
+class InsemAliasBody(BaseModel):
+    source_name: str
+    noa_code: str
+    noa_name: str | None = None
+
+
+@router.get("/noa-mapping")
+def get_insem_noa_mapping(farm_id: str, request: Request):
+    """Return NOA inseminators (table), farm aliases, Table-808 reasons, and any unmapped outbox names."""
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_insem_schema(conn)
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT item_code, item_name, COALESCE(is_active, TRUE) AS is_active
+            FROM farm_reference_rows
+            WHERE table_key = 'inseminators'
+            ORDER BY COALESCE(is_active, TRUE) DESC, item_name;
+        """)
+        noa_inseminators = [dict(r) for r in cur.fetchall() if _clean(r.get("item_code")) and _clean(r.get("item_name"))]
+
+        cur.execute("""
+            SELECT source_name, noa_code, noa_name, updated_at
+            FROM insem_code_aliases
+            WHERE farm_id = %s
+            ORDER BY source_name;
+        """, (farm_id,))
+        aliases = [{**dict(r), "updated_at": r["updated_at"].isoformat() if r.get("updated_at") else None} for r in cur.fetchall()]
+
+        cur.execute("""
+            SELECT DISTINCT inseminator_name
+            FROM noa_insem_outbox
+            WHERE farm_id = %s
+              AND status IN ('pending', 'needs_review')
+              AND COALESCE(TRIM(inseminator_noa_code), '') = ''
+            ORDER BY inseminator_name;
+        """, (farm_id,))
+        unmapped_names = [r["inseminator_name"] for r in cur.fetchall() if _clean(r.get("inseminator_name"))]
+
+        cur.execute("""
+            SELECT item_code, item_name FROM farm_reference_rows
+            WHERE table_key = 'insem_reasons'
+            ORDER BY item_code::int NULLS LAST, item_name;
+        """)
+        reasons_808 = [dict(r) for r in cur.fetchall()]
+
+        return {
+            "farm_id": farm_id,
+            "inseminators": noa_inseminators,
+            "aliases": aliases,
+            "unmapped_names": unmapped_names,
+            "reasons_808": reasons_808,
+        }
+    finally:
+        conn.close()
+
+
+@router.post("/noa-mapping")
+def save_insem_noa_alias(farm_id: str, body: InsemAliasBody, request: Request):
+    """Map an inseminator name to a NOA worker code and backfill open outbox/execution rows."""
+    require_farm_access(request, farm_id, allow_worker=True)
+    src = _clean(body.source_name)
+    code = re.sub(r"\D", "", str(body.noa_code or ""))
+    if not src or not code:
+        raise HTTPException(status_code=400, detail="נדרשים שם מזריע וקוד נעה מספרי תקין")
+
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_insem_schema(conn)
+        cur = conn.cursor()
+        noa_name = _clean(body.noa_name)
+        if not noa_name:
+            cur.execute(
+                "SELECT item_name FROM farm_reference_rows WHERE table_key='inseminators' AND TRIM(item_code)=%s ORDER BY COALESCE(is_active, TRUE) DESC LIMIT 1;",
+                (code,),
+            )
+            rr = cur.fetchone()
+            noa_name = rr["item_name"] if rr else src
+
+        cur.execute("""
+            INSERT INTO insem_code_aliases (farm_id, source_name, noa_code, noa_name, updated_at)
+            VALUES (%s, %s, %s, %s, NOW())
+            ON CONFLICT (farm_id, source_name) DO UPDATE SET
+                noa_code = EXCLUDED.noa_code,
+                noa_name = EXCLUDED.noa_name,
+                updated_at = NOW();
+        """, (farm_id, src, code, noa_name))
+
+        cur.execute("""
+            UPDATE insem_executions
+            SET inseminator_noa_code = %s
+            WHERE farm_id = %s AND LOWER(TRIM(COALESCE(inseminator_name, ''))) = LOWER(TRIM(%s));
+        """, (code, farm_id, src))
+
+        cur.execute("""
+            UPDATE noa_insem_outbox
+            SET inseminator_noa_code = %s,
+                status = CASE
+                    WHEN status = 'needs_review' AND COALESCE(error_message, '') LIKE '%%קוד מזריע%%' THEN 'pending'
+                    ELSE status
+                END,
+                error_message = CASE
+                    WHEN COALESCE(error_message, '') LIKE '%%קוד מזריע%%' THEN NULL
+                    ELSE error_message
+                END,
+                updated_at = NOW()
+            WHERE farm_id = %s AND LOWER(TRIM(COALESCE(inseminator_name, ''))) = LOWER(TRIM(%s));
+        """, (code, farm_id, src))
+        updated_outbox = cur.rowcount
+        ver = _bump(cur, farm_id)
+        conn.commit()
+        return {"ok": True, "source_name": src, "noa_code": code, "noa_name": noa_name, "updated_outbox": updated_outbox, "version": ver}
     finally:
         conn.close()
