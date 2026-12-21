@@ -40,6 +40,8 @@ def sync_vet_history(
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS catch_irrelevant_reason TEXT;
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS added_in_app BOOLEAN NOT NULL DEFAULT FALSE;
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS deleted_in_app BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS sync_approved BOOLEAN;
+        ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS sync_treat_name TEXT;
 
         CREATE TABLE IF NOT EXISTS vet_followup_summons (
             summon_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

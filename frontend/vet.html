@@ -320,6 +320,9 @@
           vet_bcs: ex.vet_bcs,
           vet_notes: ex.vet_notes,
           needs_followup: ex.needs_followup,
+          sync_candidate: !!ex.sync_candidate,
+          sync_approved: ex.sync_approved ?? null,
+          sync_treat_name: ex.sync_treat_name || 'סינכרון אובסינק',
         }));
       } catch {}
     }
@@ -342,6 +345,9 @@
         bcs: ex.vet_bcs ?? null,
         n: String(ex.vet_notes || '').trim(),
         fu: !!ex.needs_followup,
+        sc: !!ex.sync_candidate,
+        sa: ex.sync_approved ?? null,
+        st: ex.sync_treat_name || 'סינכרון אובסינק',
       });
     }
     function _isExamDirty(ex) {
@@ -690,6 +696,48 @@
       }
     }
 
+    const DEFAULT_SYNC_TREATMENTS = [
+      { code: '510', name: 'סינכרון אובסינק', alias: 'Ovsync', recommended: true },
+      { code: '514', name: 'סינכרון', alias: 'כללי', recommended: false },
+      { code: '518', name: 'סינכרון פרהסינק', alias: 'Presynch', recommended: false },
+      { code: '519', name: 'סינכרון דאבל אובסינק', alias: 'Double Ovsync', recommended: false },
+      { code: '533', name: 'סינכרון Ov 2xPG', alias: 'Ov 2xPG', recommended: false },
+      { code: '534', name: 'סינכרון Pre-Ov 2xPG', alias: 'Pre-Ov 2xPG', recommended: false },
+      { code: '535', name: 'סינכרון Cosync', alias: 'Cosync', recommended: false },
+    ];
+    function getSyncTreatmentsList() {
+      return (CATALOGS && Array.isArray(CATALOGS.sync_treatments) && CATALOGS.sync_treatments.length)
+        ? CATALOGS.sync_treatments
+        : DEFAULT_SYNC_TREATMENTS;
+    }
+    function _hasSyncIntent(text) {
+      const s = String(text || '').trim();
+      if (!s) return false;
+      if (/(?:לא\s+מתאימ\S*\s+ל?ס[יי]?נכ|ללא\s+ס[יי]?נכ|אין\s+ס[יי]?נכ|אל\s+תסנכר)/.test(s)) return false;
+      return /(?:מתאימ\S*\s+ל?ס[יי]?נכ|מועמד\S*\s+ל?ס[יי]?נכ|מיועד\S*\s+ל?ס[יי]?נכ|(?:^|[^\u0590-\u05FFA-Za-z])(?:לס[יי]?נכ(?:רון|רן|['"״׳])?|לסנכרן|ס[יי]?נכ(?:רון|['"״׳])|אוב[סז]ינק|פרה\s*ס[יי]?נכ|דאבל\s+אוב[סז]ינק)(?=$|[^\u0590-\u05FFA-Za-z])|ov[\s_-]*synch?|presynch?|cosynch?)/i.test(s);
+    }
+    function _isSyncTreatLabel(text) {
+      const s = String(text || '').trim();
+      if (!s) return false;
+      return getSyncTreatmentsList().some(x => x.name === s) || _hasSyncIntent(s);
+    }
+    async function decideSyncForCow(vd, cowNum, approve, explicitTreatName = null) {
+      if (!vd || !cowNum) return;
+      const sel = document.getElementById(`syncFeedSel_${cowNum}`);
+      const treatName = explicitTreatName || (sel ? sel.value : 'סינכרון אובסינק') || 'סינכרון אובסינק';
+      try {
+        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows/${encodeURIComponent(cowNum)}/sync-decision`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ visit_date: vd, approve, sync_treat_name: treatName }),
+        });
+        delete NOA_FEED_CACHE[vd];
+        await Promise.all([loadVisitNoaFeed(vd, true), loadVisitCows(vd, false)]);
+      } catch (e) {
+        alert('שגיאה בעדכון אישור סינכרון: ' + (e.message || ''));
+      }
+    }
+
     async function markVisitNoaStatus(vd, cowNums, status) {
       if (!vd) return;
       try {
@@ -815,6 +863,42 @@
         </div>
 
         ${(feed.untreated_cows || []).length ? `<div class="card" style="padding:8px 12px;margin-bottom:10px;background:#fffbeb;border-color:#fde68a;font-size:12px;color:#92400e;">⏳ פרות בביקור שטרם תועדו (${feed.untreated_cows.length}): <strong>${esc(feed.untreated_cows.join(', '))}</strong></div>` : ''}
+
+        ${(() => {
+          const pendSync = feed.pending_sync_approvals || [];
+          if (!pendSync.length) return '';
+          const syncOpts = feed.available_sync_treatments || getSyncTreatmentsList();
+          return `
+            <div class="card no-print" style="margin-bottom:12px;border:2px solid #f59e0b;background:#fffbeb;padding:12px;">
+              <div style="font-weight:900;font-size:14px;color:#92400e;margin-bottom:4px;">
+                🔄 ממתינות לאישור סינכרון לנעה (${pendSync.length}) — לא יוזנו אוטומטית ללא אישור
+              </div>
+              <div style="font-size:12px;color:#78350f;margin-bottom:10px;">
+                ברירת מחדל מומלצת לרפת: <strong>510 · סינכרון אובסינק (Ovsync)</strong>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                ${pendSync.map(ps => {
+                  const chosen = ps.sync_treat_name || 'סינכרון אובסינק';
+                  const info = [...(ps.diagnoses || []), ps.vet_notes].filter(Boolean).join(' · ');
+                  return `
+                    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:#ffffff;border:1px solid #fde68a;border-radius:10px;padding:8px 10px;">
+                      <div style="min-width:140px;flex:1;">
+                        <button type="button" class="cow-link" onclick="startExam('${esc(ps.cow_number)}')">${esc(ps.cow_number)}</button>
+                        ${ps.reason ? `<span style="font-size:11px;color:var(--muted);margin-right:6px;">${esc(ps.reason)}</span>` : ''}
+                        ${info ? `<div style="font-size:12px;color:#334155;margin-top:2px;">${esc(info)}</div>` : ''}
+                      </div>
+                      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+                        <select id="syncFeedSel_${esc(ps.cow_number)}" style="padding:6px 8px;border-radius:8px;border:1px solid #cbd5e1;font-size:12px;font-weight:700;background:#fff;">
+                          ${syncOpts.map(so => `<option value="${esc(so.name)}" ${so.name===chosen?'selected':''}>${esc(so.code)} · ${esc(so.name)}${so.recommended?' (מומלץ)':''}</option>`).join('')}
+                        </select>
+                        <button type="button" class="btn btn-mint" style="padding:6px 10px;font-size:12px;" onclick="decideSyncForCow('${esc(vd)}','${esc(ps.cow_number)}',true)">✓ אשר לנעה</button>
+                        <button type="button" class="btn" style="padding:6px 10px;font-size:12px;background:#fee2e2;color:#b91c1c;border:1px solid #fecaca;" onclick="decideSyncForCow('${esc(vd)}','${esc(ps.cow_number)}',false)">✕ אל תזין</button>
+                      </div>
+                    </div>`;
+                }).join('')}
+              </div>
+            </div>`;
+        })()}
 
         <div class="table-wrap">
           <table>
@@ -1193,7 +1277,7 @@
       const sdSet = matchSdReasonSet(c.reason);
       const parsedSd = parseSdState(sdSet, c.diagnoses_json || []);
       const treatsRaw = (c.treatments_json || []).map(t => ({ ...t }));
-      const freeTreat = treatsRaw.filter(t => !(t.drug || '').trim()).map(t => t.treatment).filter(Boolean).join('\n');
+      const freeTreat = treatsRaw.filter(t => !(t.drug || '').trim() && !_isSyncTreatLabel(t.treatment)).map(t => t.treatment).filter(Boolean).join('\n');
       const drugRows = treatsRaw.filter(t => (t.drug || '').trim());
       if (!drugRows.length) drugRows.push({ treatment: '', drug: '', dose: '', days: 1, times_per_day: '1' });
       REC_STATE = 'idle'; REC_ERROR = ''; LAST_AUDIO_PAYLOAD = null; OPEN_DRUG_DROP = -1;
@@ -1209,7 +1293,9 @@
         needs_followup: !!c.needs_followup,
         followup_auto: false,
         send_to_trim: !!c.send_to_trim,
-        sync_candidate: !!c.sync_candidate,
+        sync_candidate: !!c.sync_candidate || _hasSyncIntent(c.vet_notes || ''),
+        sync_approved: c.sync_approved ?? null,
+        sync_treat_name: c.sync_treat_name || 'סינכרון אובסינק',
       };
       ACTIVE_EXAM._initSig = _examSig(ACTIVE_EXAM);
       const draft = _loadExamDraft(ROUTE.visitDate, cowNum);
@@ -1221,6 +1307,9 @@
         if (draft.vet_bcs !== undefined) ACTIVE_EXAM.vet_bcs = draft.vet_bcs;
         if (draft.vet_notes !== undefined) ACTIVE_EXAM.vet_notes = draft.vet_notes;
         if (draft.needs_followup !== undefined) ACTIVE_EXAM.needs_followup = !!draft.needs_followup;
+        if (draft.sync_candidate !== undefined) ACTIVE_EXAM.sync_candidate = !!draft.sync_candidate;
+        if (draft.sync_approved !== undefined) ACTIVE_EXAM.sync_approved = draft.sync_approved;
+        if (draft.sync_treat_name) ACTIVE_EXAM.sync_treat_name = draft.sync_treat_name;
       }
       ROUTE.view = 'cow';
       ROUTE.cowNumber = cowNum;
@@ -1443,6 +1532,42 @@
             <button type="button" class="agent-btn ${ex.needs_followup?'active':''}" onclick="runCowAgentAction('followup')">📅<span>לזמן שוב</span></button>
             <button type="button" class="agent-btn" onclick="runCowAgentAction('injections')">💉<span>הזרקות</span></button>
           </div>
+          ${(() => {
+            if (!ex.sync_candidate && ex.sync_approved == null) return '';
+            const syncOpts = getSyncTreatmentsList();
+            const selName = ex.sync_treat_name || 'סינכרון אובסינק';
+            if (ex.sync_approved === true) {
+              return `
+                <div style="margin-top:10px;padding:10px 12px;border-radius:12px;border:1.5px solid #22c55e;background:#f0fdf4;">
+                  <div style="font-weight:800;font-size:13px;color:#166534;margin-bottom:6px;">✓ סינכרון אושר להזנה לנעה (טיפול 910)</div>
+                  <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+                    <select style="flex:1;min-width:170px;padding:7px 9px;border-radius:8px;border:1px solid #86efac;font-size:13px;font-weight:700;background:#fff;" onchange="ACTIVE_EXAM.sync_treat_name=this.value;_saveExamDraft(ACTIVE_EXAM);">
+                      ${syncOpts.map(so => `<option value="${esc(so.name)}" ${so.name===selName?'selected':''}>${esc(so.code)} · ${esc(so.name)}${so.recommended?' (מומלץ - ovsync)':''}</option>`).join('')}
+                    </select>
+                    <button type="button" class="btn" style="padding:6px 10px;font-size:12px;" onclick="setExamSyncApproval(null)">↩ בטל אישור</button>
+                  </div>
+                </div>`;
+            }
+            if (ex.sync_approved === false) {
+              return `
+                <div style="margin-top:10px;padding:9px 12px;border-radius:12px;border:1px solid #cbd5e1;background:#f8fafc;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span style="font-size:12px;font-weight:700;color:#475569;">✕ סינכרון לא יוזן לנעה (נדחה)</span>
+                  <button type="button" class="btn" style="padding:5px 10px;font-size:12px;" onclick="setExamSyncApproval(null)">↩ החזר להחלטה</button>
+                </div>`;
+            }
+            return `
+              <div style="margin-top:10px;padding:10px 12px;border-radius:12px;border:2px solid #f59e0b;background:#fffbeb;">
+                <div style="font-weight:900;font-size:13px;color:#92400e;margin-bottom:4px;">🔄 זוהתה התאמה לסינכרון — ממתין לאישור רפתן</div>
+                <div style="font-size:12px;color:#78350f;margin-bottom:8px;">הסינכרון <strong>לא יוזן לנעה</strong> ללא אישור מפורש. אם תאשר, יתווסף הטיפול:</div>
+                <select id="examSyncTreatSel" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid #fcd34d;font-size:13px;font-weight:700;background:#fff;margin-bottom:8px;" onchange="ACTIVE_EXAM.sync_treat_name=this.value;_saveExamDraft(ACTIVE_EXAM);">
+                  ${syncOpts.map(so => `<option value="${esc(so.name)}" ${so.name===selName?'selected':''}>${esc(so.code)} · ${esc(so.name)}${so.recommended?' (מומלץ - ovsync)':''}</option>`).join('')}
+                </select>
+                <div style="display:flex;gap:8px;">
+                  <button type="button" class="btn btn-mint" style="flex:1;" onclick="setExamSyncApproval(true)">✓ אשר להזנה לנעה</button>
+                  <button type="button" class="btn" style="flex:1;background:#fee2e2;color:#b91c1c;border:1px solid #fecaca;" onclick="setExamSyncApproval(false)">✕ אל תזין לנעה</button>
+                </div>
+              </div>`;
+          })()}
         </div>`;
     }
 
@@ -1557,7 +1682,8 @@
         ['מטרי קור','מטריקור'],['וטרי מוקסין','וטרימוקסין'],['קטו פרוסול','קטופרוסול'],['קטו פורסול','קטופרוסול'],
         ['הפרעת איכול','הפרעת עיכול'],['הפרעות איכול','הפרעת עיכול'],['הפרעת עיקול','הפרעת עיכול'],
         ['הפרעות עיקול','הפרעות עיכול'],['בעיות עיקול','בעיות עיכול'],['בעיית עיקול','בעיית עיכול'],
-        ['בעית עיקול','בעית עיכול'],['בעיות איכול','בעיות עיכול']
+        ['בעית עיקול','בעית עיכול'],['בעיות איכול','בעיות עיכול'],
+        ['מתימה לסינכרון','מתאימה לסינכרון'],['מתאים לסינכ\'','מתאימה לסינכרון'],['מתאימה לסינכ\'','מתאימה לסינכרון'],['מועמדת לסינכ\'','מועמדת לסינכרון']
       ],
       words: [
         ['שרה','הרה'],['אהרה','הרה'],['הריום','הריון'],['עריון','הריון'],['אריון','הריון'],
@@ -1567,7 +1693,8 @@
         ['רכב','רחם'],['רכם','רחם'],['רקם','רחם'],
         ['כתוזיס','קטוזיס'],['כטוזיס','קטוזיס'],['קטוזי','קטוזיס'],['קיטוזיס','קטוזיס'],['קיתוזיס','קטוזיס'],['קטוסיס','קטוזיס'],['קטוזה','קטוזיס'],['קטוז','קטוזיס'],
         ['עיקול','עיכול'],['איכול','עיכול'],
-        ['רימאדיל','רימדיל'],['רמדיל','רימדיל'],['לימדיל','רימדיל'],['רימדים','רימדיל'],['רמדים','רימדיל'],['רימדין','רימדיל'],['רימידל','רימדיל'],['מרבוזיל','מרבוציל']
+        ['רימאדיל','רימדיל'],['רמדיל','רימדיל'],['לימדיל','רימדיל'],['רימדים','רימדיל'],['רמדים','רימדיל'],['רימדין','רימדיל'],['רימידל','רימדיל'],['מרבוזיל','מרבוציל'],
+        ['לסינכ\'','לסינכרון'],['לסנכ\'','לסינכרון'],['לסינחרון','לסינכרון'],['סינכ\'','סינכרון'],['סינחרון','סינכרון'],['סנכ\'','סינכרון'],['אובזינק','אובסינק'],['אופסינק','אובסינק']
       ]
     };
     const VOICE_PREFIX_SAFE = new Set([
@@ -1576,7 +1703,8 @@
       'כתוזיס','כטוזיס','קטוזי','קיטוזיס','קיתוזיס','קטוסיס','קטוזה','קטוז',
       'למניטיס','טלוף','צליאה','עיקול','איכול','שילשול','רימאדיל','רמדיל','לימדיל','רימדים','רמדים','רימדין','רימידל',
       'וטרימוקס','וטרמוקסין','מרבוזיל','מרבוסיווה','אקסמל','קטופרוזול','קטופרסול',
-      'נורוצלין','פרופילין','בוסקוזול','קלצימיף','לוקסיקם'
+      'נורוצלין','פרופילין','בוסקוזול','קלצימיף','לוקסיקם',
+      'סינכ\'','סינחרון','סנכ\'','אובזינק','אופסינק'
     ]);
     function _escRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
     function correctVoiceHeb(text) {
@@ -2112,7 +2240,7 @@
       // Check direct matches in official catalog if not already matched
       (CATALOGS.diagnoses || []).forEach(catD => {
         const nm = (catD.name || '').trim();
-        if (nm.length >= 4 && !['הריון', 'דלקת רחם'].includes(nm) && cleanNotes.includes(nm)) {
+        if (nm.length >= 4 && !['הריון', 'דלקת רחם'].includes(nm) && !_hasSyncIntent(nm) && !nm.includes('סינכ') && cleanNotes.includes(nm)) {
           addD(nm);
         }
       });
@@ -2162,12 +2290,13 @@
       }
 
       const needsFollowup = /לזמן\s*(?:שוב|חוזר)|זימון\s*חוזר|בספק/.test(cleanNotes);
-      return { clean_notes: cleanNotes, diagnoses: diags, treatments, vet_bcs: vetBcs, needs_followup: needsFollowup };
+      const syncCandidate = _hasSyncIntent(cleanNotes);
+      return { clean_notes: cleanNotes, diagnoses: diags, treatments, vet_bcs: vetBcs, needs_followup: needsFollowup, sync_candidate: syncCandidate };
     }
 
     function applyParsedExamResult(ex, res) {
       if (res.clean_notes && String(res.clean_notes).trim()) ex.vet_notes = String(res.clean_notes).trim();
-      const newDiags = res.diagnoses || [];
+      const newDiags = (res.diagnoses || []).filter(d => !_hasSyncIntent(d));
       const leftover = [];
       const addMultiChoice = (key, val) => {
         const cur = String(ex.sdValues[key] || '').split(',').map(x => x.trim()).filter(Boolean);
@@ -2205,7 +2334,7 @@
       leftover.forEach(d => { if (!existingDiags.includes(d)) existingDiags.push(d); });
       ex.diagnoses = [...existingDiags, ''];
 
-      const freeTreats = (res.treatments || []).filter(t => !(t.drug || '').trim()).map(t => t.treatment).filter(Boolean);
+      const freeTreats = (res.treatments || []).filter(t => !(t.drug || '').trim() && !_isSyncTreatLabel(t.treatment)).map(t => t.treatment).filter(Boolean);
       if (freeTreats.length) {
         const curFt = (ex.treatment_text || '').trim();
         freeTreats.forEach(ft => { if (!curFt.includes(ft)) ex.treatment_text = curFt ? `${curFt}\n${ft}` : ft; });
@@ -2219,6 +2348,22 @@
       ex.treatments = existingTreats;
       if (res.vet_bcs != null) ex.vet_bcs = res.vet_bcs;
       if (res.needs_followup) ex.needs_followup = true;
+      if (res.sync_candidate) {
+        ex.sync_candidate = true;
+        if (!ex.sync_treat_name) ex.sync_treat_name = 'סינכרון אובסינק';
+      }
+      _saveExamDraft(ex);
+    }
+
+    function setExamSyncApproval(approve) {
+      const ex = ACTIVE_EXAM; if (!ex) return;
+      const sel = document.getElementById('examSyncTreatSel');
+      if (sel && sel.value) ex.sync_treat_name = sel.value;
+      if (!ex.sync_treat_name) ex.sync_treat_name = 'סינכרון אובסינק';
+      ex.sync_candidate = true;
+      ex.sync_approved = approve;
+      _saveExamDraft(ex);
+      render();
     }
 
     function analyzeNotesOnly() {
@@ -2228,7 +2373,7 @@
       const localRes = parseVetNotesOnDevice(rawTxt, ex.reason || '', ex.sdSet, !!ex.is_bcs_reason);
       applyParsedExamResult(ex, localRes);
       render();
-      if (!localRes.diagnoses.length && !localRes.treatments.length && localRes.vet_bcs == null) {
+      if (!localRes.diagnoses.length && !localRes.treatments.length && localRes.vet_bcs == null && !localRes.sync_candidate) {
         // Nothing recognized locally — escalate automatically to Gemini AI without blocking button manually
         analyzeNotesCloudAI();
       }
@@ -2256,6 +2401,17 @@
     }
     async function runCowAgentAction(act) {
       const ex = ACTIVE_EXAM; if (!ex) return;
+      if (act === 'sync') {
+        ex.sync_candidate = !ex.sync_candidate;
+        if (!ex.sync_candidate) {
+          ex.sync_approved = null;
+        } else if (!ex.sync_treat_name) {
+          ex.sync_treat_name = 'סינכרון אובסינק';
+        }
+        _saveExamDraft(ex);
+        render();
+        return;
+      }
       const map = { trim: 'send_to_trim', sync: 'sync_candidate', followup: 'needs_followup' };
       try {
         await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows/${encodeURIComponent(ex.cow_number)}/action`, {
@@ -2285,6 +2441,8 @@
         needs_followup: false,
         send_to_trim: !!row.send_to_trim,
         sync_candidate: !!row.sync_candidate,
+        sync_approved: row.sync_approved ?? null,
+        sync_treat_name: row.sync_treat_name || null,
         device_id: DEVICE_ID,
       };
       const optimistic = {
@@ -2310,11 +2468,11 @@
       const ex = ACTIVE_EXAM; if (!ex) return;
       const vd = ROUTE.visitDate;
       const sdDiags = ex.sdSet ? sdValuesToOfficialNoa(ex.sdSet, ex.sdValues) : [];
-      const freeDiags = ex.diagnoses.map(x => x.trim()).filter(Boolean);
+      const freeDiags = ex.diagnoses.map(x => x.trim()).filter(d => d && !_hasSyncIntent(d));
       const diags = [...new Set([...sdDiags, ...freeDiags])];
-      const drugTreats = ex.treatments.filter(t => (t.drug||'').trim() || (t.treatment||'').trim());
+      const drugTreats = ex.treatments.filter(t => ((t.drug||'').trim() || (t.treatment||'').trim()) && !_isSyncTreatLabel(t.treatment));
       const treats = [...drugTreats];
-      if ((ex.treatment_text || '').trim()) {
+      if ((ex.treatment_text || '').trim() && !_isSyncTreatLabel(ex.treatment_text)) {
         treats.unshift({ treatment: ex.treatment_text.trim(), drug: '', dose: '', days: 1, times_per_day: '1' });
       }
       if (ex.vet_bcs == null) {
@@ -2322,6 +2480,12 @@
         if (autoBcs != null) ex.vet_bcs = autoBcs;
       }
       const bcsOut = ex.vet_bcs != null ? Number(ex.vet_bcs) : null;
+      const syncCand = !!ex.sync_candidate || _hasSyncIntent(ex.vet_notes || '') || ex.sync_approved != null;
+      const syncApp = syncCand ? (ex.sync_approved ?? null) : null;
+      const syncTreatName = syncApp === true ? (ex.sync_treat_name || 'סינכרון אובסינק') : null;
+      if (syncApp === true) {
+        treats.push({ treatment: syncTreatName, drug: '', dose: '', days: 1, times_per_day: '1' });
+      }
       const bodyPayload = {
         visit_date: vd,
         diagnoses: diags,
@@ -2331,7 +2495,9 @@
         mark_completed: !!done,
         needs_followup: !!ex.needs_followup,
         send_to_trim: !!ex.send_to_trim,
-        sync_candidate: !!ex.sync_candidate,
+        sync_candidate: syncCand,
+        sync_approved: syncApp,
+        sync_treat_name: syncTreatName,
         device_id: DEVICE_ID,
       };
       const optimistic = {
@@ -2342,7 +2508,9 @@
         status: done ? 'completed' : 'in_progress',
         needs_followup: !!ex.needs_followup,
         send_to_trim: !!ex.send_to_trim,
-        sync_candidate: !!ex.sync_candidate,
+        sync_candidate: syncCand,
+        sync_approved: syncApp,
+        sync_treat_name: syncTreatName,
         claimed_by: null,
         claim_device_id: null,
       };

@@ -39,6 +39,95 @@ except Exception:
 
 router = APIRouter(prefix="/api/farms/{farm_id}/vet", tags=["vet"])
 
+NOA_SYNC_TREATMENTS: list[dict[str, Any]] = [
+    {"code": "510", "name": "סינכרון אובסינק", "alias": "Ovsync", "recommended": True},
+    {"code": "514", "name": "סינכרון", "alias": "כללי", "recommended": False},
+    {"code": "518", "name": "סינכרון פרהסינק", "alias": "Presynch", "recommended": False},
+    {"code": "519", "name": "סינכרון דאבל אובסינק", "alias": "Double Ovsync", "recommended": False},
+    {"code": "533", "name": "סינכרון Ov 2xPG", "alias": "Ov 2xPG", "recommended": False},
+    {"code": "534", "name": "סינכרון Pre-Ov 2xPG", "alias": "Pre-Ov 2xPG", "recommended": False},
+    {"code": "535", "name": "סינכרון Cosync", "alias": "Cosync", "recommended": False},
+]
+DEFAULT_SYNC_TREAT_NAME = "סינכרון אובסינק"
+_NOA_SYNC_TREAT_BY_CODE = {x["code"]: x["name"] for x in NOA_SYNC_TREATMENTS}
+_NOA_SYNC_TREAT_NAMES = {x["name"] for x in NOA_SYNC_TREATMENTS}
+_SYNC_COL_ENSURED_FARMS: set[str] = set()
+
+_SYNC_INTENT_NEG_RE = re.compile(
+    r"(?:לא\s+מתאימ\S*\s+ל?ס[יי]?נכ|ללא\s+ס[יי]?נכ|אין\s+ס[יי]?נכ|אל\s+תסנכר)"
+)
+_SYNC_INTENT_POS_RE = re.compile(
+    r"(?:מתאימ\S*\s+ל?ס[יי]?נכ|מועמד\S*\s+ל?ס[יי]?נכ|מיועד\S*\s+ל?ס[יי]?נכ"
+    r"|(?<![\u0590-\u05ffA-Za-z])(?:לס[יי]?נכ(?:רון|רן|['\"״׳])?|לסנכרן|ס[יי]?נכ(?:רון|['\"״׳])|אוב[סז]ינק|פרה\s*ס[יי]?נכ|דאבל\s+אוב[סז]ינק)(?![\u0590-\u05ffA-Za-z])"
+    r"|ov[\s_-]*synch?|presynch?|cosynch?)",
+    re.IGNORECASE,
+)
+
+
+def _ensure_vet_sync_cols(cur, farm_id: str) -> None:
+    if farm_id in _SYNC_COL_ENSURED_FARMS:
+        return
+    cur.execute("ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS sync_approved BOOLEAN;")
+    cur.execute("ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS sync_treat_name TEXT;")
+    _SYNC_COL_ENSURED_FARMS.add(farm_id)
+
+
+def _has_sync_intent(text: str | None) -> bool:
+    s = _clean_text(text or "")
+    if not s or _SYNC_INTENT_NEG_RE.search(s):
+        return False
+    return bool(_SYNC_INTENT_POS_RE.search(s))
+
+
+def _is_sync_treat_label(text: str | None) -> bool:
+    s = _clean_text(text or "")
+    if not s:
+        return False
+    return (s in _NOA_SYNC_TREAT_NAMES) or _has_sync_intent(s)
+
+
+def _normalize_sync_treat_name(raw: str | None) -> str:
+    s = _clean_text(raw or "")
+    if not s:
+        return DEFAULT_SYNC_TREAT_NAME
+    if s in _NOA_SYNC_TREAT_BY_CODE:
+        return _NOA_SYNC_TREAT_BY_CODE[s]
+    if s in _NOA_SYNC_TREAT_NAMES:
+        return s
+    low = s.lower()
+    if "דאבל" in s or "double" in low:
+        return "סינכרון דאבל אובסינק"
+    if "pre-ov" in low or "pre ov" in low:
+        return "סינכרון Pre-Ov 2xPG"
+    if "2xpg" in low:
+        return "סינכרון Ov 2xPG"
+    if "cosync" in low:
+        return "סינכרון Cosync"
+    if "פרה" in s or "presync" in low:
+        return "סינכרון פרהסינק"
+    if s == "סינכרון":
+        return "סינכרון"
+    return DEFAULT_SYNC_TREAT_NAME
+
+
+def _apply_sync_treatment_gate(
+    treats: list[dict[str, Any]],
+    sync_approved: bool | None,
+    sync_treat_name: str | None,
+) -> list[dict[str, Any]]:
+    """Never emit a sync treatment to NOA unless explicitly approved; when approved, include chosen NOA sync protocol."""
+    base = [dict(t) for t in (treats or []) if isinstance(t, dict) and not _is_sync_treat_label(t.get("treatment"))]
+    if sync_approved is True:
+        chosen = _normalize_sync_treat_name(sync_treat_name)
+        base.append({
+            "treatment": chosen,
+            "drug": "",
+            "dose": "",
+            "days": 1,
+            "times_per_day": "1",
+        })
+    return base
+
 REASON_EXPECTED_DIAGNOSES: list[tuple[tuple[str, ...], list[str]]] = [
     (("אחרי המלט", "לאחר המלט", "חלב טרי", "מליטה"), [
         "קטוזיס", "דלקת רחם", "מצב אברי מין", "שלייה עצורה", "קדחת חלב", "תקינה לאחר המלטה",
@@ -377,6 +466,7 @@ def vet_catalogs(farm_id: str, request: Request):
                 "drugs": drugs,
                 "reasons": reasons,
                 "drug_aliases": _DRUG_HEB_ALIASES,
+                "sync_treatments": NOA_SYNC_TREATMENTS,
                 "voice_dict": {
                     "phrases": _VET_VOICE_PHRASES,
                     "words": _VET_VOICE_WORDS,
@@ -650,6 +740,7 @@ def list_visit_cows(farm_id: str, visit_date: str, request: Request):
     conn = resolve_farm_db_conn(farm_id)
     try:
         with conn.cursor() as cur:
+            _ensure_vet_sync_cols(cur, farm_id)
             cur.execute("""
                 SELECT
                     vc.id::text AS id,
@@ -676,6 +767,8 @@ def list_visit_cows(farm_id: str, visit_date: str, request: Request):
                     COALESCE(vc.needs_followup, FALSE) AS needs_followup,
                     COALESCE(vc.send_to_trim, FALSE) AS send_to_trim,
                     COALESCE(vc.sync_candidate, FALSE) AS sync_candidate,
+                    vc.sync_approved,
+                    vc.sync_treat_name,
                     vc.status,
                     vc.examined_by,
                     vc.examined_at,
@@ -1266,6 +1359,18 @@ _VET_VOICE_WORDS: list[tuple[str, str]] = [
     ("בוסקוזול", "בוסקוסול"),
     ("קלצימיף", "קלצימיפ"),
     ("לוקסיקם", "לוקסיקום"),
+    ("מתימה לסינכרון", "מתאימה לסינכרון"),
+    ("מתאים לסינכ'", "מתאימה לסינכרון"),
+    ("מתאימה לסינכ'", "מתאימה לסינכרון"),
+    ("מועמדת לסינכ'", "מועמדת לסינכרון"),
+    ("לסינכ'", "לסינכרון"),
+    ("לסנכ'", "לסינכרון"),
+    ("לסינחרון", "לסינכרון"),
+    ("סינכ'", "סינכרון"),
+    ("סינחרון", "סינכרון"),
+    ("סנכ'", "סינכרון"),
+    ("אובזינק", "אובסינק"),
+    ("אופסינק", "אובסינק"),
 ]
 
 _VET_VOICE_PREFIX_SAFE = {
@@ -1276,6 +1381,7 @@ _VET_VOICE_PREFIX_SAFE = {
     "רימאדיל", "רמדיל", "לימדיל", "רימדים", "רמדים", "רימדין", "רימידל", "וטרימוקס", "וטרמוקסין",
     "מרבוזיל", "מרבוסיווה", "אקסמל", "קטופרוזול", "קטופרסול",
     "נורוצלין", "פרופילין", "בוסקוזול", "קלצימיף", "לוקסיקם",
+    "סינכ'", "סינחרון", "סנכ'", "אובזינק", "אופסינק",
 }
 
 def _build_voice_rule(src: str, dst: str) -> tuple[re.Pattern[str], str]:
@@ -1450,6 +1556,8 @@ def _canonicalize_noa_diagnoses(
     for raw in diags:
         d = _normalize_vet_hebrew_text(raw)
         if not d:
+            continue
+        if _has_sync_intent(d) or "סינכ" in d or "סנכרון" in d:
             continue
         if d.upper() in known_upper and d not in ("הריון", "דלקת רחם"):
             _add(known_upper[d.upper()])
@@ -1662,9 +1770,11 @@ def _gemini_vet_parse(
   "treatments": [
     {{"treatment": "שם טיפול מהרשימה (למשל הזרקה לשריר / הגמעה)", "drug": "שם תרופה מהקטלוג או ריק", "dose": "רק אם צוין במפורש בהערות אחרת ריק", "days": 1, "times_per_day": 1}}
   ],
-  "vet_bcs": null
+  "vet_bcs": null,
+  "sync_candidate": false
 }}
 חוקים מחייבים:
+- אם בהערות או בדיבור מצוין "מתאימה לסינכרון" / "לסינכרון" / "לסנכרן" / "מתאימה לסינכ'" / "אובסינק" / "ovsync", החזר "sync_candidate": true בלבד — אל תוסיף סינכרון ל-"diagnoses" או ל-"treatments" (אין להזין סינכרון לנעה ללא אישור מפורש של הרפתן).
 - תקן אוטומטית טעויות זיהוי דיבור/הקלדה בהערות לפי הקשר של רפואת בקר (למשל "שרה"/"ערה" -> "הרה", "רכב" -> "רחם", "שיסטה" -> "ציסטה", "כתוזיס" -> "קטוזיס").
 - אל תחזיר "הריון" בלבד — בחר תמיד "הריון חיובי", "הריון שלילי", "הריון בספק" או "הריון תאומים".
 - אם צוין עובר יחיד / עובר אחד / עובר 1 בהקשר הריון, החזר גם "עובר יחיד" בנוסף ל"הריון חיובי" (כלומר ["הריון חיובי", "עובר יחיד"]).
@@ -1884,9 +1994,13 @@ def voice_analyze_vet(farm_id: str, body: VoiceAnalyzeBody, request: Request):
             raw_notes_for_norm = transcript or norm_input_notes or ""
             clean_notes = _clean_text(norm_input_notes or transcript or "")
             raw_diags = [str(x).strip() for x in (parsed.get("diagnoses") or []) if str(x).strip()]
-            diags = _canonicalize_noa_diagnoses(raw_diags, raw_notes_for_norm, known_diags, reason=body.reason or "")
-            raw_treats = [t for t in (parsed.get("treatments") or []) if isinstance(t, dict) and (t.get("treatment") or t.get("drug"))]
+            diags = [d for d in _canonicalize_noa_diagnoses(raw_diags, raw_notes_for_norm, known_diags, reason=body.reason or "") if not _has_sync_intent(d)]
+            raw_treats = [
+                t for t in (parsed.get("treatments") or [])
+                if isinstance(t, dict) and (t.get("treatment") or t.get("drug")) and not _is_sync_treat_label(t.get("treatment"))
+            ]
             treats = _resolve_drug_defaults(cur, farm_id, raw_treats)
+            sync_cand = bool(parsed.get("sync_candidate")) or _has_sync_intent(raw_notes_for_norm) or _has_sync_intent(clean_notes)
 
             if recording_id:
                 cur.execute("""
@@ -1895,7 +2009,7 @@ def voice_analyze_vet(farm_id: str, body: VoiceAnalyzeBody, request: Request):
                         extracted_json = %s,
                         ai_model = %s
                     WHERE recording_id = %s::uuid;
-                """, (transcript, Json({"diagnoses": diags, "treatments": treats, "clean_notes": clean_notes, "error": ai_err}), used_model, recording_id))
+                """, (transcript, Json({"diagnoses": diags, "treatments": treats, "clean_notes": clean_notes, "sync_candidate": sync_cand, "error": ai_err}), used_model, recording_id))
 
             if body.audio_base64 and transcript:
                 cur.execute("""
@@ -1922,6 +2036,7 @@ def voice_analyze_vet(farm_id: str, body: VoiceAnalyzeBody, request: Request):
                 "diagnoses": diags,
                 "treatments": treats,
                 "vet_bcs": parsed_bcs,
+                "sync_candidate": sync_cand,
             }
     finally:
         conn.close()
@@ -1956,9 +2071,17 @@ class SaveExamBody(BaseModel):
     needs_followup: bool = False
     send_to_trim: bool = False
     sync_candidate: bool = False
+    sync_approved: bool | None = None
+    sync_treat_name: str | None = None
     device_id: str | None = None
     worker_name: str | None = None
     queue_injections: bool = True
+
+
+class SyncDecisionBody(BaseModel):
+    visit_date: str | None = None
+    approve: bool | None = None
+    sync_treat_name: str | None = DEFAULT_SYNC_TREAT_NAME
 
 
 def _upsert_vet_followup_summon(cur, farm_id: str, cow: str, vdate: dt.date, reason: str | None) -> None:
@@ -2067,6 +2190,7 @@ def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Re
     conn = resolve_farm_db_conn(farm_id)
     try:
         with conn.cursor() as cur:
+            _ensure_vet_sync_cols(cur, farm_id)
             cur.execute("""
                 SELECT id::text AS id, reason, group_num
                 FROM vet_visit_cows
@@ -2075,6 +2199,12 @@ def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Re
             vrow = cur.fetchone()
             if not vrow:
                 raise HTTPException(status_code=404, detail="רשומת פרה בביקור לא נמצאה")
+
+            clean_notes = _clean_text(body.vet_notes)
+            sync_cand = bool(body.sync_candidate) or _has_sync_intent(clean_notes) or (body.sync_approved is not None)
+            sync_app = body.sync_approved if sync_cand else None
+            sync_t_name = _normalize_sync_treat_name(body.sync_treat_name) if sync_app is True else None
+            treats = _apply_sync_treatment_gate(treats, sync_app, sync_t_name)
 
             new_status = "completed" if body.mark_completed else "in_progress"
             cur.execute("""
@@ -2086,6 +2216,8 @@ def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Re
                     needs_followup = %s,
                     send_to_trim = %s,
                     sync_candidate = %s,
+                    sync_approved = %s,
+                    sync_treat_name = %s,
                     status = %s,
                     examined_by = %s,
                     examined_at = CASE WHEN %s THEN NOW() ELSE examined_at END,
@@ -2093,41 +2225,19 @@ def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Re
                 WHERE id = %s::uuid
                 RETURNING id::text;
             """, (
-                Json(diags), Json(treats), bcs_val, _clean_text(body.vet_notes),
-                bool(body.needs_followup), bool(body.send_to_trim), bool(body.sync_candidate),
+                Json(diags), Json(treats), bcs_val, clean_notes,
+                bool(body.needs_followup), bool(body.send_to_trim), sync_cand,
+                sync_app, sync_t_name,
                 new_status, actor, body.mark_completed, vrow["id"],
             ))
             if body.needs_followup:
                 _upsert_vet_followup_summon(cur, farm_id, cow, vdate, vrow.get("reason"))
 
-            # Resolve animal_uuid for events_ledger
-            cur.execute("SELECT animal_uuid FROM animals WHERE farm_tag=%s ORDER BY updated_at DESC LIMIT 1;", (cow,))
-            ar = cur.fetchone()
-            animal_uuid = ar["animal_uuid"] if ar else None
-
-            if body.mark_completed and animal_uuid:
-                now_ts = dt.datetime.now(dt.timezone.utc)
-                ev_payload = {
-                    "event_type": "אבחנות וטיפולים",
-                    "fields": {
-                        "תאריך אירוע": vdate.isoformat(),
-                        "זיהוי בן בקר": cow,
-                        "סיבת זימון": vrow.get("reason") or "",
-                        "אבחנה": ", ".join(diags) if diags else "נבדקה",
-                        "טיפול": ", ".join(t["treatment"] for t in treats) if treats else "כללי",
-                        "תרופה": ", ".join(t["drug"] for t in treats if t.get("drug")) or "כללי",
-                        "מצב גופני": f"{bcs_val:.2f}" if bcs_val is not None else "",
-                        "רופא": actor,
-                        "הערות": _clean_text(body.vet_notes),
-                    },
-                    "source_app": "BakAI-II Vet",
-                }
-                cur.execute("""
-                    INSERT INTO events_ledger (animal_uuid, event_category, event_date, source_system, payload)
-                    VALUES (%s, 'DIAG_TREAT', %s, 'APP_VET', %s)
-                    ON CONFLICT (animal_uuid, event_category, event_date, source_system) DO UPDATE SET
-                        payload = EXCLUDED.payload;
-                """, (animal_uuid, now_ts, Json(ev_payload)))
+            # Resolve animal_uuid and write ledger/outbox when completed
+            if body.mark_completed:
+                _sync_cow_ledger_and_outbox(
+                    cur, farm_id, vrow, vdate, cow, diags, treats, bcs_val, clean_notes, actor
+                )
 
             # Write-through treatments with drugs straight to treatment_tasks (Treatments app!)
             queued_tasks = 0
@@ -2166,76 +2276,14 @@ def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Re
                             farm_id, inj_date, cow, drug, t.get("treatment") or "טיפול וטרינרי",
                             dose, tpd, vdate, vdate + dt.timedelta(days=days - 1),
                             ", ".join(diags) or vrow.get("reason") or "ביקור וטרינר",
-                            dc.get("image_url"), _clean_text(body.vet_notes) or None,
+                            dc.get("image_url"), clean_notes or None,
                             ext_key, actor,
                         ))
                         queued_tasks += 1
                 if queued_tasks:
                     _bump_version(cur, farm_id, "treatments")
 
-            # Queue noa_vet_outbox (with resolved NOA numeric codes when present in catalogs)
             if body.mark_completed:
-                if not diags and not treats and bcs_val is None:
-                    cur.execute(
-                        "DELETE FROM noa_vet_outbox WHERE farm_id=%s AND cow_visit_id=%s::uuid AND status IN ('pending', 'needs_review');",
-                        (farm_id, vrow["id"]),
-                    )
-                else:
-                    primary_diag = diags[0] if diags else None
-                    primary_treat = treats[0]["treatment"] if treats else None
-                    primary_drug = next((t["drug"] for t in treats if t.get("drug")), None)
-                    noa_diag_code = None
-                    noa_treat_code = None
-                    noa_drug_code = None
-                    if primary_diag:
-                        cur.execute("SELECT item_code FROM farm_reference_rows WHERE table_key='diagnoses' AND UPPER(item_name)=UPPER(%s) LIMIT 1;", (primary_diag,))
-                        dr = cur.fetchone()
-                        if dr and str(dr.get("item_code") or "").isdigit():
-                            noa_diag_code = int(dr["item_code"])
-                    if primary_treat:
-                        cur.execute("SELECT item_code FROM farm_reference_rows WHERE table_key='medical_treatments' AND UPPER(item_name)=UPPER(%s) LIMIT 1;", (primary_treat,))
-                        tr = cur.fetchone()
-                        if tr and str(tr.get("item_code") or "").isdigit():
-                            noa_treat_code = int(tr["item_code"])
-                    if primary_drug:
-                        cur.execute("SELECT noa_code FROM drug_catalog WHERE farm_id=%s AND UPPER(name)=UPPER(%s) LIMIT 1;", (farm_id, primary_drug))
-                        dcr = cur.fetchone()
-                        if dcr and dcr.get("noa_code") is not None:
-                            noa_drug_code = str(dcr["noa_code"]).strip()
-
-                    cur.execute("""
-                        UPDATE noa_vet_outbox
-                        SET diag_name = %s,
-                            noa_diag_code = %s,
-                            treat_name = %s,
-                            noa_treat_code = %s,
-                            drug_name = %s,
-                            noa_drug_code = %s,
-                            vet_bcs = %s,
-                            notes = %s,
-                            updated_at = NOW()
-                        WHERE farm_id = %s AND cow_visit_id = %s::uuid AND status IN ('pending', 'needs_review');
-                    """, (
-                        ", ".join(diags) or None, noa_diag_code,
-                        ", ".join(t["treatment"] for t in treats) or None, noa_treat_code,
-                        ", ".join(t["drug"] for t in treats if t.get("drug")) or None, noa_drug_code,
-                        bcs_val, _clean_text(body.vet_notes) or None,
-                        farm_id, vrow["id"],
-                    ))
-                    if cur.rowcount == 0:
-                        cur.execute("""
-                            INSERT INTO noa_vet_outbox (
-                                farm_id, cow_visit_id, cow_number, visit_date, event_kind,
-                                diag_name, noa_diag_code, treat_name, noa_treat_code,
-                                drug_name, noa_drug_code, vet_bcs, notes, status
-                            ) VALUES (%s, %s::uuid, %s, %s, 'vet_exam', %s, %s, %s, %s, %s, %s, %s, %s, 'pending');
-                        """, (
-                            farm_id, vrow["id"], cow, vdate,
-                            ", ".join(diags) or None, noa_diag_code,
-                            ", ".join(t["treatment"] for t in treats) or None, noa_treat_code,
-                            ", ".join(t["drug"] for t in treats if t.get("drug")) or None, noa_drug_code,
-                            bcs_val, _clean_text(body.vet_notes) or None,
-                        ))
                 # Release active vet claim cleanly on completion
                 cur.execute("""
                     DELETE FROM cow_work_claims
@@ -2245,7 +2293,189 @@ def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Re
             ver = _bump_version(cur, farm_id, "vet")
         conn.commit()
         _invalidate_vet_cache(farm_id)
-        return {"ok": True, "cow_number": cow, "status": new_status, "queued_tasks": queued_tasks, "version": ver}
+        return {
+            "ok": True,
+            "cow_number": cow,
+            "status": new_status,
+            "queued_tasks": queued_tasks,
+            "sync_candidate": sync_cand,
+            "sync_approved": sync_app,
+            "sync_treat_name": sync_t_name,
+            "version": ver,
+        }
+    finally:
+        conn.close()
+
+
+def _sync_cow_ledger_and_outbox(
+    cur,
+    farm_id: str,
+    vrow: dict[str, Any],
+    vdate: dt.date,
+    cow: str,
+    diags: list[str],
+    treats: list[dict[str, Any]],
+    bcs_val: float | None,
+    clean_notes: str,
+    actor: str,
+) -> None:
+    """Write completed vet exam findings to events_ledger (APP_VET) and noa_vet_outbox."""
+    cur.execute("SELECT animal_uuid FROM animals WHERE farm_tag=%s ORDER BY updated_at DESC LIMIT 1;", (cow,))
+    ar = cur.fetchone()
+    animal_uuid = ar["animal_uuid"] if ar else None
+
+    if animal_uuid:
+        now_ts = dt.datetime.now(dt.timezone.utc)
+        ev_payload = {
+            "event_type": "אבחנות וטיפולים",
+            "fields": {
+                "תאריך אירוע": vdate.isoformat(),
+                "זיהוי בן בקר": cow,
+                "סיבת זימון": vrow.get("reason") or "",
+                "אבחנה": ", ".join(diags) if diags else "נבדקה",
+                "טיפול": ", ".join(t["treatment"] for t in treats if t.get("treatment")) or "כללי",
+                "תרופה": ", ".join(t["drug"] for t in treats if t.get("drug")) or "כללי",
+                "מצב גופני": f"{bcs_val:.2f}" if bcs_val is not None else "",
+                "רופא": actor,
+                "הערות": clean_notes,
+            },
+            "source_app": "BakAI-II Vet",
+        }
+        cur.execute("""
+            INSERT INTO events_ledger (animal_uuid, event_category, event_date, source_system, payload)
+            VALUES (%s, 'DIAG_TREAT', %s, 'APP_VET', %s)
+            ON CONFLICT (animal_uuid, event_category, event_date, source_system) DO UPDATE SET
+                payload = EXCLUDED.payload;
+        """, (animal_uuid, now_ts, Json(ev_payload)))
+
+    if not diags and not treats and bcs_val is None:
+        cur.execute(
+            "DELETE FROM noa_vet_outbox WHERE farm_id=%s AND cow_visit_id=%s::uuid AND status IN ('pending', 'needs_review');",
+            (farm_id, vrow["id"]),
+        )
+        return
+
+    primary_diag = diags[0] if diags else None
+    primary_treat = treats[0]["treatment"] if treats else None
+    primary_drug = next((t["drug"] for t in treats if t.get("drug")), None)
+    noa_diag_code = None
+    noa_treat_code = None
+    noa_drug_code = None
+    if primary_diag:
+        cur.execute("SELECT item_code FROM farm_reference_rows WHERE table_key='diagnoses' AND UPPER(item_name)=UPPER(%s) LIMIT 1;", (primary_diag,))
+        dr = cur.fetchone()
+        if dr and str(dr.get("item_code") or "").isdigit():
+            noa_diag_code = int(dr["item_code"])
+    if primary_treat:
+        cur.execute("SELECT item_code FROM farm_reference_rows WHERE table_key='medical_treatments' AND UPPER(item_name)=UPPER(%s) LIMIT 1;", (primary_treat,))
+        tr = cur.fetchone()
+        if tr and str(tr.get("item_code") or "").isdigit():
+            noa_treat_code = int(tr["item_code"])
+    if primary_drug:
+        cur.execute("SELECT noa_code FROM drug_catalog WHERE farm_id=%s AND UPPER(name)=UPPER(%s) LIMIT 1;", (farm_id, primary_drug))
+        dcr = cur.fetchone()
+        if dcr and dcr.get("noa_code") is not None:
+            noa_drug_code = str(dcr["noa_code"]).strip()
+
+    cur.execute("""
+        UPDATE noa_vet_outbox
+        SET diag_name = %s,
+            noa_diag_code = %s,
+            treat_name = %s,
+            noa_treat_code = %s,
+            drug_name = %s,
+            noa_drug_code = %s,
+            vet_bcs = %s,
+            notes = %s,
+            updated_at = NOW()
+        WHERE farm_id = %s AND cow_visit_id = %s::uuid AND status IN ('pending', 'needs_review');
+    """, (
+        ", ".join(diags) or None, noa_diag_code,
+        ", ".join(t["treatment"] for t in treats if t.get("treatment")) or None, noa_treat_code,
+        ", ".join(t["drug"] for t in treats if t.get("drug")) or None, noa_drug_code,
+        bcs_val, clean_notes or None,
+        farm_id, vrow["id"],
+    ))
+    if cur.rowcount == 0:
+        cur.execute("""
+            INSERT INTO noa_vet_outbox (
+                farm_id, cow_visit_id, cow_number, visit_date, event_kind,
+                diag_name, noa_diag_code, treat_name, noa_treat_code,
+                drug_name, noa_drug_code, vet_bcs, notes, status
+            ) VALUES (%s, %s::uuid, %s, %s, 'vet_exam', %s, %s, %s, %s, %s, %s, %s, %s, 'pending');
+        """, (
+            farm_id, vrow["id"], cow, vdate,
+            ", ".join(diags) or None, noa_diag_code,
+            ", ".join(t["treatment"] for t in treats if t.get("treatment")) or None, noa_treat_code,
+            ", ".join(t["drug"] for t in treats if t.get("drug")) or None, noa_drug_code,
+            bcs_val, clean_notes or None,
+        ))
+
+
+@router.post("/cows/{cow_number}/sync-decision")
+def vet_cow_sync_decision(farm_id: str, cow_number: str, body: SyncDecisionBody, request: Request):
+    """Explicit farmer approval/rejection for feeding a sync recommendation into NOA as a treatment."""
+    sess = require_farm_access(request, farm_id, allow_worker=True)
+    vdate = _parse_date(body.visit_date)
+    cow = _clean_cow_num(cow_number)
+    actor = sess.get("label") or "רפתן"
+
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            _ensure_vet_sync_cols(cur, farm_id)
+            cur.execute("""
+                SELECT id::text AS id, reason, diagnoses_json, treatments_json,
+                       vet_bcs, vet_notes, status
+                FROM vet_visit_cows
+                WHERE farm_id=%s AND visit_date=%s AND cow_number=%s AND COALESCE(is_deleted, FALSE)=FALSE;
+            """, (farm_id, vdate, cow))
+            vrow = cur.fetchone()
+            if not vrow:
+                raise HTTPException(status_code=404, detail="רשומת פרה בביקור לא נמצאה")
+
+            diags = [str(x).strip() for x in (vrow.get("diagnoses_json") or []) if str(x).strip()]
+            bcs_val = float(vrow["vet_bcs"]) if vrow.get("vet_bcs") is not None else None
+            clean_notes = _clean_text(vrow.get("vet_notes") or "")
+            chosen_treat = _normalize_sync_treat_name(body.sync_treat_name) if body.approve is True else None
+            treats = _apply_sync_treatment_gate(vrow.get("treatments_json") or [], body.approve, chosen_treat)
+            new_status = "completed" if (body.approve is True and vrow.get("status") == "pending") else vrow.get("status")
+
+            cur.execute("""
+                UPDATE vet_visit_cows
+                SET sync_candidate = TRUE,
+                    sync_approved = %s,
+                    sync_treat_name = %s,
+                    treatments_json = %s,
+                    status = %s,
+                    examined_by = COALESCE(examined_by, %s),
+                    examined_at = CASE WHEN %s = 'completed' AND examined_at IS NULL THEN NOW() ELSE examined_at END,
+                    updated_at = NOW()
+                WHERE id = %s::uuid;
+            """, (
+                body.approve, chosen_treat, Json(treats), new_status,
+                actor, new_status, vrow["id"],
+            ))
+
+            if new_status == "completed":
+                _sync_cow_ledger_and_outbox(
+                    cur, farm_id, vrow, vdate, cow, diags, treats, bcs_val, clean_notes, actor
+                )
+
+            ver = _bump_version(cur, farm_id, "vet")
+        conn.commit()
+        _invalidate_vet_cache(farm_id)
+        return {
+            "ok": True,
+            "cow_number": cow,
+            "visit_date": vdate.isoformat(),
+            "sync_candidate": True,
+            "sync_approved": body.approve,
+            "sync_treat_name": chosen_treat,
+            "treatments": treats,
+            "status": new_status,
+            "version": ver,
+        }
     finally:
         conn.close()
 
@@ -2481,9 +2711,11 @@ def _build_visit_noa_feed(cur, farm_id: str, vdate: dt.date) -> dict[str, Any]:
             verified_bcs_cows.add(tag_s)
 
     # 3. Load all cows in this visit
+    _ensure_vet_sync_cols(cur, farm_id)
     cur.execute("""
         SELECT cow_number, group_num, reason, status, diagnoses_json, treatments_json,
-               vet_bcs, vet_notes, needs_followup, send_to_trim, sync_candidate, added_in_app
+               vet_bcs, vet_notes, needs_followup, send_to_trim, sync_candidate,
+               sync_approved, sync_treat_name, added_in_app
         FROM vet_visit_cows
         WHERE farm_id=%s AND visit_date=%s AND COALESCE(is_deleted, FALSE)=FALSE
         ORDER BY
@@ -2494,19 +2726,34 @@ def _build_visit_noa_feed(cur, farm_id: str, vdate: dt.date) -> dict[str, Any]:
 
     feed_rows: list[dict[str, Any]] = []
     untreated_cows: list[str] = []
+    pending_sync_approvals: list[dict[str, Any]] = []
     cow_summary_done = 0
 
     for vc in vcows:
         cow = str(vc["cow_number"]).strip()
         diags_raw = vc.get("diagnoses_json") or []
-        treats_raw = vc.get("treatments_json") or []
-        bcs_val = float(vc["vet_bcs"]) if vc.get("vet_bcs") is not None else None
         raw_notes = _clean_text(vc.get("vet_notes") or "")
+        sync_cand = bool(vc.get("sync_candidate")) or _has_sync_intent(raw_notes)
+        sync_app = vc.get("sync_approved")
+        sync_t_name = vc.get("sync_treat_name") or DEFAULT_SYNC_TREAT_NAME
+        if sync_cand and sync_app is None:
+            pending_sync_approvals.append({
+                "cow_number": cow,
+                "group_num": vc.get("group_num") or "",
+                "reason": vc.get("reason") or "",
+                "diagnoses": [str(x).strip() for x in diags_raw if str(x).strip()],
+                "vet_notes": raw_notes,
+                "recommended_treat_code": "510",
+                "recommended_treat_name": DEFAULT_SYNC_TREAT_NAME,
+                "sync_treat_name": _normalize_sync_treat_name(sync_t_name),
+            })
+        treats_raw = _apply_sync_treatment_gate(vc.get("treatments_json") or [], sync_app, sync_t_name)
+        bcs_val = float(vc["vet_bcs"]) if vc.get("vet_bcs") is not None else None
         is_documented = (
             bool(diags_raw)
             or bool(treats_raw)
             or bcs_val is not None
-            or bool(vc.get("needs_followup") or vc.get("send_to_trim") or vc.get("sync_candidate"))
+            or bool(vc.get("needs_followup") or vc.get("send_to_trim"))
         )
         if not is_documented:
             untreated_cows.append(cow)
@@ -2659,8 +2906,6 @@ def _build_visit_noa_feed(cur, farm_id: str, vdate: dt.date) -> dict[str, Any]:
             note_tags.append("לזמן שוב")
         if vc.get("send_to_trim"):
             note_tags.append("לטלף")
-        if vc.get("sync_candidate"):
-            note_tags.append("סנכרון")
 
         is_pure_bcs = (canon_diags == ["בסדר"] and bcs_val is not None and not resolved_treats)
         is_verified_cow = (cow in verified_diag_cows) or (is_pure_bcs and cow in verified_bcs_cows)
@@ -2731,6 +2976,7 @@ def _build_visit_noa_feed(cur, farm_id: str, vdate: dt.date) -> dict[str, Any]:
         "sent_rows": sum(1 for r in feed_rows if r["noa_status"] == "sent"),
         "pending_rows": sum(1 for r in feed_rows if r["noa_status"] == "pending"),
         "needs_review_rows": sum(1 for r in feed_rows if r["needs_review"]),
+        "pending_sync_approvals": len(pending_sync_approvals),
     }
     return {
         "farm_id": farm_id,
@@ -2738,6 +2984,8 @@ def _build_visit_noa_feed(cur, farm_id: str, vdate: dt.date) -> dict[str, Any]:
         "summary": summary,
         "rows": feed_rows,
         "untreated_cows": untreated_cows,
+        "pending_sync_approvals": pending_sync_approvals,
+        "available_sync_treatments": NOA_SYNC_TREATMENTS,
     }
 
 
