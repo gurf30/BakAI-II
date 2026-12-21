@@ -73,10 +73,6 @@
     .cow-dd-grp { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
     .cow-dd-meta { font-size: 12px; color: var(--brand2); font-weight: 700; flex-shrink: 0; }
     .herd-panel { background: #fff; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin-top: 6px; }
-    .herd-panel-hdr {
-      padding: 10px 14px; border-bottom: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; background: #fff;
-    }
     .wrap { max-width: 980px; margin: 0 auto; padding: 12px 14px 40px; }
     .wrap.wide-herd { max-width: 1280px; }
     .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid transparent; }
@@ -287,10 +283,6 @@
       ];
       host.innerHTML = `
         <div class="herd-panel">
-          <div class="herd-panel-hdr">
-            <strong style="font-size:16px;color:var(--brand);">🐄 רשימת פרות בעדר (לחץ על פרה לפתיחת הכרטיס · 🔽 לסינון עמודה)</strong>
-            <span id="ccHerdCountMeta" style="font-size:12.5px;color:var(--muted);font-weight:700;">טוען...</span>
-          </div>
           <div class="bht-toolbar">
             <div class="bht-pills">
               ${pills.map(([fk, fl]) => `<button type="button" class="bht-pill ${HERD_QUICK_FILTER===fk?'active':''}" onclick="setCowcardQuickFilter('${fk}')">${esc(fl)}</button>`).join('')}
@@ -315,14 +307,6 @@
             if (MODE === 'herd') MODE = 'full';
             syncModeButtons();
             loadCow(tag);
-          },
-          onAfterRender: ({ totalCount, filteredCount }) => {
-            const meta = document.getElementById('ccHerdCountMeta');
-            if (meta) {
-              meta.textContent = filteredCount === totalCount
-                ? `מציג ${totalCount} פרות`
-                : `מציג ${filteredCount} מתוך ${totalCount} פרות`;
-            }
           },
         });
       }
