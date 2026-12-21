@@ -1548,6 +1548,45 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
                 "days_recorded": len(cattleeye_history),
             }
 
+        vet_bcs_by_date: dict[str, float] = {}
+        try:
+            cur.execute("""
+                SELECT e.event_date::date AS dt,
+                       COALESCE(e.payload->'fields'->>'מצב גופני', e.payload->>'מצב גופני') AS raw_bcs
+                FROM events_ledger e
+                WHERE e.animal_uuid = %s::uuid
+                  AND e.event_category IN ('DIAG_TREAT', 'NOA_EVENT', 'BCS')
+                  AND COALESCE(e.payload->'fields'->>'מצב גופני', e.payload->>'מצב גופני', '') ~ '^[1-5]([.,][0-9]{1,2})?$'
+                ORDER BY e.event_date ASC;
+            """, (cow_dict["animal_uuid"],))
+            for br in cur.fetchall():
+                try:
+                    val = float(str(br["raw_bcs"]).replace(",", "."))
+                    if 1.0 <= val <= 5.0 and br.get("dt"):
+                        vet_bcs_by_date[str(br["dt"])] = round(val, 2)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        try:
+            cur.execute("""
+                SELECT visit_date AS dt, vet_bcs
+                FROM vet_visit_cows
+                WHERE farm_id = %s AND cow_number = %s
+                  AND vet_bcs IS NOT NULL AND COALESCE(is_deleted, FALSE) = FALSE
+                ORDER BY visit_date ASC;
+            """, (farm_id, str(cow_dict.get("farm_tag") or farm_tag)))
+            for vr in cur.fetchall():
+                try:
+                    val = float(vr["vet_bcs"])
+                    if 1.0 <= val <= 5.0 and vr.get("dt"):
+                        vet_bcs_by_date[str(vr["dt"])] = round(val, 2)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        vet_bcs_history = [{"date": d, "bcs": v} for d, v in sorted(vet_bcs_by_date.items())]
+
         cur.execute("""
             SELECT
                 MAX(last_dt) AS last_verified_date
@@ -1607,6 +1646,7 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
             "chart_events": chart_events,
             "cattleeye_history": cattleeye_history,
             "cattleeye_summary": cattleeye_summary,
+            "vet_bcs_history": vet_bcs_history,
             "freshness": {
                 "last_verified_date": str(last_verified_date) if last_verified_date else None,
                 "last_herd_snapshot_date": str(last_snap_date) if last_snap_date else None,
@@ -2206,12 +2246,24 @@ def get_cattleeye_lameness_queue(farm_id: str, request: Request):
         conn.close()
 
 
+_CE_VIDEO_CACHE: dict[str, tuple[float, dict]] = {}
+
+
 @app.get("/api/farms/{farm_id}/animals/{farm_tag}/cattleeye-video")
 def get_cattleeye_cow_video(farm_id: str, farm_tag: str, request: Request):
     require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
+    import time as _time
+    tag_clean = farm_tag.strip()
+    cache_key = f"{farm_id}:{tag_clean}"
+    cached = _CE_VIDEO_CACHE.get(cache_key)
+    if cached and (_time.monotonic() - cached[0]) < 21600.0:  # 6h TTL (signed S3 URL valid ~24h)
+        return {"farm_id": farm_id, **cached[1]}
     try:
         from edge_agent.cattleeye_fetcher import get_cow_video_url
-        data = get_cow_video_url(farm_tag.strip())
+        data = get_cow_video_url(tag_clean)
+        if len(_CE_VIDEO_CACHE) > 500:
+            _CE_VIDEO_CACHE.clear()
+        _CE_VIDEO_CACHE[cache_key] = (_time.monotonic(), data)
         return {"farm_id": farm_id, **data}
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"CattleEye video unavailable: {exc}")
