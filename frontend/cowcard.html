@@ -13,6 +13,7 @@
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <script src="/static/bakai_herd_table.js" defer></script>
+  <script src="/static/bakai_cattleeye_card.js" defer></script>
   <style>
     :root {
       --bg: #F7F5EF; --surface: #fff; --brand: #1B365D; --brand2: #2B4C7E; --mint: #2563EB;
@@ -699,10 +700,13 @@
       const lacOptions = `<option value="ALL">כל התחלובות</option>` + lacSummary.map(l => `<option value="${esc(l.lactation)}" ${String(l.lactation)===currentCowMilkState.selectedLac?'selected':''}>תחלובה ${esc(l.lactation)} (${l.days_recorded} ימים)</option>`).join('');
 
       document.getElementById('mainWrap').innerHTML = `
-        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
-          <span class="badge badge-blue">${esc(c.current_group || 'ללא קבוצה')}</span>
-          ${c.marked_for_exit ? '<span class="badge badge-warn">מסומנת ליציאה</span>' : ''}
-          ${freshness.is_stale && freshness.warning ? `<span class="badge badge-danger">⚠️ ${esc(freshness.warning)}</span>` : ''}
+        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+            <span class="badge badge-blue">${esc(c.current_group || 'ללא קבוצה')}</span>
+            ${c.marked_for_exit ? '<span class="badge badge-warn">מסומנת ליציאה</span>' : ''}
+            ${freshness.is_stale && freshness.warning ? `<span class="badge badge-danger">⚠️ ${esc(freshness.warning)}</span>` : ''}
+          </div>
+          ${window.BakaiCattleEye ? window.BakaiCattleEye.renderTopBarLinks(FARM_ID, c.farm_tag) : ''}
         </div>
         ${renderModeBanner(data)}
         ${MODE !== 'mating' && data.genetics_mating ? `<div style="margin:8px 0;"><button class="btn" onclick="setMode('mating')">🧬 פתח ניתוח גנטיקה ומצבי שידוכים מורחבים ←</button></div>` : ''}
@@ -713,7 +717,7 @@
           <div class="stat-tile"><div class="lbl">חלב אחרון / חמ"מ</div><div class="val">${fmtNum(c.last_daily_yield,1)} / ${fmtNum(c.weekly_ecm,1)}</div></div>
           <div class="stat-tile"><div class="lbl">הריון / הזרעה</div><div class="val">${esc(s.days_pregnant ?? '—')} / #${esc(s.last_insemination_no ?? '0')}</div></div>
           <div class="stat-tile"><div class="lbl">רת"ס אחרון</div><div class="val">${esc(s.last_scc ?? '—')}</div></div>
-          ${ceSum ? `<div class="stat-tile"><div class="lbl">צליעה CattleEye</div><div class="val">${fmtNum(ceSum.latest_mobility,0)}</div></div>` : ''}
+          ${ceSum ? `<div class="stat-tile" style="cursor:pointer;" onclick="document.getElementById('cattleeyeHistoryCard')?.scrollIntoView({behavior:'smooth'})"><div class="lbl">צליעה / צ.ג. CattleEye</div><div class="val">${fmtNum(ceSum.latest_mobility,0)}${ceSum.latest_bcs != null ? ` · <span style="font-size:12px;color:var(--muted);">צ.ג. ${fmtNum(ceSum.latest_bcs,2)}</span>` : ''}</div></div>` : ''}
         </div>
         <div class="milk-chart-card">
           <div class="milk-chart-toolbar">
@@ -728,6 +732,7 @@
           </div>
           <div id="cowMilkVisualArea"></div>
         </div>
+        <div id="cowCattleEyeSection"></div>
         <div>
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin:8px 0;">
             <strong>היסטוריית אירועים (${events.length})</strong>
@@ -745,6 +750,15 @@
       const hasPrefEvents = prefGrp === 'all' || events.some(e => (e.event_groups || ['health']).includes(prefGrp));
       filterEvents(hasPrefEvents ? prefGrp : 'all');
       renderMilkChart();
+      if (window.BakaiCattleEye) {
+        window.BakaiCattleEye.renderSection({
+          containerId: 'cowCattleEyeSection',
+          farmId: FARM_ID,
+          farmTag: c.farm_tag,
+          history: data.cattleeye_history || [],
+          summary: ceSum,
+        });
+      }
     }
 
     function setRange(r) {

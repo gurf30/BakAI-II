@@ -10,6 +10,7 @@
 <script src="/static/bakai_app_fabs.js" defer></script>
 <script src="/static/bakai_pwa.js" defer></script>
 <script src="/static/bakai_herd_table.js" defer></script>
+<script src="/static/bakai_cattleeye_card.js" defer></script>
 <meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -2093,10 +2094,13 @@ async function openCowCard(farmTag) {
     };
     const lacOptions = `<option value="ALL">כל התחלובות</option>` + lacSummary.map(l => `<option value="${esc(l.lactation)}" ${String(l.lactation) === currentCowMilkState.selectedLac ? 'selected' : ''}>תחלובה ${esc(l.lactation)}</option>`).join('');
     body.innerHTML = `
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <span class="badge badge-blue">${esc(c.current_group || 'ללא קבוצה')}</span>
-        ${c.marked_for_exit ? '<span class="badge badge-warn">מסומנת ליציאה</span>' : ''}
-        <a class="panel-detail-link" href="/app/cowcard/?farm=${encodeURIComponent(FARM_ID)}&cow=${encodeURIComponent(farmTag)}">🐄 פתח כרטיס מלא</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <span class="badge badge-blue">${esc(c.current_group || 'ללא קבוצה')}</span>
+          ${c.marked_for_exit ? '<span class="badge badge-warn">מסומנת ליציאה</span>' : ''}
+          <a class="panel-detail-link" href="/app/cowcard/?farm=${encodeURIComponent(FARM_ID)}&cow=${encodeURIComponent(farmTag)}">🐄 פתח כרטיס מלא</a>
+        </div>
+        ${window.BakaiCattleEye ? window.BakaiCattleEye.renderTopBarLinks(FARM_ID, farmTag) : ''}
       </div>
       <div class="cow-stats-grid">
         <div class="stat-tile"><div class="lbl">מספר ממשלתי</div><div class="val">${esc(c.gov_id || '—')}</div></div>
@@ -2119,6 +2123,7 @@ async function openCowCard(farmTag) {
         </div>
         <div id="cowMilkVisualArea"></div>
       </div>
+      <div id="portalCowCattleEyeSection"></div>
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
           <h3 style="margin:0;font-size:15px;">היסטוריית אירועים (${events.length})</h3>
@@ -2133,6 +2138,15 @@ async function openCowCard(farmTag) {
     window.__currentCowEvents = events;
     filterCowEvents('all');
     renderCowMilkSection();
+    if (window.BakaiCattleEye) {
+      window.BakaiCattleEye.renderSection({
+        containerId: 'portalCowCattleEyeSection',
+        farmId: FARM_ID,
+        farmTag,
+        history: data.cattleeye_history || [],
+        summary: data.cattleeye_summary || null,
+      });
+    }
   } catch (err) {
     body.innerHTML = `<div class="empty-state">שגיאה בטעינת כרטיס פרה: ${esc(err.message)}</div>`;
   }

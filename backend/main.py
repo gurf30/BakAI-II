@@ -3296,6 +3296,11 @@ def serve_bakai_herd_table_js():
     return FileResponse("frontend/bakai_herd_table.js", media_type="application/javascript; charset=utf-8")
 
 
+@app.get("/static/bakai_cattleeye_card.js")
+def serve_bakai_cattleeye_card_js():
+    return FileResponse("frontend/bakai_cattleeye_card.js", media_type="application/javascript; charset=utf-8")
+
+
 @app.get("/sw.js")
 def sw_root():
     return _sw_response("/")
