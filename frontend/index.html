@@ -9,6 +9,7 @@
 <link rel="apple-touch-icon" href="/logo-512.png?v=4">
 <script src="/static/bakai_app_fabs.js" defer></script>
 <script src="/static/bakai_pwa.js" defer></script>
+<script src="/static/bakai_herd_table.js" defer></script>
 <meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -976,18 +977,13 @@
             <input type="search" id="animalSearch" placeholder="חיפוש לפי מספר פרה או ממשלתי..." oninput="debouncedLoadAnimals()">
           </div>
         </div>
+        <div id="portalHerdActiveChips" class="bht-active-bar" style="display:none;"></div>
         <div class="panel-body">
-          <table id="animalsTable">
-            <thead>
-              <tr>
-                <th style="text-align:center;" data-index-col="true">#</th>
-                <th>פרה</th><th>קב.</th><th>גיל</th><th>מס׳<br>תח.</th><th>ימים<br>בתח.</th>
-                <th>ימים מהז.<br>/ הריון</th><th>מס׳<br>הז.</th><th>חלב יומי<br>(ממ׳ שבוע)</th>
-                <th>חמ"מ יומי<br>(ממ׳ שבוע)</th><th>רת"ס<br>אחרון</th><th style="text-align:center;">ליציאה</th><th>בדיקה</th>
-              </tr>
-            </thead>
-            <tbody id="animalsBody"><tr><td colspan="13" class="empty-state">טוען רשימת פרות...</td></tr></tbody>
-          </table>
+          <div class="bht-scroll">
+            <table id="animalsTable">
+              <tbody id="animalsBody"><tr><td colspan="13" class="empty-state">טוען רשימת פרות...</td></tr></tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>
@@ -1789,6 +1785,24 @@ function formatReproDaysCell(a) {
   return { sort: '', html: '—' };
 }
 
+let portalHerdCtrl = null;
+function ensurePortalHerdCtrl(animalsDrillMetric, animalsDrillParams) {
+  if (!portalHerdCtrl && window.BakaiHerdTable) {
+    portalHerdCtrl = window.BakaiHerdTable.createController({
+      tableId: 'animalsTable',
+      activeChipsEl: 'portalHerdActiveChips',
+      onRowClick: (tag) => openCowCard(tag),
+      milkDrillUrlFn: (a) => drillUrl('animal_milk', { farm_tag: a.farm_tag }),
+      onAfterRender: ({ totalCount, filteredCount }) => {
+        const lbl = filteredCount === totalCount ? `מציג ${totalCount} פרות` : `מציג ${filteredCount} מתוך ${totalCount} פרות`;
+        const metaEl = document.getElementById('animalsCountMeta');
+        if (metaEl) metaEl.innerHTML = `<a class="metric-link" href="${drillUrl(window.__lastAnimalsDrillMetric || 'filtered_animals', window.__lastAnimalsDrillParams || {})}" target="_blank" rel="noopener">${lbl}</a>`;
+      },
+    });
+  }
+  return portalHerdCtrl;
+}
+
 async function loadAnimals() {
   state.animalsLoaded = true;
   const params = new URLSearchParams();
@@ -1810,44 +1824,23 @@ async function loadAnimals() {
   else if (state.filter === 'exit') animalsDrillMetric = 'marked_for_exit';
   else if (state.filter === 'review') animalsDrillMetric = 'needs_review';
   else if (state.filter === 'treated') animalsDrillMetric = 'recent_treatments';
+  window.__lastAnimalsDrillMetric = animalsDrillMetric;
+  window.__lastAnimalsDrillParams = animalsDrillParams;
   document.getElementById('animalsDetailLink').href = drillUrl(animalsDrillMetric, animalsDrillParams);
 
-  const tbody = document.getElementById('animalsBody');
+  const tbl = document.getElementById('animalsTable');
   try {
     const data = await fetchJson(`/api/farms/${FARM_ID}/animals?${params.toString()}`);
     const list = data.animals || [];
-    document.getElementById('animalsCountMeta').innerHTML = `<a class="metric-link" href="${drillUrl(animalsDrillMetric, animalsDrillParams)}" target="_blank" rel="noopener">מציג ${list.length} פרות</a>`;
-    if (!list.length) {
-      tbody.innerHTML = '<tr><td colspan="13" class="empty-state">לא נמצאו פרות התואמות לסינון הנוכחי.</td></tr>';
+    const ctrl = ensurePortalHerdCtrl();
+    if (ctrl) {
+      ctrl.setAnimals(list);
       return;
     }
-    tbody.innerHTML = list.map((a, idx) => {
-      const uMilk = drillUrl('animal_milk', { farm_tag: a.farm_tag });
-      const age = formatCowAge(a.age_days);
-      const repro = formatReproDaysCell(a);
-      const insemNo = (a.last_insemination_no != null && Number(a.last_insemination_no) > 0) ? String(a.last_insemination_no) : '—';
-      const avgMilk = a.weekly_avg_milk != null ? Number(a.weekly_avg_milk) : null;
-      const avgEcm = a.weekly_ecm != null ? Number(a.weekly_ecm) : null;
-      const scc = (a.last_scc != null && Number(a.last_scc) > 0) ? Number(a.last_scc) : null;
-      return `
-      <tr class="clickable-row" onclick="openCowCard('${esc(a.farm_tag)}')">
-        <td style="text-align:center;color:var(--muted);" data-sort="${idx + 1}">${idx + 1}</td>
-        <td data-sort="${esc(a.farm_tag)}"><span class="tag-link">${esc(a.farm_tag)}</span></td>
-        <td class="wrap">${esc(a.current_group || '—')}</td>
-        <td data-sort="${esc(age.sort)}" title="${esc(age.title)}">${esc(age.text)}</td>
-        <td>${esc(a.lactation ?? '—')}</td>
-        <td>${esc(a.days_in_milk ?? '—')}</td>
-        <td data-sort="${esc(repro.sort)}">${repro.html}</td>
-        <td>${esc(insemNo)}</td>
-        <td data-sort="${avgMilk ?? ''}">${avgMilk !== null ? `<a class="metric-link" href="${uMilk}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${fmtNum(avgMilk, 1)}</a>` : '—'}</td>
-        <td data-sort="${avgEcm ?? ''}">${avgEcm !== null ? `<a class="metric-link" href="${uMilk}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${fmtNum(avgEcm, 1)}</a>` : '—'}</td>
-        <td data-sort="${scc ?? ''}">${scc !== null ? fmtNum(scc, 0) : '—'}</td>
-        <td style="text-align:center;" data-sort="${a.marked_for_exit ? 1 : 0}">${a.marked_for_exit ? '<span class="badge badge-warn">V</span>' : '—'}</td>
-        <td class="wrap" data-sort="${a.needs_review ? 1 : 0}">${a.needs_review ? `<span class="badge badge-danger">${esc(a.review_reason || 'בדיקה')}</span>` : '<span class="badge badge-mint">תקין</span>'}</td>
-      </tr>`;
-    }).join('');
+    document.getElementById('animalsCountMeta').innerHTML = `<a class="metric-link" href="${drillUrl(animalsDrillMetric, animalsDrillParams)}" target="_blank" rel="noopener">מציג ${list.length} פרות</a>`;
+    if (tbl) tbl.innerHTML = `<tbody><tr><td colspan="13" class="empty-state">מציג ${list.length} פרות.</td></tr></tbody>`;
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="13" class="empty-state">שגיאה בטעינה: ${esc(err.message)}</td></tr>`;
+    if (tbl) tbl.innerHTML = `<tbody><tr><td colspan="13" class="empty-state">שגיאה בטעינה: ${esc(err.message)}</td></tr></tbody>`;
   }
 }
 

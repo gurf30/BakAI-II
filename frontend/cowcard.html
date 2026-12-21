@@ -12,6 +12,7 @@
   <script src="/static/bakai_app_fabs.js" defer></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
+  <script src="/static/bakai_herd_table.js" defer></script>
   <style>
     :root {
       --bg: #F7F5EF; --surface: #fff; --brand: #1B365D; --brand2: #2B4C7E; --mint: #2563EB;
@@ -37,7 +38,47 @@
     .mode-bar { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 14px; background: #fff; border-bottom: 1px solid var(--border); }
     .milk-tab-btn { border: 1px solid var(--border); background: #fff; color: var(--text); border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
     .milk-tab-btn.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .cow-search-strip {
+      background: #F4F7FC; border-bottom: 1px solid var(--border);
+      padding: 8px 14px; display: flex; align-items: center; justify-content: center;
+    }
+    .cow-search-box {
+      position: relative; width: 100%; max-width: 980px;
+      display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;
+    }
+    .cow-search-inp-wrap { position: relative; flex: 1; min-width: 170px; }
+    .cow-search-inp-wrap input {
+      width: 100%; padding: 8px 12px 8px 30px; border-radius: 9px;
+      border: 1.5px solid #B6C7DE; font-size: 14px; font-weight: 700; background: #fff; color: var(--text);
+    }
+    .cow-search-clear {
+      position: absolute; left: 8px; top: 50%; transform: translateY(-50%);
+      border: none; background: none; color: #64748b; font-size: 14px; cursor: pointer; display: none;
+    }
+    .cow-search-dd {
+      position: absolute; top: calc(100% + 4px); right: 0; left: 0; z-index: 60;
+      background: #fff; border: 1.5px solid #93B4D8; border-radius: 10px;
+      box-shadow: 0 12px 28px rgba(15,23,42,0.18); max-height: 280px; overflow-y: auto; display: none;
+    }
+    .cow-search-dd.open { display: block; }
+    .cow-dd-row {
+      width: 100%; border: none; border-bottom: 1px solid #EEF2F7; background: #fff;
+      padding: 8px 12px; display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; text-align: right; cursor: pointer; white-space: nowrap; overflow: hidden;
+      font-size: 13px; color: var(--text);
+    }
+    .cow-dd-row:hover, .cow-dd-row.active { background: #EFF4FA; }
+    .cow-dd-main { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cow-dd-tag { font-weight: 900; color: var(--brand); font-size: 14px; flex-shrink: 0; }
+    .cow-dd-grp { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+    .cow-dd-meta { font-size: 12px; color: var(--brand2); font-weight: 700; flex-shrink: 0; }
+    .herd-panel { background: #fff; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin-top: 6px; }
+    .herd-panel-hdr {
+      padding: 10px 14px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; background: #fff;
+    }
     .wrap { max-width: 980px; margin: 0 auto; padding: 12px 14px 40px; }
+    .wrap.wide-herd { max-width: 1280px; }
     .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid transparent; }
     .badge-blue { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
     .badge-warn { background: var(--warn-bg); color: var(--warn-text); border-color: #fde68a; }
@@ -78,9 +119,6 @@
       <span class="pill-tag" dir="ltr">BakAI-II</span>
     </div>
     <div class="search-bar" id="standaloneControls">
-      <input id="cowInput" list="herdCowsList" placeholder="מספר פרה..." onkeydown="if(event.key==='Enter') goCow()" />
-      <datalist id="herdCowsList"></datalist>
-      <button class="btn btn-mint" onclick="goCow()">הצג פרה</button>
       <button class="btn" id="speakBtn" onclick="speakSummary()" style="display:none;">🔊 הקרא תקציר</button>
       <button class="btn" id="homeBtn" onclick="window.location.href='/?farm='+encodeURIComponent(FARM_ID)">🏠 פורטל</button>
       <button class="btn" id="closeEmbedBtn" onclick="closeEmbed()" style="display:none;">✕ סגור</button>
@@ -88,6 +126,7 @@
   </div>
 
   <div class="mode-bar" id="modeBar">
+    <button class="milk-tab-btn" data-mode="herd" onclick="openHerdListView()">📋 רשימת פרות מלאה</button>
     <button class="milk-tab-btn" data-mode="full" onclick="setMode('full')">כרטיס מלא</button>
     <button class="milk-tab-btn" data-mode="mating" onclick="setMode('mating')">מצב שידוכים וגנטיקה</button>
     <button class="milk-tab-btn" data-mode="vet" onclick="setMode('vet')">מצב וטרינר</button>
@@ -95,8 +134,22 @@
     <button class="milk-tab-btn" data-mode="treatments" onclick="setMode('treatments')">מצב טיפולים והזרקות</button>
   </div>
 
+  <div class="cow-search-strip" id="cowSearchStrip">
+    <div class="cow-search-box" id="cowSearchBox">
+      <div class="cow-search-inp-wrap">
+        <input id="cowInput" autocomplete="off" placeholder="חפש מספר פרה או ממשלתי..."
+          onfocus="openCowSearchDropdown()"
+          oninput="onCowSearchInput()"
+          onkeydown="onCowSearchKeydown(event)" />
+        <button type="button" class="cow-search-clear" id="cowSearchClearBtn" onclick="clearCowSearch()" title="נקה חיפוש">✕</button>
+        <div class="cow-search-dd" id="cowSearchDropdown"></div>
+      </div>
+      <button class="btn btn-mint" onclick="goCow()">הצג פרה</button>
+    </div>
+  </div>
+
   <div class="wrap" id="mainWrap">
-    <div class="empty-state">בחר מספר פרה להצגת כרטיס הפרה הרשמי.</div>
+    <div class="empty-state">טוען רשימת פרות מלאה...</div>
   </div>
 
   <div class="modal-bg" id="eventDetailModal" onclick="if(event.target===this) closeEventDetailModal()">
@@ -116,7 +169,13 @@
     const EMBED = qs.get('embed') === '1';
     let MODE = qs.get('mode') || 'full';
     let CUR_COW = (qs.get('cow') || '').trim();
+    let VIEW_MODE = CUR_COW ? 'cow' : 'herd';
     let CUR_DATA = null;
+    let HERD_ANIMALS_LIST = [];
+    let HERD_CACHE_MAP = {};
+    let HERD_QUICK_FILTER = 'all';
+    let HERD_TABLE_CTRL = null;
+    let HERD_SEARCH_QUERY = '';
     let currentCowMilkState = { farmTag:'', rows:[], lacSummary:[], events:[], reviews:[], mode:'chart', selectedLac:'ALL', rangeDays:'LAC', zoomStart:null, zoomEnd:null };
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -187,17 +246,246 @@
       init();
     }
 
-    function setMode(m) {
-      MODE = m;
-      document.querySelectorAll('#modeBar button[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
-      if (CUR_DATA) renderCard(CUR_DATA);
+    function syncModeButtons() {
+      const activeKey = VIEW_MODE === 'herd' ? 'herd' : MODE;
+      document.querySelectorAll('#modeBar button[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === activeKey));
+      document.getElementById('mainWrap').classList.toggle('wide-herd', VIEW_MODE === 'herd');
     }
 
+    function setMode(m) {
+      MODE = m;
+      if (CUR_COW) {
+        VIEW_MODE = 'cow';
+        syncModeButtons();
+        if (CUR_DATA) renderCard(CUR_DATA);
+        else loadCow(CUR_COW);
+      } else {
+        openHerdListView();
+      }
+    }
+
+    function openHerdListView() {
+      VIEW_MODE = 'herd';
+      document.getElementById('speakBtn').style.display = 'none';
+      document.getElementById('cardTitle').textContent = 'BakAI-II | כרטיס פרה · רשימת פרות מלאה';
+      syncModeButtons();
+      renderHerdListShell();
+      loadHerdListAnimals();
+      if (window.updateBakaiFabsState) window.updateBakaiFabsState({ isHome: true });
+    }
+
+    function renderHerdListShell() {
+      const host = document.getElementById('mainWrap');
+      const pills = [
+        ['all', 'הכל (פעילות)'],
+        ['milking', 'חולבות'],
+        ['exit', 'מועמדות ליציאה'],
+        ['treated', 'מטופלות לאחרונה'],
+        ['review', 'דורש בדיקה'],
+        ['exited', 'ארכיון (פרות שיצאו)'],
+        ['all_history', 'כל ההיסטוריה'],
+      ];
+      host.innerHTML = `
+        <div class="herd-panel">
+          <div class="herd-panel-hdr">
+            <strong style="font-size:16px;color:var(--brand);">🐄 רשימת פרות בעדר (לחץ על פרה לפתיחת הכרטיס · 🔽 לסינון עמודה)</strong>
+            <span id="ccHerdCountMeta" style="font-size:12.5px;color:var(--muted);font-weight:700;">טוען...</span>
+          </div>
+          <div class="bht-toolbar">
+            <div class="bht-pills">
+              ${pills.map(([fk, fl]) => `<button type="button" class="bht-pill ${HERD_QUICK_FILTER===fk?'active':''}" onclick="setCowcardQuickFilter('${fk}')">${esc(fl)}</button>`).join('')}
+            </div>
+            <input type="search" class="bht-search" id="ccHerdQuickSearch" placeholder="סינון מהיר לפי פרה / ממשלתי..." value="${esc(HERD_SEARCH_QUERY)}" oninput="onCowcardHerdSearchInput(this.value)" />
+          </div>
+          <div id="ccHerdActiveChips" class="bht-active-bar" style="display:none;"></div>
+          <div class="bht-scroll">
+            <table id="cowcardAnimalsTable">
+              <tbody><tr><td colspan="13" class="empty-state">טוען רשימת פרות...</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      `;
+      if (window.BakaiHerdTable) {
+        HERD_TABLE_CTRL = window.BakaiHerdTable.createController({
+          tableId: 'cowcardAnimalsTable',
+          activeChipsEl: 'ccHerdActiveChips',
+          onRowClick: (tag) => {
+            CUR_COW = tag;
+            VIEW_MODE = 'cow';
+            if (MODE === 'herd') MODE = 'full';
+            syncModeButtons();
+            loadCow(tag);
+          },
+          onAfterRender: ({ totalCount, filteredCount }) => {
+            const meta = document.getElementById('ccHerdCountMeta');
+            if (meta) {
+              meta.textContent = filteredCount === totalCount
+                ? `מציג ${totalCount} פרות`
+                : `מציג ${filteredCount} מתוך ${totalCount} פרות`;
+            }
+          },
+        });
+      }
+    }
+
+    function setCowcardQuickFilter(fk) {
+      HERD_QUICK_FILTER = fk;
+      document.querySelectorAll('#mainWrap .bht-pill').forEach(b => b.classList.toggle('active', b.textContent === ({
+        all:'הכל (פעילות)', milking:'חולבות', exit:'מועמדות ליציאה', treated:'מטופלות לאחרונה',
+        review:'דורש בדיקה', exited:'ארכיון (פרות שיצאו)', all_history:'כל ההיסטוריה'
+      }[fk])));
+      loadHerdListAnimals();
+    }
+
+    let ccHerdSearchTimer = null;
+    function onCowcardHerdSearchInput(val) {
+      HERD_SEARCH_QUERY = String(val || '').trim();
+      clearTimeout(ccHerdSearchTimer);
+      ccHerdSearchTimer = setTimeout(() => applyCowcardHerdSearch(), 150);
+    }
+
+    function applyCowcardHerdSearch() {
+      if (!HERD_TABLE_CTRL) return;
+      const base = HERD_CACHE_MAP[HERD_QUICK_FILTER] || [];
+      const q = HERD_SEARCH_QUERY.toLowerCase();
+      const filtered = !q ? base : base.filter(a =>
+        String(a.farm_tag || '').toLowerCase().includes(q) ||
+        String(a.gov_id || '').toLowerCase().includes(q) ||
+        String(a.current_group || '').toLowerCase().includes(q)
+      );
+      HERD_TABLE_CTRL.setAnimals(filtered);
+    }
+
+    async function loadHerdListAnimals(force = false) {
+      const fKey = HERD_QUICK_FILTER || 'all';
+      if (!force && Array.isArray(HERD_CACHE_MAP[fKey])) {
+        if (VIEW_MODE === 'herd') applyCowcardHerdSearch();
+        return;
+      }
+      const params = new URLSearchParams();
+      if (fKey === 'milking') params.set('milking_only', 'true');
+      else if (fKey === 'exit') params.set('marked_for_exit', 'true');
+      else if (fKey === 'treated') params.set('recently_treated', 'true');
+      else if (fKey === 'review') params.set('needs_review', 'true');
+      else if (fKey === 'exited') params.set('herd_status', 'EXITED');
+      else if (fKey === 'all_history') params.set('herd_status', 'ALL');
+      else params.set('herd_status', 'ACTIVE');
+
+      try {
+        const d = await fetchJson(`/api/farms/${FARM_ID}/animals?${params.toString()}`);
+        const list = d.animals || [];
+        HERD_CACHE_MAP[fKey] = list;
+        if (fKey === 'all') HERD_ANIMALS_LIST = list;
+        if (VIEW_MODE === 'herd') applyCowcardHerdSearch();
+      } catch (e) {
+        const tbl = document.getElementById('cowcardAnimalsTable');
+        if (tbl) tbl.innerHTML = `<tbody><tr><td colspan="13" class="empty-state">שגיאה בטעינה: ${esc(e.message)}</td></tr></tbody>`;
+      }
+    }
+
+    function _formatDropdownRepro(a) {
+      if (a.days_pregnant > 0) return `הרה ${a.days_pregnant} י׳`;
+      if (a.days_since_insemination > 0) return `${a.days_since_insemination} י׳ מהז׳`;
+      if (a.days_in_milk != null) return `${a.days_in_milk} י׳ בתח׳`;
+      return a.herd_status === 'EXITED' ? 'יצאה' : 'פתוחה';
+    }
+
+    function renderCowSearchDropdown() {
+      const dd = document.getElementById('cowSearchDropdown');
+      const inp = document.getElementById('cowInput');
+      const clr = document.getElementById('cowSearchClearBtn');
+      if (!dd || !inp) return;
+      const qRaw = String(inp.value || '').trim();
+      if (clr) clr.style.display = qRaw ? 'block' : 'none';
+      const q = qRaw.toLowerCase();
+      const source = HERD_ANIMALS_LIST.length ? HERD_ANIMALS_LIST : (HERD_CACHE_MAP.all || []);
+      if (!source.length) {
+        dd.innerHTML = '<div style="padding:10px 12px;font-size:12px;color:var(--muted);text-align:center;">טוען רשימת פרות...</div>';
+        dd.classList.add('open');
+        return;
+      }
+      let matches = source;
+      if (q) {
+        const pref = source.filter(a => String(a.farm_tag || '').toLowerCase().startsWith(q));
+        const mid = source.filter(a =>
+          !String(a.farm_tag || '').toLowerCase().startsWith(q) &&
+          (String(a.farm_tag || '').toLowerCase().includes(q) ||
+           String(a.gov_id || '').toLowerCase().includes(q) ||
+           String(a.current_group || '').toLowerCase().includes(q))
+        );
+        matches = [...pref, ...mid];
+      }
+      const shown = matches.slice(0, 40);
+      dd.innerHTML = shown.length
+        ? shown.map(a => `
+            <button type="button" class="cow-dd-row" onmousedown="event.preventDefault()" onclick="pickCowFromDropdown('${esc(a.farm_tag)}')">
+              <span class="cow-dd-main">
+                <span class="cow-dd-tag">#${esc(a.farm_tag)}</span>
+                <span class="cow-dd-grp">${esc(a.current_group || 'ללא קבוצה')}</span>
+                ${a.lactation != null ? `<span class="cow-dd-grp">· תח׳ ${esc(a.lactation)}</span>` : ''}
+              </span>
+              <span class="cow-dd-meta">${esc(_formatDropdownRepro(a))}</span>
+            </button>`).join('')
+        : '<div style="padding:10px 12px;font-size:12px;color:var(--muted);text-align:center;">לא נמצאה פרה תואמת</div>';
+      dd.classList.add('open');
+    }
+
+    function openCowSearchDropdown() {
+      renderCowSearchDropdown();
+    }
+
+    function closeCowSearchDropdown() {
+      document.getElementById('cowSearchDropdown')?.classList.remove('open');
+    }
+
+    function onCowSearchInput() {
+      renderCowSearchDropdown();
+    }
+
+    function clearCowSearch() {
+      const inp = document.getElementById('cowInput');
+      if (inp) { inp.value = ''; inp.focus(); }
+      renderCowSearchDropdown();
+    }
+
+    function onCowSearchKeydown(ev) {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        goCow();
+      } else if (ev.key === 'Escape') {
+        closeCowSearchDropdown();
+      }
+    }
+
+    function pickCowFromDropdown(tag) {
+      const inp = document.getElementById('cowInput');
+      if (inp) inp.value = tag;
+      closeCowSearchDropdown();
+      CUR_COW = tag;
+      VIEW_MODE = 'cow';
+      syncModeButtons();
+      loadCow(tag);
+    }
+
+    document.addEventListener('click', (e) => {
+      if (!e.target?.closest?.('#cowSearchBox')) closeCowSearchDropdown();
+    });
+
     function goCow() {
-      const v = (document.getElementById('cowInput')?.value || '').trim();
-      if (!v) return;
-      CUR_COW = v;
-      loadCow(v);
+      const inp = document.getElementById('cowInput');
+      const v = (inp?.value || '').trim();
+      if (!v) {
+        openCowSearchDropdown();
+        return;
+      }
+      const source = HERD_ANIMALS_LIST.length ? HERD_ANIMALS_LIST : (HERD_CACHE_MAP.all || []);
+      const exact = source.find(a => String(a.farm_tag) === v || String(a.gov_id || '') === v);
+      const targetTag = exact ? String(exact.farm_tag) : v;
+      closeCowSearchDropdown();
+      CUR_COW = targetTag;
+      VIEW_MODE = 'cow';
+      syncModeButtons();
+      loadCow(targetTag);
     }
 
     function buildSmartSummaryText(data) {
@@ -250,6 +538,8 @@
     }
 
     async function loadCow(cowTag) {
+      VIEW_MODE = 'cow';
+      syncModeButtons();
       const host = document.getElementById('mainWrap');
       const cacheKey = `bakai_cowcard_cache_${FARM_ID}_${cowTag}`;
       let paintedCached = false;
@@ -262,6 +552,7 @@
           cacheAgeMs = cachedObj._cached_at ? (Date.now() - Number(cachedObj._cached_at)) : Infinity;
           document.getElementById('cardTitle').textContent = `BakAI-II | כרטיס פרה #${cowTag}`;
           document.getElementById('cowInput').value = cowTag;
+          document.getElementById('cowSearchClearBtn').style.display = 'block';
           document.getElementById('speakBtn').style.display = 'inline-block';
           renderCard(cachedObj);
           paintedCached = true;
@@ -269,7 +560,7 @@
       } catch {}
       if (!paintedCached) host.innerHTML = '<div class="empty-state">טוען כרטיס פרה רשמי מ-Neon...</div>';
       // If preloaded in embed mode < 90s ago, keep instant paint without redundant fetch roundtrip unless full mode
-      if (paintedCached && IS_EMBED && MODE !== 'treatments' && cacheAgeMs < 90000) {
+      if (paintedCached && EMBED && MODE !== 'treatments' && cacheAgeMs < 90000) {
         return;
       }
       try {
@@ -287,8 +578,10 @@
         _writeCowCardCache(cacheKey, data);
         document.getElementById('cardTitle').textContent = `BakAI-II | כרטיס פרה #${cowTag}`;
         document.getElementById('cowInput').value = cowTag;
+        document.getElementById('cowSearchClearBtn').style.display = 'block';
         document.getElementById('speakBtn').style.display = 'inline-block';
         renderCard(data);
+        if (window.updateBakaiFabsState) window.updateBakaiFabsState({ isHome: false });
       } catch (err) {
         if (!paintedCached && !String(err.message).includes('קוד')) {
           host.innerHTML = `<div class="empty-state">שגיאה: ${esc(err.message)}</div>`;
@@ -616,32 +909,36 @@
     }
 
     async function init() {
-      document.querySelectorAll('#modeBar button[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === MODE));
+      syncModeButtons();
       try {
-        if (CUR_COW) loadCow(CUR_COW);
-        const mePromise = fetchJson('/api/auth/me');
-        if (!EMBED) {
-          fetchJson(`/api/farms/${FARM_ID}/animals?herd_status=ACTIVE&limit=400`).then(d => {
-            const list = d.animals || [];
-            document.getElementById('herdCowsList').innerHTML = list.map(a => `<option value="${esc(a.farm_tag)}">${esc(a.current_group || '')}</option>`).join('');
-          }).catch(() => {});
+        const activeLoad = fetchJson(`/api/farms/${FARM_ID}/animals?herd_status=ACTIVE`).then(d => {
+          const list = d.animals || [];
+          HERD_ANIMALS_LIST = list;
+          HERD_CACHE_MAP.all = list;
+          if (VIEW_MODE === 'herd') applyCowcardHerdSearch();
+        }).catch(() => {});
+
+        if (CUR_COW) {
+          loadCow(CUR_COW);
+        } else {
+          openHerdListView();
         }
-        await mePromise;
+        await Promise.allSettled([fetchJson('/api/auth/me'), activeLoad]);
         if (!EMBED && window.initBakaiFabs) {
           window.initBakaiFabs({
             isHome: !CUR_COW,
-            homeTitle: 'חזרה לפתיחת כרטיס פרה / פורטל',
+            homeTitle: 'רשימת פרות מלאה',
             addTitle: 'הצג פרה חדשה',
-            onHome: () => { window.location.href = '/?farm=' + encodeURIComponent(FARM_ID); },
+            onHome: () => { openHerdListView(); },
             onAdd: () => {
-              const v = prompt('הזן מספר פרה לצפייה:');
-              if (v && v.trim()) { CUR_COW = v.trim(); loadCow(CUR_COW); window.updateBakaiFabsState({ isHome: false }); }
+              const inp = document.getElementById('cowInput');
+              if (inp) { inp.focus(); inp.select(); openCowSearchDropdown(); }
             },
           });
         }
       } catch {}
     }
-    init();
+    window.addEventListener('DOMContentLoaded', init);
   </script>
 </body>
 </html>
