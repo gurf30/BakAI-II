@@ -2246,27 +2246,18 @@ def get_cattleeye_lameness_queue(farm_id: str, request: Request):
         conn.close()
 
 
-_CE_VIDEO_CACHE: dict[str, tuple[float, dict]] = {}
-
-
 @app.get("/api/farms/{farm_id}/animals/{farm_tag}/cattleeye-video")
 def get_cattleeye_cow_video(farm_id: str, farm_tag: str, request: Request):
     require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
-    import time as _time
     tag_clean = farm_tag.strip()
-    cache_key = f"{farm_id}:{tag_clean}"
-    cached = _CE_VIDEO_CACHE.get(cache_key)
-    if cached and (_time.monotonic() - cached[0]) < 21600.0:  # 6h TTL (signed S3 URL valid ~24h)
-        return {"farm_id": farm_id, **cached[1]}
+    conn = get_db_conn(farm_id)
     try:
-        from edge_agent.cattleeye_fetcher import get_cow_video_url
-        data = get_cow_video_url(tag_clean)
-        if len(_CE_VIDEO_CACHE) > 500:
-            _CE_VIDEO_CACHE.clear()
-        _CE_VIDEO_CACHE[cache_key] = (_time.monotonic(), data)
-        return {"farm_id": farm_id, **data}
+        from backend.cattleeye_client import get_cow_video_url_for_farm
+        return get_cow_video_url_for_farm(farm_id, tag_clean, conn)
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"CattleEye video unavailable: {exc}")
+    finally:
+        conn.close()
 
 
 class AfimilkHeartbeatRequest(BaseModel):
