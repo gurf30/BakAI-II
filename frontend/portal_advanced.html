@@ -9,6 +9,7 @@
 <link rel="apple-touch-icon" href="/logo-512.png?v=4">
 <script src="/static/bakai_app_fabs.js" defer></script>
 <script src="/static/bakai_pwa.js" defer></script>
+<script src="/static/bakai_agent_voice.js" defer></script>
 <meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -3031,6 +3032,7 @@ function setBotMessageContent(div, content, msgNum = null) {
       <button class="msg-action-btn" onclick="exportBotMessage(${idx}, 'csv')">📊 Excel</button>
     </div>
   `;
+  if (window.BakaiAgentVoice) window.BakaiAgentVoice.enhanceBotMessage(div, raw);
 }
 
 async function exportBotMessage(idx, mode) {
@@ -3144,6 +3146,13 @@ async function openAiDrawer() {
   closeDrawers();
   document.getElementById('drawerBackdrop').classList.add('open');
   document.getElementById('aiDrawer').classList.add('open');
+  if (window.BakaiAgentVoice) {
+    window.BakaiAgentVoice.init({
+      getFarmId: () => FARM_ID,
+      getAuthHeaders: (extra) => getAuthHeaders(extra),
+      onSendQuestion: () => sendAiQuestion(),
+    });
+  }
   await refreshChatSessions(true);
   await loadChatSession(currentChatSessionId);
   document.getElementById('aiQuestion').focus();
@@ -3155,6 +3164,7 @@ function askStarter(text) {
 }
 
 function closeDrawers() {
+  if (window.BakaiAgentVoice) window.BakaiAgentVoice.stopAll();
   document.getElementById('drawerBackdrop').classList.remove('open');
   document.getElementById('cowDrawer').classList.remove('open');
   document.getElementById('aiDrawer').classList.remove('open');
@@ -3313,7 +3323,9 @@ async function sendAiQuestion() {
       currentChatSessionId = data.session_id;
       localStorage.setItem(getChatStorageKey(), currentChatSessionId);
     }
-    setBotMessageContent(bDiv, data.answer || 'לא התקבלה תשובה.', botNum);
+    const ans = data.answer || 'לא התקבלה תשובה.';
+    setBotMessageContent(bDiv, ans, botNum);
+    if (window.BakaiAgentVoice) window.BakaiAgentVoice.onBotReply(ans, bDiv);
     if (data.message_count) {
       document.getElementById('chatMemoryInfo').textContent =
         `זיכרון שיחה פעיל (180 ימים · ${data.message_count} הודעות בשיחה זו)`;

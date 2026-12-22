@@ -2486,6 +2486,61 @@ def get_farm_chat_session_detail(farm_id: str, session_id: str, request: Request
     return {"farm_id": farm_id, **detail}
 
 
+class ChatTranscribeBody(BaseModel):
+    audio_base64: str
+    mime_type: str | None = "audio/webm"
+    lang: str | None = "he"
+
+
+@app.post("/api/farms/{farm_id}/chat/transcribe")
+def transcribe_farm_chat_audio(farm_id: str, body: ChatTranscribeBody, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
+    import httpx
+    from urllib.parse import urlunparse
+    from backend.vet_api import _clean_audio_mime, GEMINI_VET_MODELS, _SILENT_TRANSCRIPT_MARKERS
+
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="GEMINI_API_KEY missing")
+    b64_clean = body.audio_base64.split(",", 1)[-1].strip()
+    if not b64_clean:
+        raise HTTPException(status_code=400, detail="Empty audio payload")
+
+    lang_hint = {"he": "עברית (Hebrew)", "en": "English", "th": "Thai", "ml": "Malayalam"}.get(
+        (body.lang or "he").lower(), "עברית (Hebrew)"
+    )
+    prompt = (
+        f"תמלל במדויק רק דיבור אנושי ברור בהקלטת האודיו של שיחה עם יועץ רפת חלב בשפה {lang_hint}. "
+        "אל תמציא ואל תנחש מילים שלא נשמעו בבירור. "
+        "אם ההקלטה שקטה או מכילה רק רעש רקע — החזר בדיוק: [SILENT]. "
+        "החזר אך ורק את הטקסט המדובר הנקי ללא חותמות זמן, ללא גרשיים וללא הסברים."
+    )
+    payload = {
+        "contents": [{"role": "user", "parts": [
+            {"inlineData": {"mimeType": _clean_audio_mime(body.mime_type), "data": b64_clean}},
+            {"text": prompt},
+        ]}],
+        "generationConfig": {"temperature": 0.0},
+    }
+    headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+    last_err = ""
+    for mpath in GEMINI_VET_MODELS:
+        url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/{mpath}:generateContent", "", "", ""))
+        try:
+            r = httpx.post(url, headers=headers, json=payload, timeout=22)
+            if r.status_code == 200:
+                data = r.json()
+                txt = "".join(p.get("text", "") for p in data["candidates"][0]["content"].get("parts", [])).strip()
+                txt = re.sub(r"\[?\b\d{1,2}:\d{2}(?::\d{2})?\]?", "", txt).strip()
+                if txt.lower() in _SILENT_TRANSCRIPT_MARKERS or "[silent]" in txt.lower():
+                    txt = ""
+                return {"ok": True, "text": txt, "model": mpath}
+            last_err = f"HTTP {r.status_code}: {r.text[:160]}"
+        except Exception as exc:
+            last_err = str(exc)
+    raise HTTPException(status_code=503, detail=f"Transcription failed: {last_err}")
+
+
 @app.post("/api/farms/{farm_id}/ask")
 @app.post("/api/farms/{farm_id}/chat")
 def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
@@ -3342,6 +3397,11 @@ def serve_bakai_herd_table_js():
 @app.get("/static/bakai_cattleeye_card.js")
 def serve_bakai_cattleeye_card_js():
     return FileResponse("frontend/bakai_cattleeye_card.js", media_type="application/javascript; charset=utf-8")
+
+
+@app.get("/static/bakai_agent_voice.js")
+def serve_bakai_agent_voice_js():
+    return FileResponse("frontend/bakai_agent_voice.js", media_type="application/javascript; charset=utf-8")
 
 
 @app.get("/sw.js")

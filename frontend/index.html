@@ -11,6 +11,7 @@
 <script src="/static/bakai_pwa.js" defer></script>
 <script src="/static/bakai_herd_table.js" defer></script>
 <script src="/static/bakai_cattleeye_card.js" defer></script>
+<script src="/static/bakai_agent_voice.js" defer></script>
 <meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -835,6 +836,7 @@
           <span style="font-size:12px;color:var(--muted);">💡 לחיצה על כפתור <b>📲 אפליקציות</b> מאפשרת התקנת אייקון נפרד לכל עובד לפי תפקיד.</span>
           <div style="display:flex;gap:7px;flex-wrap:wrap;">
             <button class="btn btn-primary" onclick="openAiDrawer()">✨ יועץ רפת BakAI</button>
+            <button class="btn btn-mint" onclick="openAiVoiceCall()">📞 שיחה קולית עם בקאי</button>
             <a class="btn" id="startAdvancedLink" href="/portal-advanced/">📊 פורטל מתקדם</a>
           </div>
         </div>
@@ -2214,6 +2216,7 @@ function setBotMessageContent(div, content, msgNum) {
       <button class="msg-action-btn" onclick="exportBotMessage(${idx}, 'docx')">📄 Word</button>
       <button class="msg-action-btn" onclick="exportBotMessage(${idx}, 'csv')">📊 Excel</button>
     </div>`;
+  if (window.BakaiAgentVoice) window.BakaiAgentVoice.enhanceBotMessage(div, raw);
 }
 async function exportBotMessage(idx, mode) {
   const raw = botMessagesCache[idx] || '';
@@ -2263,14 +2266,26 @@ async function loadChatSession(sessionId) {
 }
 async function switchChatSession(id) { currentChatSessionId = id || ''; if (id) localStorage.setItem(getChatStorageKey(), id); else localStorage.removeItem(getChatStorageKey()); await loadChatSession(id); }
 async function startNewChatSession() { await switchChatSession(''); document.getElementById('chatSessionSelect').value = ''; }
-async function openAiDrawer() {
+async function openAiDrawer(startVoice = false) {
   closeDrawers();
   document.getElementById('drawerBackdrop').classList.add('open');
   document.getElementById('aiDrawer').classList.add('open');
+  if (window.BakaiAgentVoice) {
+    window.BakaiAgentVoice.init({
+      getFarmId: () => FARM_ID,
+      getAuthHeaders: (extra) => getAuthHeaders(extra),
+      onSendQuestion: () => sendAiQuestion(),
+    });
+  }
   await refreshChatSessions(true);
   await loadChatSession(currentChatSessionId);
-  document.getElementById('aiQuestion').focus();
+  if (startVoice && window.BakaiAgentVoice) {
+    window.BakaiAgentVoice.startVoiceCall();
+  } else {
+    document.getElementById('aiQuestion').focus();
+  }
 }
+function openAiVoiceCall() { return openAiDrawer(true); }
 function askStarter(text) { document.getElementById('aiQuestion').value = text; sendAiQuestion(); }
 async function sendAiQuestion() {
   const input = document.getElementById('aiQuestion'); const btn = document.getElementById('aiSendBtn');
@@ -2287,13 +2302,16 @@ async function sendAiQuestion() {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
     if (data.session_id) { currentChatSessionId = data.session_id; localStorage.setItem(getChatStorageKey(), currentChatSessionId); }
-    setBotMessageContent(bDiv, data.answer || 'לא התקבלה תשובה.', chatMsgCounter);
+    const ans = data.answer || 'לא התקבלה תשובה.';
+    setBotMessageContent(bDiv, ans, chatMsgCounter);
+    if (window.BakaiAgentVoice) window.BakaiAgentVoice.onBotReply(ans, bDiv);
     refreshChatSessions(false);
   } catch (err) { bDiv.textContent = 'שגיאה: ' + err.message; }
   finally { btn.disabled = false; }
 }
 
 function closeDrawers() {
+  if (window.BakaiAgentVoice) window.BakaiAgentVoice.stopAll();
   document.getElementById('drawerBackdrop').classList.remove('open');
   document.getElementById('cowDrawer').classList.remove('open');
   document.getElementById('aiDrawer').classList.remove('open');
