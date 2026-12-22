@@ -3173,7 +3173,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v22-navy';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v23-navy';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -3623,7 +3623,10 @@ def milk_tests_pwa_manifest():
         "theme_color": "#1B365D",
         "dir": "rtl",
         "lang": "he",
-        "icons": _app_manifest_icons("milk-tests"),
+        "icons": [
+            {"src": "/app/milk-tests/icon-192.png?v=5", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/app/milk-tests/icon-512.png?v=5", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        ],
     })
 
 
