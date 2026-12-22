@@ -1394,6 +1394,14 @@ function applyAuthUi(data) {
     window.location.replace(`/app/treatments/?farm=${encodeURIComponent(tf)}`);
     return;
   }
+  const allowedApps = Array.isArray(data.user.allowed_apps) ? data.user.allowed_apps : null;
+  if (allowedApps && allowedApps.length && !allowedApps.includes('portal')) {
+    const tf = data.default_farm_id || data.user.farm_id || '0320013';
+    if (allowedApps.includes('milk-tests')) {
+      window.location.replace(`/app/milk-tests/?farm=${encodeURIComponent(tf)}`);
+      return;
+    }
+  }
   const badge = document.getElementById('roleBadge');
   badge.textContent = `${roleLabel(role)} · ${data.user.label || ''}`;
   document.getElementById('logoutBtn').style.display = 'flex';

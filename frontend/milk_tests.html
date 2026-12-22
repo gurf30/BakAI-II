@@ -181,7 +181,7 @@
             <button type="button" class="active" onclick="setFontScale(1.0)" data-fs="1">A</button>
             <button type="button" onclick="setFontScale(1.15)" data-fs="1.15">A</button>
           </div>
-          <button class="icon-btn" onclick="openAppsModal()" title="עבור אל" aria-label="עבור אל">
+          <button id="appsSwitcherBtn" class="icon-btn" onclick="openAppsModal()" title="עבור אל" aria-label="עבור אל">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           </button>
         </div>
@@ -1760,6 +1760,11 @@
         api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/home-overview`),
       ]);
       if (!me || !me.user) { showGate(); return; }
+      const allowed = Array.isArray(me.user.allowed_apps) ? me.user.allowed_apps : null;
+      const appsBtn = document.getElementById('appsSwitcherBtn');
+      if (appsBtn && allowed && allowed.length && !allowed.includes('portal')) {
+        appsBtn.style.display = 'none';
+      }
       HOME = freshHome;
       if (freshHome.version) STATE_VER = freshHome.version;
       try { localStorage.setItem(`bakai_milk_home_${FARM_ID}`, JSON.stringify(freshHome)); } catch {}

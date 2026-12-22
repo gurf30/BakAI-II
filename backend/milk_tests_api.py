@@ -1093,7 +1093,7 @@ class BatchBody(BaseModel):
 
 @router.post("/batches")
 def ensure_batch(farm_id: str, body: BatchBody, request: Request):
-    sess = require_farm_access(request, farm_id, allow_worker=True)
+    sess = require_farm_access(request, farm_id, allow_worker=True, allow_viewer=False)
     bdate = _d10(body.batch_date) or _today_il().isoformat()
     actor = sess.get("label") or "רפתן"
     conn = resolve_farm_db_conn(farm_id)
@@ -1128,7 +1128,7 @@ def ensure_batch(farm_id: str, body: BatchBody, request: Request):
 
 @router.delete("/batches/{test_date}")
 def delete_batch(farm_id: str, test_date: str, request: Request):
-    require_farm_access(request, farm_id, allow_worker=False)
+    require_farm_access(request, farm_id, allow_worker=False, allow_viewer=False)
     tdate = _d10(test_date)
     if not tdate:
         raise HTTPException(status_code=400, detail="תאריך לא תקין")
@@ -1165,7 +1165,7 @@ class AddCandidatesBody(BaseModel):
 
 @router.post("/candidates")
 def add_candidates(farm_id: str, body: AddCandidatesBody, request: Request):
-    sess = require_farm_access(request, farm_id, allow_worker=True)
+    sess = require_farm_access(request, farm_id, allow_worker=True, allow_viewer=False)
     tdate = _d10(body.test_date)
     if not tdate:
         raise HTTPException(status_code=400, detail="תאריך בדיקה לא תקין")
@@ -1241,7 +1241,7 @@ class ScanBody(BaseModel):
 
 @router.post("/candidates/{candidate_id}/scan")
 def assign_barcode(farm_id: str, candidate_id: str, body: ScanBody, request: Request):
-    require_farm_access(request, farm_id, allow_worker=True)
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=False)
     bc = _clean(body.tube_barcode)
     conn = resolve_farm_db_conn(farm_id)
     try:
@@ -1351,7 +1351,7 @@ def assign_barcode(farm_id: str, candidate_id: str, body: ScanBody, request: Req
 @router.post("/batches/{test_date}/clear-scans")
 def clear_batch_scans(farm_id: str, test_date: str, request: Request):
     """Clear all unscanned/unsent barcode assignments on a test day so operator can restart cleanly."""
-    require_farm_access(request, farm_id, allow_worker=True)
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=False)
     tdate = _d10(test_date)
     if not tdate:
         raise HTTPException(status_code=400, detail="תאריך לא תקין")
@@ -1396,7 +1396,7 @@ class DeleteCandidatesBody(BaseModel):
 
 @router.post("/candidates/delete")
 def delete_candidates(farm_id: str, body: DeleteCandidatesBody, request: Request):
-    require_farm_access(request, farm_id, allow_worker=True)
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=False)
     if not body.candidate_ids:
         return {"ok": True, "deleted": 0}
     conn = resolve_farm_db_conn(farm_id)
@@ -1434,7 +1434,7 @@ class CriteriaBody(BaseModel):
 
 @router.post("/criteria")
 def save_criteria(farm_id: str, body: CriteriaBody, request: Request):
-    sess = require_farm_access(request, farm_id, allow_worker=True)
+    sess = require_farm_access(request, farm_id, allow_worker=True, allow_viewer=False)
     actor = sess.get("label") or "רפתן"
     conn = resolve_farm_db_conn(farm_id)
     try:
@@ -1469,7 +1469,7 @@ class Login1Body(BaseModel):
 
 @router.post("/board/login1")
 def board_login_stage1(farm_id: str, body: Login1Body, request: Request):
-    require_farm_access(request, farm_id, allow_worker=True)
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=False)
     phone = re.sub(r"\D", "", body.cellphone or "")
     if not re.match(r"^05\d{8}$", phone):
         raise HTTPException(status_code=400, detail="מספר טלפון לא תקין (צריך 05XXXXXXXX)")
@@ -1490,7 +1490,7 @@ class Login2Body(BaseModel):
 
 @router.post("/board/login2")
 def board_login_stage2(farm_id: str, body: Login2Body, request: Request):
-    require_farm_access(request, farm_id, allow_worker=True)
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=False)
     phone = re.sub(r"\D", "", body.cellphone or "")
     otp = _clean(body.code)
     if not re.match(r"^05\d{8}$", phone) or not otp:
@@ -1563,7 +1563,7 @@ def board_login_stage2(farm_id: str, body: Login2Body, request: Request):
 
 @router.get("/board/farms")
 def board_list_farms(farm_id: str, request: Request):
-    require_farm_access(request, farm_id, allow_worker=True)
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=False)
     conn = resolve_farm_db_conn(farm_id)
     try:
         _ensure_milk_schema(conn)
@@ -1585,7 +1585,7 @@ class SelectFarmBody(BaseModel):
 
 @router.post("/board/select-farm")
 def board_select_farm(farm_id: str, body: SelectFarmBody, request: Request):
-    require_farm_access(request, farm_id, allow_worker=True)
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=False)
     conn = resolve_farm_db_conn(farm_id)
     try:
         _ensure_milk_schema(conn)
@@ -1611,7 +1611,7 @@ def board_select_farm(farm_id: str, body: SelectFarmBody, request: Request):
 @router.post("/batches/{test_date}/dispatch")
 def dispatch_batch(farm_id: str, test_date: str, request: Request):
     """Send all barcoded samples of a batch to Moetzet HaHalav once."""
-    require_farm_access(request, farm_id, allow_worker=True)
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=False)
     tdate = _d10(test_date)
     if not tdate:
         raise HTTPException(status_code=400, detail="תאריך בדיקה לא תקין")
@@ -1709,7 +1709,7 @@ class SyncResultsBody(BaseModel):
 
 @router.post("/results/sync")
 def sync_board_results(farm_id: str, body: SyncResultsBody, request: Request):
-    require_farm_access(request, farm_id, allow_worker=True)
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=False)
     today = _today_il()
     to_iso = _d10(body.to_date) or (today + dt.timedelta(days=2)).isoformat()
     from_iso = _d10(body.from_date) or (today - dt.timedelta(days=30)).isoformat()

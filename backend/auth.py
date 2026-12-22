@@ -206,8 +206,10 @@ def ensure_auth_schema(conn=None) -> None:
                     is_active BOOLEAN NOT NULL DEFAULT TRUE,
                     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
                     last_used_at TIMESTAMP WITH TIME ZONE,
-                    expires_at TIMESTAMP WITH TIME ZONE
+                    expires_at TIMESTAMP WITH TIME ZONE,
+                    allowed_apps JSONB
                 );
+                ALTER TABLE access_codes ADD COLUMN IF NOT EXISTS allowed_apps JSONB;
 
                 CREATE INDEX IF NOT EXISTS idx_access_codes_farm_role
                     ON access_codes (farm_id, role, is_active);
@@ -242,6 +244,7 @@ def create_access_code_record(
     farm_id: str | None = None,
     plain_code: str | None = None,
     expires_days: int | None = None,
+    allowed_apps: list[str] | None = None,
 ) -> dict[str, Any]:
     if role not in ALLOWED_ROLES:
         raise HTTPException(status_code=400, detail=f"Invalid role: {role}")
@@ -270,14 +273,15 @@ def create_access_code_record(
                     raise HTTPException(status_code=404, detail=f"Active farm '{farm_id}' not found")
             cur.execute(
                 """
-                INSERT INTO access_codes (label, role, farm_id, code_hash, code_hint, expires_at)
+                INSERT INTO access_codes (label, role, farm_id, code_hash, code_hint, expires_at, allowed_apps)
                 VALUES (
                     %s, %s, %s, %s, %s,
-                    CASE WHEN %s::int IS NOT NULL THEN NOW() + (%s || ' days')::interval ELSE NULL END
+                    CASE WHEN %s::int IS NOT NULL THEN NOW() + (%s || ' days')::interval ELSE NULL END,
+                    %s::jsonb
                 )
-                RETURNING code_id::text AS code_id, label, role, farm_id, code_hint, is_active, created_at, expires_at
+                RETURNING code_id::text AS code_id, label, role, farm_id, code_hint, is_active, created_at, expires_at, allowed_apps
                 """,
-                (label.strip(), role, farm_id, digest, hint, expires_days, expires_days),
+                (label.strip(), role, farm_id, digest, hint, expires_days, expires_days, json.dumps(allowed_apps) if allowed_apps else None),
             )
             row = dict(cur.fetchone())
         conn.commit()
@@ -299,7 +303,7 @@ def verify_plain_code(code: str) -> dict[str, Any] | None:
             cur.execute(
                 """
                 SELECT ac.code_id::text AS code_id, ac.label, ac.role, ac.farm_id,
-                       f.farm_name, ac.is_active, ac.expires_at
+                       f.farm_name, ac.is_active, ac.expires_at, ac.allowed_apps
                 FROM access_codes ac
                 LEFT JOIN farms f ON f.farm_id = ac.farm_id
                 WHERE ac.code_hash = %s
@@ -418,7 +422,7 @@ def get_current_user(request: Request) -> dict[str, Any]:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT code_id::text AS code_id, label, role, farm_id, is_active, expires_at
+                SELECT code_id::text AS code_id, label, role, farm_id, is_active, expires_at, allowed_apps
                 FROM access_codes
                 WHERE code_id = %s::uuid
                 """,
@@ -542,6 +546,19 @@ def require_farm_access(
         raise HTTPException(status_code=403, detail="Viewer access code is read & AI-chat only")
     if not allow_worker and not allow_viewer and user["role"] == "farm_worker":
         raise HTTPException(status_code=403, detail="Worker access code cannot perform admin actions")
+
+    allowed = user.get("allowed_apps")
+    if isinstance(allowed, list) and len(allowed) > 0:
+        path = str(request.url.path or "")
+        prefix = f"/api/farms/{farm_id}"
+        rel = path[len(prefix):] if path.startswith(prefix) else path
+        ok_scope = False
+        if "milk-tests" in allowed and rel.startswith("/milk-tests"):
+            ok_scope = True
+        if "cowcard" in allowed and rel.startswith("/animals/") and len(rel) > len("/animals/"):
+            ok_scope = True
+        if not ok_scope:
+            raise HTTPException(status_code=403, detail="Access limited to permitted demo application only")
     return user
 
 
