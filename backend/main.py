@@ -3173,7 +3173,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v21-navy';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v22-navy';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -3231,13 +3231,13 @@ def _sw_response(scope: str) -> Response:
 
 @app.get("/")
 def serve_chat_ui():
-    return FileResponse("frontend/index.html")
+    return FileResponse("frontend/index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/portal-advanced")
 @app.get("/portal-advanced/")
 def serve_portal_advanced():
-    return FileResponse("frontend/portal_advanced.html")
+    return FileResponse("frontend/portal_advanced.html", headers={"Cache-Control": "no-cache"})
 
 
 def _brand_png(filename: str) -> FileResponse:
@@ -3607,7 +3607,7 @@ def serve_noa_outbox_app():
 @app.get("/app/milk-tests")
 @app.get("/app/milk-tests/")
 def serve_milk_tests_app():
-    return FileResponse("frontend/milk_tests.html")
+    return FileResponse("frontend/milk_tests.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/app/milk-tests/manifest.json")

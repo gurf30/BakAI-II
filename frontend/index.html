@@ -726,8 +726,8 @@
     <span data-i18n="tab_mating">שידוכים ופרים</span>
   </a>
   <a class="app-tab" data-app-link="milk-tests" href="/app/milk-tests/">
-    <img src="/app/milk-tests/icon-192.png?v=4" alt="בדיקות חלב">
-    <span>בדיקות חלב</span>
+    <img src="/app/milk-tests/icon-192.png?v=4" alt="בדיקות היריון בחלב">
+    <span data-i18n="tab_milk_tests">בדיקות היריון בחלב</span>
   </a>
   <a class="app-tab" data-app-link="noa-outbox" href="/app/noa-outbox/">
     <img src="/app/noa-outbox/icon-192.png?v=4" alt="הזנה לנעה">
@@ -1187,7 +1187,7 @@ const BAKAI_APPS_CATALOG = [
   { key: 'treatments', i18n: 'tab_injections', name: 'טיפולים והזרקות', desc: 'הזרקות יומיות ברפת', icon: '/app/treatments/icon-192.png?v=4', path: '/app/treatments/', installable: true },
   { key: 'insem', i18n: 'tab_insem', name: 'מזריע (שטח)', desc: 'הזרעות והמלצות ביקור', icon: '/app/insem/icon-192.png?v=4', path: '/app/insem/', installable: true },
   { key: 'mating', i18n: 'tab_mating', name: 'שידוכים ופרים', desc: 'שידוכים ושארות', icon: '/app/mating/icon-192.png?v=4', path: '/app/mating/', installable: true },
-  { key: 'milk-tests', name: 'בדיקות חלב', desc: 'דגימות וסריקת אצוות', icon: '/app/milk-tests/icon-192.png?v=4', path: '/app/milk-tests/', installable: true },
+  { key: 'milk-tests', i18n: 'tab_milk_tests', name: 'בדיקות היריון בחלב', desc: 'דגימות חלב, סריקה ומועצת החלב', icon: '/app/milk-tests/icon-192.png?v=4', path: '/app/milk-tests/', installable: true },
   { key: 'noa-outbox', name: 'הזנה לנעה', desc: 'ממתינים לדיווח בנעה', icon: '/app/noa-outbox/icon-192.png?v=4', path: '/app/noa-outbox/', installable: true, badgeId: 'gridNoaBadge' },
   { key: 'cowcard', i18n: 'tab_cowcard', name: 'כרטיס פרה', desc: 'איתור מהיר והיסטוריה', icon: '/app/cowcard/icon-192.png?v=4', path: '/app/cowcard/', installable: true },
   { key: 'hoof', i18n: 'tab_hoof', name: 'טילוף ומעקב', desc: 'חריגות תנועה CattleEye', icon: '/brand/app-icons/final_hoof_v3_1024.png?v=4', path: '__DRILL_HOOF__', target: '_blank', installable: false },
@@ -2333,10 +2333,10 @@ function openDeepLinkedView() {
 }
 
 const UI_I18N = {
-  he: { tab_portal: 'פורטל המשק', tab_vet: 'ביקור וטרינר', tab_injections: 'טיפולים והזרקות', tab_insem: 'מזריע (שטח)', tab_mating: 'שידוכים ופרים', tab_hoof: 'טילוף ומעקב', tab_cowcard: 'כרטיס פרה' },
-  en: { tab_portal: 'Farm Portal', tab_vet: 'Vet Visit', tab_injections: 'Treatments', tab_insem: 'Inseminator', tab_mating: 'Mating & Bulls', tab_hoof: 'Hoof Care', tab_cowcard: 'Cow Card' },
-  th: { tab_portal: 'พอร์ทัลฟาร์ม', tab_vet: 'ตรวจสัตวแพทย์', tab_injections: 'ฉีดยาและรักษา', tab_insem: 'ผสมเทียม', tab_mating: 'จับคู่ผสมพันธุ์', tab_hoof: 'ดูแลกีบ', tab_cowcard: 'การ์ดโค' },
-  ml: { tab_portal: 'ഫാം പോർട്ടൽ', tab_vet: 'വെറ്റ് സന്ദർശനം', tab_injections: 'ചികിത്സകൾ', tab_insem: 'ഇൻസെമിനേറ്റർ', tab_mating: 'മേറ്റിംഗ്', tab_hoof: 'കുളമ്പ് പരിചരണം', tab_cowcard: 'പശു കാർഡ്' },
+  he: { tab_portal: 'פורטל המשק', tab_vet: 'ביקור וטרינר', tab_injections: 'טיפולים והזרקות', tab_insem: 'מזריע (שטח)', tab_mating: 'שידוכים ופרים', tab_milk_tests: 'בדיקות היריון בחלב', tab_hoof: 'טילוף ומעקב', tab_cowcard: 'כרטיס פרה' },
+  en: { tab_portal: 'Farm Portal', tab_vet: 'Vet Visit', tab_injections: 'Treatments', tab_insem: 'Inseminator', tab_mating: 'Mating & Bulls', tab_milk_tests: 'Milk Pregnancy', tab_hoof: 'Hoof Care', tab_cowcard: 'Cow Card' },
+  th: { tab_portal: 'พอร์ทัลฟาร์ม', tab_vet: 'ตรวจสัตวแพทย์', tab_injections: 'ฉีดยาและรักษา', tab_insem: 'ผสมเทียม', tab_mating: 'จับคู่ผสมพันธุ์', tab_milk_tests: 'ตรวจท้องจากน้ำนม', tab_hoof: 'ดูแลกีบ', tab_cowcard: 'การ์ดโค' },
+  ml: { tab_portal: 'ഫാം പോർട്ടൽ', tab_vet: 'വെറ്റ് സന്ദർശനം', tab_injections: 'ചികിത്സകൾ', tab_insem: 'ഇൻസെമിനേറ്റർ', tab_mating: 'മേറ്റിംഗ്', tab_milk_tests: 'പാൽ പരിശോധന', tab_hoof: 'കുളമ്പ് പരിചരണം', tab_cowcard: 'പശു കാർഡ്' },
 };
 function setUiLang(lang) {
   localStorage.setItem('bakai_ui_lang', lang);
