@@ -82,8 +82,25 @@ def _persist_refresh_token(new_token: str | None) -> None:
 
 
 def get_access_token() -> str:
-    """Authenticate to CattleEye Auth0 using refresh token or PKCE login."""
+    """Authenticate to CattleEye Auth0 via shared backend.cattleeye_client (keeps Neon DB & .env.local synced)."""
     _load_env()
+    try:
+        import sys
+        if str(REPO_ROOT) not in sys.path:
+            sys.path.insert(0, str(REPO_ROOT))
+        from backend.auth import resolve_farm_db_conn
+        from backend.cattleeye_client import get_token_and_ce_farm
+        ident = _load_farm_identity()
+        fid = str(ident.get("farm_id") or os.getenv("FARM_ID") or "0320013").strip() or "0320013"
+        conn = resolve_farm_db_conn(fid)
+        try:
+            with conn.cursor() as cur:
+                tok, _ = get_token_and_ce_farm(cur, conn, fid)
+                return tok
+        finally:
+            conn.close()
+    except Exception:
+        pass
     client_id = os.getenv("CATTLEEYE_CLIENT_ID", DEFAULT_CLIENT_ID).strip() or DEFAULT_CLIENT_ID
     rt = os.getenv("CATTLEEYE_REFRESH_TOKEN", "").strip()
     if rt:
@@ -360,6 +377,7 @@ def main() -> None:
     parser.add_argument("--list-farms", action="store_true", help="List active CattleEye farms for current credentials")
     parser.add_argument("--if-configured", action="store_true", help="Exit 0 cleanly when credentials are not set")
     parser.add_argument("--auto-sync", action="store_true", help="Use max history on first sync, then 14d rolling sync")
+    parser.add_argument("--refresh-videos", action="store_true", help="Refresh 24h signed CattleEye video URLs into Neon cache")
     parser.add_argument("--mark-synced", action="store_true", help="Persist initial_backfill_done=true in cattleeye_sync_state.json")
     parser.add_argument("--log-file", type=Path, default=None)
     args = parser.parse_args()
@@ -394,6 +412,22 @@ def main() -> None:
         else:
             from_dt = to_dt - timedelta(days=args.days)
 
+        if args.refresh_videos:
+            import sys
+            if str(REPO_ROOT) not in sys.path:
+                sys.path.insert(0, str(REPO_ROOT))
+            from backend.auth import resolve_farm_db_conn
+            from backend.cattleeye_client import refresh_farm_video_cache
+            ident = _load_farm_identity(args.config)
+            fid = str(ident.get("farm_id") or os.getenv("FARM_ID") or "0320013").strip() or "0320013"
+            conn = resolve_farm_db_conn(fid)
+            try:
+                vstats = refresh_farm_video_cache(fid, conn)
+                _write_log(args.log_file, f"CattleEye video cache refreshed: {vstats}")
+            finally:
+                conn.close()
+            return
+
         paths = export_range_resilient(
             from_dt,
             to_dt,
@@ -421,6 +455,23 @@ def main() -> None:
             )
         for p in paths:
             _write_log(args.log_file, f"Downloaded CattleEye CSV -> {p}")
+        if args.auto_sync:
+            try:
+                import sys
+                if str(REPO_ROOT) not in sys.path:
+                    sys.path.insert(0, str(REPO_ROOT))
+                from backend.auth import resolve_farm_db_conn
+                from backend.cattleeye_client import refresh_farm_video_cache
+                ident = _load_farm_identity(args.config)
+                fid = str(ident.get("farm_id") or os.getenv("FARM_ID") or "0320013").strip() or "0320013"
+                conn = resolve_farm_db_conn(fid)
+                try:
+                    vstats = refresh_farm_video_cache(fid, conn)
+                    _write_log(args.log_file, f"CattleEye 24h video cache refreshed: {vstats}")
+                finally:
+                    conn.close()
+            except Exception as vexc:
+                _write_log(args.log_file, f"WARN video cache refresh failed: {vexc}")
     except Exception as exc:
         _write_log(args.log_file, f"ERROR: {exc}")
         raise

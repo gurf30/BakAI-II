@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import base64
+import concurrent.futures
 import datetime as dt
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -29,12 +31,46 @@ DEFAULT_CONFIG_PATH = Path(r"C:\BakAI2_Data\config\farm_identity.json")
 
 _LOCK = threading.Lock()
 _SCHEMA_DONE: set[str] = set()
-_ACCESS_TOKEN_CACHE: dict[str, tuple[float, str, str]] = {}  # farm_id -> (exp_monotonic, token, client_id)
+_ACCESS_TOKEN_CACHE: dict[str, tuple[float, str, str]] = {}  # farm_id -> (exp_monotonic, token, ce_farm)
 
 
 def _norm_farm_id(farm_id: str) -> str:
     s = str(farm_id or "").strip()
     return "0320013" if s == "320013" else s
+
+
+def _seal_secret(farm_id: str, plain: str) -> str:
+    if not plain:
+        return ""
+    nonce = os.urandom(12)
+    key = hashlib.sha256(f"bakai2-ce:{_norm_farm_id(farm_id)}".encode("utf-8")).digest()
+    raw = plain.encode("utf-8")
+    stream = b""
+    blk = 0
+    while len(stream) < len(raw):
+        stream += hmac.new(key, nonce + blk.to_bytes(4, "big"), hashlib.sha256).digest()
+        blk += 1
+    cipher = bytes(a ^ b for a, b in zip(raw, stream[: len(raw)]))
+    return "v1:" + base64.urlsafe_b64encode(nonce + cipher).decode("ascii")
+
+
+def _unseal_secret(farm_id: str, token: str | None) -> str:
+    if not token:
+        return ""
+    if not token.startswith("v1:"):
+        return str(token)
+    try:
+        blob = base64.urlsafe_b64decode(token[3:].encode("ascii"))
+        nonce, cipher = blob[:12], blob[12:]
+        key = hashlib.sha256(f"bakai2-ce:{_norm_farm_id(farm_id)}".encode("utf-8")).digest()
+        stream = b""
+        blk = 0
+        while len(stream) < len(cipher):
+            stream += hmac.new(key, nonce + blk.to_bytes(4, "big"), hashlib.sha256).digest()
+            blk += 1
+        return bytes(a ^ b for a, b in zip(cipher, stream[: len(cipher)])).decode("utf-8")
+    except Exception:
+        return ""
 
 
 def ensure_cattleeye_cloud_tables(cur, farm_id: str) -> None:
@@ -48,11 +84,15 @@ def ensure_cattleeye_cloud_tables(cur, farm_id: str) -> None:
             refresh_token TEXT,
             access_token TEXT,
             access_expires_at TIMESTAMPTZ,
+            ce_user_enc TEXT,
+            ce_pass_enc TEXT,
             client_id TEXT,
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         ALTER TABLE cattleeye_farm_integrations ADD COLUMN IF NOT EXISTS access_token TEXT;
         ALTER TABLE cattleeye_farm_integrations ADD COLUMN IF NOT EXISTS access_expires_at TIMESTAMPTZ;
+        ALTER TABLE cattleeye_farm_integrations ADD COLUMN IF NOT EXISTS ce_user_enc TEXT;
+        ALTER TABLE cattleeye_farm_integrations ADD COLUMN IF NOT EXISTS ce_pass_enc TEXT;
         CREATE TABLE IF NOT EXISTS cattleeye_video_cache (
             farm_id TEXT NOT NULL,
             cow_number TEXT NOT NULL,
@@ -177,31 +217,36 @@ def _resolve_active_ce_farm(token: str, desired: str) -> str:
     raise RuntimeError("Multiple CattleEye farms exist; configure cattleeye_farm in farm settings")
 
 
-def _get_token_and_ce_farm(cur, conn, farm_id: str) -> tuple[str, str]:
+def get_token_and_ce_farm(cur, conn, farm_id: str, *, force_refresh: bool = False) -> tuple[str, str]:
     fid = _norm_farm_id(farm_id)
     env_cid, env_rt, env_ce_farm, env_user, env_pw = _load_local_env_defaults()
 
     with _LOCK:
-        cached = _ACCESS_TOKEN_CACHE.get(fid)
-        if cached and time.monotonic() < cached[0] and cached[2]:
-            return cached[1], cached[2]
+        if not force_refresh:
+            cached = _ACCESS_TOKEN_CACHE.get(fid)
+            if cached and time.monotonic() < cached[0] and cached[2]:
+                return cached[1], cached[2]
 
+        ensure_cattleeye_cloud_tables(cur, fid)
         cur.execute("""
-            SELECT cattleeye_farm, refresh_token, access_token, access_expires_at, client_id
+            SELECT cattleeye_farm, refresh_token, access_token, access_expires_at,
+                   ce_user_enc, ce_pass_enc, client_id
             FROM cattleeye_farm_integrations WHERE farm_id=%s;
         """, (fid,))
         db_row = cur.fetchone() or {}
         client_id = str(db_row.get("client_id") or env_cid or DEFAULT_CLIENT_ID).strip()
         ce_farm = str(db_row.get("cattleeye_farm") or env_ce_farm or "").strip()
-        db_at = db_row.get("access_token")
-        db_at_exp = db_row.get("access_expires_at")
-        if db_at and db_at_exp and ce_farm:
-            now_utc = dt.datetime.now(dt.timezone.utc)
-            exp_dt = db_at_exp if db_at_exp.tzinfo else db_at_exp.replace(tzinfo=dt.timezone.utc)
-            if exp_dt > now_utc + dt.timedelta(minutes=5):
-                rem = max(60, int((exp_dt - now_utc).total_seconds()) - 120)
-                _ACCESS_TOKEN_CACHE[fid] = (time.monotonic() + rem, db_at, ce_farm)
-                return db_at, ce_farm
+
+        if not force_refresh:
+            db_at = db_row.get("access_token")
+            db_at_exp = db_row.get("access_expires_at")
+            if db_at and db_at_exp and ce_farm:
+                now_utc = dt.datetime.now(dt.timezone.utc)
+                exp_dt = db_at_exp if db_at_exp.tzinfo else db_at_exp.replace(tzinfo=dt.timezone.utc)
+                if exp_dt > now_utc + dt.timedelta(minutes=5):
+                    rem = max(60, int((exp_dt - now_utc).total_seconds()) - 120)
+                    _ACCESS_TOKEN_CACHE[fid] = (time.monotonic() + rem, db_at, ce_farm)
+                    return db_at, ce_farm
 
         candidates_rt = [x for x in [db_row.get("refresh_token"), env_rt] if x and str(x).strip()]
         seen_rt: list[str] = []
@@ -228,8 +273,10 @@ def _get_token_and_ce_farm(cur, conn, farm_id: str) -> tuple[str, str]:
                         exp_sec = int(tk.get("expires_in") or 3600)
                         break
 
-        if not access_token and env_user and env_pw:
-            access_token, new_rt, exp_sec = _pkce_login(env_user, env_pw, client_id)
+        use_user = env_user or _unseal_secret(fid, db_row.get("ce_user_enc"))
+        use_pw = env_pw or _unseal_secret(fid, db_row.get("ce_pass_enc"))
+        if not access_token and use_user and use_pw:
+            access_token, new_rt, exp_sec = _pkce_login(use_user, use_pw, client_id)
 
         if not access_token:
             raise RuntimeError("CattleEye credentials/refresh token not configured for this farm")
@@ -237,22 +284,28 @@ def _get_token_and_ce_farm(cur, conn, farm_id: str) -> tuple[str, str]:
         if not ce_farm:
             ce_farm = _resolve_active_ce_farm(access_token, ce_farm)
 
-        if new_rt or access_token:
-            if new_rt:
-                _persist_refresh_token_env(new_rt)
-            acc_exp_dt = dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=max(300, exp_sec))
-            cur.execute("""
-                INSERT INTO cattleeye_farm_integrations (farm_id, cattleeye_farm, refresh_token, access_token, access_expires_at, client_id, updated_at)
-                VALUES (%s, %s, %s, %s, %s, %s, NOW())
-                ON CONFLICT (farm_id) DO UPDATE SET
-                    cattleeye_farm = COALESCE(NULLIF(EXCLUDED.cattleeye_farm, ''), cattleeye_farm_integrations.cattleeye_farm),
-                    refresh_token = COALESCE(NULLIF(EXCLUDED.refresh_token, ''), cattleeye_farm_integrations.refresh_token),
-                    access_token = EXCLUDED.access_token,
-                    access_expires_at = EXCLUDED.access_expires_at,
-                    client_id = EXCLUDED.client_id,
-                    updated_at = NOW();
-            """, (fid, ce_farm, new_rt, access_token, acc_exp_dt, client_id))
-            conn.commit()
+        if new_rt:
+            _persist_refresh_token_env(new_rt)
+        acc_exp_dt = dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=max(300, exp_sec))
+        u_enc = _seal_secret(fid, env_user) if env_user else db_row.get("ce_user_enc")
+        p_enc = _seal_secret(fid, env_pw) if env_pw else db_row.get("ce_pass_enc")
+        cur.execute("""
+            INSERT INTO cattleeye_farm_integrations (
+                farm_id, cattleeye_farm, refresh_token, access_token, access_expires_at,
+                ce_user_enc, ce_pass_enc, client_id, updated_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
+            ON CONFLICT (farm_id) DO UPDATE SET
+                cattleeye_farm = COALESCE(NULLIF(EXCLUDED.cattleeye_farm, ''), cattleeye_farm_integrations.cattleeye_farm),
+                refresh_token = COALESCE(NULLIF(EXCLUDED.refresh_token, ''), cattleeye_farm_integrations.refresh_token),
+                access_token = EXCLUDED.access_token,
+                access_expires_at = EXCLUDED.access_expires_at,
+                ce_user_enc = COALESCE(EXCLUDED.ce_user_enc, cattleeye_farm_integrations.ce_user_enc),
+                ce_pass_enc = COALESCE(EXCLUDED.ce_pass_enc, cattleeye_farm_integrations.ce_pass_enc),
+                client_id = EXCLUDED.client_id,
+                updated_at = NOW();
+        """, (fid, ce_farm, new_rt, access_token, acc_exp_dt, u_enc, p_enc, client_id))
+        conn.commit()
 
         _ACCESS_TOKEN_CACHE[fid] = (time.monotonic() + max(60, exp_sec - 120), access_token, ce_farm)
         return access_token, ce_farm
@@ -267,6 +320,26 @@ def _parse_url_expiry(video_url: str) -> dt.datetime:
     except Exception:
         pass
     return dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=18)
+
+
+def _fetch_single_video(token: str, ce_farm: str, cow: str) -> tuple[str, str | None, str | None]:
+    try:
+        resp = httpx.post(
+            VIDEO_ENDPOINT,
+            json={"farm": ce_farm, "cowId": cow},
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            timeout=30.0,
+        )
+        if resp.status_code == 401:
+            return cow, None, "UNAUTHORIZED"
+        if not resp.is_success:
+            return cow, None, f"HTTP {resp.status_code}"
+        v_url = (resp.json() or {}).get("videoUrl")
+        if not v_url:
+            return cow, None, "empty videoUrl"
+        return cow, v_url, None
+    except Exception as exc:
+        return cow, None, str(exc)
 
 
 def get_cow_video_url_for_farm(farm_id: str, cow_number: str, conn) -> dict[str, Any]:
@@ -295,28 +368,13 @@ def get_cow_video_url_for_farm(farm_id: str, cow_number: str, conn) -> dict[str,
                 "cached": True,
             }
 
-        token, ce_farm = _get_token_and_ce_farm(cur, conn, fid)
-        resp = httpx.post(
-            VIDEO_ENDPOINT,
-            json={"farm": ce_farm, "cowId": cow},
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-            timeout=35.0,
-        )
-        if resp.status_code == 401:
-            with _LOCK:
-                _ACCESS_TOKEN_CACHE.pop(fid, None)
-            token, ce_farm = _get_token_and_ce_farm(cur, conn, fid)
-            resp = httpx.post(
-                VIDEO_ENDPOINT,
-                json={"farm": ce_farm, "cowId": cow},
-                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-                timeout=35.0,
-            )
-        resp.raise_for_status()
-        payload = resp.json()
-        v_url = payload.get("videoUrl")
+        token, ce_farm = get_token_and_ce_farm(cur, conn, fid)
+        _, v_url, err = _fetch_single_video(token, ce_farm, cow)
+        if err == "UNAUTHORIZED":
+            token, ce_farm = get_token_and_ce_farm(cur, conn, fid, force_refresh=True)
+            _, v_url, err = _fetch_single_video(token, ce_farm, cow)
         if not v_url:
-            raise RuntimeError(f"No video returned by CattleEye for cow {cow}")
+            raise RuntimeError(f"No video returned by CattleEye for cow {cow}: {err or ''}".strip())
 
         exp_at = _parse_url_expiry(v_url)
         cur.execute("""
@@ -336,3 +394,55 @@ def get_cow_video_url_for_farm(farm_id: str, cow_number: str, conn) -> dict[str,
             "video_url": v_url,
             "cached": False,
         }
+
+
+def refresh_farm_video_cache(
+    farm_id: str,
+    conn,
+    *,
+    days_lookback: int = 30,
+    max_workers: int = 10,
+) -> dict[str, Any]:
+    """Refresh signed CattleEye video URLs (24h expiry) for active observed cows into Neon DB."""
+    fid = _norm_farm_id(farm_id)
+    with conn.cursor() as cur:
+        ensure_cattleeye_cloud_tables(cur, fid)
+        token, ce_farm = get_token_and_ce_farm(cur, conn, fid)
+        cur.execute("""
+            SELECT DISTINCT a.farm_tag
+            FROM cattleeye_observations c
+            JOIN animals a ON a.animal_uuid = c.animal_uuid
+            JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
+            WHERE cms.herd_status = 'ACTIVE'
+              AND c.observed_date_il >= CURRENT_DATE - (%s * INTERVAL '1 day')
+              AND a.farm_tag IS NOT NULL
+            ORDER BY a.farm_tag;
+        """, (days_lookback,))
+        cows = [str(r["farm_tag"]).strip() for r in cur.fetchall() if str(r.get("farm_tag") or "").strip()]
+        if not cows:
+            return {"farm_id": fid, "total": 0, "refreshed": 0, "failed": 0}
+
+        refreshed = 0
+        failed = 0
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+            results = list(pool.map(lambda c: _fetch_single_video(token, ce_farm, c), cows))
+
+        for cow, v_url, _err in results:
+            if not v_url:
+                failed += 1
+                continue
+            exp_at = _parse_url_expiry(v_url)
+            cur.execute("""
+                INSERT INTO cattleeye_video_cache (farm_id, cow_number, cattleeye_farm, video_url, expires_at, updated_at)
+                VALUES (%s, %s, %s, %s, %s, NOW())
+                ON CONFLICT (farm_id, cow_number) DO UPDATE SET
+                    cattleeye_farm = EXCLUDED.cattleeye_farm,
+                    video_url = EXCLUDED.video_url,
+                    expires_at = EXCLUDED.expires_at,
+                    updated_at = NOW();
+            """, (fid, cow, ce_farm, v_url, exp_at))
+            refreshed += 1
+        # Prune expired stale entries (>2 days expired)
+        cur.execute("DELETE FROM cattleeye_video_cache WHERE farm_id=%s AND expires_at < NOW() - INTERVAL '2 days';", (fid,))
+        conn.commit()
+        return {"farm_id": fid, "total": len(cows), "refreshed": refreshed, "failed": failed}
