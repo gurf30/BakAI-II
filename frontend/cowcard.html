@@ -11,11 +11,12 @@
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_app_fabs.js?v=2"></script>
   <script src="/static/bakai_pin_gate.js?v=1"></script>
+  <script src="/static/bakai_chart_kit.js?v=1"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <script src="/static/bakai_herd_table.js?v=2" defer></script>
-  <script src="/static/bakai_cattleeye_card.js?v=2" defer></script>
-  <script src="/static/bakai_vet_cowcard.js?v=1" defer></script>
+  <script src="/static/bakai_cattleeye_card.js?v=3" defer></script>
+  <script src="/static/bakai_vet_cowcard.js?v=2" defer></script>
   <style>
     :root {
       --bg: #F7F5EF; --surface: #fff; --brand: #1B365D; --brand2: #2B4C7E; --mint: #2563EB;
@@ -765,11 +766,13 @@
               <button class="milk-tab-btn" id="r30" onclick="setRange('30')">30י׳</button>
               <button class="milk-tab-btn" id="r90" onclick="setRange('90')">90י׳</button>
               <button class="milk-tab-btn active" id="rLAC" onclick="setRange('LAC')">תחלובה</button>
-              <select class="milk-tab-btn" onchange="currentCowMilkState.selectedLac=this.value;renderMilkChart()">${lacOptions}</select>
+              <select class="milk-tab-btn" onchange="currentCowMilkState.selectedLac=this.value;currentCowMilkState.zoomStart=null;currentCowMilkState.zoomEnd=null;renderMilkChart()">${lacOptions}</select>
+              <button type="button" class="milk-tab-btn" onclick="openNormalMilkZoom()">🔍 הגדל</button>
             </div>
           </div>
           <div id="cowMilkVisualArea"></div>
         </div>
+        <div id="cowRuminationSection"></div>
         <div id="cowCattleEyeSection"></div>
         <div>
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin:8px 0;">
@@ -788,6 +791,12 @@
       const hasPrefEvents = prefGrp === 'all' || events.some(e => (e.event_groups || ['health']).includes(prefGrp));
       filterEvents(hasPrefEvents ? prefGrp : 'all');
       renderMilkChart();
+      if (window.BakaiChartKit) {
+        window.BakaiChartKit.renderRuminationSection({
+          containerId: 'cowRuminationSection',
+          cowData: data,
+        });
+      }
       if (window.BakaiCattleEye) {
         window.BakaiCattleEye.renderSection({
           containerId: 'cowCattleEyeSection',
@@ -802,41 +811,219 @@
 
     function setRange(r) {
       currentCowMilkState.rangeDays = r;
+      currentCowMilkState.zoomStart = null;
+      currentCowMilkState.zoomEnd = null;
       ['10','30','90','LAC'].forEach(k => document.getElementById('r'+k)?.classList.toggle('active', k===r));
       renderMilkChart();
+    }
+
+    function _getNormalMilkPoints(useZoom) {
+      const { rows, reviews, selectedLac, rangeDays, zoomStart, zoomEnd } = currentCowMilkState;
+      const map = new Map();
+      rows.forEach(r => { if (r.milk_kg != null || r.ecm_kg != null) map.set(r.milk_date, { ...r }); });
+      reviews.forEach(rv => {
+        const cur = map.get(rv.review_date);
+        if (cur) {
+          if (cur.fat_pct == null) cur.fat_pct = rv.fat_pct;
+          if (cur.protein_pct == null) cur.protein_pct = rv.protein_pct;
+        } else {
+          map.set(rv.review_date, { milk_date: rv.review_date, lactation: rv.lactation, days_in_milk: rv.days_in_milk, milk_kg: rv.milk_kg, ecm_kg: rv.ecm_kg, fat_pct: rv.fat_pct, protein_pct: rv.protein_pct });
+        }
+      });
+      let pts = Array.from(map.values()).sort((a,b) => a.milk_date.localeCompare(b.milk_date));
+      if (selectedLac !== 'ALL') {
+        const byLac = pts.filter(p => String(p.lactation ?? '') === String(selectedLac));
+        if (byLac.length) pts = byLac;
+      }
+      if (rangeDays !== 'LAC') pts = pts.slice(-Number(rangeDays));
+      if (useZoom && zoomStart && zoomEnd) {
+        const z = pts.filter(p => p.milk_date >= zoomStart && p.milk_date <= zoomEnd);
+        if (z.length >= 2) return z;
+      }
+      return pts;
+    }
+
+    function _buildNormalMilkSvg(pts, bigMode) {
+      const W = bigMode ? 760 : 600, H = bigMode ? 300 : 210;
+      const padL = 38, padR = 38, padT = 26, padB = 22, pW = W - padL - padR, pH = H - padT - padB;
+      const maxKg = Math.max(...pts.map(p => Math.max(Number(p.milk_kg||0), Number(p.ecm_kg||0))), 10) * 1.08;
+      const x = i => pts.length === 1 ? padL + pW/2 : padL + (i/(pts.length-1))*pW;
+      const yK = v => padT + pH - (Math.max(0, Number(v))/maxKg)*pH;
+      const yP = v => padT + pH - ((Math.min(7, Math.max(1.5, Number(v))) - 1.5)/5.5)*pH;
+      const buildSegs = (fn, ys) => {
+        const segs = []; let cur = [];
+        pts.forEach((p, i) => {
+          const val = fn(p);
+          if (val != null && !Number.isNaN(Number(val))) cur.push(`${x(i).toFixed(1)},${ys(val).toFixed(1)}`);
+          else if (cur.length) { segs.push(cur); cur = []; }
+        });
+        if (cur.length) segs.push(cur);
+        return segs;
+      };
+      const midDt = pts.length > 2 ? pts[Math.floor(pts.length/2)].milk_date : '';
+      const html = `
+        <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px;margin-bottom:5px;align-items:center;">
+          <strong style="color:#1d4ed8;">━━ חלב (ק״ג)</strong>
+          <strong style="color:#8b4513;">━━ חמ״מ (ק״ג)</strong>
+          <strong style="color:#d97706;">┅ שומן %</strong>
+          <strong style="color:#2B4C7E;">┅ חלבון %</strong>
+        </div>
+        <div data-cc-milk-svg="1">
+          <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#fff;border:1px solid var(--border);border-radius:8px;display:block;">
+            <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT+pH}" stroke="#e2e8f0"/>
+            <line x1="${W-padR}" y1="${padT}" x2="${W-padR}" y2="${padT+pH}" stroke="#e2e8f0"/>
+            <line x1="${padL}" y1="${padT+pH}" x2="${W-padR}" y2="${padT+pH}" stroke="#cbd5e1"/>
+            <text x="${padL-4}" y="${padT+8}" text-anchor="end" font-size="10" fill="#1d4ed8">${Math.round(maxKg)}</text>
+            <text x="${padL-4}" y="${padT+pH}" text-anchor="end" font-size="10" fill="#64748b">0</text>
+            <text x="${W-padR+4}" y="${padT+8}" font-size="10" fill="#b45309">7%</text>
+            <text x="${W-padR+4}" y="${padT+pH}" font-size="10" fill="#2B4C7E">1.5%</text>
+            ${buildSegs(p=>p.milk_kg, yK).map(s=>`<polyline points="${s.join(' ')}" fill="none" stroke="#1d4ed8" stroke-width="2.1"/>`).join('')}
+            ${buildSegs(p=>p.ecm_kg, yK).map(s=>`<polyline points="${s.join(' ')}" fill="none" stroke="#8b4513" stroke-width="2.1"/>`).join('')}
+            ${buildSegs(p=>p.fat_pct, yP).map(s=>`<polyline points="${s.join(' ')}" fill="none" stroke="#d97706" stroke-width="1.6" stroke-dasharray="4 2"/>`).join('')}
+            ${buildSegs(p=>p.protein_pct, yP).map(s=>`<polyline points="${s.join(' ')}" fill="none" stroke="#2B4C7E" stroke-width="1.6" stroke-dasharray="3 2"/>`).join('')}
+            <text x="${padL}" y="${H-5}" font-size="10" fill="#64748b">${esc(pts[0].milk_date)}</text>
+            ${midDt ? `<text x="${padL+pW/2}" y="${H-5}" text-anchor="middle" font-size="10" fill="#64748b">${esc(midDt)}</text>` : ''}
+            <text x="${W-padR}" y="${H-5}" text-anchor="end" font-size="10" fill="#64748b">${esc(pts[pts.length-1].milk_date)}</text>
+          </svg>
+        </div>`;
+      return { html, meta: { W, padL, padR, padT, pH, xAt: x, yK, yP } };
+    }
+
+    function _bindNormalMilkHover(scope, pts, meta, isModal, readoutEl, redrawFn, basePts) {
+      if (!window.BakaiChartKit || !meta) return;
+      const wrap = scope.querySelector('[data-cc-milk-svg]');
+      if (!wrap) return;
+      window.BakaiChartKit.attachInteractiveChart({
+        wrapEl: wrap, points: pts, xAtIdx: meta.xAt,
+        padL: meta.padL, padR: meta.padR, padT: meta.padT, pH: meta.pH, W: meta.W,
+        isModal, readoutEl,
+        getMarkers: (pt) => [
+          pt.milk_kg != null ? { y: meta.yK(pt.milk_kg), color: '#1d4ed8' } : null,
+          pt.ecm_kg != null ? { y: meta.yK(pt.ecm_kg), color: '#8b4513' } : null,
+          pt.fat_pct != null ? { y: meta.yP(pt.fat_pct), color: '#d97706' } : null,
+          pt.protein_pct != null ? { y: meta.yP(pt.protein_pct), color: '#2B4C7E' } : null,
+        ],
+        formatTooltipHtml: (pt) => `
+          <div style="font-weight:900;border-bottom:1px solid rgba(255,255,255,0.18);padding-bottom:3px;margin-bottom:3px;">📅 ${esc(pt.milk_date)}${pt.days_in_milk != null ? ` (${esc(pt.days_in_milk)} ימ״ח)` : ''}</div>
+          <div>חלב: <strong style="color:#93c5fd;">${fmtNum(pt.milk_kg, 1)} ק״ג</strong> · חמ״מ: <strong style="color:#fdba74;">${fmtNum(pt.ecm_kg, 1)}</strong></div>
+          ${pt.fat_pct != null || pt.protein_pct != null ? `<div>שומן: <strong style="color:#fcd34d;">${pt.fat_pct != null ? fmtNum(pt.fat_pct, 2) + '%' : '—'}</strong> · חלבון: <strong style="color:#cbd5e1;">${pt.protein_pct != null ? fmtNum(pt.protein_pct, 2) + '%' : '—'}</strong></div>` : ''}
+        `,
+        formatReadoutHtml: (pt) => `
+          <span>📅 <strong>${esc(pt.milk_date)}</strong>${pt.days_in_milk != null ? ` · ימ״ח ${esc(pt.days_in_milk)}` : ''}</span>
+          <span>חלב: <strong style="color:#1d4ed8;">${fmtNum(pt.milk_kg, 1)}</strong></span>
+          <span>חמ״מ: <strong style="color:#8b4513;">${fmtNum(pt.ecm_kg, 1)}</strong></span>
+          <span>שומן: <strong style="color:#d97706;">${pt.fat_pct != null ? fmtNum(pt.fat_pct, 2) + '%' : '—'}</strong></span>
+          <span>חלבון: <strong style="color:#2B4C7E;">${pt.protein_pct != null ? fmtNum(pt.protein_pct, 2) + '%' : '—'}</strong></span>
+        `,
+        onOpenZoom: openNormalMilkZoom,
+        onDragZoom: isModal ? (i1, i2) => {
+          if (i2 > i1 && pts[i1] && pts[i2]) {
+            currentCowMilkState.zoomStart = pts[i1].milk_date;
+            currentCowMilkState.zoomEnd = pts[i2].milk_date;
+            redrawFn();
+          }
+        } : null,
+        onWheelZoom: isModal ? (factor, ratio) => {
+          if (!basePts || basePts.length < 5) return;
+          let i1 = currentCowMilkState.zoomStart ? basePts.findIndex(p => p.milk_date >= currentCowMilkState.zoomStart) : 0;
+          let i2 = currentCowMilkState.zoomEnd ? basePts.findIndex(p => p.milk_date >= currentCowMilkState.zoomEnd) : basePts.length - 1;
+          if (i1 < 0) i1 = 0; if (i2 < 0) i2 = basePts.length - 1;
+          const span = i2 - i1;
+          if (factor < 1 && span <= 4) return;
+          let newSpan = Math.round(span * factor);
+          if (factor < 1 && newSpan >= span) newSpan = Math.max(4, span - 2);
+          if (factor > 1 && newSpan <= span) newSpan = span + 2;
+          if (newSpan >= basePts.length - 1) { currentCowMilkState.zoomStart = null; currentCowMilkState.zoomEnd = null; redrawFn(); return; }
+          newSpan = Math.max(4, Math.min(basePts.length - 1, newSpan));
+          const anchor = i1 + span * Math.max(0, Math.min(1, ratio));
+          const n1 = Math.max(0, Math.min(basePts.length - 1 - newSpan, Math.round(anchor - newSpan * ratio)));
+          currentCowMilkState.zoomStart = basePts[n1].milk_date;
+          currentCowMilkState.zoomEnd = basePts[n1 + newSpan].milk_date;
+          redrawFn();
+        } : null,
+      });
+    }
+
+    function openNormalMilkZoom() {
+      if (!window.BakaiChartKit) return;
+      const bg = window.BakaiChartKit.ensureZoomModal();
+      const title = bg.querySelector('#bckZoomTitle');
+      const body = bg.querySelector('#bckZoomBody');
+      title.textContent = `📈 עקומת תחלובה מוגדלת · פרה #${currentCowMilkState.farmTag}`;
+      const drawZoom = () => {
+        const basePts = _getNormalMilkPoints(false);
+        const pts = _getNormalMilkPoints(true);
+        if (!pts.length) { body.innerHTML = '<div class="empty-state">אין נתוני חליבה בטווח זה.</div>'; return; }
+        const built = _buildNormalMilkSvg(pts, true);
+        const lastPt = pts[pts.length - 1];
+        const lacOpts = '<option value="ALL">כל התחלובות</option>' + (currentCowMilkState.lacSummary||[]).map(l => `<option value="${esc(l.lactation)}" ${String(l.lactation)===currentCowMilkState.selectedLac?'selected':''}>תחלובה ${esc(l.lactation)}</option>`).join('');
+        body.innerHTML = `
+          <div class="bck-toolbar">
+            <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+              ${['10','30','90','LAC'].map(rk => `<button type="button" class="bck-btn ${currentCowMilkState.rangeDays===rk?'active':''}" data-cczm-r="${rk}">${rk==='LAC'?'תחלובה':rk+'י׳'}</button>`).join('')}
+              <select class="bck-btn" id="ccZmLac">${lacOpts}</select>
+            </div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+              <button type="button" class="bck-btn" id="ccZmIn">➕ זום</button>
+              <button type="button" class="bck-btn" id="ccZmOut">➖ התרחק</button>
+              <button type="button" class="bck-btn" id="ccZmPanL">◀</button>
+              <button type="button" class="bck-btn" id="ccZmPanR">▶</button>
+              ${currentCowMilkState.zoomStart ? '<button type="button" class="bck-btn" id="ccZmReset">↺ איפוס</button>' : ''}
+            </div>
+          </div>
+          ${built.html}
+          <div class="bck-readout" id="ccZmReadout">
+            <span>הזז סמן (או גרור לסימון זום) · אחרון ${esc(lastPt.milk_date)}: חלב <strong>${fmtNum(lastPt.milk_kg, 1)}</strong> · חמ״מ <strong>${fmtNum(lastPt.ecm_kg, 1)}</strong></span>
+          </div>
+        `;
+        body.querySelectorAll('[data-cczm-r]').forEach(b => b.addEventListener('click', () => { setRange(b.getAttribute('data-cczm-r')); drawZoom(); }));
+        body.querySelector('#ccZmLac')?.addEventListener('change', e => { currentCowMilkState.selectedLac = e.target.value; currentCowMilkState.zoomStart = null; currentCowMilkState.zoomEnd = null; drawZoom(); renderMilkChart(); });
+        const zoomSpan = (factor) => {
+          let i1 = currentCowMilkState.zoomStart ? basePts.findIndex(p => p.milk_date >= currentCowMilkState.zoomStart) : 0;
+          let i2 = currentCowMilkState.zoomEnd ? basePts.findIndex(p => p.milk_date >= currentCowMilkState.zoomEnd) : basePts.length - 1;
+          if (i1 < 0) i1 = 0; if (i2 < 0) i2 = basePts.length - 1;
+          const span = i2 - i1;
+          if (factor < 1 && span <= 4) return;
+          const ns = Math.round(span * factor);
+          if (ns >= basePts.length - 1) { currentCowMilkState.zoomStart = null; currentCowMilkState.zoomEnd = null; drawZoom(); return; }
+          const clamped = Math.max(4, Math.min(basePts.length - 1, ns));
+          const mid = Math.round((i1 + i2) / 2);
+          const n1 = Math.max(0, Math.min(basePts.length - 1 - clamped, Math.round(mid - clamped / 2)));
+          currentCowMilkState.zoomStart = basePts[n1].milk_date;
+          currentCowMilkState.zoomEnd = basePts[n1 + clamped].milk_date;
+          drawZoom();
+        };
+        const pan = (dir) => {
+          if (!currentCowMilkState.zoomStart) return;
+          let i1 = basePts.findIndex(p => p.milk_date >= currentCowMilkState.zoomStart);
+          let i2 = basePts.findIndex(p => p.milk_date >= currentCowMilkState.zoomEnd);
+          if (i1 < 0) i1 = 0; if (i2 < 0) i2 = basePts.length - 1;
+          const span = Math.max(3, i2 - i1);
+          const step = Math.max(1, Math.round(span * 0.35)) * dir;
+          const n1 = Math.max(0, Math.min(basePts.length - span - 1, i1 + step));
+          currentCowMilkState.zoomStart = basePts[n1].milk_date;
+          currentCowMilkState.zoomEnd = basePts[Math.min(basePts.length - 1, n1 + span)].milk_date;
+          drawZoom();
+        };
+        body.querySelector('#ccZmIn')?.addEventListener('click', () => zoomSpan(0.65));
+        body.querySelector('#ccZmOut')?.addEventListener('click', () => zoomSpan(1.5));
+        body.querySelector('#ccZmPanL')?.addEventListener('click', () => pan(-1));
+        body.querySelector('#ccZmPanR')?.addEventListener('click', () => pan(1));
+        body.querySelector('#ccZmReset')?.addEventListener('click', () => { currentCowMilkState.zoomStart = null; currentCowMilkState.zoomEnd = null; drawZoom(); });
+        _bindNormalMilkHover(body, pts, built.meta, true, body.querySelector('#ccZmReadout'), drawZoom, basePts);
+      };
+      drawZoom();
+      bg.classList.add('open');
     }
 
     function renderMilkChart() {
       const area = document.getElementById('cowMilkVisualArea');
       if (!area) return;
-      const { rows, reviews, selectedLac, rangeDays } = currentCowMilkState;
-      const map = new Map();
-      rows.forEach(r => { if (r.milk_kg != null || r.ecm_kg != null) map.set(r.milk_date, { ...r }); });
-      reviews.forEach(rv => { if (!map.has(rv.review_date)) map.set(rv.review_date, { milk_date: rv.review_date, lactation: rv.lactation, milk_kg: rv.milk_kg, ecm_kg: rv.ecm_kg, fat_pct: rv.fat_pct, protein_pct: rv.protein_pct }); });
-      let pts = Array.from(map.values()).sort((a,b) => a.milk_date.localeCompare(b.milk_date));
-      if (rangeDays === 'LAC' && selectedLac !== 'ALL') pts = pts.filter(p => String(p.lactation ?? '') === String(selectedLac));
-      else if (rangeDays !== 'LAC') pts = pts.slice(-Number(rangeDays));
+      const pts = _getNormalMilkPoints(false);
       if (!pts.length) { area.innerHTML = '<div class="empty-state">אין נתוני חליבה בטווח זה.</div>'; return; }
-
-      const W = 600, H = 210, padL = 36, padR = 36, padT = 22, padB = 22, pW = W - padL - padR, pH = H - padT - padB;
-      const maxKg = Math.max(...pts.map(p => Math.max(Number(p.milk_kg||0), Number(p.ecm_kg||0))), 10) * 1.08;
-      const x = i => pts.length === 1 ? padL + pW/2 : padL + (i/(pts.length-1))*pW;
-      const yK = v => padT + pH - (Math.max(0, Number(v))/maxKg)*pH;
-      const yP = v => padT + pH - ((Math.min(7, Math.max(1.5, Number(v))) - 1.5)/5.5)*pH;
-      const path = (fn, ys) => pts.map((p,i) => fn(p)!=null ? `${x(i).toFixed(1)},${ys(fn(p)).toFixed(1)}` : null).filter(Boolean).join(' ');
-
-      area.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#fff;border:1px solid var(--border);border-radius:8px;">
-        <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT+pH}" stroke="#e2e8f0"/>
-        <line x1="${padL}" y1="${padT+pH}" x2="${W-padR}" y2="${padT+pH}" stroke="#e2e8f0"/>
-        <text x="${padL-4}" y="${padT+8}" text-anchor="end" font-size="10" fill="#1d4ed8">${Math.round(maxKg)}</text>
-        <text x="${W-padR+4}" y="${padT+8}" font-size="10" fill="#b45309">7%</text>
-        <polyline points="${path(p=>p.milk_kg, yK)}" fill="none" stroke="#1d4ed8" stroke-width="2"/>
-        <polyline points="${path(p=>p.ecm_kg, yK)}" fill="none" stroke="#8b4513" stroke-width="2"/>
-        <polyline points="${path(p=>p.fat_pct, yP)}" fill="none" stroke="#d97706" stroke-width="1.5" stroke-dasharray="4 2"/>
-        <polyline points="${path(p=>p.protein_pct, yP)}" fill="none" stroke="#2B4C7E" stroke-width="1.5" stroke-dasharray="3 2"/>
-        <text x="${padL}" y="${H-5}" font-size="10" fill="#64748b">${esc(pts[0].milk_date)}</text>
-        <text x="${W-padR}" y="${H-5}" text-anchor="end" font-size="10" fill="#64748b">${esc(pts[pts.length-1].milk_date)}</text>
-      </svg>`;
+      const built = _buildNormalMilkSvg(pts, false);
+      area.innerHTML = built.html + '<div style="font-size:11px;color:var(--muted);margin-top:5px;">💡 העבר סמן לערכים מדויקים, או לחץ על הגרף להגדלה וזום.</div>';
+      _bindNormalMilkHover(area, pts, built.meta, false, null, renderMilkChart, pts);
     }
 
     let CUR_MATING_VIEW = 'recommended';

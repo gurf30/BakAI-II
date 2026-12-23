@@ -1367,13 +1367,33 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
         afimilk_metrics = [dict(r) for r in cur.fetchall()]
 
         cur.execute("""
-            SELECT report_date, daily_rumination_min, daily_eating_min,
-                   rumin_deviation_pct, eating_deviation_pct, source_name
-            FROM afimilk_rumination_history
-            WHERE animal_uuid = %s::uuid
+            WITH hist AS (
+                SELECT report_date, daily_rumination_min, daily_eating_min,
+                       rumin_deviation_pct, eating_deviation_pct, source_name
+                FROM afimilk_rumination_history
+                WHERE animal_uuid = %s::uuid
+                ORDER BY report_date DESC
+                LIMIT 400
+            ),
+            daily_fallback AS (
+                SELECT report_date,
+                       MAX(rumination_minutes) AS daily_rumination_min,
+                       MAX(eating_minutes) AS daily_eating_min,
+                       NULL::numeric AS rumin_deviation_pct,
+                       NULL::numeric AS eating_deviation_pct,
+                       'Afimilk יומי'::text AS source_name
+                FROM afimilk_daily_metrics
+                WHERE animal_uuid = %s::uuid
+                  AND (rumination_minutes IS NOT NULL OR eating_minutes IS NOT NULL)
+                GROUP BY report_date
+            )
+            SELECT * FROM hist
+            UNION ALL
+            SELECT d.* FROM daily_fallback d
+            WHERE NOT EXISTS (SELECT 1 FROM hist h WHERE h.report_date = d.report_date)
             ORDER BY report_date DESC
-            LIMIT 30
-        """, (cow_dict["animal_uuid"],))
+            LIMIT 420
+        """, (cow_dict["animal_uuid"], cow_dict["animal_uuid"]))
         rumination_history = [dict(r) for r in cur.fetchall()]
 
         cur.execute("""
@@ -3427,6 +3447,11 @@ def serve_bakai_herd_table_js():
 @app.get("/static/bakai_cattleeye_card.js")
 def serve_bakai_cattleeye_card_js():
     return FileResponse("frontend/bakai_cattleeye_card.js", media_type="application/javascript; charset=utf-8")
+
+
+@app.get("/static/bakai_chart_kit.js")
+def serve_bakai_chart_kit_js():
+    return FileResponse("frontend/bakai_chart_kit.js", media_type="application/javascript; charset=utf-8")
 
 
 @app.get("/static/bakai_agent_voice.js")

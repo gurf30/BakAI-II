@@ -344,7 +344,7 @@
 
   function buildProductionSvgHtml(pts, chartEvents, reviews, st, bigMode) {
     if (!pts.length) {
-      return '<div style="text-align:center;padding:24px;color:#52627A;font-size:13px;">אין נתוני חליבה בטווח זה.</div>';
+      return { html: '<div style="text-align:center;padding:24px;color:#52627A;font-size:13px;">אין נתוני חליבה בטווח זה.</div>', meta: null };
     }
     const minDate = pts[0].milk_date;
     const maxDate = pts[pts.length - 1].milk_date;
@@ -418,7 +418,7 @@
     const midDt = pts.length > 2 ? pts[Math.floor(pts.length / 2)].milk_date : '';
     const selInfo = st.selectedBanner || '';
 
-    return `
+    const html = `
       <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px;margin-bottom:6px;align-items:center;">
         <strong style="color:#1d4ed8;">━━ חלב (ק״ג)</strong>
         <strong style="color:#8b4513;">━━ חמ״מ (ק״ג)</strong>
@@ -446,8 +446,9 @@
           <text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="10" fill="#64748b">${esc(fmtDateIl(maxDate))}</text>
         </svg>
       </div>
-      ${selInfo ? `<div class="bvc-ev-banner">${selInfo}</div>` : '<div style="font-size:11px;color:#64748b;margin-top:5px;">💡 לחץ על סימן אירוע/ביקורת למעלה לפרטים, או לחץ על הגרף להגדלה וזום.</div>'}
+      ${selInfo ? `<div class="bvc-ev-banner">${selInfo}</div>` : (!bigMode ? '<div style="font-size:11px;color:#64748b;margin-top:5px;">💡 העבר סמן על הגרף לערכים מדויקים, לחץ על סימן אירוע לפרטים, או לחץ להגדלה וזום.</div>' : '')}
     `;
+    return { html, meta: { W, padL, padR, padT, pH, xAt, yKg, yPct, visEvents, visReviews } };
   }
 
   function renderAnalyticsAndHistory(containerOrId, opts) {
@@ -476,13 +477,12 @@
       selectedBanner: '',
     };
 
+    const rumContainerId = `bvcRum_${Math.random().toString(36).slice(2, 8)}`;
     const ceContainerId = `bvcCattleEye_${Math.random().toString(36).slice(2, 8)}`;
 
-    function bindChartPinHandlers(scopeEl, pts, redrawFn) {
-      const minDate = pts.length ? pts[0].milk_date : '';
-      const maxDate = pts.length ? pts[pts.length - 1].milk_date : '';
-      const visEvents = chartEvents.filter((ev) => ev.date >= minDate && ev.date <= maxDate && eventMatchesLayer(ev, st.evLayer));
-      const visReviews = reviews.filter((rv) => rv.review_date >= minDate && rv.review_date <= maxDate).sort((a, b) => a.review_date.localeCompare(b.review_date));
+    function bindChartPinHandlers(scopeEl, pts, redrawFn, meta, isModal, basePts, readoutEl) {
+      const visEvents = (meta && meta.visEvents) || [];
+      const visReviews = (meta && meta.visReviews) || [];
 
       scopeEl.querySelectorAll('[data-bvc-ev-idx]').forEach((g) => {
         g.addEventListener('click', (ev) => {
@@ -504,17 +504,78 @@
           }
         });
       });
+
+      const svgWrap = scopeEl.querySelector('[data-bvc-svg-wrap]');
+      if (svgWrap && meta && global.BakaiChartKit) {
+        global.BakaiChartKit.attachInteractiveChart({
+          wrapEl: svgWrap,
+          points: pts,
+          xAtIdx: meta.xAt,
+          padL: meta.padL, padR: meta.padR, padT: meta.padT, pH: meta.pH, W: meta.W,
+          isModal,
+          readoutEl,
+          ignoreSelector: '[data-bvc-ev-idx],[data-bvc-rv-idx]',
+          getMarkers: (pt) => [
+            pt.milk_kg != null ? { y: meta.yKg(pt.milk_kg), color: '#1d4ed8' } : null,
+            pt.ecm_kg != null ? { y: meta.yKg(pt.ecm_kg), color: '#8b4513' } : null,
+            pt.fat_pct != null ? { y: meta.yPct(pt.fat_pct), color: '#d97706' } : null,
+            pt.protein_pct != null ? { y: meta.yPct(pt.protein_pct), color: '#2B4C7E' } : null,
+          ],
+          formatTooltipHtml: (pt) => `
+            <div style="font-weight:900;border-bottom:1px solid rgba(255,255,255,0.18);padding-bottom:3px;margin-bottom:3px;">📅 ${esc(fmtDateIl(pt.milk_date))}${pt.days_in_milk != null ? ` (${esc(pt.days_in_milk)} ימ״ח)` : ''}</div>
+            <div>חלב: <strong style="color:#93c5fd;">${fmtNum(pt.milk_kg, 1)} ק״ג</strong> · חמ״מ: <strong style="color:#fdba74;">${fmtNum(pt.ecm_kg, 1)}</strong></div>
+            ${pt.fat_pct != null || pt.protein_pct != null ? `<div>שומן: <strong style="color:#fcd34d;">${pt.fat_pct != null ? fmtNum(pt.fat_pct, 2) + '%' : '—'}</strong> · חלבון: <strong style="color:#cbd5e1;">${pt.protein_pct != null ? fmtNum(pt.protein_pct, 2) + '%' : '—'}</strong></div>` : ''}
+          `,
+          formatReadoutHtml: (pt) => `
+            <span>📅 <strong>${esc(fmtDateIl(pt.milk_date))}</strong>${pt.days_in_milk != null ? ` · ימ״ח ${esc(pt.days_in_milk)}` : ''}</span>
+            <span>חלב: <strong style="color:#1d4ed8;">${fmtNum(pt.milk_kg, 1)}</strong></span>
+            <span>חמ״מ: <strong style="color:#8b4513;">${fmtNum(pt.ecm_kg, 1)}</strong></span>
+            <span>שומן: <strong style="color:#d97706;">${pt.fat_pct != null ? fmtNum(pt.fat_pct, 2) + '%' : '—'}</strong></span>
+            <span>חלבון: <strong style="color:#2B4C7E;">${pt.protein_pct != null ? fmtNum(pt.protein_pct, 2) + '%' : '—'}</strong></span>
+          `,
+          onOpenZoom: openMilkZoomModal,
+          onDragZoom: isModal ? (i1, i2) => {
+            if (i2 > i1 && pts[i1] && pts[i2]) {
+              st.zoomStart = pts[i1].milk_date;
+              st.zoomEnd = pts[i2].milk_date;
+              redrawFn();
+            }
+          } : null,
+          onWheelZoom: isModal ? (factor, ratio) => {
+            if (!basePts || basePts.length < 5) return;
+            let i1 = st.zoomStart ? basePts.findIndex((p) => p.milk_date >= st.zoomStart) : 0;
+            let i2 = st.zoomEnd ? basePts.findIndex((p) => p.milk_date >= st.zoomEnd) : basePts.length - 1;
+            if (i1 < 0) i1 = 0; if (i2 < 0) i2 = basePts.length - 1;
+            const curSpan = i2 - i1;
+            if (factor < 1 && curSpan <= 4) return;
+            let newSpan = Math.round(curSpan * factor);
+            if (factor < 1 && newSpan >= curSpan) newSpan = Math.max(4, curSpan - 2);
+            if (factor > 1 && newSpan <= curSpan) newSpan = curSpan + 2;
+            if (newSpan >= basePts.length - 1) {
+              st.zoomStart = null; st.zoomEnd = null; redrawFn(); return;
+            }
+            newSpan = Math.max(4, Math.min(basePts.length - 1, newSpan));
+            const anchor = i1 + curSpan * Math.max(0, Math.min(1, ratio));
+            const n1 = Math.max(0, Math.min(basePts.length - 1 - newSpan, Math.round(anchor - newSpan * ratio)));
+            st.zoomStart = basePts[n1].milk_date;
+            st.zoomEnd = basePts[n1 + newSpan].milk_date;
+            redrawFn();
+          } : null,
+        });
+      }
     }
 
     function openMilkZoomModal() {
-      const bg = ensureModal();
-      const title = bg.querySelector('#bvcModalTitle');
-      const body = bg.querySelector('#bvcModalBody');
+      const bg = global.BakaiChartKit ? global.BakaiChartKit.ensureZoomModal() : ensureModal();
+      const title = bg.querySelector('#bckZoomTitle') || bg.querySelector('#bvcModalTitle');
+      const body = bg.querySelector('#bckZoomBody') || bg.querySelector('#bvcModalBody');
       title.textContent = `📈 גרף ייצור, מוצקים ואירועים מוגדל · פרה #${farmTag}`;
 
       const drawZoom = () => {
         const basePts = getFilteredPts(allMilkRows, { ...st, zoomStart: null, zoomEnd: null });
         const pts = getFilteredPts(allMilkRows, st);
+        const built = buildProductionSvgHtml(pts, chartEvents, reviews, st, true);
+        const lastPt = pts.length ? pts[pts.length - 1] : null;
         const lacOpts = '<option value="ALL">כל התחלובות</option>' + lacSummary.map((l) => `<option value="${esc(l.lactation)}" ${String(l.lactation) === st.selectedLac ? 'selected' : ''}>תחלובה ${esc(l.lactation)}</option>`).join('');
         body.innerHTML = `
           <div class="bvc-toolbar" style="margin-bottom:10px;">
@@ -527,14 +588,18 @@
               <button type="button" class="bvc-btn ${st.evLayer === 'health' ? 'active' : ''}" data-zm-ev="health">בריאות</button>
               <button type="button" class="bvc-btn ${st.evLayer === 'gynecology' ? 'active' : ''}" data-zm-ev="gynecology">גניקולוגיה</button>
             </div>
-            <div style="display:flex;gap:4px;align-items:center;">
-              <button type="button" class="bvc-btn" id="bvcZmIn" title="הגדל תקופה">➕ זום</button>
+            <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+              <button type="button" class="bvc-btn" id="bvcZmIn" title="התקרב">➕ זום</button>
+              <button type="button" class="bvc-btn" id="bvcZmOut" title="התרחק">➖ התרחק</button>
               <button type="button" class="bvc-btn" id="bvcZmPanL" title="קדימה בזמן">◀</button>
               <button type="button" class="bvc-btn" id="bvcZmPanR" title="אחורה בזמן">▶</button>
               ${st.zoomStart ? '<button type="button" class="bvc-btn" id="bvcZmReset">↺ איפוס</button>' : ''}
             </div>
           </div>
-          <div id="bvcZmSvgBox">${buildProductionSvgHtml(pts, chartEvents, reviews, st, true)}</div>
+          <div id="bvcZmSvgBox">${built.html}</div>
+          <div class="bck-readout" id="bvcZmReadout">
+            ${lastPt ? `<span>הזז סמן (או גרור לסימון זום) · אחרון ${esc(fmtDateIl(lastPt.milk_date))}: חלב <strong>${fmtNum(lastPt.milk_kg, 1)}</strong> · חמ״מ <strong>${fmtNum(lastPt.ecm_kg, 1)}</strong></span>` : 'אין נתונים'}
+          </div>
         `;
         body.querySelectorAll('[data-zm-r]').forEach((b) => b.addEventListener('click', () => {
           st.range = b.getAttribute('data-zm-r'); st.zoomStart = null; st.zoomEnd = null; drawZoom(); drawMain();
@@ -545,12 +610,24 @@
         body.querySelectorAll('[data-zm-ev]').forEach((b) => b.addEventListener('click', () => {
           st.evLayer = b.getAttribute('data-zm-ev'); drawZoom(); drawMain();
         }));
-        body.querySelector('#bvcZmIn')?.addEventListener('click', () => {
-          if (pts.length <= 6) return;
-          const q = Math.max(1, Math.floor(pts.length / 4));
-          const sub = pts.slice(q, pts.length - q);
-          if (sub.length >= 3) { st.zoomStart = sub[0].milk_date; st.zoomEnd = sub[sub.length - 1].milk_date; drawZoom(); }
-        });
+        const zoomSpan = (factor) => {
+          if (!basePts.length) return;
+          let i1 = st.zoomStart ? basePts.findIndex((p) => p.milk_date >= st.zoomStart) : 0;
+          let i2 = st.zoomEnd ? basePts.findIndex((p) => p.milk_date >= st.zoomEnd) : basePts.length - 1;
+          if (i1 < 0) i1 = 0; if (i2 < 0) i2 = basePts.length - 1;
+          const span = i2 - i1;
+          if (factor < 1 && span <= 4) return;
+          const newSpan = Math.round(span * factor);
+          if (newSpan >= basePts.length - 1) { st.zoomStart = null; st.zoomEnd = null; drawZoom(); return; }
+          const clamped = Math.max(4, Math.min(basePts.length - 1, newSpan));
+          const mid = Math.round((i1 + i2) / 2);
+          const n1 = Math.max(0, Math.min(basePts.length - 1 - clamped, Math.round(mid - clamped / 2)));
+          st.zoomStart = basePts[n1].milk_date;
+          st.zoomEnd = basePts[n1 + clamped].milk_date;
+          drawZoom();
+        };
+        body.querySelector('#bvcZmIn')?.addEventListener('click', () => zoomSpan(0.65));
+        body.querySelector('#bvcZmOut')?.addEventListener('click', () => zoomSpan(1.5));
         const pan = (dir) => {
           if (!st.zoomStart || !basePts.length) return;
           let i1 = basePts.findIndex((p) => p.milk_date >= st.zoomStart);
@@ -565,7 +642,7 @@
         body.querySelector('#bvcZmPanL')?.addEventListener('click', () => pan(-1));
         body.querySelector('#bvcZmPanR')?.addEventListener('click', () => pan(1));
         body.querySelector('#bvcZmReset')?.addEventListener('click', () => { st.zoomStart = null; st.zoomEnd = null; drawZoom(); });
-        bindChartPinHandlers(body, pts, drawZoom);
+        bindChartPinHandlers(body, pts, drawZoom, built.meta, true, basePts, body.querySelector('#bvcZmReadout'));
       };
       drawZoom();
       bg.classList.add('open');
@@ -589,6 +666,7 @@
       const lacOpts = '<option value="ALL">כל התחלובות</option>' + lacSummary.map((l) => `<option value="${esc(l.lactation)}" ${String(l.lactation) === st.selectedLac ? 'selected' : ''}>תחלובה ${esc(l.lactation)}</option>`).join('');
 
       let prodBody = '';
+      let prodMeta = null;
       if (st.view === 'table') {
         const revRows = [...pts].reverse().slice(0, 150);
         prodBody = revRows.length ? `
@@ -606,7 +684,9 @@
             </table>
           </div>` : '<div style="padding:16px;text-align:center;color:#52627A;">אין נתוני חליבה.</div>';
       } else {
-        prodBody = buildProductionSvgHtml(pts, chartEvents, reviews, st, false);
+        const built = buildProductionSvgHtml(pts, chartEvents, reviews, st, false);
+        prodBody = built.html;
+        prodMeta = built.meta;
       }
 
       const filteredEvents = st.histFilter === 'all'
@@ -634,6 +714,7 @@
           <div id="bvcMilkPlotHost">${prodBody}</div>
         </div>
 
+        <div id="${rumContainerId}"></div>
         <div id="${ceContainerId}"></div>
 
         <div class="bvc-section-card">
@@ -677,8 +758,7 @@
         st.histFilter = b.getAttribute('data-bvc-hf'); drawMain();
       }));
       host.querySelector('#bvcOpenMilkZoomBtn')?.addEventListener('click', openMilkZoomModal);
-      host.querySelector('[data-bvc-svg-wrap]')?.addEventListener('click', openMilkZoomModal);
-      bindChartPinHandlers(host, pts, drawMain);
+      bindChartPinHandlers(host, pts, drawMain, prodMeta, false, pts, null);
       host.querySelectorAll('[data-bvc-hist-idx]').forEach((row) => {
         row.addEventListener('click', () => {
           const item = filteredEvents[Number(row.getAttribute('data-bvc-hist-idx'))];
@@ -686,6 +766,12 @@
         });
       });
 
+      if (global.BakaiChartKit) {
+        global.BakaiChartKit.renderRuminationSection({
+          containerId: rumContainerId,
+          cowData: data,
+        });
+      }
       if (global.BakaiCattleEye) {
         global.BakaiCattleEye.renderSection({
           containerId: ceContainerId,
