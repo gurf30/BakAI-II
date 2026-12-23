@@ -123,10 +123,30 @@
     .sd-lbl { font-size: 13px; font-weight: 700; color: var(--muted); margin-inline-end: 4px; }
     .sd-pill { height: 35px; padding: 0 12px; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; color: var(--text); font-weight: 700; font-size: 13px; cursor: pointer; }
     .sd-pill.active { background: var(--primary); color: #fff; border-color: var(--primary); }
-    .tying-table th, .tying-table td { padding: 3px 6px !important; height: 34px; line-height: 1.15; font-size: 13px; white-space: nowrap; vertical-align: middle; }
-    .tying-reason-cell { max-width: 145px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .tying-chk-btn { width: 34px; height: 28px; border-radius: 7px; border: 1.5px solid #cbd5e1; background: #fff; color: #2B4C7E; font-size: 15px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+    .tying-table th, .tying-table td { padding: 1.5px 5px !important; height: 25px; line-height: 1.08; font-size: 12.5px; white-space: nowrap; vertical-align: middle; }
+    .tying-table th { font-size: 11.5px; height: 24px; }
+    .tying-table .cow-link { font-size: 13px; padding: 0 2px; line-height: 1.05; }
+    .tying-table .grp-pill { padding: 0 5px; font-size: 10.5px; line-height: 1.25; }
+    .tying-reason-cell { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tying-chk-btn { width: 24px; height: 20px; border-radius: 5px; border: 1.5px solid #cbd5e1; background: #fff; color: #2B4C7E; font-size: 13px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
     .tying-chk-btn.checked { border-color: #16a34a; background: #dcfce7; color: #166534; }
+    .catch-grp-card { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; margin-bottom: 8px; }
+    .catch-grp-hdr { display: flex; justify-content: space-between; align-items: center; font-weight: 900; font-size: 13px; color: var(--primary-dark); padding-bottom: 5px; margin-bottom: 6px; border-bottom: 1px solid #e2e8f0; }
+    .catch-num-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 5px; }
+    .catch-num-tile { display: flex; align-items: center; gap: 5px; padding: 5px 6px; border: 1.5px solid #cbd5e1; border-radius: 8px; background: #fff; color: var(--primary-dark); font-weight: 900; font-size: 14px; cursor: pointer; font-family: inherit; justify-content: flex-start; min-width: 0; }
+    .catch-num-tile.caught { background: #dcfce7; border-color: #16a34a; color: #166534; }
+    .catch-mini-box { width: 16px; height: 16px; border: 1.5px solid #64748b; border-radius: 4px; background: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 900; flex-shrink: 0; color: #166534; }
+    .catch-num-tile.caught .catch-mini-box { border-color: #16a34a; background: #fff; }
+    .catch-num-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .catch-extra-wrap { margin-top: 10px; background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; }
+    .catch-extra-hdr { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; font-weight: 900; font-size: 12.5px; color: var(--primary-dark); }
+    .catch-extra-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+    @media (max-width: 560px) { .catch-extra-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .catch-extra-slot { display: flex; align-items: center; gap: 3px; border: 1px solid #cbd5e1; border-radius: 7px; padding: 2px 5px; background: #F8FAFD; min-width: 0; }
+    .catch-extra-idx { font-size: 10.5px; font-weight: 800; color: var(--muted); min-width: 15px; flex-shrink: 0; }
+    .catch-extra-inp { border: none !important; background: transparent !important; padding: 2px 2px !important; font-size: 12.5px !important; font-weight: 800; color: var(--primary-dark); width: 100%; min-width: 0; height: 22px; outline: none; }
+    .catch-extra-add { border: 1px solid #93c5fd; background: #eff6ff; color: #1d4ed8; border-radius: 5px; font-size: 11px; font-weight: 900; padding: 0 5px; height: 20px; cursor: pointer; flex-shrink: 0; }
+    .print-only-hdr { display: none; }
     .drug-card { border: 1px solid var(--border); background: #fff; border-radius: 14px; padding: 10px; margin-bottom: 8px; position: relative; max-width: 100%; }
     .drug-card-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1.1fr) minmax(0, 52px) minmax(0, 48px); gap: 6px; margin-top: 6px; }
     .drug-card-grid input { width: 100%; min-width: 0; padding: 7px 6px; }
@@ -160,8 +180,27 @@
     .modal-bg.open { display: flex; }
     .modal-box { background: #fff; border-radius: 14px; max-width: 480px; width: 100%; padding: 16px; max-height: 88vh; overflow: auto; }
     @media print {
-      .no-print, .sticky-header, .action-row { display: none !important; }
-      body { background: #fff; }
+      @page { size: A4 portrait; margin: 6mm 7mm; }
+      .no-print, .sticky-header, .action-row, .filter-chips, .bakai-fab { display: none !important; }
+      body { background: #fff !important; font-size: 10px; }
+      .main-wrap { max-width: none !important; margin: 0 !important; padding: 0 !important; }
+      .print-only-hdr { display: flex !important; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #1B365D; padding-bottom: 3px; margin-bottom: 5px; font-weight: 900; font-size: 12px; color: #0f172a; }
+      .table-wrap { border: 1px solid #94a3b8 !important; border-radius: 4px !important; overflow: visible !important; }
+      .tying-table th, .tying-table td { height: 17px !important; padding: 1px 4px !important; font-size: 10px !important; line-height: 1.05 !important; border-color: #cbd5e1 !important; }
+      .tying-table .cow-link { font-size: 10.5px !important; text-decoration: none !important; color: #000 !important; }
+      .tying-table .grp-pill { background: transparent !important; border: 1px solid #94a3b8; color: #000 !important; font-size: 9px !important; padding: 0 3px !important; }
+      .tying-table .tying-chk-btn { width: 13px !important; height: 13px !important; font-size: 10px !important; border: 1px solid #334155 !important; border-radius: 2px !important; background: #fff !important; }
+      .catch-grp-card { break-inside: avoid; border: 1px solid #94a3b8 !important; border-radius: 5px !important; padding: 4px 6px !important; margin-bottom: 5px !important; }
+      .catch-grp-hdr { font-size: 11px !important; padding-bottom: 2px !important; margin-bottom: 4px !important; border-color: #cbd5e1 !important; }
+      .catch-num-grid { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; gap: 3px !important; }
+      .catch-num-tile { border: 1px solid #94a3b8 !important; border-radius: 4px !important; padding: 2px 4px !important; font-size: 11px !important; background: #fff !important; color: #000 !important; }
+      .catch-mini-box { width: 11px !important; height: 11px !important; border: 1px solid #334155 !important; border-radius: 2px !important; font-size: 9px !important; }
+      .catch-extra-wrap { break-inside: avoid; margin-top: 6px !important; border: 1px solid #64748b !important; border-radius: 5px !important; padding: 5px 7px !important; }
+      .catch-extra-hdr { font-size: 10.5px !important; margin-bottom: 4px !important; }
+      .catch-extra-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 4px !important; }
+      .catch-extra-slot { border: 1px solid #94a3b8 !important; border-radius: 3px !important; padding: 1px 4px !important; background: #fff !important; }
+      .catch-extra-inp { height: 16px !important; font-size: 10.5px !important; }
+      .catch-extra-inp::placeholder { color: transparent !important; }
     }
   </style>
 </head>
@@ -299,6 +338,51 @@
     let TABLE_SORT = { key: 'group', dir: 'asc' };
     let ROSTER_FILTER = { source: 'all', done: 'all', search: '', group: '', reasonKey: '', reasonLabel: '', flag: '' };
     let CATCH_FILTER = 'all';
+    let CATCH_VIEW = localStorage.getItem('bakai_vet_catch_view') || 'list'; // 'list' | 'grouped'
+    function setCatchView(mode) {
+      CATCH_VIEW = (mode === 'grouped') ? 'grouped' : 'list';
+      try { localStorage.setItem('bakai_vet_catch_view', CATCH_VIEW); } catch {}
+      render();
+    }
+    function _getExtraCatchSlots(vd) {
+      const empty = Array.from({ length: 15 }, () => '');
+      if (!vd) return empty;
+      const saved = cacheRead('extra_catch_' + vd);
+      if (!Array.isArray(saved)) return empty;
+      return Array.from({ length: 15 }, (_, i) => String(saved[i] ?? ''));
+    }
+    function _onExtraCatchInput(vd, idx, val) {
+      const arr = _getExtraCatchSlots(vd);
+      arr[idx] = String(val ?? '').trim();
+      cacheWrite('extra_catch_' + vd, arr);
+      const addBtn = document.getElementById(`extraCatchAdd_${idx}`);
+      if (addBtn) addBtn.style.display = arr[idx] ? 'inline-flex' : 'none';
+    }
+    function _clearExtraCatchSlots(vd) {
+      cacheWrite('extra_catch_' + vd, Array.from({ length: 15 }, () => ''));
+      render();
+    }
+    async function _addExtraCatchSlotToVisit(vd, idx) {
+      const arr = _getExtraCatchSlots(vd);
+      const cow = String(arr[idx] || '').trim();
+      if (!cow) return;
+      try {
+        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ visit_date: vd, cow_number: cow, reason: 'נתפסה בדף קשירה', vet_notes: '' }),
+        });
+        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows/${encodeURIComponent(cow)}/toggle-catch`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ visit_date: vd, caught: true }),
+        });
+        arr[idx] = '';
+        cacheWrite('extra_catch_' + vd, arr);
+        await Promise.all([loadVisitCows(vd), loadOverview()]);
+        render();
+      } catch (e) {
+        alert('שגיאה בצירוף פרה לביקור: ' + (e.message || ''));
+      }
+    }
     let ACTIVE_EXAM = null;
     let mediaRecorder = null, audioChunks = [], recTimer = null, recSeconds = 0, REC_STATE = 'idle', REC_ERROR = '', LAST_AUDIO_PAYLOAD = null, OPEN_DRUG_DROP = -1, SPEECH_STOP_FN = null, ANALYZING_NOTES = false, MULTI_SELECT_MODE = false, SELECTED_COWS = new Set();
 
@@ -2926,32 +3010,95 @@
         const caughtCnt = cows.filter(c => c.caught).length;
         const pendCnt = cows.length - caughtCnt;
         const shown = cows.filter(c => CATCH_FILTER === 'caught' ? c.caught : CATCH_FILTER === 'pending' ? !c.caught : true);
-        return `${examHtml}
-          <div class="visit-banner">
-            <div style="font-weight:900;font-size:18px;">קשירת פרות · ${fmtD(vd)}</div>
-            <div style="font-size:13px;">${cows.length} פרות · ${caughtCnt} נתפסו · ${pendCnt} ממתינות לתפיסה</div>
-          </div>
-          <div class="filter-chips">
-            <button class="chip-btn ${CATCH_FILTER==='all'?'active':''}" onclick="CATCH_FILTER='all';render()">הכל (${cows.length})</button>
-            <button class="chip-btn ${CATCH_FILTER==='pending'?'active':''}" onclick="CATCH_FILTER='pending';render()">ממתינות (${pendCnt})</button>
-            <button class="chip-btn ${CATCH_FILTER==='caught'?'active':''}" onclick="CATCH_FILTER='caught';render()">✓ נתפסו (${caughtCnt})</button>
-            <button class="btn btn-outline-mint" onclick="window.print()">🖨️ הדפס דף קשירה</button>
-          </div>
+        const sortedShown = sortVisitCowsList(shown);
+        const extraSlots = _getExtraCatchSlots(vd);
+        const hasAnyExtra = extraSlots.some(x => x.trim().length > 0);
+
+        const viewHtml = (CATCH_VIEW === 'grouped') ? (() => {
+          if (!shown.length) return '<div class="card" style="text-align:center;color:var(--muted);">אין פרות תואמות לסינון הנוכחי.</div>';
+          const grpMap = new Map();
+          shown.forEach(c => {
+            const g = shortGrp(c.group_num);
+            if (!grpMap.has(g)) grpMap.set(g, []);
+            grpMap.get(g).push(c);
+          });
+          const orderedGroups = Array.from(grpMap.entries()).sort((a, b) => a[0].localeCompare(b[0], 'he', { numeric: true }));
+          return orderedGroups.map(([gName, gCows]) => {
+            const gc = gCows.filter(x => x.caught).length;
+            const gSorted = [...gCows].sort((a, b) => (Number(a.cow_number) || 0) - (Number(b.cow_number) || 0));
+            return `
+              <div class="catch-grp-card">
+                <div class="catch-grp-hdr">
+                  <span>${esc(gName)} (${gCows.length})</span>
+                  <span class="no-print" style="font-size:11.5px;color:var(--muted);">${gc}/${gCows.length} נתפסו</span>
+                </div>
+                <div class="catch-num-grid">
+                  ${gSorted.map(c => `
+                    <button type="button" class="catch-num-tile ${c.caught ? 'caught' : ''}" onclick="toggleCatch('${esc(c.cow_number)}')" aria-pressed="${c.caught ? 'true' : 'false'}">
+                      <span class="catch-mini-box">${c.caught ? '✓' : ''}</span>
+                      <span class="catch-num-val">${esc(c.cow_number)}</span>
+                    </button>`).join('')}
+                </div>
+              </div>`;
+          }).join('');
+        })() : `
           <div class="table-wrap">
             <table class="tying-table">
-              <thead><tr><th style="width:42px;">תפס</th><th>פרה</th><th>קבוצה</th><th>סיבה</th><th>עדכון</th><th style="width:42px;">בדוק</th></tr></thead>
-              <tbody>${sortVisitCowsList(shown).map(c => `
+              <thead><tr><th style="width:30px;">תפס</th><th style="width:24px;">#</th><th>פרה</th><th>קב׳</th><th>סיבה</th><th>עדכון</th><th class="no-print" style="width:30px;">בדוק</th></tr></thead>
+              <tbody>${sortedShown.map((c, idx) => `
                 <tr class="${c.caught ? 'row-caught' : ''}">
                   <td><button type="button" class="tying-chk-btn ${c.caught?'checked':''}" onclick="toggleCatch('${esc(c.cow_number)}')" aria-pressed="${c.caught?'true':'false'}">${c.caught ? '✓' : ''}</button></td>
-                  <td><button class="cow-link" style="font-size:14px;padding:0 2px;" onclick="startExam('${esc(c.cow_number)}')">${esc(c.cow_number)}</button></td>
-                  <td><span class="grp-pill" style="padding:1px 6px;font-size:11px;" title="${esc(c.group_num||'')}">${esc(shortGrp(c.group_num))}</span></td>
+                  <td style="font-size:10.5px;color:var(--muted);">${idx + 1}</td>
+                  <td><button class="cow-link" onclick="startExam('${esc(c.cow_number)}')">${esc(c.cow_number)}</button></td>
+                  <td><span class="grp-pill" title="${esc(c.group_num||'')}">${esc(shortGrp(c.group_num))}</span></td>
                   <td class="tying-reason-cell" title="${esc(c.reason||'')}">${esc(c.reason||'—')}</td>
-                  <td style="font-size:11px;color:var(--muted);">${c.caught ? esc(c.caught_by||'נתפס') : ''}</td>
-                  <td><button type="button" class="btn btn-outline-mint" style="padding:2px 7px;font-size:11px;height:26px;" onclick="startExam('${esc(c.cow_number)}')">🩺</button></td>
+                  <td style="font-size:10.5px;color:var(--muted);">${c.caught ? esc(c.caught_by||'נתפס') : ''}</td>
+                  <td class="no-print"><button type="button" class="btn btn-outline-mint" style="padding:1px 6px;font-size:11px;height:21px;" onclick="startExam('${esc(c.cow_number)}')">🩺</button></td>
                 </tr>`).join('')}
               </tbody>
             </table>
           </div>`;
+
+        const extraHtml = `
+          <div class="catch-extra-wrap">
+            <div class="catch-extra-hdr">
+              <span>✍️ פרות נוספות שנתפסו ואינן רשומות בביקור (15 מקומות)</span>
+              ${hasAnyExtra ? `<button type="button" class="btn no-print" style="padding:2px 8px;font-size:11px;" onclick="_clearExtraCatchSlots('${esc(vd)}')">נקה שורות</button>` : ''}
+            </div>
+            <div class="catch-extra-grid">
+              ${extraSlots.map((val, i) => `
+                <div class="catch-extra-slot">
+                  <span class="catch-extra-idx">${i + 1}.</span>
+                  <input type="text" inputmode="numeric" class="catch-extra-inp" value="${esc(val)}" placeholder="פרה" aria-label="פרה נוספת ${i + 1}" oninput="_onExtraCatchInput('${esc(vd)}', ${i}, this.value)" />
+                  <button type="button" id="extraCatchAdd_${i}" class="catch-extra-add no-print" style="display:${val ? 'inline-flex' : 'none'};" title="צרף לביקור וסמן שנתפסה" onclick="_addExtraCatchSlotToVisit('${esc(vd)}', ${i})">+</button>
+                </div>`).join('')}
+            </div>
+          </div>`;
+
+        return `${examHtml}
+          <div class="print-only-hdr">
+            <span>דף קשירת פרות · ${fmtD(vd)} · ${CATCH_VIEW === 'grouped' ? 'מקובץ לפי קבוצה' : 'טבלה מפורטת'}</span>
+            <span>${shown.length} פרות (${caughtCnt} נתפסו · ${pendCnt} ממתינות)</span>
+          </div>
+          <div class="visit-banner no-print" style="padding:9px 14px;margin-bottom:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+              <div>
+                <div style="font-weight:900;font-size:16px;">קשירת פרות · ${fmtD(vd)}</div>
+                <div style="font-size:12px;opacity:0.9;">${cows.length} פרות · ${caughtCnt} נתפסו · ${pendCnt} ממתינות לתפיסה</div>
+              </div>
+              <button class="btn" style="background:#fff;color:#1B365D;padding:6px 12px;font-size:12.5px;" onclick="window.print()">🖨️ הדפס דף קשירה</button>
+            </div>
+          </div>
+          <div class="filter-chips no-print" style="margin-bottom:8px;">
+            <button class="chip-btn ${CATCH_VIEW==='list'?'active':''}" onclick="setCatchView('list')">📋 טבלה מפורטת</button>
+            <button class="chip-btn ${CATCH_VIEW==='grouped'?'active':''}" onclick="setCatchView('grouped')">🗂️ מקובץ לפי קבוצה</button>
+            <span style="width:1px;height:18px;background:#cbd5e1;margin:0 2px;"></span>
+            <button class="chip-btn ${CATCH_FILTER==='all'?'active':''}" onclick="CATCH_FILTER='all';render()">הכל (${cows.length})</button>
+            <button class="chip-btn ${CATCH_FILTER==='pending'?'active':''}" onclick="CATCH_FILTER='pending';render()">ממתינות (${pendCnt})</button>
+            <button class="chip-btn ${CATCH_FILTER==='caught'?'active':''}" onclick="CATCH_FILTER='caught';render()">✓ נתפסו (${caughtCnt})</button>
+          </div>
+          ${viewHtml}
+          ${extraHtml}`;
       }
 
       if (vt === 'summary') {
