@@ -11,6 +11,7 @@
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
   <script src="/static/bakai_app_fabs.js?v=2"></script>
+  <script src="/static/bakai_pin_gate.js?v=1"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
@@ -162,9 +163,7 @@
     <div id="gateView" class="gate-box" style="display:none;">
       <img src="/app/insem/icon-192.png?v=4" alt="מזריע" style="width:68px;height:68px;border-radius:16px;margin-bottom:10px;" />
       <h3 style="margin:0 0 10px;">כניסה למזריע</h3>
-      <input id="codeInput" type="password" inputmode="numeric" placeholder="קוד גישה..." style="width:100%;text-align:center;font-size:16px;font-weight:700;margin-bottom:10px;" onkeydown="if(event.key==='Enter') submitCode()" />
-      <button class="btn btn-primary" style="width:100%;" onclick="submitCode()">כניסה</button>
-      <div id="gateErr" style="color:var(--danger-text);font-size:12px;font-weight:700;margin-top:8px;"></div>
+      <div id="pinGateMount"></div>
     </div>
 
     <div id="appBody" style="display:none;">
@@ -360,14 +359,11 @@
     async function api(url, opts = {}) {
       const res = await fetch(url, { credentials: 'same-origin', ...opts, headers: authHeaders(opts.headers || {}) });
       if (res.status === 401) {
-        if (SHARE_MODE) {
-          document.getElementById('appBody').style.display = 'none';
-          document.getElementById('gateView').style.display = 'block';
-          document.getElementById('gateErr').textContent = 'תוקף הקישור (6 שעות) פג. בקש מהרפת קישור חדש.';
-        } else {
-          document.getElementById('appBody').style.display = 'none';
-          document.getElementById('gateView').style.display = 'block';
-        }
+        document.getElementById('appBody').style.display = 'none';
+        document.getElementById('gateView').style.display = 'block';
+        const ctrl = _ensurePinGate();
+        if (SHARE_MODE && ctrl) ctrl.setError('תוקף הקישור (6 שעות) פג. בקש מהרפת קישור חדש.');
+        else if (ctrl) setTimeout(() => ctrl.focus(), 40);
         throw new Error('נדרשת התחברות');
       }
       if (!res.ok) {
@@ -377,22 +373,25 @@
       }
       return res.json();
     }
-    async function submitCode() {
-      const code = document.getElementById('codeInput').value.trim();
-      const err = document.getElementById('gateErr');
-      if (!code) { err.textContent = 'נא להזין קוד גישה'; return; }
-      try {
-        const res = await fetch('/api/auth/login', {
-          method: 'POST', credentials: 'same-origin',
-          headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ code }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'קוד שגוי');
-        if (data.session_token) localStorage.setItem('bakai_session_token', data.session_token);
-        err.textContent = '';
-        await boot();
-      } catch (e) { err.textContent = e.message; }
+    let _PIN_GATE_CTRL = null;
+    function _ensurePinGate() {
+      if (!_PIN_GATE_CTRL && window.BakaiPinGate) {
+        _PIN_GATE_CTRL = window.BakaiPinGate.mount('pinGateMount', { onSubmit: submitCode });
+      }
+      return _PIN_GATE_CTRL;
+    }
+    async function submitCode(rawCode) {
+      const code = String(rawCode || '').trim();
+      if (!code) throw new Error('נא להזין קוד גישה');
+      const res = await fetch('/api/auth/login', {
+        method: 'POST', credentials: 'same-origin',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ code }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'קוד שגוי');
+      if (data.session_token) localStorage.setItem('bakai_session_token', data.session_token);
+      await boot();
     }
 
     function currentVisitMeta() {

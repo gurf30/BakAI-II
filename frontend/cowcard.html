@@ -10,6 +10,7 @@
   <link rel="manifest" href="/app/cowcard/manifest.json" />
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_app_fabs.js?v=2"></script>
+  <script src="/static/bakai_pin_gate.js?v=1"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <script src="/static/bakai_herd_table.js?v=2" defer></script>
@@ -234,21 +235,29 @@
       return r.json();
     }
 
-    function showLoginGate() {
+    function showLoginGate(msg = '') {
       document.getElementById('mainWrap').innerHTML = `
         <div class="gate-box">
           <img src="/logo-192.png?v=4" style="width:72px;height:72px;border-radius:50%;" />
           <h3>כניסה לכרטיס פרה BakAI-II</h3>
-          <input id="gateCode" type="password" inputmode="numeric" placeholder="קוד גישה..." style="width:100%;padding:10px;font-size:18px;text-align:center;border:1px solid #cbd5e1;border-radius:8px;margin:10px 0;" onkeydown="if(event.key==='Enter') doGateLogin()" />
-          <button class="btn btn-mint" style="width:100%;padding:10px;" onclick="doGateLogin()">כניסה</button>
+          <div id="pinGateMount"></div>
         </div>`;
+      if (window.BakaiPinGate) {
+        window.BakaiPinGate.mount('pinGateMount', {
+          initialError: msg,
+          onSubmit: doGateLogin,
+        });
+      }
     }
 
-    async function doGateLogin() {
-      const code = document.getElementById('gateCode')?.value?.trim();
-      if (!code) return;
-      const r = await fetch('/api/auth/login', { method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ code }) });
-      if (!r.ok) return alert('קוד גישה שגוי');
+    async function doGateLogin(code) {
+      const c = String(code || '').trim();
+      if (!c) throw new Error('יש להזין קוד גישה');
+      const r = await fetch('/api/auth/login', { method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ code: c }) });
+      if (!r.ok) {
+        const b = await r.json().catch(() => ({}));
+        throw new Error(b.detail || 'קוד גישה שגוי');
+      }
       const d = await r.json();
       if (d.session_token) localStorage.setItem('bakai_session_token', d.session_token);
       FARM_ID = d.default_farm_id || FARM_ID;

@@ -13,6 +13,7 @@
   <script src="/static/bakai_cattleeye_card.js?v=2" defer></script>
   <script src="/static/bakai_vet_cowcard.js?v=1" defer></script>
   <script src="/static/bakai_app_fabs.js?v=2"></script>
+  <script src="/static/bakai_pin_gate.js?v=1"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
@@ -193,9 +194,7 @@
     <div id="gateView" class="gate-box" style="display:none;">
       <img src="/app/vet/icon.png?v=4" alt="ביקור וטרינר" style="width:72px;height:72px;border-radius:18px;margin-bottom:10px;" />
       <h3 style="margin:0 0 12px;">כניסה לביקור וטרינר</h3>
-      <input id="codeInput" type="password" inputmode="numeric" placeholder="קוד גישה..." style="width:100%;text-align:center;font-size:16px;font-weight:700;margin-bottom:10px;" onkeydown="if(event.key==='Enter') submitCode()" />
-      <button class="btn btn-mint" style="width:100%;justify-content:center;" onclick="submitCode()">כניסה</button>
-      <div id="gateErr" style="color:var(--danger-text);font-size:12px;font-weight:700;margin-top:8px;"></div>
+      <div id="pinGateMount"></div>
     </div>
 
     <div id="appContent" style="display:none;"></div>
@@ -331,17 +330,33 @@
       return d;
     }
 
-    function showGate() { document.getElementById('gateView').style.display = 'block'; document.getElementById('appContent').style.display = 'none'; }
+    let _PIN_GATE_CTRL = null;
+    function _ensurePinGate() {
+      if (!_PIN_GATE_CTRL && window.BakaiPinGate) {
+        _PIN_GATE_CTRL = window.BakaiPinGate.mount('pinGateMount', { onSubmit: submitCode });
+      }
+      return _PIN_GATE_CTRL;
+    }
+    function showGate() {
+      document.getElementById('gateView').style.display = 'block';
+      document.getElementById('appContent').style.display = 'none';
+      const ctrl = _ensurePinGate();
+      if (ctrl) setTimeout(() => ctrl.focus(), 40);
+    }
     function showApp() { document.getElementById('gateView').style.display = 'none'; document.getElementById('appContent').style.display = 'block'; }
 
-    async function submitCode() {
-      const code = document.getElementById('codeInput').value.trim();
-      const err = document.getElementById('gateErr'); err.textContent = '';
-      try {
-        const res = await api('/api/auth/login', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ code, farm_id: FARM_ID }) });
-        if (res && res.session_token) localStorage.setItem('bakai_session_token', res.session_token);
-        await initApp();
-      } catch (e) { err.textContent = e.message; }
+    async function submitCode(rawCode) {
+      const code = String(rawCode || '').trim();
+      if (!code) throw new Error('נא להזין קוד גישה');
+      const res = await fetch('/api/auth/login', {
+        method: 'POST', credentials: 'same-origin',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ code, farm_id: FARM_ID }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.detail || 'קוד גישה שגוי או פג תוקף');
+      if (d && d.session_token) localStorage.setItem('bakai_session_token', d.session_token);
+      await initApp();
     }
 
     function _saveExamDraft(ex) {

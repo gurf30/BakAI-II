@@ -9,6 +9,7 @@
   <link rel="manifest" href="/app/security/manifest.json" />
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_app_fabs.js?v=2"></script>
+  <script src="/static/bakai_pin_gate.js?v=1"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
@@ -127,9 +128,7 @@
       <img src="/logo-192.png?v=4" alt="BakAI" style="width:64px;height:64px;margin-bottom:10px;" />
       <h3 style="margin:0 0 8px;">כניסה למרכז האבטחה</h3>
       <div id="gateHint" style="font-size:12px;color:var(--muted);margin-bottom:10px;">נדרש קוד מנהל רפת או מנהל-על</div>
-      <input id="gateCodeInput" type="password" inputmode="numeric" placeholder="קוד גישה..." style="text-align:center;font-size:16px;font-weight:700;margin-bottom:10px;" onkeydown="if(event.key==='Enter') submitGateLogin()" />
-      <button class="btn btn-mint" style="width:100%;justify-content:center;" onclick="submitGateLogin()">כניסה</button>
-      <div id="gateErr" style="color:var(--danger-text);font-size:12px;margin-top:8px;"></div>
+      <div id="pinGateMount"></div>
     </div>
 
     <div id="mainView" class="hidden">
@@ -333,34 +332,37 @@
       return r.json();
     }
 
+    let _secPinCtrl = null;
     function showGate(msg = '') {
       document.getElementById('gateView').classList.remove('hidden');
       document.getElementById('mainView').classList.add('hidden');
-      document.getElementById('gateErr').textContent = msg || '';
+      if (!_secPinCtrl && window.BakaiPinGate) {
+        _secPinCtrl = window.BakaiPinGate.mount('pinGateMount', {
+          initialError: msg || '',
+          onSubmit: submitGateLogin,
+        });
+      } else if (_secPinCtrl) {
+        _secPinCtrl.reset(msg || '');
+      }
     }
 
-    async function submitGateLogin() {
-      const code = document.getElementById('gateCodeInput').value.trim();
-      if (!code) return;
-      document.getElementById('gateErr').textContent = '';
-      try {
-        const res = await fetch('/api/auth/login', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code }),
-        });
-        if (!res.ok) {
-          const b = await res.json().catch(() => ({}));
-          throw new Error(b.detail || 'קוד שגוי');
-        }
-        const data = await res.json();
-        if (data.session_token) localStorage.setItem('bakai_session_token', data.session_token);
-        if (data.default_farm_id) localStorage.setItem('bakai_active_farm', data.default_farm_id);
-        await loadSecurityAll();
-      } catch (e) {
-        document.getElementById('gateErr').textContent = e.message;
+    async function submitGateLogin(code) {
+      const c = String(code || '').trim();
+      if (!c) throw new Error('יש להזין קוד גישה');
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: c }),
+      });
+      if (!res.ok) {
+        const b = await res.json().catch(() => ({}));
+        throw new Error(b.detail || 'קוד שגוי');
       }
+      const data = await res.json();
+      if (data.session_token) localStorage.setItem('bakai_session_token', data.session_token);
+      if (data.default_farm_id) localStorage.setItem('bakai_active_farm', data.default_farm_id);
+      await loadSecurityAll();
     }
 
     function switchSecTab(tab) {

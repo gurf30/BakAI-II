@@ -8,6 +8,7 @@
 <link rel="icon" type="image/png" href="/logo-512.png?v=4">
 <link rel="apple-touch-icon" href="/logo-512.png?v=4">
 <script src="/static/bakai_app_fabs.js?v=2"></script>
+<script src="/static/bakai_pin_gate.js?v=1"></script>
 <script src="/static/bakai_pwa.js" defer></script>
 <script src="/static/bakai_herd_table.js?v=2" defer></script>
 <script src="/static/bakai_cattleeye_card.js" defer></script>
@@ -646,10 +647,8 @@
     <div class="bakai-logo"><img src="/logo.png?v=4" alt="בקאי"></div>
     <h2>בקאי — כניסה למערכת</h2>
     <p>הזן קוד גישה אישי (מנהל-על, מנהל רפת או קוד צפייה וצ׳אט) כדי להתחבר מכל מחשב או טלפון.</p>
-    <input type="password" id="accessCodeInput" placeholder="••••••" autocomplete="current-password"
-      onkeypress="if(event.key==='Enter') submitLogin()">
-    <div class="login-error" id="loginError"></div>
-    <button class="btn btn-primary" style="width:100%;justify-content:center;padding:13px;border-radius:14px;" id="loginBtn" onclick="submitLogin()">כניסה</button>
+    <div id="pinGateMount"></div>
+    <div class="login-error" id="loginError" style="display:none;"></div>
     <button type="button" class="btn btn-mint hidden" id="loginInstallBtn" style="width:100%;justify-content:center;padding:11px;border-radius:14px;" onclick="installMainAppNow()">📲 התקן את BakAI-II למסך הבית</button>
     <div style="font-size:12px; color:var(--muted); text-align:center;">
       הסשן נשמר ל-30 ימים · היסטוריית שיחה ב-180 ימים האחרונים
@@ -1163,16 +1162,24 @@ async function fetchJson(url, opts = {}) {
   return res.json();
 }
 
+let _loginPinCtrl = null;
 function showLoginOverlay(msg = '') {
   document.getElementById('loginOverlay').classList.remove('hidden');
   const errEl = document.getElementById('loginError');
-  if (msg) { errEl.textContent = msg; errEl.style.display = 'block'; }
-  else { errEl.style.display = 'none'; }
-  setTimeout(() => document.getElementById('accessCodeInput').focus(), 50);
+  if (errEl) errEl.style.display = 'none';
+  if (!_loginPinCtrl && window.BakaiPinGate) {
+    _loginPinCtrl = window.BakaiPinGate.mount('pinGateMount', {
+      initialError: msg || '',
+      onSubmit: submitLogin,
+    });
+  } else if (_loginPinCtrl) {
+    _loginPinCtrl.reset(msg || '');
+  }
 }
 function hideLoginOverlay() {
   document.getElementById('loginOverlay').classList.add('hidden');
-  document.getElementById('loginError').style.display = 'none';
+  const errEl = document.getElementById('loginError');
+  if (errEl) errEl.style.display = 'none';
 }
 
 function roleLabel(role) {
@@ -1440,30 +1447,22 @@ function updateFarmTitle() {
   document.title = `BakAI-II | ${name} (${FARM_ID})`;
 }
 
-async function submitLogin() {
-  const inp = document.getElementById('accessCodeInput');
-  const btn = document.getElementById('loginBtn');
-  const code = inp.value.trim();
-  if (!code) return showLoginOverlay('יש להזין קוד גישה.');
-  btn.disabled = true;
-  try {
-    const data = await fetch('/api/auth/login', {
-      method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code }),
-    }).then(async r => {
-      if (!r.ok) { const b = await r.json().catch(() => ({})); throw new Error(b.detail || 'קוד שגוי'); }
-      return r.json();
-    });
-    inp.value = '';
-    if (data.session_token) saveStoredSessionToken(data.session_token);
-    hideLoginOverlay();
-    applyAuthUi(data);
-    await loadDashboard();
-    openDeepLinkedView();
-  } catch (err) {
-    showLoginOverlay(err.message);
-  } finally { btn.disabled = false; }
+async function submitLogin(code) {
+  const c = String(code || '').trim();
+  if (!c) throw new Error('יש להזין קוד גישה.');
+  const data = await fetch('/api/auth/login', {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: c }),
+  }).then(async r => {
+    if (!r.ok) { const b = await r.json().catch(() => ({})); throw new Error(b.detail || 'קוד שגוי'); }
+    return r.json();
+  });
+  if (data.session_token) saveStoredSessionToken(data.session_token);
+  hideLoginOverlay();
+  applyAuthUi(data);
+  await loadDashboard();
+  openDeepLinkedView();
 }
 
 async function logoutUser() {
