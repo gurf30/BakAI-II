@@ -214,6 +214,13 @@
     function esc(s) {
       return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
+    function shortGrp(g) {
+      const s = String(g ?? '').trim().replace(/\s+/g, ' ');
+      if (!s) return '—';
+      const m = s.match(/^חולבות\s*(\d+)$/);
+      if (m) return 'ח' + m[1];
+      return ({ 'חולבות':'חול׳', 'יבשות':'יב׳', 'עגלות הרות':'עג.הר', 'לול ישן':'לול', 'פיטום':'פיט׳', 'יונקים':'יונק׳', 'יונקים - ישן':'יונק.י' })[s] || s;
+    }
 
     async function api(url, opts) {
       const tok = localStorage.getItem('bakai_session_token');
@@ -374,7 +381,7 @@
           outRows.push(`
             <tr class="${bandCls} ${isFirst ? 'cow-first' : ''}">
               <td>${isFirst ? `<button class="btn" style="padding:2px 7px;font-weight:800;color:var(--brand);" onclick="window.openBakAICowCard && window.openBakAICowCard('${esc(r.farm_tag)}', {farmId:'${esc(FARM_ID)}', mode:'mating'})">${esc(r.farm_tag)}</button>` : `<span style="color:#94a3b8;font-size:11px;">${esc(r.farm_tag)}</span>`}</td>
-              <td>${isFirst ? esc(r.group_num || '—') : ''}</td>
+              <td style="white-space:nowrap;" title="${esc(r.group_num || '')}">${isFirst ? esc(shortGrp(r.group_num)) : ''}</td>
               <td>${isFirst ? esc(r.lactation ?? '—') : ''}</td>
               <td>${isFirst ? esc(r.insem_no ?? 0) : ''}</td>
               <td>${isFirst ? renderReproBadge(r) : ''}</td>

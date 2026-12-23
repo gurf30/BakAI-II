@@ -2582,6 +2582,28 @@ def create_report_from_text(farm_id: str, req: ReportFromTextRequest, request: R
     }
 
 
+def _short_group(grp: object) -> str:
+    """Shorten NOA group labels so per-cow table rows stay on a single compact line."""
+    s = " ".join(str(grp or "").split()).strip()
+    if not s:
+        return "—"
+    if s.startswith("חולבות"):
+        tail = s[len("חולבות"):].strip()
+        if tail.isdigit():
+            return f"ח{tail}"
+    fixed = {
+        "חולבות": "חול׳",
+        "יבשות": "יב׳",
+        "עגלות הרות": "עג.הר",
+        "לול ישן": "לול",
+        "פיטום": "פיט׳",
+        "יונקים": "יונק׳",
+        "יונקים - ישן": "יונק.י",
+        "EXITED": "יצאה",
+    }
+    return fixed.get(s, s)
+
+
 @app.get("/api/farms/{farm_id}/reports/drilldown")
 def drilldown_report_view(
     farm_id: str,
@@ -2695,27 +2717,28 @@ def drilldown_report_view(
                 dp = int(r.get("days_pregnant") or 0)
                 di = int(r.get("days_since_insemination") or 0)
                 if dp > 0:
-                    return f"{dp} י׳ (הריון)"
+                    return f"{dp} הרה"
                 if di > 0:
-                    return f"{di} י׳ (מהזרעה)"
+                    return f"{di} הז׳"
                 return "0"
 
             sections.append({
                 "heading": "טבלת פירוט מלאה",
                 "kpis": kpis,
-                "headers": ["#", "פרה", "ממשלתי", "קב.", "תח.", "ימים בתח.", "ימים מהז׳/הריון", "חמ\"מ שבוע", "חלב אחרון", "סטטוס"],
+                "headers": ["#", "פרה", "ממשלתי", "קב.", "תח.", "ימים בתח.", "הז׳/הריון", "חמ\"מ שבוע", "חלב אחרון", "מסומנות ליציאה", "סטטוס"],
                 "rows": [
                     [
                         str(idx),
                         f"#{r['farm_tag']}",
                         r["gov_id"],
-                        r["current_group"],
+                        _short_group(r["current_group"]),
                         r["lactation"],
                         r["days_in_milk"],
                         _fmt_repro_cell(r),
                         str(r["weekly_ecm"]) if r["weekly_ecm"] is not None else "—",
                         str(r["last_daily_yield"]) if r["last_daily_yield"] is not None else "—",
-                        "מסומנת ליציאה" if r["marked_for_exit"] else (r["review_reason"] if r["needs_review"] else ("יצאה" if r["herd_status"] == "EXITED" else "פעילה")),
+                        "V" if r["marked_for_exit"] else "—",
+                        r["review_reason"] if r["needs_review"] else ("יצאה" if r["herd_status"] == "EXITED" else "פעילה"),
                     ]
                     for idx, r in enumerate(rows, start=1)
                 ],
@@ -2759,7 +2782,7 @@ def drilldown_report_view(
                 "heading": "זימוני רופא פתוחים / קרובים (VetVisits)",
                 "headers": ["#", "פרה", "קב.", "תאריך זימון", "סוג זימון", "סיבה", "תאריך אבחנה"],
                 "rows": [
-                    [str(idx), f"#{v['farm_tag']}", v["current_group"] or "—", str(v["visit_date"] or "—"), v["visit_type"] or "—", v["reason"] or "—", v["diagnosis_date"] or "פתוח"]
+                    [str(idx), f"#{v['farm_tag']}", _short_group(v["current_group"]), str(v["visit_date"] or "—"), v["visit_type"] or "—", v["reason"] or "—", v["diagnosis_date"] or "פתוח"]
                     for idx, v in enumerate(visits, start=1)
                 ],
             })
@@ -2775,7 +2798,7 @@ def drilldown_report_view(
                     "heading": "רשימת פרות בביקור רופא אחרון (VetVisitDetail)",
                     "headers": ["#", "פרה", "קב.", "תאריך ביקור", "סוג זימון", "סיבת זימון", "בוצע ביקור", "אבחנה", "טיפול / תרופה"],
                     "rows": [
-                        [str(idx), f"#{d['farm_tag']}", d["current_group"] or "—", str(d["visit_date"] or "—"), d.get("visit_type") or "—", d["reason"] or "—", d.get("completed") or "—", d.get("diagnosis") or "—", _fmt_vet_tx(d)]
+                        [str(idx), f"#{d['farm_tag']}", _short_group(d["current_group"]), str(d["visit_date"] or "—"), d.get("visit_type") or "—", d["reason"] or "—", d.get("completed") or "—", d.get("diagnosis") or "—", _fmt_vet_tx(d)]
                         for idx, d in enumerate(details, start=1)
                     ],
                 })
@@ -2789,7 +2812,7 @@ def drilldown_report_view(
                 "heading": "רשימת טיפולים ותרופות (DiagTreat)",
                 "headers": ["#", "פרה", "קב.", "תאריך", "אבחנה / סיבה", "טיפול", "תרופה", "רופא"],
                 "rows": [
-                    [str(idx), f"#{t['farm_tag']}", t["current_group"] or "—", str(t["event_date"] or "—"), t["diagnosis"] or t["reason"] or "—", t["treatment"] or "—", t["medication"] or "—", t["vet_name"] or "—"]
+                    [str(idx), f"#{t['farm_tag']}", _short_group(t["current_group"]), str(t["event_date"] or "—"), t["diagnosis"] or t["reason"] or "—", t["treatment"] or "—", t["medication"] or "—", t["vet_name"] or "—"]
                     for idx, t in enumerate(txs, start=1)
                 ],
             })
@@ -2978,7 +3001,7 @@ def drilldown_report_view(
                     "headers": ["#", "פרה", "קב.", "מצב גינקולוגי", "תח.", "הז.", "ימי חל׳", "חלון הזרעה", "סיכוי התעברות", "התחלת ייחום", "חריגה פ.ז.1/2"],
                     "rows": [
                         [
-                            str(idx), f"#{c.get('farm_tag')}", c.get("current_group") or "—", c.get("gynecological_status") or "—",
+                            str(idx), f"#{c.get('farm_tag')}", _short_group(c.get("current_group")), c.get("gynecological_status") or "—",
                             str(c.get("lactation") or "—"), str(c.get("insem_count") or "—"), str(c.get("days_in_milk") or "—"),
                             c.get("insem_window") or "—", c.get("conception_chance") or "—", c.get("heat_onset") or "—",
                             f"{c.get('activity_dev_1') or '—'} / {c.get('activity_dev_2') or '—'}",
@@ -3086,7 +3109,7 @@ def drilldown_report_view(
                     "headers": ["#", "פרה", "קב.", "ימי חל׳", "ממוצע תנובה", "תנובה יומית", "% חריגה יומית", "קצב יצור 1/2", "מוליכות 1/2", "פעילות % 1/2"],
                     "rows": [
                         [
-                            str(idx), f"#{c.get('farm_tag')}", c.get("current_group") or "—", str(c.get("days_in_milk") or "—"),
+                            str(idx), f"#{c.get('farm_tag')}", _short_group(c.get("current_group")), str(c.get("days_in_milk") or "—"),
                             str(c.get("avg_daily_milk") or "—"), str(c.get("daily_yield") or "—"), str(c.get("daily_yield_dev_pct") or "—"),
                             f"{c.get('yield_rate_dev_1') or '—'} / {c.get('yield_rate_dev_2') or '—'}",
                             f"{c.get('cond_dev_1') or '—'} / {c.get('cond_dev_2') or '—'}",
@@ -3107,7 +3130,7 @@ def drilldown_report_view(
                         "heading": f"פרות במצוקה כרגע ({len(cows)})",
                         "headers": ["#", "פרה", "קב.", "מצב גניקולוגי", "משך", "זמן התחלה", "בריאות אחרונה"],
                         "rows": [
-                            [str(idx), f"#{c.get('farm_tag')}", c.get("current_group") or "—", c.get("gynecological_status") or "—", c.get("duration_text") or "—", str(c.get("start_at") or "—")[:16], c.get("recent_health_events") or "—"]
+                            [str(idx), f"#{c.get('farm_tag')}", _short_group(c.get("current_group")), c.get("gynecological_status") or "—", c.get("duration_text") or "—", str(c.get("start_at") or "—")[:16], c.get("recent_health_events") or "—"]
                             for idx, c in enumerate(cows, start=1)
                         ],
                     })
@@ -3115,7 +3138,7 @@ def drilldown_report_view(
                     "heading": f"התראות מצוקה היסטוריות אחרונות ({len(rec)})",
                     "headers": ["#", "תאריך ושעה", "פרה", "קב.", "משך (ש׳)", "מצב גניקולוגי", "בריאות אחרונה"],
                     "rows": [
-                        [str(idx), str(r["started_at"])[:16].replace("T", " "), f"#{r['farm_tag']}", r.get("current_group") or "—", str(r.get("duration_hours") or "—"), (r.get("fields") or {}).get("מצב גניקולוגי") or "—", (r.get("fields") or {}).get("אירועי בריאות אחרונים") or "—"]
+                        [str(idx), str(r["started_at"])[:16].replace("T", " "), f"#{r['farm_tag']}", _short_group(r.get("current_group")), str(r.get("duration_hours") or "—"), (r.get("fields") or {}).get("מצב גניקולוגי") or "—", (r.get("fields") or {}).get("אירועי בריאות אחרונים") or "—"]
                         for idx, r in enumerate(rec, start=1)
                     ],
                 })

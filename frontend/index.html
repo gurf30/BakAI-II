@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="/logo-512.png?v=4">
 <script src="/static/bakai_app_fabs.js" defer></script>
 <script src="/static/bakai_pwa.js" defer></script>
-<script src="/static/bakai_herd_table.js" defer></script>
+<script src="/static/bakai_herd_table.js?v=2" defer></script>
 <script src="/static/bakai_cattleeye_card.js" defer></script>
 <script src="/static/bakai_agent_voice.js" defer></script>
 <meta name="theme-color" content="#1B365D">
@@ -1725,7 +1725,7 @@ function renderDailyTasks(data) {
     : visits.map(v => `
       <tr>
         <td><button class="tag-link" onclick="openCowCard('${esc(v.farm_tag)}')">${esc(v.farm_tag)}</button></td>
-        <td>${esc(v.current_group || '—')}</td>
+        <td style="white-space:nowrap;" title="${esc(v.current_group || '')}">${esc(window.BakaiHerdTable ? window.BakaiHerdTable.formatShortGroup(v.current_group) : (v.current_group || '—'))}</td>
         <td>${esc(v.visit_date || '—')}</td>
         <td><span class="badge badge-blue">${esc(v.visit_type || '—')}</span></td>
         <td class="wrap">${esc(v.reason || '—')}</td>
@@ -1741,7 +1741,7 @@ function renderDailyTasks(data) {
         return `
           <tr>
             <td><button class="tag-link" onclick="openCowCard('${esc(t.farm_tag)}')">${esc(t.farm_tag)}</button></td>
-            <td>${esc(t.current_group || '—')}</td>
+            <td style="white-space:nowrap;" title="${esc(t.current_group || '')}">${esc(window.BakaiHerdTable ? window.BakaiHerdTable.formatShortGroup(t.current_group) : (t.current_group || '—'))}</td>
             <td>${esc(t.event_date || '—')}</td>
             <td class="wrap">${esc(t.diagnosis || t.reason || '—')}</td>
             <td class="wrap">${esc(txText)}</td>

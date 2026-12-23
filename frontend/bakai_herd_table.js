@@ -30,6 +30,24 @@
     return { text: `${y} ש׳`, sort: String(d), months, title: `${y} שנים (${months} חוד׳)` };
   }
 
+  function formatShortGroup(grp) {
+    const s = String(grp || '').trim().replace(/\s+/g, ' ');
+    if (!s) return '—';
+    const mm = s.match(/^חולבות\s*(\d+)$/);
+    if (mm) return `ח${mm[1]}`;
+    const map = {
+      'חולבות': 'חול׳',
+      'יבשות': 'יב׳',
+      'עגלות הרות': 'עג.הר',
+      'לול ישן': 'לול',
+      'פיטום': 'פיט׳',
+      'יונקים': 'יונק׳',
+      'יונקים - ישן': 'יונק.י',
+      'EXITED': 'יצאה',
+    };
+    return map[s] || s;
+  }
+
   function getAgeMonths(a) {
     if (a.age_months != null && !Number.isNaN(Number(a.age_months))) return Number(Number(a.age_months).toFixed(1));
     if (a.age_days != null && !Number.isNaN(Number(a.age_days))) return Number((Number(a.age_days) / 30.4375).toFixed(1));
@@ -79,9 +97,11 @@
       }
       .bht-scroll { width: 100%; overflow-x: auto; max-height: 72vh; }
       .bht-table { width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: right; }
-      .bht-table th, .bht-table td { padding: 7px 6px; border-bottom: 1px solid var(--border, #D6DFEA); white-space: nowrap; }
+      .bht-table th, .bht-table td { padding: 5px 5px; border-bottom: 1px solid var(--border, #D6DFEA); white-space: nowrap; }
       .bht-table td.wrap { white-space: normal; }
       .bht-table td { font-variant-numeric: tabular-nums; }
+      .bht-table td .badge { white-space: nowrap; }
+      .bht-cell-clip { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
       .bht-table thead th {
         position: sticky; top: 0; z-index: 5; background: #EFF4FA; color: #1B365D;
         font-weight: 800; font-size: 11.5px; line-height: 1.2; vertical-align: middle;
@@ -142,7 +162,12 @@
     {
       key: 'current_group', label: 'קב.', kind: 'category',
       getValKey: (a) => (a.current_group || '').trim() || '__EMPTY__',
-      getValLabel: (a) => (a.current_group || '').trim() || 'ללא קבוצה',
+      getValLabel: (a) => {
+        const raw = (a.current_group || '').trim();
+        if (!raw) return 'ללא קבוצה';
+        const sh = formatShortGroup(raw);
+        return sh !== raw ? `${sh} (${raw})` : raw;
+      },
       getSort: (a) => (a.current_group || '').trim(),
     },
     {
@@ -199,7 +224,7 @@
       getSort: (a) => (a.last_scc != null && Number(a.last_scc) > 0) ? Number(a.last_scc) : null,
     },
     {
-      key: 'marked_for_exit', label: 'ליציאה', kind: 'category', align: 'center',
+      key: 'marked_for_exit', label: 'מסומנות<br>ליציאה', title: 'מסומנות ליציאה', kind: 'category', align: 'center',
       getValKey: (a) => a.marked_for_exit ? 'YES' : 'NO',
       getValLabel: (a) => a.marked_for_exit ? 'V (מסומנת ליציאה)' : 'לא מסומנת',
       getSort: (a) => a.marked_for_exit ? 1 : 0,
@@ -341,7 +366,7 @@
         <tr class="clickable-row" data-cow-tag="${esc(a.farm_tag)}">
           <td style="text-align:center;color:var(--muted,#52627A);">${idx + 1}</td>
           <td><span class="tag-link">${esc(a.farm_tag)}</span></td>
-          <td class="wrap">${esc(a.current_group || '—')}</td>
+          <td title="${esc(a.current_group || '')}">${esc(formatShortGroup(a.current_group))}</td>
           <td title="${esc(age.title)}">${esc(age.text)}</td>
           <td>${esc(a.lactation ?? '—')}</td>
           <td>${esc(a.days_in_milk ?? '—')}</td>
@@ -351,7 +376,7 @@
           <td>${avgEcm !== null ? (uMilk ? `<a class="metric-link" href="${esc(uMilk)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${fmtNum(avgEcm, 1)}</a>` : fmtNum(avgEcm, 1)) : '—'}</td>
           <td>${scc !== null ? fmtNum(scc, 0) : '—'}</td>
           <td style="text-align:center;">${a.marked_for_exit ? '<span class="badge badge-warn">V</span>' : '—'}</td>
-          <td class="wrap">${a.needs_review ? `<span class="badge badge-danger">${esc(a.review_reason || 'בדיקה')}</span>` : '<span class="badge badge-mint">תקין</span>'}</td>
+          <td title="${esc(a.needs_review ? (a.review_reason || 'בדיקה') : 'תקין')}">${a.needs_review ? `<span class="badge badge-danger bht-cell-clip">${esc(a.review_reason || 'בדיקה')}</span>` : '<span class="badge badge-mint">תקין</span>'}</td>
         </tr>`;
     }
 
@@ -636,5 +661,5 @@
     };
   }
 
-  global.BakaiHerdTable = { createController, formatCowAge, getReproInfo };
+  global.BakaiHerdTable = { createController, formatCowAge, formatShortGroup, getReproInfo };
 })(window);

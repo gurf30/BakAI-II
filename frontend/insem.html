@@ -87,7 +87,7 @@
 
     .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
     table { width: 100%; border-collapse: collapse; font-size: calc(13px * var(--font-scale)); }
-    th, td { padding: 7px 8px; border-bottom: 1px solid #edf2ef; text-align: right; vertical-align: middle; }
+    th, td { padding: 6px 7px; border-bottom: 1px solid #edf2ef; text-align: right; vertical-align: middle; white-space: nowrap; }
     th { background: #EFF4FA; color: var(--primary-dark); font-weight: 800; font-size: 12px; white-space: nowrap; }
     tr.compact-row td { padding: 4px 7px; height: 40px; }
     tr.row-deferred td { background: #fafafa; color: #94a3b8; }
@@ -302,6 +302,7 @@
     let _toastTimer = null;
 
     function esc(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+    function shortGrp(g) { const s = String(g ?? '').trim().replace(/\s+/g,' '); if (!s) return '—'; const m = s.match(/^חולבות\s*(\d+)$/); if (m) return 'ח' + m[1]; return ({ 'חולבות':'חול׳', 'יבשות':'יב׳', 'עגלות הרות':'עג.הר', 'לול ישן':'לול', 'פיטום':'פיט׳', 'יונקים':'יונק׳', 'יונקים - ישן':'יונק.י' })[s] || s; }
     function showToast(msg, ms = 2200) {
       const el = document.getElementById('insemToast');
       if (!el) return;
@@ -726,7 +727,7 @@
           <tr class="${checked ? '' : 'row-deferred'}">
             <td><input type="checkbox" class="chk-big" ${checked?'checked':''} ${closed?'disabled':''} onchange="toggleCandidateVisit('${esc(c.cow_number)}', this.checked)" /></td>
             <td><button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}', 'insem')">${esc(c.cow_number)}</button></td>
-            <td>${esc(c.group_num || '—')}</td>
+            <td title="${esc(c.group_num || '')}">${esc(shortGrp(c.group_num))}</td>
             <td>${c.days_in_milk ?? '—'}</td>
             <td>${c.days_from_insem ?? '—'}</td>
             <td style="text-align:center;">${insemTrafficBadge(nextNo)}</td>

@@ -253,8 +253,9 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
             for row in rows:
                 cells = []
                 for idx, c in enumerate(row):
+                    wrap_cls = ' class="wrap"' if (isinstance(c, str) and len(c.strip()) > 26) else ""
                     cells.append(
-                        f"<td>{_inline_html(c, farm_id=farm_id, interactive=interactive, is_cow_col=(idx in cow_cols))}</td>"
+                        f"<td{wrap_cls}>{_inline_html(c, farm_id=farm_id, interactive=interactive, is_cow_col=(idx in cow_cols))}</td>"
                     )
                 parts.append("<tr>" + "".join(cells) + "</tr>")
             parts.append("</tbody></table></div>")
@@ -660,9 +661,11 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
   p {{ margin: 6px 0; line-height: 1.65; font-size: 14px; }}
   ul {{ margin: 6px 0; padding-right: 20px; line-height: 1.65; font-size: 14px; }}
   .tbl-wrap {{ overflow-x: auto; margin-top: 8px; }}
-  table {{ width: 100%; border-collapse: collapse; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }}
-  th, td {{ border: 1px solid #dfe6e3; padding: 8px 9px; }}
-  th {{ background: #eef4f1; color: #1B365D; font-weight: 700; white-space: normal; line-height: 1.25; cursor: pointer; user-select: none; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; }}
+  th, td {{ border: 1px solid #dfe6e3; padding: 6px 7px; }}
+  td {{ white-space: nowrap; }}
+  td.wrap {{ white-space: normal; min-width: 130px; }}
+  th {{ background: #eef4f1; color: #1B365D; font-weight: 700; white-space: normal; font-size: 12px; line-height: 1.2; cursor: pointer; user-select: none; }}
   th:hover {{ background: #dfeae5; }}
   th.sort-asc::after {{ content: " ▲"; font-size: 10px; }}
   th.sort-desc::after {{ content: " ▼"; font-size: 10px; }}
@@ -939,8 +942,9 @@ def render_cattleeye_report_html(
     font-size: 13px; min-width: 220px; font-family: inherit; direction: rtl;
   }
   .tbl-wrap { overflow-x: auto; border: 1px solid #dfe6e3; border-radius: 12px; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
-  th, td { border-bottom: 1px solid #dfe6e3; padding: 7px 8px; vertical-align: middle; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; }
+  th, td { border-bottom: 1px solid #dfe6e3; padding: 5px 6px; vertical-align: middle; white-space: nowrap; }
+  td:last-child { white-space: normal; min-width: 140px; }
   th {
     background: #eef4f1; color: #1B365D; font-weight: 700; white-space: nowrap;
     cursor: pointer; user-select: none; position: sticky; top: 0; z-index: 2;
@@ -1214,6 +1218,15 @@ function matchesCeFilter(r) {
   return true;
 }
 
+function _shortCeGroup(g) {
+  const s = String(g || '').trim().replace(/\s+/g, ' ');
+  if (!s) return '—';
+  const mm = s.match(/^חולבות\s*(\d+)$/);
+  if (mm) return `ח${mm[1]}`;
+  const map = { 'חולבות': 'חול׳', 'יבשות': 'יב׳', 'עגלות הרות': 'עג.הר', 'לול ישן': 'לול', 'פיטום': 'פיט׳', 'יונקים': 'יונק׳', 'יונקים - ישן': 'יונק.י' };
+  return map[s] || s;
+}
+
 function renderCeTable() {
   const q = (document.getElementById('ceSearch').value || '').trim().toLowerCase();
   const rows = (CE_DATA.rows || []).filter(r => {
@@ -1248,7 +1261,7 @@ function renderCeTable() {
       <td>${idx + 1}</td>
       <td>${urgencyBadgeHtml(r)}</td>
       <td><a class="tag-pill" href="/?farm=${encodeURIComponent(REPORT_FARM_ID)}&cow=${encodeURIComponent(r.farm_tag)}" onclick="return openReportCowCard(event, '${tag}')">#${tag}</a></td>
-      <td>${escHtml(r.current_group || '—')}</td>
+      <td title="${escHtml(r.current_group || '')}">${escHtml(_shortCeGroup(r.current_group))}</td>
       <td><b style="color:${escHtml(r.severity_color || '#0f172a')};">${r.mobility_score !== null && r.mobility_score !== undefined ? escHtml(r.mobility_score) : '—'}</b></td>
       <td>${escHtml(r4)}</td>
       <td>${escHtml(t3)}</td>

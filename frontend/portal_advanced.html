@@ -1234,7 +1234,7 @@
             <th>חלב יומי<br>(ממ׳ שבוע)</th>
             <th>חמ"מ יומי<br>(ממ׳ שבוע)</th>
             <th>רת"ס<br>אחרון</th>
-            <th style="text-align:center;">ליציאה</th>
+            <th style="text-align:center;">מסומנות<br>ליציאה</th>
             <th>בדיקה</th>
           </tr>
         </thead>
@@ -1932,6 +1932,15 @@ function formatCowAge(ageDays) {
   return { text: `${y} ש׳`, sort: String(d), title: `${y} שנים` };
 }
 
+function shortGroupName(g) {
+  const s = String(g || '').trim().replace(/\s+/g, ' ');
+  if (!s) return '—';
+  const mm = s.match(/^חולבות\s*(\d+)$/);
+  if (mm) return `ח${mm[1]}`;
+  const map = { 'חולבות': 'חול׳', 'יבשות': 'יב׳', 'עגלות הרות': 'עג.הר', 'לול ישן': 'לול', 'פיטום': 'פיט׳', 'יונקים': 'יונק׳', 'יונקים - ישן': 'יונק.י', 'EXITED': 'יצאה' };
+  return map[s] || s;
+}
+
 function formatReproDaysCell(a) {
   const preg = a.days_pregnant !== null && a.days_pregnant !== undefined ? Number(a.days_pregnant) : 0;
   const insem = a.days_since_insemination !== null && a.days_since_insemination !== undefined ? Number(a.days_since_insemination) : 0;
@@ -1996,7 +2005,7 @@ async function loadAnimals() {
       <tr class="clickable-row" onclick="openCowCard('${esc(a.farm_tag)}')">
         <td style="text-align:center; color:var(--muted);" data-sort="${idx + 1}">${idx + 1}</td>
         <td data-sort="${esc(a.farm_tag)}"><span class="tag-link">${esc(a.farm_tag)}</span></td>
-        <td class="wrap">${a.current_group ? `<a class="metric-link" href="${drillUrl('group_animals', { group: a.current_group })}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(a.current_group)}</a>` : '—'}</td>
+        <td title="${esc(a.current_group || '')}">${a.current_group ? `<a class="metric-link" href="${drillUrl('group_animals', { group: a.current_group })}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(shortGroupName(a.current_group))}</a>` : '—'}</td>
         <td data-sort="${esc(age.sort)}" title="${esc(age.title)}">${esc(age.text)}</td>
         <td>${a.lactation !== null && a.lactation !== undefined ? esc(a.lactation) : '—'}</td>
         <td>${a.days_in_milk !== null && a.days_in_milk !== undefined ? esc(a.days_in_milk) : '—'}</td>
@@ -2006,7 +2015,7 @@ async function loadAnimals() {
         <td data-sort="${avgEcm !== null ? avgEcm : ''}">${avgEcm !== null ? `<a class="metric-link" href="${uMilk}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${fmtNum(avgEcm, 1)}</a>` : '—'}</td>
         <td data-sort="${scc !== null ? scc : ''}">${scc !== null ? fmtNum(scc, 0) : '—'}</td>
         <td style="text-align:center;" data-sort="${a.marked_for_exit ? 1 : 0}">${a.marked_for_exit ? `<a class="badge badge-warn" style="text-decoration:none; font-weight:800;" title="מסומנת ליציאה" href="${drillUrl('marked_for_exit')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">V</a>` : '—'}</td>
-        <td class="wrap" data-sort="${a.needs_review ? 1 : 0}">${a.needs_review ? `<a class="badge badge-danger" style="text-decoration:none;" href="${drillUrl('needs_review')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(a.review_reason || 'בדיקה')}</a>` : '<span class="badge badge-mint">תקין</span>'}</td>
+        <td data-sort="${a.needs_review ? 1 : 0}" title="${esc(a.needs_review ? (a.review_reason || 'בדיקה') : 'תקין')}">${a.needs_review ? `<a class="badge badge-danger" style="text-decoration:none;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;" href="${drillUrl('needs_review')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(a.review_reason || 'בדיקה')}</a>` : '<span class="badge badge-mint">תקין</span>'}</td>
       </tr>
     `; }).join('');
   } catch (err) {

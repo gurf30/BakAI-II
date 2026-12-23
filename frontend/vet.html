@@ -67,7 +67,7 @@
     .chip-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
     .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 14px; background: #fff; }
     table { width: 100%; border-collapse: collapse; font-size: calc(13px * var(--font-scale)); }
-    th, td { padding: 8px 9px; border-bottom: 1px solid #E2E8F0; text-align: right; vertical-align: middle; }
+    th, td { padding: 6px 7px; border-bottom: 1px solid #E2E8F0; text-align: right; vertical-align: middle; white-space: nowrap; }
     th { background: #EFF4FA; color: var(--primary-dark); font-weight: 800; font-size: 12px; white-space: nowrap; cursor: pointer; }
     tr:nth-child(even) td { background: #F8FAFD; }
     tr.row-done td { background: #F4F7FC; color: var(--muted); }
@@ -277,6 +277,7 @@
     }
 
     function esc(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function shortGrp(g) { const s = String(g ?? '').trim().replace(/\s+/g,' '); if (!s) return '—'; const m = s.match(/^חולבות\s*(\d+)$/); if (m) return 'ח' + m[1]; return ({ 'חולבות':'חול׳', 'יבשות':'יב׳', 'עגלות הרות':'עג.הר', 'לול ישן':'לול', 'פיטום':'פיט׳', 'יונקים':'יונק׳', 'יונקים - ישן':'יונק.י' })[s] || s; }
     function fmtD(iso) { if (!iso) return '—'; const p = String(iso).slice(0,10).split('-'); return p.length===3 ? `${p[2]}/${p[1]}/${p[0]}` : iso; }
 
     function setFontScale(sc) {
@@ -1010,7 +1011,7 @@
                   <tr>
                     <td style="color:var(--muted);">${idx + 1}</td>
                     <td><button class="cow-link" onclick="openCowCard('${esc(f.cow_number)}')">${esc(f.cow_number)}</button></td>
-                    <td><span class="grp-pill">${esc(f.group_num || '—')}</span></td>
+                    <td><span class="grp-pill" title="${esc(f.group_num || '')}">${esc(shortGrp(f.group_num))}</span></td>
                     <td>${esc(f.reason || '—')}</td>
                     <td><span class="src-badge app">${fmtD(f.target_date)}</span></td>
                     <td>${f.lactation ?? '—'}</td>
@@ -2681,7 +2682,7 @@
               <div class="table-wrap"><table><thead><tr><th>פרה</th><th>קבוצה</th><th>התראה</th><th>פעולה</th></tr></thead>
               <tbody>${dl.map(d => `<tr>
                 <td><button class="cow-link" onclick="openCowCard('${esc(d.cow_number)}')">${esc(d.cow_number)}</button></td>
-                <td><span class="grp-pill">${esc(d.group_num||'—')}</span></td>
+                <td><span class="grp-pill" title="${esc(d.group_num||'')}">${esc(shortGrp(d.group_num))}</span></td>
                 <td>${esc(d.alert)}</td>
                 <td><button class="btn btn-mint" onclick="document.getElementById('addCowNum').value='${esc(d.cow_number)}';document.getElementById('addCowReason').value='${esc(d.alert)}';document.getElementById('addCowModal').classList.add('open')">+ הוסף לביקור</button></td>
               </tr>`).join('')}</tbody></table></div>`}
@@ -2710,7 +2711,7 @@
                 <tr class="${c.caught ? 'row-caught' : ''}">
                   <td><button type="button" class="tying-chk-btn ${c.caught?'checked':''}" onclick="toggleCatch('${esc(c.cow_number)}')" aria-pressed="${c.caught?'true':'false'}">${c.caught ? '✓' : ''}</button></td>
                   <td><button class="cow-link" style="font-size:14px;padding:0 2px;" onclick="startExam('${esc(c.cow_number)}')">${esc(c.cow_number)}</button></td>
-                  <td><span class="grp-pill" style="padding:1px 6px;font-size:11px;">${esc(c.group_num||'—')}</span></td>
+                  <td><span class="grp-pill" style="padding:1px 6px;font-size:11px;" title="${esc(c.group_num||'')}">${esc(shortGrp(c.group_num))}</span></td>
                   <td class="tying-reason-cell" title="${esc(c.reason||'')}">${esc(c.reason||'—')}</td>
                   <td style="font-size:11px;color:var(--muted);">${c.caught ? esc(c.caught_by||'נתפס') : ''}</td>
                   <td><button type="button" class="btn btn-outline-mint" style="padding:2px 7px;font-size:11px;height:26px;" onclick="startExam('${esc(c.cow_number)}')">🩺</button></td>
@@ -2837,7 +2838,7 @@
                     <button class="cow-link" onclick="startExam('${esc(c.cow_number)}')">${esc(c.cow_number)}</button>
                     <span class="src-badge ${c.added_in_app?'app':'noa'}">${c.added_in_app?'ידני':'נעה'}</span>
                   </td>
-                  <td><span class="grp-pill">${esc(c.group_num||'—')}</span></td>
+                  <td><span class="grp-pill" title="${esc(c.group_num||'')}">${esc(shortGrp(c.group_num))}</span></td>
                   <td>${esc(c.reason||'—')}</td>
                   <td>${c.lactation ?? '—'}</td>
                   <td>${c.dim ?? '—'}</td>
