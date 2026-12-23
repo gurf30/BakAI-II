@@ -3212,7 +3212,19 @@
     }, 6000);
 
     _syncVetFabs();
-    initApp().catch(() => showGate());
+    initApp().catch((err) => {
+      const msg = String((err && err.message) || '');
+      if (!msg || msg.includes('קוד גישה') || msg.includes('401')) { showGate(); return; }
+      const box = document.getElementById('appContent');
+      if (box && box.style.display !== 'block') {
+        showApp();
+        box.innerHTML = `<div class="card" style="text-align:center;padding:24px;">
+          <div style="font-weight:900;color:#b91c1c;margin-bottom:8px;">⚠️ שגיאה זמנית בטעינת הנתונים</div>
+          <div style="font-size:13px;color:var(--muted);margin-bottom:12px;">${esc(msg)}</div>
+          <button class="btn btn-mint" onclick="location.reload()">↻ נסה שוב</button>
+        </div>`;
+      }
+    });
   </script>
 </body>
 </html>

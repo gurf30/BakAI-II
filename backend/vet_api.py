@@ -67,8 +67,23 @@ _SYNC_INTENT_POS_RE = re.compile(
 def _ensure_vet_sync_cols(cur, farm_id: str) -> None:
     if farm_id in _SYNC_COL_ENSURED_FARMS:
         return
+    cur.execute(
+        """
+        SELECT COUNT(*) AS cnt
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'vet_visit_cows'
+          AND column_name IN ('sync_candidate', 'sync_approved', 'sync_treat_name');
+        """
+    )
+    row = cur.fetchone()
+    if row and int(row.get("cnt") or 0) >= 3:
+        _SYNC_COL_ENSURED_FARMS.add(farm_id)
+        return
+    cur.execute("ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS sync_candidate BOOLEAN NOT NULL DEFAULT FALSE;")
     cur.execute("ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS sync_approved BOOLEAN;")
     cur.execute("ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS sync_treat_name TEXT;")
+    cur.connection.commit()
     _SYNC_COL_ENSURED_FARMS.add(farm_id)
 
 
@@ -419,6 +434,7 @@ def vet_catalogs(farm_id: str, request: Request):
     conn = resolve_farm_db_conn(farm_id)
     try:
         with conn.cursor() as cur:
+            _ensure_vet_sync_cols(cur, farm_id)
             cur.execute("""
                 SELECT item_code, item_name, row_data
                 FROM farm_reference_rows
@@ -511,6 +527,7 @@ def vet_home_overview(farm_id: str, request: Request):
     conn = resolve_farm_db_conn(farm_id)
     try:
         with conn.cursor() as cur:
+            _ensure_vet_sync_cols(cur, farm_id)
             cur.execute("""
                 SELECT
                     v.visit_id::text AS visit_id,
@@ -687,7 +704,6 @@ def vet_home_overview(farm_id: str, request: Request):
                 return ("other", "פרטניות/אחר")
 
             if active_visits:
-                _ensure_vet_sync_cols(cur, farm_id)
                 active_ids = [av["visit_id"] for av in active_visits]
                 cur.execute("""
                     SELECT vc.visit_id::text AS visit_id,
@@ -776,6 +792,7 @@ def list_vet_visits(farm_id: str, request: Request):
     conn = resolve_farm_db_conn(farm_id)
     try:
         with conn.cursor() as cur:
+            _ensure_vet_sync_cols(cur, farm_id)
             cur.execute("""
                 SELECT
                     v.visit_id::text AS visit_id,
@@ -814,6 +831,7 @@ def create_or_open_visit(farm_id: str, body: CreateVisitBody, request: Request):
     conn = resolve_farm_db_conn(farm_id)
     try:
         with conn.cursor() as cur:
+            _ensure_vet_sync_cols(cur, farm_id)
             cur.execute("""
                 INSERT INTO vet_visits (farm_id, visit_date, vet_name, status, created_by)
                 VALUES (%s, %s, NULLIF(%s,''), 'active', %s)
@@ -1122,6 +1140,7 @@ def add_vet_cow(farm_id: str, body: AddVetCowBody, request: Request):
     conn = resolve_farm_db_conn(farm_id)
     try:
         with conn.cursor() as cur:
+            _ensure_vet_sync_cols(cur, farm_id)
             cur.execute("""
                 INSERT INTO vet_visits (farm_id, visit_date, status, created_by)
                 VALUES (%s, %s, 'active', %s)
@@ -2202,6 +2221,7 @@ def stream_vet_recording(farm_id: str, recording_id: str, request: Request):
     conn = resolve_farm_db_conn(farm_id)
     try:
         with conn.cursor() as cur:
+            _ensure_vet_sync_cols(cur, farm_id)
             cur.execute("""
                 SELECT mime_type, audio_bytes
                 FROM vet_voice_recordings
