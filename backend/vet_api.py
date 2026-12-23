@@ -29,7 +29,7 @@ from fastapi.responses import Response
 from psycopg2.extras import Json, RealDictCursor
 from pydantic import BaseModel
 
-from backend.auth import create_vet_share_token, require_farm_access, resolve_farm_db_conn
+from backend.auth import _get_farm_meta, create_vet_share_token, require_farm_access, resolve_farm_db_conn
 from ingestion.sync_vet_history_and_followups import sync_vet_history
 
 try:
@@ -516,6 +516,289 @@ def _trigger_bg_vet_sync(farm_id: str) -> None:
     threading.Thread(target=_run, daemon=True).start()
 
 
+_HE_WEEKDAYS = {
+    0: "שני",
+    1: "שלישי",
+    2: "רביעי",
+    3: "חמישי",
+    4: "שישי",
+    5: "שבת",
+    6: "ראשון",
+}
+
+
+def _short_grp(g: Any) -> str:
+    s = _clean_text(g or "")
+    if not s:
+        return "ללא קב׳"
+    mm = re.match(r"^חולבות\s*(\d+)$", s)
+    if mm:
+        return f"ח{mm.group(1)}"
+    return {
+        "חולבות": "חול׳", "יבשות": "יב׳", "עגלות הרות": "עג.הר",
+        "לול ישן": "לול", "פיטום": "פיט׳", "יונקים": "יונק׳", "יונקים - ישן": "יונק.י",
+    }.get(s, s)
+
+
+def _reason_bucket(raw: Any) -> tuple[str, str]:
+    r = _clean_text(raw or "")
+    if not r:
+        return ("other", "אחר")
+    if "הריון" in r or "היריון" in r or "ב.ה" in r:
+        return ("preg", "ב.הריון")
+    if "אחר המלט" in r or "אחרי המלט" in r or "המלטה" in r:
+        return ("postpartum", "אחר המלטה")
+    if "יבוש" in r or "ייבוש" in r:
+        return ("dry", "לפני ייבוש")
+    if "צ.ג" in r or 'צ"ג' in r or "גופני" in r:
+        return ("bcs", "צ.ג.")
+    if "חוזר" in r or "ספק" in r or "שוב" in r:
+        return ("recheck", "ב.חוזרת")
+    if any(k in r for k in ("צליע", "טילוף", "רגל", "עטין", "מחלה")):
+        return ("clinical", "קליני/צליעה")
+    return ("other", "פרטניות/אחר")
+
+
+def _format_vet_display_name(raw_name: str | None, *, from_noa: bool = False) -> str:
+    s = _clean_text(raw_name or "")
+    if not s:
+        return ""
+    s = re.sub(r'^(?:ד["״׳]?ר|דר["״׳]?)\s*', "", s).strip()
+    if from_noa and s and not any(bad in s for bad in ("לשכה", "חקלאית", "כללי")):
+        parts = [p for p in s.split() if p]
+        if len(parts) == 2:
+            # NOA stores "LastName FirstName" (e.g. "לוי שלומי") -> "שלומי לוי"
+            s = f"{parts[1]} {parts[0]}"
+    return s
+
+
+def _resolve_share_vet_name(cur, farm_id: str, explicit_name: str | None, visit_vet_name: str | None) -> tuple[str, str]:
+    raw_explicit = _clean_text(explicit_name or "")
+    if raw_explicit:
+        disp = _format_vet_display_name(raw_explicit, from_noa=False)
+        return (disp, f"שלום ד״ר {disp}" if disp else "שלום ד״ר")
+
+    raw_visit = _clean_text(visit_vet_name or "")
+    if raw_visit:
+        disp = _format_vet_display_name(raw_visit, from_noa=False)
+        return (disp, f"שלום ד״ר {disp}" if disp else "שלום ד״ר")
+
+    cur.execute("""
+        SELECT vet_name
+        FROM vet_visits
+        WHERE farm_id = %s
+          AND NULLIF(TRIM(vet_name), '') IS NOT NULL
+        ORDER BY visit_date DESC
+        LIMIT 1;
+    """, (farm_id,))
+    row = cur.fetchone()
+    if row and _clean_text(row.get("vet_name")):
+        disp = _format_vet_display_name(row["vet_name"], from_noa=False)
+        return (disp, f"שלום ד״ר {disp}" if disp else "שלום ד״ר")
+
+    cur.execute("""
+        SELECT payload->'fields'->>'רופא' AS doc
+        FROM events_ledger
+        WHERE source_system = 'NOA_EVENTS'
+          AND NULLIF(TRIM(payload->'fields'->>'רופא'), '') IS NOT NULL
+          AND TRIM(payload->'fields'->>'רופא') NOT LIKE '%%לשכה%%'
+          AND TRIM(payload->'fields'->>'רופא') NOT LIKE '%%חקלאית%%'
+        ORDER BY event_date DESC
+        LIMIT 1;
+    """)
+    nrow = cur.fetchone()
+    if nrow and _clean_text(nrow.get("doc")):
+        disp = _format_vet_display_name(nrow["doc"], from_noa=True)
+        return (disp, f"שלום ד״ר {disp}" if disp else "שלום ד״ר")
+
+    return ("", "שלום ד״ר")
+
+
+def _fmt_cow_list_for_wa(items: list[str], limit: int = 8) -> str:
+    if not items:
+        return ""
+    if len(items) <= limit:
+        return ", ".join(items)
+    return ", ".join(items[:limit]) + f" ועוד {len(items) - limit}"
+
+
+def _build_vet_share_message(
+    cur,
+    farm_id: str,
+    vdate: dt.date,
+    share_url: str,
+    exp_dt: dt.datetime,
+    explicit_vet_name: str | None = None,
+) -> tuple[str, str, str, dict[str, Any]]:
+    meta = _get_farm_meta(farm_id) or {}
+    farm_name_raw = _clean_text(meta.get("farm_name") or "") or f"משק {farm_id}"
+    farm_loc = f"ב{farm_name_raw}" if farm_name_raw.startswith(("רפת", "משק")) else f"ברפת {farm_name_raw}"
+
+    cur.execute("SELECT status, vet_name FROM vet_visits WHERE farm_id=%s AND visit_date=%s;", (farm_id, vdate))
+    vmeta = cur.fetchone() or {}
+    vet_disp, vet_greeting = _resolve_share_vet_name(cur, farm_id, explicit_vet_name, vmeta.get("vet_name"))
+
+    cur.execute("""
+        SELECT vc.cow_number,
+               COALESCE(NULLIF(TRIM(vc.group_num), ''), NULLIF(TRIM(c.current_group), ''), '') AS grp,
+               vc.reason,
+               vc.visit_type,
+               vc.status,
+               COALESCE(vc.caught, FALSE) AS caught,
+               COALESCE(vc.needs_followup, FALSE) AS needs_followup,
+               COALESCE(vc.send_to_trim, FALSE) AS send_to_trim,
+               COALESCE(vc.sync_candidate, FALSE) AS sync_candidate,
+               vc.sync_approved
+        FROM vet_visit_cows vc
+        LEFT JOIN LATERAL (
+            SELECT cms.current_group
+            FROM animals a
+            JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
+            WHERE a.farm_tag = vc.cow_number
+            ORDER BY (cms.herd_status = 'ACTIVE') DESC
+            LIMIT 1
+        ) c ON TRUE
+        WHERE vc.farm_id = %s
+          AND vc.visit_date = %s
+          AND COALESCE(vc.is_deleted, FALSE) = FALSE
+        ORDER BY vc.group_num NULLS LAST, vc.cow_number;
+    """, (farm_id, vdate))
+    crows = [dict(r) for r in cur.fetchall()]
+
+    cur.execute("SELECT cow_number FROM vet_followup_summons WHERE farm_id = %s AND status = 'pending';", (farm_id,))
+    pending_fu_tags = {str(r["cow_number"]) for r in cur.fetchall()}
+
+    cur.execute("SELECT active_cows FROM afimilk_live_feed_status WHERE feed_key IN ('DISTRESS', 'HEALTH_ANOMALIES');")
+    distress_tags: set[str] = set()
+    for fr in cur.fetchall():
+        for item in (fr.get("active_cows") or []):
+            t = str(item.get("farm_tag") or item.get("cow_number") or "").strip()
+            if t:
+                distress_tags.add(t)
+
+    total_cows = len(crows)
+    completed_cows = sum(1 for r in crows if r.get("status") == "completed")
+    caught_cows = sum(1 for r in crows if r.get("caught"))
+    pending_cows = total_cows - completed_cows
+
+    grp_counts: dict[str, int] = {}
+    rsn_counts: dict[str, int] = {}
+    distress_list: list[str] = []
+    followup_list: list[str] = []
+    manual_list: list[str] = []
+    sync_list: list[str] = []
+    trim_list: list[str] = []
+
+    for cr in crows:
+        cn = str(cr["cow_number"] or "").strip()
+        sh_g = _short_grp(cr.get("grp"))
+        grp_counts[sh_g] = grp_counts.get(sh_g, 0) + 1
+
+        raw_r = _clean_text(cr.get("reason") or "")
+        rk, rlbl = _reason_bucket(raw_r)
+        # Keep descriptive unbucketed clinical reason text if clear (e.g. "בעיות עיכול")
+        if rk == "other" and raw_r and raw_r not in ("אחר", "בדיקה כללית", "פרטניות/אחר"):
+            rsn_label = raw_r
+        else:
+            rsn_label = rlbl
+        rsn_counts[rsn_label] = rsn_counts.get(rsn_label, 0) + 1
+
+        is_dist = cn in distress_tags
+        is_fu = bool(cr.get("needs_followup") or cn in pending_fu_tags or cr.get("visit_type") == "חוזר")
+        is_manual = bool(cr.get("visit_type") == "ידני")
+
+        if is_dist:
+            distress_list.append(f"#{cn}")
+        if is_fu:
+            note = f" ({raw_r})" if raw_r and raw_r != "בדיקת הריון" else (" (ב.הריון)" if raw_r == "בדיקת הריון" else "")
+            followup_list.append(f"#{cn}{note}")
+        elif is_manual and not is_dist:
+            note = f" ({raw_r})" if raw_r else ""
+            manual_list.append(f"#{cn}{note}")
+        if cr.get("sync_candidate") and cr.get("sync_approved") is not False:
+            sync_list.append(f"#{cn}")
+        if cr.get("send_to_trim"):
+            trim_list.append(f"#{cn}")
+
+    today_il = _today_il()
+    wd = _HE_WEEKDAYS.get(vdate.weekday(), "")
+    d_disp = vdate.strftime("%d/%m/%Y")
+    if vdate == today_il + dt.timedelta(days=1):
+        when_phrase = f"מחר (יום {wd}, {d_disp})"
+    elif vdate == today_il:
+        when_phrase = f"היום (יום {wd}, {d_disp})"
+    else:
+        when_phrase = f"בתאריך {d_disp} (יום {wd})"
+
+    lines = [
+        f"{vet_greeting},",
+        f"מצורף קישור לביקור הווטרינר {when_phrase} {farm_loc}:",
+        share_url,
+        "",
+    ]
+
+    if total_cows > 0:
+        lines.append(f"📋 *תקציר הביקור — בביקור נבדוק {total_cows} פרות:*")
+        if completed_cows > 0 or caught_cows > 0:
+            st_parts = []
+            if caught_cows > 0:
+                st_parts.append(f"{caught_cows} נתפסו")
+            if completed_cows > 0:
+                st_parts.append(f"{completed_cows} טופלו")
+            if pending_cows > 0 and completed_cows > 0:
+                st_parts.append(f"{pending_cows} ממתינות")
+            if st_parts:
+                lines.append("• *מצב נוכחי:* " + " · ".join(st_parts))
+        if grp_counts:
+            grp_str = ", ".join(f"{g} ({c})" for g, c in sorted(grp_counts.items(), key=lambda kv: (-kv[1], kv[0])))
+            lines.append(f"• *חלוקה לקבוצות:* {grp_str}")
+        if rsn_counts:
+            top_rsns = sorted(rsn_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+            rsn_str = ", ".join(f"{c} {lbl}" for lbl, c in top_rsns[:6])
+            if len(top_rsns) > 6:
+                rest = sum(c for _, c in top_rsns[6:])
+                rsn_str += f", ועוד {rest}"
+            lines.append(f"• *סיבות עיקריות:* {rsn_str}")
+
+        highlights: list[str] = []
+        if distress_list:
+            highlights.append(f"• 🔴 *מצוקה / חריגה ({len(distress_list)}):* {_fmt_cow_list_for_wa(distress_list)}")
+        if followup_list:
+            highlights.append(f"• 🔁 *זימון חוזר ({len(followup_list)}):* {_fmt_cow_list_for_wa(followup_list)}")
+        if manual_list:
+            highlights.append(f"• 🩺 *פרטניות / תוספות ידניות ({len(manual_list)}):* {_fmt_cow_list_for_wa(manual_list)}")
+        if sync_list:
+            highlights.append(f"• 🔄 *מועמדות לסינכרון ({len(sync_list)}):* {_fmt_cow_list_for_wa(sync_list)}")
+        if trim_list:
+            highlights.append(f"• ✂️ *הפניה לטילוף ({len(trim_list)}):* {_fmt_cow_list_for_wa(trim_list)}")
+        if highlights:
+            lines.append("")
+            lines.append("⚠️ *דגשים לביקור:*")
+            lines.extend(highlights)
+    else:
+        lines.append("📋 הביקור נפתח וכרגע טרם שובצו אליו פרות.")
+
+    exp_disp = exp_dt.strftime("%d/%m %H:%M")
+    lines.extend([
+        "",
+        f"💻 בקישור ניתן לצפות ברשימה המלאה ובכרטיסי הפרות (גרפי ייצור, צליעה והיסטוריה) ולתעד בדיקות ישירות מהנייד. תקף ל־72 שעות (עד {exp_disp}).",
+    ])
+
+    summary_payload = {
+        "total_cows": total_cows,
+        "caught_cows": caught_cows,
+        "completed_cows": completed_cows,
+        "groups": [{"short": g, "count": c} for g, c in sorted(grp_counts.items(), key=lambda kv: (-kv[1], kv[0]))],
+        "reasons": [{"label": lbl, "count": c} for lbl, c in sorted(rsn_counts.items(), key=lambda kv: (-kv[1], kv[0]))],
+        "distress_count": len(distress_list),
+        "followup_count": len(followup_list),
+        "manual_count": len(manual_list),
+        "sync_count": len(sync_list),
+        "trim_count": len(trim_list),
+    }
+    return ("\n".join(lines), vet_disp, farm_name_raw, summary_payload)
+
+
 @router.get("/overview")
 def vet_home_overview(farm_id: str, request: Request):
     """Home overview: separates active/new visits from pending repeat-followup summons and 10+ historical completed visits."""
@@ -673,36 +956,6 @@ def vet_home_overview(farm_id: str, request: Request):
             distress_tags = {str(d["cow_number"]) for d in distress}
             pending_fu_tags = {str(f["cow_number"]) for f in followups if f.get("status") == "pending"}
 
-            def _short_grp(g: Any) -> str:
-                s = _clean_text(g or "")
-                if not s:
-                    return "ללא קב׳"
-                mm = re.match(r"^חולבות\s*(\d+)$", s)
-                if mm:
-                    return f"ח{mm.group(1)}"
-                return {
-                    "חולבות": "חול׳", "יבשות": "יב׳", "עגלות הרות": "עג.הר",
-                    "לול ישן": "לול", "פיטום": "פיט׳", "יונקים": "יונק׳", "יונקים - ישן": "יונק.י",
-                }.get(s, s)
-
-            def _reason_bucket(raw: Any) -> tuple[str, str]:
-                r = _clean_text(raw or "")
-                if not r:
-                    return ("other", "אחר")
-                if "הריון" in r or "היריון" in r or "ב.ה" in r:
-                    return ("preg", "ב.הריון")
-                if "אחר המלט" in r or "אחרי המלט" in r or "המלטה" in r:
-                    return ("postpartum", "אחר המלטה")
-                if "יבוש" in r or "ייבוש" in r:
-                    return ("dry", "לפני ייבוש")
-                if "צ.ג" in r or 'צ"ג' in r or "גופני" in r:
-                    return ("bcs", "צ.ג.")
-                if "חוזר" in r or "ספק" in r or "שוב" in r:
-                    return ("recheck", "ב.חוזרת")
-                if any(k in r for k in ("צליע", "טילוף", "רגל", "עטין", "מחלה")):
-                    return ("clinical", "קליני/צליעה")
-                return ("other", "פרטניות/אחר")
-
             if active_visits:
                 active_ids = [av["visit_id"] for av in active_visits]
                 cur.execute("""
@@ -849,9 +1102,13 @@ def create_or_open_visit(farm_id: str, body: CreateVisitBody, request: Request):
         conn.close()
 
 
+class ShareLinkBody(BaseModel):
+    vet_name: str | None = None
+
+
 @router.post("/visits/{visit_date}/share-link")
-def generate_vet_share_link(farm_id: str, visit_date: str, request: Request):
-    """Generate a 72-hour external Vet link with full access to this visit & its cow cards."""
+def generate_vet_share_link(farm_id: str, visit_date: str, request: Request, body: ShareLinkBody | None = None):
+    """Generate a 72-hour external Vet link with full access to this visit & a rich WhatsApp summary draft."""
     require_farm_access(request, farm_id, allow_worker=True, allow_viewer=False)
     vdate = _parse_date(visit_date)
     tok, exp = create_vet_share_token(farm_id, vdate.isoformat(), ttl_seconds=72 * 3600)
@@ -860,12 +1117,28 @@ def generate_vet_share_link(farm_id: str, visit_date: str, request: Request):
     if xf_proto == "https" and base.startswith("http://"):
         base = "https://" + base[len("http://"):]
     share_url = f"{base}/app/vet/?farm={farm_id}&date={vdate.isoformat()}&share={tok}"
+    exp_dt = dt.datetime.fromtimestamp(exp, IL_TZ)
+
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            _ensure_vet_sync_cols(cur, farm_id)
+            wa_msg, vet_disp, farm_name_raw, summary_payload = _build_vet_share_message(
+                cur, farm_id, vdate, share_url, exp_dt, explicit_vet_name=(body.vet_name if body else None)
+            )
+    finally:
+        conn.close()
+
     return {
         "ok": True,
         "visit_date": vdate.isoformat(),
         "share_url": share_url,
-        "expires_at": dt.datetime.fromtimestamp(exp, IL_TZ).isoformat(),
+        "expires_at": exp_dt.isoformat(),
         "ttl_hours": 72,
+        "farm_name": farm_name_raw,
+        "vet_name": vet_disp,
+        "whatsapp_message": wa_msg,
+        "summary": summary_payload,
     }
 
 
