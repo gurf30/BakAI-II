@@ -471,9 +471,9 @@
       const cows = (VISIT_DATA && VISIT_DATA.visit_date === vd && Array.isArray(VISIT_DATA.cows)) ? VISIT_DATA.cows : [];
       const vetName = (VISIT_DATA && VISIT_DATA.vet_name) || '';
       const hello = vetName ? `שלום ד״ר ${vetName.replace(/^ד["״׳]?ר\s*/,'').trim()},` : 'שלום ד״ר,';
-      const base = `${hello}\nמצורף קישור לביקור הווטרינר (${fmtD(vd)}):\n${url}`;
-      if (!cows.length) return base + `\n\nתקף ל־72 שעות עד ${expDisp}.`;
-      return `${base}\n\n📋 *תקציר הביקור:* בביקור נבדוק ${cows.length} פרות.\n\nתקף ל־72 שעות עד ${expDisp}.`;
+      const intro = `${hello}\nלהלן פירוט ביקור הווטרינר (${fmtD(vd)}):`;
+      const sumLine = cows.length ? `\n\n📋 *תקציר הביקור:* בביקור נבדוק ${cows.length} פרות.` : '';
+      return `${intro}${sumLine}\n\n🔗 *קישור לביקור* (תקף ל־72 שעות עד ${expDisp}):\n${url}`;
     }
 
     async function openVetShareLinkModal() {

@@ -732,8 +732,7 @@ def _build_vet_share_message(
 
     lines = [
         f"{vet_greeting},",
-        f"מצורף קישור לביקור הווטרינר {when_phrase} {farm_loc}:",
-        share_url,
+        f"להלן פירוט ביקור הווטרינר {when_phrase} {farm_loc}:",
         "",
     ]
 
@@ -781,7 +780,9 @@ def _build_vet_share_message(
     exp_disp = exp_dt.strftime("%d/%m %H:%M")
     lines.extend([
         "",
-        f"💻 בקישור ניתן לצפות ברשימה המלאה ובכרטיסי הפרות (גרפי ייצור, צליעה והיסטוריה) ולתעד בדיקות ישירות מהנייד. תקף ל־72 שעות (עד {exp_disp}).",
+        f"🔗 *קישור לביקור ולכרטיסי הפרות* (תקף ל־72 שעות, עד {exp_disp}):",
+        share_url,
+        "💻 בקישור ניתן לצפות ברשימה המלאה ובכרטיסי הפרות (גרפי ייצור, צליעה והיסטוריה) ולתעד בדיקות ישירות מהנייד.",
     ])
 
     summary_payload = {
