@@ -653,6 +653,108 @@ def vet_home_overview(farm_id: str, request: Request):
                         "source": fk,
                     })
 
+            distress_tags = {str(d["cow_number"]) for d in distress}
+            pending_fu_tags = {str(f["cow_number"]) for f in followups if f.get("status") == "pending"}
+
+            def _short_grp(g: Any) -> str:
+                s = _clean_text(g or "")
+                if not s:
+                    return "ללא קב׳"
+                mm = re.match(r"^חולבות\s*(\d+)$", s)
+                if mm:
+                    return f"ח{mm.group(1)}"
+                return {
+                    "חולבות": "חול׳", "יבשות": "יב׳", "עגלות הרות": "עג.הר",
+                    "לול ישן": "לול", "פיטום": "פיט׳", "יונקים": "יונק׳", "יונקים - ישן": "יונק.י",
+                }.get(s, s)
+
+            def _reason_bucket(raw: Any) -> tuple[str, str]:
+                r = _clean_text(raw or "")
+                if not r:
+                    return ("other", "אחר")
+                if "הריון" in r or "היריון" in r or "ב.ה" in r:
+                    return ("preg", "ב.הריון")
+                if "אחר המלט" in r or "אחרי המלט" in r or "המלטה" in r:
+                    return ("postpartum", "אחר המלטה")
+                if "יבוש" in r or "ייבוש" in r:
+                    return ("dry", "לפני ייבוש")
+                if "צ.ג" in r or 'צ"ג' in r or "גופני" in r:
+                    return ("bcs", "צ.ג.")
+                if "חוזר" in r or "ספק" in r or "שוב" in r:
+                    return ("recheck", "ב.חוזרת")
+                if any(k in r for k in ("צליע", "טילוף", "רגל", "עטין", "מחלה")):
+                    return ("clinical", "קליני/צליעה")
+                return ("other", "פרטניות/אחר")
+
+            if active_visits:
+                _ensure_vet_sync_cols(cur, farm_id)
+                active_ids = [av["visit_id"] for av in active_visits]
+                cur.execute("""
+                    SELECT vc.visit_id::text AS visit_id,
+                           vc.cow_number,
+                           COALESCE(NULLIF(TRIM(vc.group_num), ''), NULLIF(TRIM(c.current_group), ''), '') AS grp,
+                           vc.reason,
+                           vc.status,
+                           COALESCE(vc.needs_followup, FALSE) AS needs_followup,
+                           COALESCE(vc.send_to_trim, FALSE) AS send_to_trim,
+                           COALESCE(vc.sync_candidate, FALSE) AS sync_candidate,
+                           vc.sync_approved
+                    FROM vet_visit_cows vc
+                    LEFT JOIN LATERAL (
+                        SELECT cms.current_group
+                        FROM animals a
+                        JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
+                        WHERE a.farm_tag = vc.cow_number
+                        ORDER BY (cms.herd_status = 'ACTIVE') DESC
+                        LIMIT 1
+                    ) c ON TRUE
+                    WHERE vc.visit_id::text = ANY(%s)
+                      AND COALESCE(vc.is_deleted, FALSE) = FALSE;
+                """, (active_ids,))
+                by_vid: dict[str, list[dict[str, Any]]] = {}
+                for cr in cur.fetchall():
+                    by_vid.setdefault(cr["visit_id"], []).append(dict(cr))
+                for av in active_visits:
+                    crows = by_vid.get(av["visit_id"], [])
+                    grp_counts: dict[str, tuple[str, int]] = {}
+                    rsn_counts: dict[str, tuple[str, int]] = {}
+                    d_cnt = fu_cnt = trim_cnt = sync_cnt = 0
+                    for cr in crows:
+                        cn = str(cr["cow_number"] or "")
+                        raw_g = cr.get("grp") or ""
+                        sh_g = _short_grp(raw_g)
+                        prev_g = grp_counts.get(sh_g)
+                        grp_counts[sh_g] = (raw_g or sh_g, (prev_g[1] if prev_g else 0) + 1)
+
+                        rk, rlbl = _reason_bucket(cr.get("reason"))
+                        prev_r = rsn_counts.get(rk)
+                        rsn_counts[rk] = (rlbl, (prev_r[1] if prev_r else 0) + 1)
+
+                        if cn in distress_tags:
+                            d_cnt += 1
+                        if cr.get("needs_followup") or cn in pending_fu_tags:
+                            fu_cnt += 1
+                        if cr.get("send_to_trim"):
+                            trim_cnt += 1
+                        if cr.get("sync_candidate") and cr.get("sync_approved") is not False:
+                            sync_cnt += 1
+
+                    av["executive_summary"] = {
+                        "groups": [
+                            {"short": sg, "group": rg, "count": cnt}
+                            for sg, (rg, cnt) in sorted(grp_counts.items(), key=lambda kv: (-kv[1][1], kv[0]))
+                        ],
+                        "reasons": [
+                            {"key": rk, "label": rlbl, "count": cnt}
+                            for rk, (rlbl, cnt) in sorted(rsn_counts.items(), key=lambda kv: -kv[1][1])
+                        ],
+                        "distress_count": d_cnt,
+                        "followup_count": fu_cnt,
+                        "trim_count": trim_cnt,
+                        "sync_count": sync_cnt,
+                        "noa_pending": int(av.get("noa_pending_cows") or 0),
+                    }
+
             res_ov = {
                 "farm_id": farm_id,
                 "today": _today_il().isoformat(),

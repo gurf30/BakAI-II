@@ -11,7 +11,7 @@
   <meta name="theme-color" content="#1B365D" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=David+Libre:wght@400;500;700&family=Gveret+Levin&display=swap" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
-  <script src="/static/bakai_app_fabs.js" defer></script>
+  <script src="/static/bakai_app_fabs.js?v=2"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
@@ -1812,6 +1812,18 @@
       maybeAutoSyncHomeResults(300000);
     }, 6000);
 
+    if (window.initBakaiFabs) {
+      window.initBakaiFabs({
+        isHome: VIEW === 'home',
+        homeTitle: 'חזרה לדף הראשי של בדיקות חלב',
+        addTitle: VIEW === 'home' ? 'פתח יום בדיקה חדש' : 'הוסף פרה ליום הבדיקה',
+        onHome: () => setView('home'),
+        onAdd: () => {
+          if (VIEW === 'home') openAddDayModal();
+          else { openModal('addCowModal'); setTimeout(() => document.getElementById('manCowInp')?.focus(), 40); }
+        },
+      });
+    }
     initApp().catch(() => showGate());
   </script>
 </body>

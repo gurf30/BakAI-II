@@ -12,7 +12,7 @@
   <script src="/static/bakai_cowcard_modal.js" defer></script>
   <script src="/static/bakai_cattleeye_card.js?v=2" defer></script>
   <script src="/static/bakai_vet_cowcard.js?v=1" defer></script>
-  <script src="/static/bakai_app_fabs.js" defer></script>
+  <script src="/static/bakai_app_fabs.js?v=2"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
@@ -24,7 +24,7 @@
       --font-scale: 1;
     }
     * { box-sizing: border-box; }
-    html, body { max-width: 100%; overflow-x: hidden; }
+    html, body { max-width: 100%; overflow-x: clip; }
     body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); color: var(--text); font-size: calc(14px * var(--font-scale)); }
     .sticky-header { position: sticky; top: 0; z-index: 40; background: var(--bg); border-bottom: 1px solid var(--border); padding: 6px 10px; }
     .hdr-inner, .main-wrap { max-width: 1120px; margin: 0 auto; }
@@ -58,7 +58,16 @@
     .stat-tile:active { transform: scale(0.98); }
     .stat-tile .n { font-size: 22px; font-weight: 900; color: var(--primary); text-decoration: underline; text-underline-offset: 4px; }
     .stat-tile .l { font-size: 12px; color: var(--muted); font-weight: 700; margin-top: 2px; }
-    .highlight-visit { background: linear-gradient(135deg, #1B365D, #2B4C7E); color: #fff; border-radius: 16px; padding: 16px; margin-bottom: 14px; box-shadow: 0 6px 18px rgba(27,54,93,0.22); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .highlight-visit { background: linear-gradient(135deg, #1B365D, #2B4C7E); color: #fff; border-radius: 16px; padding: 14px 15px; margin-bottom: 14px; box-shadow: 0 6px 18px rgba(27,54,93,0.22); display: flex; flex-direction: column; gap: 10px; }
+    .hv-top-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .hv-exec { border-top: 1px solid rgba(255,255,255,0.18); padding-top: 9px; display: flex; flex-direction: column; gap: 6px; }
+    .hv-chip-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+    .hv-row-lbl { font-size: 11px; font-weight: 800; color: rgba(255,255,255,0.75); margin-inline-end: 2px; }
+    .hv-chip { border: 1px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.14); color: #fff; border-radius: 999px; padding: 3px 9px; font-size: 11.5px; font-weight: 800; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+    .hv-chip:hover { background: rgba(255,255,255,0.26); }
+    .hv-chip-alert { background: rgba(220,38,38,0.88); border-color: rgba(254,202,202,0.7); }
+    .hv-chip-warn { background: rgba(245,158,11,0.92); color: #451a03; border-color: rgba(253,230,138,0.9); }
+    .hv-chip-info { background: rgba(37,99,235,0.82); border-color: rgba(191,219,254,0.7); }
     .empty-visit-box { background: #fff; border: 2px dashed #B6C7DE; border-radius: 16px; padding: 16px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
     .card { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.03); }
     .sec-hdr { font-size: 16px; font-weight: 900; color: var(--primary-dark); margin: 0 0 4px; }
@@ -289,7 +298,7 @@
       if (sq) SAVE_QUEUE = JSON.parse(sq) || [];
     } catch {}
     let TABLE_SORT = { key: 'group', dir: 'asc' };
-    let ROSTER_FILTER = { source: 'all', done: 'all', search: '' };
+    let ROSTER_FILTER = { source: 'all', done: 'all', search: '', group: '', reasonKey: '', reasonLabel: '', flag: '' };
     let CATCH_FILTER = 'all';
     let ACTIVE_EXAM = null;
     let mediaRecorder = null, audioChunks = [], recTimer = null, recSeconds = 0, REC_STATE = 'idle', REC_ERROR = '', LAST_AUDIO_PAYLOAD = null, OPEN_DRUG_DROP = -1, SPEECH_STOP_FN = null, ANALYZING_NOTES = false, MULTI_SELECT_MODE = false, SELECTED_COWS = new Set();
@@ -685,8 +694,13 @@
       }
     }
 
-    async function openVisit(visitDate, visitTab = 'roster') {
+    async function openVisit(visitDate, visitTab = 'roster', filterPatch = null) {
       ROUTE = { view: 'visit', visitDate, visitTab };
+      if (filterPatch) {
+        ROSTER_FILTER = { source: 'all', done: 'all', search: '', group: '', reasonKey: '', reasonLabel: '', flag: '', ...filterPatch };
+      } else {
+        ROSTER_FILTER = { source: 'all', done: 'all', search: '', group: '', reasonKey: '', reasonLabel: '', flag: '' };
+      }
       if (visitTab === 'noa') loadVisitNoaFeed(visitDate, !NOA_FEED_CACHE[visitDate]);
       saveVetRoute();
       ACTIVE_EXAM = null;
@@ -1144,25 +1158,97 @@
         </div>`;
     }
 
+    function _reasonBucket(raw) {
+      const r = String(raw || '').replace(/\s+/g, ' ').trim();
+      if (!r) return ['other', 'אחר'];
+      if (r.includes('הריון') || r.includes('היריון') || r.includes('ב.ה')) return ['preg', 'ב.הריון'];
+      if (r.includes('אחר המלט') || r.includes('אחרי המלט') || r.includes('המלטה')) return ['postpartum', 'אחר המלטה'];
+      if (r.includes('יבוש') || r.includes('ייבוש')) return ['dry', 'לפני ייבוש'];
+      if (r.includes('צ.ג') || r.includes('צ"ג') || r.includes('גופני')) return ['bcs', 'צ.ג.'];
+      if (r.includes('חוזר') || r.includes('ספק') || r.includes('שוב')) return ['recheck', 'ב.חוזרת'];
+      if (['צליע', 'טילוף', 'רגל', 'עטין', 'מחלה'].some(k => r.includes(k))) return ['clinical', 'קליני/צליעה'];
+      return ['other', 'פרטניות/אחר'];
+    }
+
+    function _getActiveExecSummary(av) {
+      if (av && av.executive_summary) return av.executive_summary;
+      const cv = av ? (VISIT_CACHE[av.visit_date] || cacheRead('visit_' + av.visit_date)) : null;
+      if (!cv || !Array.isArray(cv.cows)) return null;
+      const gMap = new Map(), rMap = new Map();
+      let d = 0, fu = 0, trim = 0, sync = 0;
+      cv.cows.forEach(c => {
+        const sh = shortGrp(c.group_num || '');
+        gMap.set(sh, (gMap.get(sh) || 0) + 1);
+        const [rk, rlbl] = _reasonBucket(c.reason);
+        const prev = rMap.get(rk);
+        rMap.set(rk, [rlbl, (prev ? prev[1] : 0) + 1]);
+        if (c.in_distress) d++;
+        if (c.has_followup_summon || c.needs_followup) fu++;
+        if (c.send_to_trim) trim++;
+        if (c.sync_candidate && c.sync_approved !== false) sync++;
+      });
+      return {
+        groups: Array.from(gMap.entries()).sort((a, b) => b[1] - a[1]).map(([short, count]) => ({ short, group: short, count })),
+        reasons: Array.from(rMap.entries()).sort((a, b) => b[1][1] - a[1][1]).map(([key, [label, count]]) => ({ key, label, count })),
+        distress_count: d,
+        followup_count: fu,
+        trim_count: trim,
+        sync_count: sync,
+        noa_pending: Number(av.noa_pending_cows || 0),
+      };
+    }
+
+    function openVisitFiltered(visitDate, patch) {
+      openVisit(visitDate, 'roster', patch || {});
+    }
+
     function renderHome() {
       const av = OVERVIEW.active_visit;
       const pendFollow = (OVERVIEW.followups || []).filter(f => f.status === 'pending').length;
       const distCnt = (OVERVIEW.distress || []).length;
       const pastCnt = (OVERVIEW.past_visits || []).length;
+      const exec = _getActiveExecSummary(av);
+
+      const execHtml = (av && exec) ? (() => {
+        const grpChips = (exec.groups || []).map(g =>
+          `<button type="button" class="hv-chip" onclick="openVisitFiltered('${esc(av.visit_date)}',{group:${JSON.stringify(g.short)}})">${esc(g.short)}: ${g.count}</button>`
+        ).join('');
+        const rsnChips = (exec.reasons || []).slice(0, 6).map(r =>
+          `<button type="button" class="hv-chip" onclick="openVisitFiltered('${esc(av.visit_date)}',{reasonKey:${JSON.stringify(r.key)},reasonLabel:${JSON.stringify(r.label)}})">${r.count} ${esc(r.label)}</button>`
+        ).join('');
+        const actChips = [
+          exec.distress_count > 0 ? `<button type="button" class="hv-chip hv-chip-alert" onclick="openVisitFiltered('${esc(av.visit_date)}',{flag:'distress'})">🔴 ${exec.distress_count} מצוקה</button>` : '',
+          exec.followup_count > 0 ? `<button type="button" class="hv-chip hv-chip-warn" onclick="openVisitFiltered('${esc(av.visit_date)}',{flag:'followup'})">🔁 ${exec.followup_count} חוזר</button>` : '',
+          exec.trim_count > 0 ? `<button type="button" class="hv-chip hv-chip-info" onclick="openVisitFiltered('${esc(av.visit_date)}',{flag:'trim'})">✂️ ${exec.trim_count} טילוף</button>` : '',
+          exec.sync_count > 0 ? `<button type="button" class="hv-chip hv-chip-info" onclick="openVisitFiltered('${esc(av.visit_date)}',{flag:'sync'})">🔄 ${exec.sync_count} סינכרון</button>` : '',
+          exec.noa_pending > 0 ? `<button type="button" class="hv-chip hv-chip-warn" onclick="openVisit('${esc(av.visit_date)}','noa')">📥 ${exec.noa_pending} ממתין לנעה</button>` : '',
+        ].filter(Boolean).join('');
+        if (!grpChips && !rsnChips && !actChips) return '';
+        return `
+          <div class="hv-exec">
+            ${grpChips ? `<div class="hv-chip-row"><span class="hv-row-lbl">קבוצות:</span>${grpChips}</div>` : ''}
+            ${rsnChips ? `<div class="hv-chip-row"><span class="hv-row-lbl">זימונים:</span>${rsnChips}</div>` : ''}
+            ${actChips ? `<div class="hv-chip-row"><span class="hv-row-lbl">דחוף / נעה:</span>${actChips}</div>` : ''}
+          </div>`;
+      })() : '';
+
       return `
         ${av ? `
           <div class="highlight-visit">
-            <div>
-              <div style="font-size:12px;font-weight:800;opacity:0.9;">
-                ביקור היום · <button type="button" style="background:none;border:none;color:inherit;font:inherit;font-weight:900;text-decoration:underline;cursor:pointer;padding:0;" onclick="openVisit('${av.visit_date}','roster')">${fmtD(av.visit_date)}</button>
+            <div class="hv-top-row">
+              <div>
+                <div style="font-size:12px;font-weight:800;opacity:0.9;">
+                  ביקור היום · <button type="button" style="background:none;border:none;color:inherit;font:inherit;font-weight:900;text-decoration:underline;cursor:pointer;padding:0;" onclick="openVisit('${av.visit_date}','roster')">${fmtD(av.visit_date)}</button>${av.vet_name ? ` · ${esc(av.vet_name)}` : ''}
+                </div>
+                <div style="font-size:21px;font-weight:900;margin-top:2px;">${av.total_cows} פרות · ${av.caught_cows || 0} נתפסו · ${av.completed_cows} טופלו</div>
               </div>
-              <div style="font-size:22px;font-weight:900;margin-top:2px;">${av.total_cows} פרות · ${av.caught_cows || 0} נתפסו · ${av.completed_cows} טופלו</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                ${Number(av.total_cows) === 0 ? `<button class="btn btn-danger" style="font-size:14px;padding:9px 14px;" onclick="deleteEmptyVisit('${av.visit_date}')">🗑️ מחק ביקור ריק</button>` : ''}
+                <button class="btn" style="background:#EFF4FA;color:#1B365D;font-size:14px;padding:9px 14px;" onclick="openVisit('${av.visit_date}','catching')">קשירה</button>
+                <button class="btn" style="background:#fff;color:#1B365D;font-size:15px;padding:10px 18px;font-weight:900;" onclick="openVisit('${av.visit_date}','roster')">היכנס לביקור ←</button>
+              </div>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              ${Number(av.total_cows) === 0 ? `<button class="btn btn-danger" style="font-size:14px;padding:9px 14px;" onclick="deleteEmptyVisit('${av.visit_date}')">🗑️ מחק ביקור ריק</button>` : ''}
-              <button class="btn" style="background:#EFF4FA;color:#1B365D;font-size:14px;padding:9px 14px;" onclick="openVisit('${av.visit_date}','catching')">קשירה</button>
-              <button class="btn" style="background:#fff;color:#1B365D;font-size:15px;padding:10px 18px;font-weight:900;" onclick="openVisit('${av.visit_date}','roster')">היכנס לביקור ←</button>
-            </div>
+            ${execHtml}
           </div>` : `
           <div class="empty-visit-box">
             <div>
@@ -2862,8 +2948,19 @@
         if (ROSTER_FILTER.source === 'app' && !c.added_in_app) return false;
         if (ROSTER_FILTER.done === 'todo' && c.status === 'completed') return false;
         if (ROSTER_FILTER.done === 'done' && c.status !== 'completed') return false;
+        if (ROSTER_FILTER.group && shortGrp(c.group_num || '') !== ROSTER_FILTER.group) return false;
+        if (ROSTER_FILTER.reasonKey && _reasonBucket(c.reason)[0] !== ROSTER_FILTER.reasonKey) return false;
+        if (ROSTER_FILTER.flag === 'distress' && !c.in_distress) return false;
+        if (ROSTER_FILTER.flag === 'followup' && !(c.has_followup_summon || c.needs_followup)) return false;
+        if (ROSTER_FILTER.flag === 'trim' && !c.send_to_trim) return false;
+        if (ROSTER_FILTER.flag === 'sync' && !(c.sync_candidate && c.sync_approved !== false)) return false;
         return true;
       });
+      const subFilterLabel = [
+        ROSTER_FILTER.group ? `קבוצה: ${ROSTER_FILTER.group}` : '',
+        ROSTER_FILTER.reasonLabel ? `זימון: ${ROSTER_FILTER.reasonLabel}` : '',
+        ROSTER_FILTER.flag === 'distress' ? '🔴 מצוקה' : (ROSTER_FILTER.flag === 'followup' ? '🔁 חוזר' : (ROSTER_FILTER.flag === 'trim' ? '✂️ טילוף' : (ROSTER_FILTER.flag === 'sync' ? '🔄 סינכרון' : ''))),
+      ].filter(Boolean).join(' · ');
       const sorted = sortVisitCowsList(filtered);
       const visibleNums = sorted.map(c => c.cow_number);
       const allSel = visibleNums.length > 0 && visibleNums.every(n => SELECTED_COWS.has(n));
@@ -2907,6 +3004,7 @@
           <button class="chip-btn ${ROSTER_FILTER.source==='all'?'active':''}" onclick="ROSTER_FILTER.source='all';render()">הכל ${cows.length}</button>
           <button class="chip-btn ${ROSTER_FILTER.source==='noa'?'active':''}" onclick="ROSTER_FILTER.source='noa';render()">נעה ${noaCnt}</button>
           <button class="chip-btn ${ROSTER_FILTER.source==='app'?'active':''}" onclick="ROSTER_FILTER.source='app';render()">ידני ${appCnt}</button>
+          ${subFilterLabel ? `<button class="chip-btn active" style="background:#dc2626;border-color:#dc2626;" onclick="ROSTER_FILTER.group='';ROSTER_FILTER.reasonKey='';ROSTER_FILTER.reasonLabel='';ROSTER_FILTER.flag='';render()">${esc(subFilterLabel)} ✕</button>` : ''}
           <span style="margin-right:auto;display:flex;gap:6px;">
             <button class="chip-btn ${ROSTER_FILTER.done==='todo'?'active':''}" onclick="ROSTER_FILTER.done=ROSTER_FILTER.done==='todo'?'all':'todo';render()">לטיפול (${cows.filter(c=>c.status!=='completed').length})</button>
             <button class="chip-btn ${ROSTER_FILTER.done==='done'?'active':''}" onclick="ROSTER_FILTER.done=ROSTER_FILTER.done==='done'?'all':'done';render()">✓ טופל (${cows.filter(c=>c.status==='completed').length})</button>
@@ -2964,23 +3062,43 @@
         </div>`}`;
     }
 
+    function _vetIsAtHome() {
+      if (SHARE_MODE) return ROUTE.view === 'visit' && (!ROUTE.visitTab || ROUTE.visitTab === 'roster');
+      return ROUTE.view === 'home';
+    }
+    function _vetFabHomeAction() {
+      if (SHARE_MODE) {
+        if (ACTIVE_EXAM && _isExamDirty(ACTIVE_EXAM)) {
+          saveExam(ACTIVE_EXAM.status === 'completed' || _hasExamClinicalData(ACTIVE_EXAM), null);
+          return;
+        }
+        ACTIVE_EXAM = null;
+        ROUTE = { view: 'visit', visitDate: ROUTE.visitDate || SHARE_DATE || (OVERVIEW.active_visit && OVERVIEW.active_visit.visit_date) || '', visitTab: 'roster' };
+        saveVetRoute();
+        render();
+        return;
+      }
+      goHomeWithAutoSave();
+    }
+    function _syncVetFabs() {
+      if (!window.initBakaiFabs) return;
+      const inVisit = (ROUTE.view === 'visit');
+      window.initBakaiFabs({
+        isHome: _vetIsAtHome(),
+        homeTitle: SHARE_MODE ? 'חזרה לרשימת הפרות בביקור' : 'חזרה לדף הראשי של ביקור וטרינר',
+        addTitle: inVisit ? 'הוסף פרה לביקור' : 'פתח ביקור חדש',
+        onHome: _vetFabHomeAction,
+        onAdd: () => {
+          if (ROUTE.view === 'visit') document.getElementById('addCowModal').classList.add('open');
+          else openNewVisitModal();
+        },
+      });
+    }
+
     function render() {
       if (ROUTE.view === 'cow' && ACTIVE_EXAM) _saveExamDraft(ACTIVE_EXAM);
       renderStageTabs();
-      if (window.updateBakaiFabsState) {
-        const atHome = (ROUTE.view === 'home');
-        const inVisit = (ROUTE.view === 'visit');
-        window.updateBakaiFabsState({
-          isHome: atHome,
-          homeTitle: 'חזרה לדף הראשי של ביקור וטרינר',
-          addTitle: inVisit ? 'הוסף פרה לביקור' : 'פתח ביקור חדש',
-          onHome: goHomeWithAutoSave,
-          onAdd: () => {
-            if (ROUTE.view === 'visit') document.getElementById('addCowModal').classList.add('open');
-            else openNewVisitModal();
-          },
-        });
-      }
+      _syncVetFabs();
       const box = document.getElementById('appContent');
       if (ROUTE.view === 'cow') {
         if (!ACTIVE_EXAM && ROUTE.cowNumber && VISIT_DATA.cows?.length) openCowExamRecord(ROUTE.cowNumber);
@@ -3063,18 +3181,7 @@
       if (!ACTIVE_EXAM) render();
       else _mountVetCowCardInExam(ACTIVE_EXAM);
       if (SAVE_QUEUE.length) flushVetSaveQueue();
-      if (!SHARE_MODE && window.initBakaiFabs) {
-        window.initBakaiFabs({
-          isHome: ROUTE.view === 'home',
-          homeTitle: 'חזרה לדף הראשי של ביקור וטרינר',
-          addTitle: ROUTE.view === 'visit' ? 'הוסף פרה לביקור' : 'פתח ביקור חדש',
-          onHome: goHomeWithAutoSave,
-          onAdd: () => {
-            if (ROUTE.view === 'visit') document.getElementById('addCowModal').classList.add('open');
-            else openNewVisitModal();
-          },
-        });
-      }
+      _syncVetFabs();
       if (!SHARE_MODE) warmupHomeVisits();
     }
 
@@ -3104,6 +3211,7 @@
       } catch {}
     }, 6000);
 
+    _syncVetFabs();
     initApp().catch(() => showGate());
   </script>
 </body>

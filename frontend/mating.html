@@ -10,7 +10,7 @@
   <link rel="manifest" href="/app/mating/manifest.json" />
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
-  <script src="/static/bakai_app_fabs.js" defer></script>
+  <script src="/static/bakai_app_fabs.js?v=2"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
@@ -545,6 +545,15 @@
       }
     }
 
+    if (window.initBakaiFabs) {
+      window.initBakaiFabs({
+        isHome: true,
+        homeTitle: 'חזרה ללוח השידוכים הראשי',
+        addTitle: 'ציוות ידני / הוספת שידוך',
+        onHome: () => { setTab('recs'); window.scrollTo({top:0,behavior:'smooth'}); },
+        onAdd: () => { setTab('pair'); document.getElementById('chkCow')?.focus(); },
+      });
+    }
     initApp().catch(() => showGate());
   </script>
 </body>

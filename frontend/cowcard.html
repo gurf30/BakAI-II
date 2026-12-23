@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/app/cowcard/icon-512.png?v=4" />
   <link rel="manifest" href="/app/cowcard/manifest.json" />
   <meta name="theme-color" content="#1B365D" />
-  <script src="/static/bakai_app_fabs.js" defer></script>
+  <script src="/static/bakai_app_fabs.js?v=2"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <script src="/static/bakai_herd_table.js?v=2" defer></script>
@@ -952,19 +952,24 @@
           openHerdListView();
         }
         await Promise.allSettled([SHARE_TOKEN ? Promise.resolve() : fetchJson('/api/auth/me'), activeLoad]);
-        if (!EMBED && window.initBakaiFabs) {
-          window.initBakaiFabs({
-            isHome: !CUR_COW,
-            homeTitle: 'רשימת פרות מלאה',
-            addTitle: 'הצג פרה חדשה',
-            onHome: () => { openHerdListView(); },
-            onAdd: () => {
-              const inp = document.getElementById('cowInput');
-              if (inp) { inp.focus(); inp.select(); openCowSearchDropdown(); }
-            },
-          });
-        }
       } catch {}
+    }
+    if (window.initBakaiFabs) {
+      if (EMBED) {
+        window.initBakaiFabs({ hideHome: true, hideAdd: true });
+      } else {
+        window.initBakaiFabs({
+          isHome: !CUR_COW,
+          homeTitle: SHARE_TOKEN ? 'חזרה' : 'רשימת פרות מלאה',
+          addTitle: 'הצג פרה חדשה',
+          hideAdd: SHARE_TOKEN,
+          onHome: () => { if (SHARE_TOKEN) history.back(); else openHerdListView(); },
+          onAdd: () => {
+            const inp = document.getElementById('cowInput');
+            if (inp) { inp.focus(); inp.select(); openCowSearchDropdown(); }
+          },
+        });
+      }
     }
     window.addEventListener('DOMContentLoaded', init);
   </script>

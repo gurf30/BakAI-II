@@ -10,7 +10,7 @@
   <link rel="manifest" href="/app/insem/manifest.json" />
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
-  <script src="/static/bakai_app_fabs.js" defer></script>
+  <script src="/static/bakai_app_fabs.js?v=2"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
@@ -436,11 +436,17 @@
     function updateFabs() {
       if (!window.updateBakaiFabsState) return;
       if (SHARE_MODE) {
-        window.updateBakaiFabsState({ isHome: true });
+        window.updateBakaiFabsState({
+          isHome: STEP === 'work',
+          hideAdd: true,
+          homeTitle: 'חזרה לרשימת המזריע',
+          onHome: () => { STEP = 'work'; renderAll(); },
+        });
         return;
       }
       window.updateBakaiFabsState({
         isHome: VIEW === 'home',
+        hideAdd: false,
         homeTitle: 'חזרה לדף הראשי',
         addTitle: 'הוסף פרה לביקור',
       });
@@ -1556,20 +1562,21 @@
         document.getElementById('gateView').style.display = 'none';
         document.getElementById('appBody').style.display = 'block';
         renderAll();
-        if (!SHARE_MODE && window.initBakaiFabs) {
-          window.initBakaiFabs({
-            isHome: VIEW === 'home',
-            homeTitle: 'חזרה לדף הראשי',
-            addTitle: 'הוסף פרה לביקור',
-            onHome: () => goHome(),
-            onAdd: () => openAddCowModal(),
-          });
-        }
       } catch (e) {
         if (String(e.message) !== 'נדרשת התחברות') {
           showToast('שגיאה בטעינה: ' + e.message, 4000);
         }
       }
+    }
+    if (window.initBakaiFabs) {
+      window.initBakaiFabs({
+        isHome: SHARE_MODE ? STEP === 'work' : VIEW === 'home',
+        hideAdd: SHARE_MODE,
+        homeTitle: SHARE_MODE ? 'חזרה לרשימת המזריע' : 'חזרה לדף הראשי',
+        addTitle: 'הוסף פרה לביקור',
+        onHome: () => { if (SHARE_MODE) { STEP = 'work'; renderAll(); } else goHome(); },
+        onAdd: () => openAddCowModal(),
+      });
     }
     boot();
   </script>

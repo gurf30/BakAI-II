@@ -1,9 +1,11 @@
 /* BakAI-II G-Standard Floating Bottom Corner Buttons (תקן בקאי)
  * - Home FAB: bottom-right (52x52), gray/disabled when at app Home, Dairy Navy (#1B365D) everywhere else.
  * - "+" FAB: bottom-left (52x52), Dairy Cobalt (#2563EB), triggers context-aware primary creation action.
+ * Loaded synchronously (no defer) + auto-mounts safety Home FAB on DOMContentLoaded so it is NEVER missing.
  */
 (function () {
   let _cfg = {};
+  let _configured = false;
 
   function ensureStyles() {
     if (document.getElementById('bakaiFabStyle')) return;
@@ -11,11 +13,14 @@
     st.id = 'bakaiFabStyle';
     st.textContent = `
       .bakai-fab {
-        position: fixed; bottom: 16px; z-index: 48;
+        position: fixed;
+        bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+        z-index: 95;
         width: 52px; height: 52px; border-radius: 50%; border: none;
         display: flex; align-items: center; justify-content: center;
-        box-shadow: 0 6px 18px rgba(27,54,93,0.28); transition: transform 0.12s, background-color 0.15s;
-        color: #ffffff; cursor: pointer;
+        box-shadow: 0 6px 18px rgba(27,54,93,0.28);
+        transition: transform 0.12s, background-color 0.15s;
+        color: #ffffff; cursor: pointer; pointer-events: auto;
       }
       .bakai-fab:active:not(:disabled) { transform: scale(0.93); }
       .bakai-fab-home { right: 16px; background: #1B365D; }
@@ -27,6 +32,7 @@
   }
 
   function renderButtons() {
+    if (!document.body) return;
     ensureStyles();
     let homeBtn = document.getElementById('bakaiFabHomeBtn');
     let addBtn = document.getElementById('bakaiFabAddBtn');
@@ -43,6 +49,7 @@
         homeBtn.addEventListener('click', function () {
           if (_cfg.isHome) return;
           if (typeof _cfg.onHome === 'function') _cfg.onHome();
+          else window.location.href = '/';
         });
         document.body.appendChild(homeBtn);
       }
@@ -54,7 +61,7 @@
       homeBtn.setAttribute('aria-label', homeBtn.title);
     }
 
-    if (_cfg.hideAdd) {
+    if (_cfg.hideAdd || (!_configured && typeof _cfg.onAdd !== 'function')) {
       if (addBtn) addBtn.style.display = 'none';
     } else {
       if (!addBtn) {
@@ -75,6 +82,7 @@
   }
 
   window.initBakaiFabs = function (cfg) {
+    _configured = true;
     _cfg = { ..._cfg, ...(cfg || {}) };
     if (document.body) renderButtons();
     else document.addEventListener('DOMContentLoaded', renderButtons);
@@ -84,4 +92,13 @@
     _cfg = { ..._cfg, ...(patch || {}) };
     renderButtons();
   };
+
+  // Guarantee Home FAB renders even before/if an app completes async bootstrap
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () {
+      if (!document.getElementById('bakaiFabHomeBtn') && !_cfg.hideHome) renderButtons();
+    });
+  } else {
+    renderButtons();
+  }
 })();
