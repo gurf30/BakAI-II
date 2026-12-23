@@ -360,6 +360,13 @@ def decode_session_token(token: str) -> dict[str, Any] | None:
     return payload
 
 
+def _encode_signed_payload(payload: dict[str, Any]) -> str:
+    raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(get_auth_secret(), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}"
+
+
 def create_insem_share_token(
     farm_id: str,
     visit_date: str,
@@ -375,15 +382,35 @@ def create_insem_share_token(
         "cmp": str(company or "שיאון"),
         "exp": exp,
     }
-    raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-    sig = hmac.new(get_auth_secret(), b64.encode("ascii"), hashlib.sha256).hexdigest()
-    return f"{b64}.{sig}", exp
+    return _encode_signed_payload(payload), exp
 
 
 def verify_insem_share_token(token: str) -> dict[str, Any] | None:
     payload = decode_session_token(token)
     if not payload or payload.get("typ") != "insem_share":
+        return None
+    return payload
+
+
+def create_vet_share_token(
+    farm_id: str,
+    visit_date: str,
+    ttl_seconds: int = 72 * 3600,
+) -> tuple[str, int]:
+    """Create a 72-hour HMAC-signed token with full Vet visit + cow-card permissions for one visit."""
+    exp = int(time.time()) + int(ttl_seconds)
+    payload = {
+        "typ": "vet_share",
+        "fid": str(farm_id),
+        "vd": str(visit_date),
+        "exp": exp,
+    }
+    return _encode_signed_payload(payload), exp
+
+
+def verify_vet_share_token(token: str) -> dict[str, Any] | None:
+    payload = decode_session_token(token)
+    if not payload or payload.get("typ") != "vet_share":
         return None
     return payload
 
@@ -509,15 +536,63 @@ def _is_allowed_insem_share_request(request: Request, farm_id: str, visit_date: 
     return False
 
 
+def _is_allowed_vet_share_request(request: Request, farm_id: str, visit_date: str) -> bool:
+    """Allow full Vet operations for this visit + individual Cow Cards / CattleEye data."""
+    path = request.url.path or ""
+    farm_prefix = f"/api/farms/{farm_id}"
+    vet_prefix = f"{farm_prefix}/vet"
+    if path.startswith(vet_prefix + "/"):
+        sub = path[len(vet_prefix):]
+        if sub.endswith("/share-link"):
+            return False
+        if sub.startswith("/visits/"):
+            rest = sub[len("/visits/"):]
+            vseg = rest.split("/", 1)[0]
+            if vseg != visit_date:
+                return False
+        if sub == "/visits" and request.method.upper() != "GET":
+            return False
+        return True
+    if path == f"{farm_prefix}/animals/batch-cards":
+        return True
+    if path.startswith(f"{farm_prefix}/animals/") and len(path) > len(f"{farm_prefix}/animals/"):
+        return True
+    if path == f"{farm_prefix}/reports/drilldown":
+        metric = (request.query_params.get("metric") or "").strip().lower()
+        return metric in ("cattleeye_lameness", "animal_milk")
+    return False
+
+
 def require_farm_access(
     request: Request,
     farm_id: str,
     allow_viewer: bool = True,
     allow_worker: bool = False,
 ) -> dict[str, Any]:
-    """Ensure current user can access farm_id and meets role requirement (or valid 6h insem share link)."""
-    share_hdr = (request.headers.get("x-insem-share") or request.query_params.get("share") or "").strip()
+    """Ensure current user can access farm_id and meets role requirement (or valid vet/insem share link)."""
+    share_hdr = (
+        request.headers.get("x-vet-share")
+        or request.headers.get("x-insem-share")
+        or request.query_params.get("share")
+        or request.query_params.get("vet_share")
+        or ""
+    ).strip()
     if share_hdr:
+        vt = verify_vet_share_token(share_hdr)
+        if vt:
+            if vt.get("fid") != str(farm_id):
+                raise HTTPException(status_code=403, detail="גישת קישור וטרינר מוגבלת לרפת זו בלבד")
+            vd = str(vt.get("vd") or "")
+            if not _is_allowed_vet_share_request(request, str(farm_id), vd):
+                raise HTTPException(status_code=403, detail="גישת קישור וטרינר מוגבלת לביקור זה ולכרטיסי הפרות שלו")
+            return {
+                "code_id": None,
+                "role": "vet_share",
+                "farm_id": str(farm_id),
+                "label": "וטרינר (קישור זמני 72ש׳)",
+                "share_visit_date": vd,
+                "share_exp": vt.get("exp"),
+            }
         st = verify_insem_share_token(share_hdr)
         if st:
             if st.get("fid") != str(farm_id):
@@ -535,7 +610,7 @@ def require_farm_access(
                 "share_exp": st.get("exp"),
             }
         if not extract_token_from_request(request) and not request.headers.get("x-access-code"):
-            raise HTTPException(status_code=401, detail="תוקף הקישור פג (מעל 6 שעות) או אינו תקין")
+            raise HTTPException(status_code=401, detail="תוקף הקישור פג או אינו תקין")
 
     user = get_current_user(request)
     if user["role"] == "super_admin":

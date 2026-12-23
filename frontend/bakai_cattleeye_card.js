@@ -65,6 +65,8 @@
       .bce-charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px; }
       .bce-subchart { background: #FAFBFD; border: 1px solid #E2E8F0; border-radius: 10px; padding: 8px 10px; }
       .bce-subchart-title { font-size: 13px; font-weight: 800; color: #1B365D; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+      .bce-zoom-trigger { cursor: zoom-in; }
+      .bce-zoom-modal-card { max-width: 960px !important; width: 98% !important; }
       .bce-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: #52627A; margin-top: 5px; align-items: center; }
       .bce-pt-info {
         margin-top: 6px; padding: 5px 8px; border-radius: 7px; background: #EFF4FA;
@@ -143,6 +145,7 @@
 
   async function openVideo(farmId, farmTag) {
     const bg = ensureVideoModal();
+    bg.querySelector('.bce-modal-card')?.classList.remove('bce-zoom-modal-card');
     const title = bg.querySelector('#bceVidTitle');
     const body = bg.querySelector('#bceVidBody');
     const cowUrl = insightsUrl(farmTag);
@@ -389,16 +392,22 @@
             <div class="bce-subchart">
               <div class="bce-subchart-title">
                 <span>🦶 גרף צליעה (CattleEye)</span>
-                ${ceSum && ceSum.latest_mobility != null ? `<span class="badge" style="background:#EFF4FA;color:${mobColor(ceSum.latest_mobility)};">${fmtNum(ceSum.latest_mobility, 0)}</span>` : ''}
+                <span style="display:inline-flex;align-items:center;gap:5px;">
+                  ${ceSum && ceSum.latest_mobility != null ? `<span class="badge" style="background:#EFF4FA;color:${mobColor(ceSum.latest_mobility)};">${fmtNum(ceSum.latest_mobility, 0)}</span>` : ''}
+                  ${cePts.some((p) => p.mobility_score != null) ? `<button type="button" class="milk-tab-btn" data-bce-zoom="mob" title="הגדל גרף">🔍 הגדל</button>` : ''}
+                </span>
               </div>
-              ${renderMobilityChartHtml(cePts, state.selMobIdx)}
+              <div class="${cePts.some((p) => p.mobility_score != null) ? 'bce-zoom-trigger' : ''}" data-bce-zoom-box="mob">${renderMobilityChartHtml(cePts, state.selMobIdx)}</div>
             </div>
             <div class="bce-subchart">
               <div class="bce-subchart-title">
                 <span>📏 גרף ציון גופני (CattleEye + וטרינר)</span>
-                ${ceSum && ceSum.latest_bcs != null ? `<span class="badge" style="background:#FFFBEB;color:#b45309;">${fmtNum(ceSum.latest_bcs, 2)}</span>` : ''}
+                <span style="display:inline-flex;align-items:center;gap:5px;">
+                  ${ceSum && ceSum.latest_bcs != null ? `<span class="badge" style="background:#FFFBEB;color:#b45309;">${fmtNum(ceSum.latest_bcs, 2)}</span>` : ''}
+                  ${(cePts.some((p) => p.bcs != null) || vetPtsInWin.length) ? `<button type="button" class="milk-tab-btn" data-bce-zoom="bcs" title="הגדל גרף">🔍 הגדל</button>` : ''}
+                </span>
               </div>
-              ${renderBcsChartHtml(cePts, vetPtsInWin, state.selBcsInfo)}
+              <div class="${(cePts.some((p) => p.bcs != null) || vetPtsInWin.length) ? 'bce-zoom-trigger' : ''}" data-bce-zoom-box="bcs">${renderBcsChartHtml(cePts, vetPtsInWin, state.selBcsInfo)}</div>
             </div>
           </div>`;
       }
@@ -481,9 +490,64 @@
         });
       });
       host.querySelectorAll('[data-bce-vet-idx]').forEach((dot) => {
-        dot.addEventListener('click', () => {
+        dot.addEventListener('click', (ev) => {
+          ev.stopPropagation();
           const v = vetPtsInWin[Number(dot.getAttribute('data-bce-vet-idx'))];
           if (v) { state.selBcsInfo = { src: 'וטרינר', date: v.date, bcs: v.bcs }; draw(); }
+        });
+      });
+      const openChartZoom = (kind) => {
+        const bg = ensureVideoModal();
+        const card = bg.querySelector('.bce-modal-card');
+        card.classList.add('bce-zoom-modal-card');
+        const title = bg.querySelector('#bceVidTitle');
+        const body = bg.querySelector('#bceVidBody');
+        title.textContent = kind === 'mob'
+          ? `🦶 גרף צליעה מוגדל (CattleEye) · פרה #${farmTag}`
+          : `📏 גרף ציון גופני מוגדל · פרה #${farmTag}`;
+        let zRange = state.range;
+        const renderZoom = () => {
+          const zCePts = zRange === 'ALL' ? ceAsc : ceAsc.slice(-Number(zRange));
+          const zMinCut = zCePts.length ? String(zCePts[0].observed_date_il) : '';
+          const zVetPts = zRange === 'ALL' ? vetAsc : vetAsc.filter((v) => !zMinCut || String(v.date) >= zMinCut);
+          body.innerHTML = `
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;align-items:center;">
+              <button type="button" class="milk-tab-btn ${zRange==='14'?'active':''}" data-zr="14">14י׳</button>
+              <button type="button" class="milk-tab-btn ${zRange==='30'?'active':''}" data-zr="30">30י׳</button>
+              <button type="button" class="milk-tab-btn ${zRange==='ALL'?'active':''}" data-zr="ALL">90י׳ / הכל</button>
+              <span style="font-size:12px;color:#52627A;margin-right:auto;">לחץ על נקודה בגרף לפרטים</span>
+            </div>
+            <div>${kind === 'mob' ? renderMobilityChartHtml(zCePts, state.selMobIdx) : renderBcsChartHtml(zCePts, zVetPts, state.selBcsInfo)}</div>`;
+          body.querySelectorAll('[data-zr]').forEach((b) => {
+            b.addEventListener('click', () => { zRange = b.getAttribute('data-zr'); renderZoom(); });
+          });
+          body.querySelectorAll('[data-bce-mob-idx]').forEach((d) => {
+            d.addEventListener('click', () => { state.selMobIdx = Number(d.getAttribute('data-bce-mob-idx')); renderZoom(); });
+          });
+          const zBcsPts = zCePts.filter((p) => p.bcs != null);
+          body.querySelectorAll('[data-bce-bcs-idx]').forEach((d) => {
+            d.addEventListener('click', () => {
+              const p = zBcsPts[Number(d.getAttribute('data-bce-bcs-idx'))];
+              if (p) { state.selBcsInfo = { src: 'CattleEye', date: p.observed_date_il, bcs: p.bcs }; renderZoom(); }
+            });
+          });
+          body.querySelectorAll('[data-bce-vet-idx]').forEach((d) => {
+            d.addEventListener('click', () => {
+              const v = zVetPts[Number(d.getAttribute('data-bce-vet-idx'))];
+              if (v) { state.selBcsInfo = { src: 'וטרינר', date: v.date, bcs: v.bcs }; renderZoom(); }
+            });
+          });
+        };
+        renderZoom();
+        bg.classList.add('open');
+      };
+      host.querySelectorAll('[data-bce-zoom]').forEach((btn) => {
+        btn.addEventListener('click', (ev) => { ev.stopPropagation(); openChartZoom(btn.getAttribute('data-bce-zoom')); });
+      });
+      host.querySelectorAll('[data-bce-zoom-box]').forEach((box) => {
+        box.addEventListener('click', (ev) => {
+          if (ev.target && ev.target.closest && ev.target.closest('[data-bce-mob-idx],[data-bce-bcs-idx],[data-bce-vet-idx]')) return;
+          openChartZoom(box.getAttribute('data-bce-zoom-box'));
         });
       });
       void mobFiltered;

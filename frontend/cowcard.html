@@ -13,7 +13,8 @@
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <script src="/static/bakai_herd_table.js?v=2" defer></script>
-  <script src="/static/bakai_cattleeye_card.js" defer></script>
+  <script src="/static/bakai_cattleeye_card.js?v=2" defer></script>
+  <script src="/static/bakai_vet_cowcard.js?v=1" defer></script>
   <style>
     :root {
       --bg: #F7F5EF; --surface: #fff; --brand: #1B365D; --brand2: #2B4C7E; --mint: #2563EB;
@@ -164,6 +165,7 @@
     let FARM_ID = qs.get('farm') || localStorage.getItem('bakai_active_farm') || '0320013';
     if (FARM_ID === '320013') FARM_ID = '0320013';
     const EMBED = qs.get('embed') === '1';
+    const SHARE_TOKEN = (qs.get('share') || '').trim();
     let MODE = qs.get('mode') || 'full';
     let CUR_COW = (qs.get('cow') || '').trim();
     let VIEW_MODE = CUR_COW ? 'cow' : 'herd';
@@ -202,14 +204,24 @@
       document.getElementById('homeBtn').style.display = 'none';
       document.getElementById('closeEmbedBtn').style.display = 'inline-block';
     }
+    if (SHARE_TOKEN) {
+      document.getElementById('homeBtn').style.display = 'none';
+      const hb = document.querySelector('#modeBar button[data-mode="herd"]');
+      if (hb) hb.style.display = 'none';
+      const cs = document.getElementById('cowSearchStrip');
+      if (cs) cs.style.display = 'none';
+    }
 
     function closeEmbed() {
       try { window.parent.postMessage('bakai-cowcard-close', '*'); } catch {}
     }
 
     function authHeaders() {
+      const h = {};
       const tok = localStorage.getItem('bakai_session_token') || '';
-      return tok ? { Authorization: 'Bearer ' + tok } : {};
+      if (tok) h.Authorization = 'Bearer ' + tok;
+      if (SHARE_TOKEN) h['X-Vet-Share'] = SHARE_TOKEN;
+      return h;
     }
 
     async function fetchJson(url, opts = {}) {
@@ -687,6 +699,23 @@
     }
 
     function renderCard(data) {
+      if (MODE === 'vet' && window.BakaiVetCowCard) {
+        const c = data.cow || {}, freshness = data.freshness || {};
+        const wrap = document.getElementById('mainWrap');
+        wrap.innerHTML = `
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+              ${freshness.is_stale && freshness.warning ? `<span class="badge badge-danger">⚠️ ${esc(freshness.warning)}</span>` : ''}
+            </div>
+            ${window.BakaiCattleEye ? window.BakaiCattleEye.renderTopBarLinks(FARM_ID, c.farm_tag) : ''}
+          </div>
+          <div id="ccVetSummaryHost"></div>
+          <div id="ccVetAnalyticsHost"></div>
+        `;
+        window.BakaiVetCowCard.renderSummaryCard('ccVetSummaryHost', data, null);
+        window.BakaiVetCowCard.renderAnalyticsAndHistory('ccVetAnalyticsHost', { farmId: FARM_ID, cowData: data });
+        return;
+      }
       const c = data.cow || {}, s = c.snapshot || {}, freshness = data.freshness || {};
       const events = (data.recent_events || []).filter(ev => !['MILKING','HERD_SNAPSHOT','HERD_ALL_SNAPSHOT'].includes(ev.event_category));
       const noaMilk = data.noa_milk_history || [], lacSummary = data.lactation_milk_summary || [], milkReviews = data.milk_reviews || [];
@@ -910,7 +939,7 @@
     async function init() {
       syncModeButtons();
       try {
-        const activeLoad = fetchJson(`/api/farms/${FARM_ID}/animals?herd_status=ACTIVE`).then(d => {
+        const activeLoad = SHARE_TOKEN ? Promise.resolve() : fetchJson(`/api/farms/${FARM_ID}/animals?herd_status=ACTIVE`).then(d => {
           const list = d.animals || [];
           HERD_ANIMALS_LIST = list;
           HERD_CACHE_MAP.all = list;
@@ -919,10 +948,10 @@
 
         if (CUR_COW) {
           loadCow(CUR_COW);
-        } else {
+        } else if (!SHARE_TOKEN) {
           openHerdListView();
         }
-        await Promise.allSettled([fetchJson('/api/auth/me'), activeLoad]);
+        await Promise.allSettled([SHARE_TOKEN ? Promise.resolve() : fetchJson('/api/auth/me'), activeLoad]);
         if (!EMBED && window.initBakaiFabs) {
           window.initBakaiFabs({
             isHome: !CUR_COW,

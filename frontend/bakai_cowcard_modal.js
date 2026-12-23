@@ -26,9 +26,12 @@
     const o = opts || {};
     const farm = o.farmId || localStorage.getItem('bakai_active_farm') || '0320013';
     const mode = o.mode || 'full';
+    const share = o.shareToken || new URLSearchParams(window.location.search).get('share') || '';
     const root = ensureModal();
     const frame = document.getElementById('bakaiCowCardFrame');
-    frame.src = `/app/cowcard/?cow=${encodeURIComponent(String(cowTag || '').trim())}&farm=${encodeURIComponent(farm)}&mode=${encodeURIComponent(mode)}&embed=1`;
+    let src = `/app/cowcard/?cow=${encodeURIComponent(String(cowTag || '').trim())}&farm=${encodeURIComponent(farm)}&mode=${encodeURIComponent(mode)}&embed=1`;
+    if (share) src += `&share=${encodeURIComponent(share)}`;
+    frame.src = src;
     root.style.display = 'flex';
   };
 

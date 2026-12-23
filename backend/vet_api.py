@@ -29,7 +29,7 @@ from fastapi.responses import Response
 from psycopg2.extras import Json, RealDictCursor
 from pydantic import BaseModel
 
-from backend.auth import require_farm_access, resolve_farm_db_conn
+from backend.auth import create_vet_share_token, require_farm_access, resolve_farm_db_conn
 from ingestion.sync_vet_history_and_followups import sync_vet_history
 
 try:
@@ -729,14 +729,35 @@ def create_or_open_visit(farm_id: str, body: CreateVisitBody, request: Request):
         conn.close()
 
 
+@router.post("/visits/{visit_date}/share-link")
+def generate_vet_share_link(farm_id: str, visit_date: str, request: Request):
+    """Generate a 72-hour external Vet link with full access to this visit & its cow cards."""
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=False)
+    vdate = _parse_date(visit_date)
+    tok, exp = create_vet_share_token(farm_id, vdate.isoformat(), ttl_seconds=72 * 3600)
+    xf_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    base = str(request.base_url).rstrip("/")
+    if xf_proto == "https" and base.startswith("http://"):
+        base = "https://" + base[len("http://"):]
+    share_url = f"{base}/app/vet/?farm={farm_id}&date={vdate.isoformat()}&share={tok}"
+    return {
+        "ok": True,
+        "visit_date": vdate.isoformat(),
+        "share_url": share_url,
+        "expires_at": dt.datetime.fromtimestamp(exp, IL_TZ).isoformat(),
+        "ttl_hours": 72,
+    }
+
+
 @router.get("/visits/{visit_date}/cows")
 def list_visit_cows(farm_id: str, visit_date: str, request: Request):
-    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    sess = require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    is_share = sess.get("role") == "vet_share"
     vdate = _parse_date(visit_date)
     cache_key = f"visit_cows:{vdate.isoformat()}"
     cached = _cache_get(farm_id, cache_key, ttl_sec=20.0)
     if cached is not None:
-        return cached
+        return {**cached, "share_mode": is_share} if is_share else cached
     conn = resolve_farm_db_conn(farm_id)
     try:
         with conn.cursor() as cur:
@@ -793,9 +814,36 @@ def list_visit_cows(farm_id: str, visit_date: str, request: Request):
             rows = [dict(r) for r in cur.fetchall()]
             ctx_map = _build_cow_clinical_context(cur, [r["cow_number"] for r in rows])
 
+            # Live distress & pending repeat-followup indicators per cow (so visit table & exam badge them directly)
+            distress_map: dict[str, str] = {}
+            cur.execute("""
+                SELECT feed_key, active_cows
+                FROM afimilk_live_feed_status
+                WHERE feed_key IN ('DISTRESS', 'HEALTH_ANOMALIES');
+            """)
+            for dr in cur.fetchall():
+                fk = dr["feed_key"]
+                for item in (dr.get("active_cows") or []):
+                    tag = str(item.get("farm_tag") or item.get("cow_number") or "").strip()
+                    if tag and tag not in distress_map:
+                        distress_map[tag] = str(item.get("alert_code") or ("מצוקה חיה" if fk == "DISTRESS" else "חריגת בריאות")).strip()
+
+            followup_map: dict[str, str] = {}
+            cur.execute("""
+                SELECT DISTINCT ON (cow_number) cow_number, reason
+                FROM vet_followup_summons
+                WHERE farm_id = %s AND status = 'pending'
+                ORDER BY cow_number, target_date DESC;
+            """, (farm_id,))
+            for fr in cur.fetchall():
+                cn = str(fr["cow_number"] or "").strip()
+                if cn:
+                    followup_map[cn] = _clean_text(fr.get("reason") or "") or "זימון חוזר ממתין"
+
             out = []
             for r in rows:
                 cctx = ctx_map.get(r["cow_number"], {})
+                cn = str(r["cow_number"])
                 r["visit_date"] = r["visit_date"].isoformat()
                 r["vet_bcs"] = float(r["vet_bcs"]) if r.get("vet_bcs") is not None else None
                 r["examined_at"] = r["examined_at"].isoformat() if r.get("examined_at") else None
@@ -808,6 +856,10 @@ def list_visit_cows(farm_id: str, visit_date: str, request: Request):
                 r["days_preg"] = cctx.get("days_preg")
                 r["insem_count"] = cctx.get("insem_count")
                 r["smart_brief"] = cctx.get("smart_brief") or r.get("smart_brief") or ""
+                r["in_distress"] = cn in distress_map
+                r["distress_alert"] = distress_map.get(cn) or ""
+                r["has_followup_summon"] = bool((cn in followup_map) or r.get("needs_followup"))
+                r["followup_reason"] = followup_map.get(cn) or ("לזמן שוב" if r.get("needs_followup") else "")
                 r["is_bcs_reason"] = _is_bcs_reason(r.get("reason"))
                 r["expected_diagnoses"] = _expected_for_reason(r.get("reason"))
                 r["recording_url"] = f"/api/farms/{farm_id}/vet/recordings/{r['primary_recording_id']}" if r.get("primary_recording_id") else None
