@@ -2188,7 +2188,7 @@ function formatInlineMarkdown(text) {
   let s = esc(text);
   s = s.replace(/\[([^\]]+)\]\((\/api\/[^)\s]+)\)/g, (_, lbl, url) => `<a class="chat-report-link" href="${url}" target="_blank" rel="noopener">${lbl}</a>`);
   s = s.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-  s = s.replace(/#(\d{2,6})\b/g, `<button class="tag-link" onclick="openCowCard('$1')">#$1</button>`);
+  s = s.replace(/(^|[^&])#(\d{2,6})\b/g, `$1<button class="tag-link" onclick="openCowCard('$2')">#$2</button>`);
   return s;
 }
 function renderChatMarkdown(text) {

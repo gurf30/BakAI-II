@@ -3010,8 +3010,8 @@ function formatInlineMarkdown(text) {
   );
   s = s.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
   s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
-  // Turn #1234 into clickable cow-card button
-  s = s.replace(/#(\d{2,6})\b/g, `<button class="tag-link" onclick="openCowCard('$1')">#$1</button>`);
+  // Turn #1234 into clickable cow-card button (skip HTML entities like &#39;)
+  s = s.replace(/(^|[^&])#(\d{2,6})\b/g, `$1<button class="tag-link" onclick="openCowCard('$2')">#$2</button>`);
   return s;
 }
 

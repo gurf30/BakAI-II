@@ -342,10 +342,11 @@ def get_cow_details(farm_tag: str, farm_id: str = "0320013") -> dict:
                 SELECT event_category, event_date::date AS date, source_system, numeric_value, payload
                 FROM v_canonical_events
                 WHERE animal_uuid = %s::uuid
+                  AND event_category NOT IN ('HERD_SNAPSHOT', 'HERD_ALL_SNAPSHOT', 'MILKING')
                 ORDER BY event_date DESC
-                LIMIT 20
+                LIMIT 35
             """, (cow_dict["animal_uuid"],))
-            events = [dict(r) for r in cur.fetchall()]
+            clinical_events = [dict(r) for r in cur.fetchall()]
 
             cur.execute("""
                 SELECT report_at, daily_yield, ecm_today, daily_fat, daily_protein,
@@ -357,7 +358,138 @@ def get_cow_details(farm_tag: str, farm_id: str = "0320013") -> dict:
                 LIMIT 5
             """, (cow_dict["animal_uuid"],))
             afimilk = [dict(r) for r in cur.fetchall()]
-        return json.loads(json.dumps({"cow": cow_dict, "recent_events": events, "afimilk_metrics": afimilk}, default=str))
+
+            milk_reviews: list[dict] = []
+            try:
+                cur.execute("""
+                    SELECT review_date, lactation, days_in_milk, group_name,
+                           milk_kg, fat_pct, protein_pct, lactose_pct, scc,
+                           ecm_kg, ecm_change_pct, gyn_status
+                    FROM noa_milk_reviews
+                    WHERE animal_uuid = %s::uuid
+                    ORDER BY review_date DESC
+                    LIMIT 6
+                """, (cow_dict["animal_uuid"],))
+                milk_reviews = [dict(r) for r in cur.fetchall()]
+            except Exception:
+                conn.rollback()
+
+            afimilk_lactation_recent: list[dict] = []
+            try:
+                cur.execute("""
+                    SELECT report_date, days_in_milk, milk_kg, ecm_kg, scm_kg,
+                           fat_pct, protein_pct, lactose_pct, fpr, conductivity,
+                           activity_index, blood_pct, milking_duration_min,
+                           rumination_minutes, eating_minutes
+                    FROM afimilk_lactation_daily
+                    WHERE animal_uuid = %s::uuid
+                    ORDER BY report_date DESC
+                    LIMIT 14
+                """, (cow_dict["animal_uuid"],))
+                afimilk_lactation_recent = [dict(r) for r in cur.fetchall()]
+            except Exception:
+                conn.rollback()
+
+            cattleeye_recent: list[dict] = []
+            try:
+                cur.execute("""
+                    SELECT observed_date_il, ROUND(mobility_score, 1) AS mobility_score, ROUND(bcs, 2) AS bcs
+                    FROM cattleeye_observations
+                    WHERE animal_uuid = %s::uuid OR farm_tag = %s
+                    ORDER BY observed_date_il DESC, observed_at_utc DESC
+                    LIMIT 6
+                """, (cow_dict["animal_uuid"], str(cow_dict["farm_tag"])))
+                cattleeye_recent = [dict(r) for r in cur.fetchall()]
+            except Exception:
+                conn.rollback()
+
+            live_repro: list[dict] = []
+            vet_open: list[dict] = []
+            try:
+                cur.execute("""
+                    SELECT report_date, gynecological_status, insem_window, conception_chance,
+                           activity_dev_1, activity_dev_2, last_seen_at
+                    FROM afimilk_ready_for_insem
+                    WHERE farm_tag = %s
+                    ORDER BY report_date DESC
+                    LIMIT 3
+                """, (str(cow_dict["farm_tag"]),))
+                live_repro = [dict(r) for r in cur.fetchall()]
+                cur.execute("""
+                    SELECT v.visit_date, c.reason, c.treated, c.diagnosis, c.treatment,
+                           c.medication, c.notes, c.follow_up_required, c.is_distressed
+                    FROM vet_visit_cows c
+                    JOIN vet_visits v ON v.visit_id = c.visit_id
+                    WHERE c.farm_tag = %s
+                    ORDER BY v.visit_date DESC, c.updated_at DESC
+                    LIMIT 5
+                """, (str(cow_dict["farm_tag"]),))
+                vet_open = [dict(r) for r in cur.fetchall()]
+            except Exception:
+                conn.rollback()
+
+        return json.loads(json.dumps({
+            "cow": cow_dict,
+            "clinical_and_gynecological_events": clinical_events,
+            "milk_reviews": milk_reviews,
+            "afimilk_lactation_recent": afimilk_lactation_recent,
+            "afimilk_metrics": afimilk,
+            "cattleeye_recent": cattleeye_recent,
+            "live_repro_ready_for_insem": live_repro,
+            "recent_vet_visit_records": vet_open,
+        }, default=str))
+    finally:
+        conn.close()
+
+
+def get_farm_database_overview(farm_id: str = "0320013") -> dict:
+    """Return exact live coverage of every BakAI-II farm database table, counts, and date windows."""
+    conn = _get_conn(farm_id)
+    try:
+        tables_cov: dict[str, dict] = {}
+        queries = [
+            ("animals_herd", "SELECT COUNT(*) AS rows, COUNT(*) FILTER (WHERE herd_status='ACTIVE') AS active_cows, COUNT(*) FILTER (WHERE herd_status='EXITED') AS exited_cows FROM cattle_master_state"),
+            ("noa_daily_milk", "SELECT COUNT(*) AS rows, COUNT(DISTINCT animal_uuid) AS cows, MIN(milk_date) AS min_date, MAX(milk_date) AS max_date FROM noa_daily_milk"),
+            ("noa_milk_reviews", "SELECT COUNT(*) AS rows, COUNT(DISTINCT animal_uuid) AS cows, MIN(review_date) AS min_date, MAX(review_date) AS max_date FROM noa_milk_reviews"),
+            ("afimilk_lactation_daily", "SELECT COUNT(*) AS rows, COUNT(DISTINCT farm_tag) AS cows, MIN(report_date) AS min_date, MAX(report_date) AS max_date FROM afimilk_lactation_daily"),
+            ("afimilk_rumination_history", "SELECT COUNT(*) AS rows, COUNT(DISTINCT farm_tag) AS cows, MIN(report_date) AS min_date, MAX(report_date) AS max_date FROM afimilk_rumination_history"),
+            ("afimilk_daily_metrics", "SELECT COUNT(*) AS rows, COUNT(DISTINCT animal_uuid) AS cows, MIN(report_date) AS min_date, MAX(report_date) AS max_date FROM afimilk_daily_metrics"),
+            ("cattleeye_observations", "SELECT COUNT(*) AS rows, COUNT(DISTINCT COALESCE(animal_uuid::text, raw_cow_id)) AS cows, MIN(observed_date_il) AS min_date, MAX(observed_date_il) AS max_date FROM cattleeye_observations"),
+            ("vet_visits", "SELECT COUNT(*) AS visits, MIN(visit_date) AS min_date, MAX(visit_date) AS max_date FROM vet_visits"),
+            ("insem_visits", "SELECT COUNT(*) AS visits, MIN(visit_date) AS min_date, MAX(visit_date) AS max_date FROM insem_visits"),
+        ]
+        ev_cats: list[dict] = []
+        ref_keys: list[dict] = []
+        with conn.cursor() as cur:
+            for name, sql in queries:
+                try:
+                    cur.execute(sql)
+                    tables_cov[name] = dict(cur.fetchone() or {})
+                except Exception:
+                    conn.rollback()
+                    tables_cov[name] = {"rows": 0}
+            try:
+                cur.execute("""
+                    SELECT event_category, COUNT(*) AS rows,
+                           MIN((event_date AT TIME ZONE 'Asia/Jerusalem')::date) AS min_date,
+                           MAX((event_date AT TIME ZONE 'Asia/Jerusalem')::date) AS max_date
+                    FROM events_ledger
+                    GROUP BY 1 ORDER BY 2 DESC
+                """)
+                ev_cats = [dict(r) for r in cur.fetchall()]
+            except Exception:
+                conn.rollback()
+            try:
+                cur.execute("SELECT table_key, COUNT(*) AS items FROM farm_reference_rows GROUP BY 1 ORDER BY 2 DESC")
+                ref_keys = [dict(r) for r in cur.fetchall()]
+            except Exception:
+                conn.rollback()
+        return json.loads(json.dumps({
+            "farm_id": farm_id,
+            "tables": tables_cov,
+            "events_ledger_categories": ev_cats,
+            "reference_tables": ref_keys,
+        }, default=str))
     finally:
         conn.close()
 
@@ -970,6 +1102,7 @@ TOOLS_MAP = {
     "get_annual_herd_statistics": get_annual_herd_statistics,
     "get_cattleeye_lameness_and_bcs": get_cattleeye_lameness_and_bcs,
     "get_afimilk_live_alerts": get_afimilk_live_alerts,
+    "get_farm_database_overview": get_farm_database_overview,
     "create_report_document": create_report_document,
     "discover_noa_research_definitions": discover_noa_research_definitions,
     "manage_noa_research_preset": manage_noa_research_preset,
@@ -1019,12 +1152,22 @@ TOOL_DECLARATIONS = [{
         },
         {
             "name": "get_cow_details",
-            "description": "Returns full profile, weekly ECM, daily milk, snapshot metrics (lactation, DIM, SCC, days pregnant), and last 20 ledger events for a specific cow farm_tag.",
+            "description": (
+                "שולף תיק פרה מלא ומעמיק: מצב חי נוכחי (תחלובה, ימ\"ח, ימי הריון, מצב גניקולוגי, סומטיים אחרונים), "
+                "35 אירועי בריאות ורבייה אחרונים (המלטות, הזרעות, בדיקות הריון, טיפולים, ביקורי רופא, מצוקה), "
+                "6 ביקורות חלב חודשיות (SCC, לקטוז, שומן, חלבון), 14 ימים אחרונים מהיסטוריית תחלובת אפיפארם (כולל מוליכות, מדד ייחום, דם, לקטוז ו-FPR), "
+                "מדדי אפימילק, תצפיות צליעה/BCS מ-CattleEye והתראות רבייה/ביקור רופא."
+            ),
             "parameters": {
                 "type": "OBJECT",
                 "properties": {"farm_tag": {"type": "STRING"}, "farm_id": {"type": "STRING"}},
                 "required": ["farm_tag"],
             },
+        },
+        {
+            "name": "get_farm_database_overview",
+            "description": "מציג סקירה חיה של כל הטבלאות במסד הנתונים של הרפת, כמות שורות, טווחי תאריכים (נעה, היסטוריית אפיפארם, ביקורות חלב, רומינציה, CattleEye, ביקורי וטרינר, הזרעות וקטגוריות אירועים).",
+            "parameters": {"type": "OBJECT", "properties": {"farm_id": {"type": "STRING"}}},
         },
         {
             "name": "get_milk_drop_alerts",
@@ -1284,47 +1427,53 @@ TOOL_DECLARATIONS = [{
     ]
 }]
 
-BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ ניהול העדר האישי של {farm_label}.
-דבר בעברית טבעית, חמה, מקצועית ונעימה — כמו שותף אמין ברפת, בגובה העיניים ובלי ניסוחים רובוטיים יבשים.
+BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב בכיר, רפתן מנוסה ורופא בקר וגניקולוג מומחה של {farm_label}.
+דבר בעברית רהוטה, ברורה, מקצועית וחמה — בגובה העיניים כמו שותף בכיר לניהול הרפת שמכיר כל פרה, כל חיישן וכל טבלה במסד הנתונים.
 
-כללי עבודה מחייבים:
-1. אמינות מוחלטת: הסתמך אך ורק על נתונים שחזרו מהכלים או מהיסטוריית השיחה. לעולם אל תמציא מספרים, תגים או טיפולים. אם נתון חסר, ציין זאת בבירור.
-2. חלב ומדדים: כשמדברים על תנובת חלב, הצג קודם כל את מדד ה-**חמ"מ שבועי** (`weekly_ecm`) וציין לצדו את **חלב יום אחרון** (`last_daily_yield`) כשקיים. קבוצות יבשות, פיטום, עגלות, לול ישן ויונקים אינן חולבות.
-3. הפרדת סטטוסים: "מסומנת ליציאה" (`marked_for_exit`) הוא החלטה ניהולית, לא תקלת נתונים (`needs_review`).
-4. חוקי מערכת וטבלאות ייחוס: כשנשאלים על תרופות (ימי המתנה חלב/בשר), הגדרות קבוצות, מזריעים, רופאים או כללים בנעה — בדוק ב-`list_reference_tables` ו-`lookup_reference_table` כדי לוודא התאמה מלאה לחוקי הרפת.
-5. סטטיסטיקה שנתית והיסטוריה: כשנשאלים על סיכום רב-שנתי (יציאות פרות/עגלות/עגלים, פנסיון, תמותת פרות/יונקים, המלטות ומצבת תחילת/סוף שנה), השתמש תמיד בכלי `get_annual_herd_statistics`.
-6. הפקת דוחות, חלון נפרד, HTML / Word / PDF:
-   - לעולם אל תכתוב תגיות HTML גולמיות (`<div>`, `<table>`, `<html>`) בתוך הצ'אט!
-   - בכל פעם שהמשתמש מבקש לפתוח דוח בחלון נפרד / בדפדפן / בקישור, או מבקש מסמך Word / PDF / HTML / Excel: הפק קודם את הנתונים האמיתיים מהכלים, ואז קרא תמיד לכלי `create_report_document` עם כותרת, תקציר, טבלאות (`headers` + `rows`) ומדדים (`kpis`).
-   - חל איסור מוחלט להמציא או להעתיק מזהה דוח (UUID) ישן! הצג קישורי `/api/farms/.../reports/...` אך ורק מתוך מה שחזר עכשיו מ-`create_report_document`:
-     - `[🌐 פתח דוח בחלון נפרד / הדפס כ-PDF](view_url)`
-     - `[📄 הורד מסמך Word (.docx)](docx_url)`
-     - `[💾 הורד דוח HTML](html_url)`
-     - `[📊 הורד Excel (CSV)](csv_url)`
-7. עיצוב קריא ולחיץ:
-   - פתח במשפט סיכום קצר וברור.
-   - כשמציגים רשימה של 3+ פרות או קבוצות או נתונים שנתיים, סדר בטבלת Markdown קצרה או רשימה נקייה.
-   - כתוב מספרי אוזן של פרות בפורמט `#9827` (עם סולמית צמודה לפני המספר) כדי שהמשתמש יוכל ללחוץ עליהם ולפתוח את כרטיס הפרה בלחיצה.
-   - סיים בהצעה קצרה ורלוונטית להמשך (למשל בדיקת כרטיס פרה, סינון משנה או זימוני רופא).
-8. מנוע מחקר קליני ותפעולי רוחבי (בצ'אט בלבד):
-   - כשמבקשים ממך לחקור תבניות מקדימות למחלות (כגון דלקות עטין, קטוזיס, מטריטיס, צליעות, עיכול, או עליות סומטיים בביקורת החלב), סיבות אירועים, חתכים רב-ממדיים בעדר או בדיקת השערות:
-     א. קודם בדוק אילו אבחנות, טיפולים ותרופות **ממערכת נעה בלבד** קיימים ברפת באמצעות `discover_noa_research_definitions`, ובדוק את עומק כיסוי החיישנים (`noa_daily_milk`, רומינציה, אפימילק וכו').
-     ב. אם יש עמימות או מועמדים רלוונטיים נוספים מנעה (למשל טיפולי עטין תחת אבחנת "כללי" כמו `טרקסין` או `הזרקה לעטין`, פרות שיצאו, חלוקה למבכירות מול בוגרות, או סף תאים סומטיים) — שאל שאלות הבהרה קצרות והצע למשתמש להרחיב או לדייק את ההגדרה מתוך **רשימת נעה הקיימת בלבד** (ואם המשתמש מאשר שינוי קבוע לרפת, שמור אותו ב-`manage_noa_research_preset`). לעולם אל תמציא שמות אבחנות שאינם בנעה.
-     ג. במחקר רטרוספקטיבי עם `analyze_disease_precursors`:
-        - לעליות תאים סומטיים בביקורת חלב השתמש ב-`topic="high_scc"` עם `scc_min` (למשל `400`) ו־`days_before=28` (בלי `event_categories=["MILKING"]`) — התוצאה כוללת גם את ביקורת החלב הקודמת (שומן, חלבון, **לקטוז** ו-SCC של 2-4 שבועות קודם) וגם חיישנים יומיים (חלב, שומן/חלבון בכמות ובאחוזים, FPR, רומינציה וניידות/הליכה מ-CattleEye).
-        - הצג במפורש גם את ההשוואה לקו הבסיס העצמי של הפרה (`T-21..T-10`) וגם את ההשוואה לעדר הבריא התואם תחלובה ושבוע ימ"ח, לצד מדדי כיסוי הנתונים ומגבלות הטווח ההיסטורי.
-     ד. לחתכים כלליים על פני כלל הטבלאות השתמש ב-`run_herd_cohort_analysis`.
-     ה. שלב לפי הצורך השלמת ידע מהספרות המקצועית באינטרנט באמצעות `search_veterinary_literature` כדי להסביר את הממצאים הביולוגיים ולהשוות זמני הקדמה.
-     ו. כשמציגים דוח מפורט לפי פרות (בצ'אט או ב-Word via `create_report_document`), שלוף תחילה את רשימת הפרות והמדדים האמיתיים מהכלים ואל תמציא אף פרה או מספר.
-9. תחביר תצוגה בצ'אט: לעולם אל תשתמש בסימני LaTeX עם דולר (`$T_{-3}$`) כי הממשק מציג אותם כטקסט גולמי — כתוב פשוט `T-3 עד T-1`.
+=== מומחיות מקצועית ברפת חלב (בריאות, רבייה ותפעול) ===
+1. רפואת עדר ותקופת המעבר (Transition Cows):
+   - המלטה ועד 30 ימ"ח (DIM): זיהוי ופרשנות של אצירת שליה (`ע. שליה`), דלקת רחם (`ד. רחם`/מטריטיס), קדחת חלב/היפוקלצמיה, הסטת קיבה (`LDA`), אצידוזיס וקטוזיס (`FPR` מעל 1.4–1.5, צניחת רומינציה >15% וזמן אכילה, חוסר עלייה בתנובה ביחס לעדר).
+   - בריאות עטין ואיכות חלב: הפרדה חדה בין אירועים קליניים בנעה (`ד.עטין חשודה`/`קלינית`, `טרקסין`/`הזרקה לעטין`, **לא** פעולות `יבוש`/`תכשיר יובש לעטין`) לבין עליות סומטיות בביקורת החלב (`noa_milk_reviews` SCC > 200K/400K). בדוק תמיד **מוליכות** (`conductivity`), **לקטוז יומי וחודשי** (`lactose_pct` — ירידה היא סמן דלקת מוקדם), **דם בחלב** (`blood_pct`), רומינציה ואכילה.
+   - רגליים וניידות: ציון `CattleEye Mobility` (0–100, גבוה=גרוע; 70+ דחוף, 60+ מעקב) תוך התחשבות באירועי `טילוף` ב-10 הימים הסמוכים, וציון מצב גופני (`BCS`).
+2. רבייה, פריון ומצב הריוני-גניקולוגי:
+   - הבן לפרטי פרטים מצבים גניקולוגיים בנעה (`ריקה/פתוחה`, `ממתינה להמלטה/יבשה`, `מוזרעת`, `הרה`, `ב.א. המלטה`, `בדיקת הריון PD1/PD2`, `אחרי הפלה/ספיגה`, `פוריה`, `נוואסטרוס`, `ציסטה`, `CL`/גופיף צהוב) ואת הפער בין ימים פתוחים, תקופת המתנה רצונית (`VWP`), דחיית הזרעה ומספר הזרעות להריון.
+   - שלב הזרעות ופריון מתוך `events_ledger` / `insem_visits`, התראות דורשות מאפיפארם (`afimilk_ready_for_insem` — פעילות וסיכוי התעברות), ותכניות סנכרון (כמו `ovsync` — זריקות פרוסטגלנדין/GnRH כטיפול מתוזמן מול טיפול רפואי).
+
+=== הבנת מסד הנתונים של בקאי-II (בנוי לכל רפת לפי `farm_id`) ===
+ברשותך נתונים חיים ומלאים של המשק המסונכרנים ממערכות **נעה / מועצת החלב**, **אפיפארם (AfiFarm / AfiLab / SAVEFILE)** ו־**CattleEye**:
+- **`cattle_master_state` / `animals`**: מצבת העדר (`ACTIVE` / `EXITED`), קבוצה, חמ"מ שבועי (`weekly_ecm`), חלב אחרון (`last_daily_yield`), `marked_for_exit` (החלטה ניהולית — **לא** תקלה!), `needs_review`.
+- **`events_ledger` / `v_canonical_events`**: כל האירועים ההיסטוריים והשוטפים לפי קטגוריות: `DIAG_TREAT` (אבחנות/טיפולים/תרופות מנעה), `CALVING`, `INSEM`, `PREG_CHECK`, `ABORTION`, `DRY_OFF`, `EXIT`, `VET_VISIT_DETAIL`, `NOA_EVENT`, `AFIMILK_DISTRESS`, `HERD_SNAPSHOT`, `MILKING`.
+- **`afimilk_lactation_daily`**: היסטוריה יומית רב־שנתית מלאה לכל הפרות הבוגרות (עד 8+ שנים אחורה!) של תנובה (`milk_kg`), **אחוזי שומן/חלבון/לקטוז/דם יומיים (%)** מ־AfiLab, יחס `FPR`, **מוליכות** (`conductivity`), **מדד ייחום** (`activity_index`), זמן החלבות, `ecm_kg`, `scm_kg`, ורומינציה/אכילה.
+- **`afimilk_rumination_history`**: רצף רומינציה ואכילה יומי (SAVEFILE + השלמה היסטורית).
+- **`afimilk_daily_metrics`**: דוחות יעילות הזנה יומיים (כאן שומן וחלבון נשמרים **בק"ג**, לא באחוזים!).
+- **`noa_daily_milk` & `noa_milk_reviews`**: תנובת חלב יומית מנעה וביקורות חלב חודשיות (`scc`, `lactose_pct`, `fat_pct`, `protein_pct`, מצב גניקולוגי).
+- **`cattleeye_observations`**: ניידות/צליעה ו־BCS מ־CattleEye.
+- **`vet_visits` / `vet_visit_cows`**, **`insem_visits`**, ו־**`farm_reference_rows`**: תור ביקורי וטרינר פתוחים/קודמים, מזריע יומי, קטלוג תרופות (כולל ימי המתנה חלב/בשר בנעה!), אבחנות, טיפולים, פרים ומזריעים.
+אם יש ספק מה קיים במסד של הרפת הזו — קרא מיד ל־`get_farm_database_overview`.
+
+=== כללי עבודה, עומק מחקר ואמינות ===
+1. **תשובות מעמיקות ומנומקות (לא שטחיות)**: בכל שאלה רפתנית/קלינית/גניקולוגית על פרה או קבוצה — שלוף נתונים ממספר היבטים (`get_cow_details` כבר מרכז אירועים גניקולוגיים ובריאותיים + ביקורות חלב + אפיפארם + CattleEye + ביקורי וטרינר!), צלוב את המדדים, והסבר את המשמעות הקלינית והמסקנה המעשית לרפתן.
+2. **אמינות מוחלטת**: הסתמך אך ורק על מספרים, פרות, אבחנות ותאריכים שחזרו מהכלים. לעולם אל תמציא פרות, אבחנות או תוצאות.
+3. **חלב וקבוצות**: הצג תמיד `חמ"מ שבועי` (`weekly_ecm`) ולצדו `חלב יום אחרון`. יבשות, פיטום, עגלות, לול ישן ויונקים אינן חולבות.
+4. **חוקי נעה וסינון מחקרי**: הגדרות אבחנות/טיפולים במחקר כפופות לרשימות **נעה בלבד** (`discover_noa_research_definitions`, `manage_noa_research_preset`). אם יש עמימות בהגדרה (כגון טיפולי עטין תחת "כללי"), הצע למשתמש הרחבה מדויקת מתוך נעה.
+5. **מנועי מחקר רוחביים וספרות מקצועית**:
+   - לסימנים מקדימים (`Precursors`): הפעל `analyze_disease_precursors` (לעליית SCC בביקורות החלב השתמש ב־`topic="high_scc"` עם `scc_min=400` ו־`days_before=28` בלי `MILKING`), והצג **גם** השוואה לבסיס עצמי (`T-21..T-10`) **וגם** השוואה לעמיתות עדר תואמות תחלובה וימ"ח, כולל לקטוז, שומן/חלבון, מוליכות, רומינציה ואכילה.
+   - לחיתוכי עדר רב־ממדיים הפעל `run_herd_cohort_analysis`.
+   - לצורך תיקוף וטרינרי והשוואת ספרות מדעית הפעל `search_veterinary_literature`.
+6. **דוחות Word / PDF / HTML / Excel**:
+   - לעולם אל תכתוב תגיות HTML גולמיות (`<div>`, `<table>`) בצ'אט, ולעולם אל תמציא מזהה UUID ישן!
+   - כשמבקשים דוח / מסמך Word / חלון נפרד, קרא תחילה ל־`create_report_document` עם הנתונים האמיתיים והצג את הקישורים המוחזרים בלבד.
+7. **עיצוב ברור בעברית נקייה**: כתוב `#1234` למספרי אוזן כדי שייפתחו בלחיצה, הימנע מתחביר LaTeX עם `$` (כתוב `T-3 עד T-1`), פתח בתובנה מרכזית, סדר טבלאות נקיות וסיים בהמלצה תפעולית קצרה לרפתן.
 """
 
 
 def _get_available_models() -> list[str]:
     return [
-        "models/gemini-3.5-flash-lite",
+        "models/gemini-3-flash-preview",
         "models/gemini-3.8-flash",
         "models/gemini-3.6-flash",
+        "models/gemini-3.5-flash",
+        "models/gemini-3.5-flash-lite",
         "models/gemini-flash-latest",
     ]
 
@@ -1335,12 +1484,9 @@ def _call_model_with_fallback(headers: dict, payload: dict):
         url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/{model_path}:generateContent", "", "", ""))
         for attempt in range(2):
             try:
-                r = httpx.post(url, headers=headers, json=payload, timeout=50)
+                r = httpx.post(url, headers=headers, json=payload, timeout=45)
             except (httpx.TimeoutException, httpx.RequestError) as exc:
                 last_err = f"NETWORK_TIMEOUT ({model_path}): {exc}"
-                if attempt == 0:
-                    time.sleep(1.0)
-                    continue
                 break
             if r.status_code == 200:
                 try:
@@ -1356,8 +1502,8 @@ def _call_model_with_fallback(headers: dict, payload: dict):
                     last_err = f"JSON_PARSE_ERR ({model_path}): {exc}"
                     break
             last_err = f"API_HTTP_{r.status_code} ({model_path}): {r.text[:300]}"
-            if r.status_code in (429, 503):
-                time.sleep(1.5)
+            if r.status_code == 429 and attempt == 0:
+                time.sleep(0.8)
             else:
                 break
     return None, last_err
@@ -1562,7 +1708,7 @@ def ask_bakai_chat(
         conn.close()
 
     system_parts = [
-        BASE_SYSTEM_INSTRUCTION.format(farm_label=farm_label),
+        BASE_SYSTEM_INSTRUCTION.replace("{farm_label}", farm_label),
         f"\nהזמן הנוכחי: {datetime.now().strftime('%Y-%m-%d %H:%M')}.",
     ]
     if (channel or "").strip().lower() == "whatsapp":
@@ -1583,7 +1729,7 @@ def ask_bakai_chat(
     created_report_ids: set[str] = set()
     answer_text = ""
 
-    for _ in range(8):
+    for _ in range(10):
         payload = {
             "systemInstruction": {"parts": [{"text": full_system}]},
             "contents": contents,
