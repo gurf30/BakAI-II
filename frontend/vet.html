@@ -368,13 +368,26 @@
       const cow = String(arr[idx] || '').trim();
       if (!cow) return;
       try {
+        const existing = (VISIT_DATA && Array.isArray(VISIT_DATA.cows))
+          ? VISIT_DATA.cows.find(c => String(c.cow_number || '').trim() === cow)
+          : null;
+        if (existing) {
+          arr[idx] = '';
+          cacheWrite('extra_catch_' + vd, arr);
+          if (!existing.caught) await toggleCatch(cow);
+          else render();
+          return;
+        }
         await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ visit_date: vd, cow_number: cow, reason: 'נתפסה בדף קשירה', vet_notes: '' }),
-        });
-        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/cows/${encodeURIComponent(cow)}/toggle-catch`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ visit_date: vd, caught: true }),
+          body: JSON.stringify({
+            visit_date: vd,
+            cow_number: cow,
+            reason: 'נתפסה בדף קשירה',
+            vet_notes: '',
+            caught: true,
+            preserve_existing_reason: true,
+          }),
         });
         arr[idx] = '';
         cacheWrite('extra_catch_' + vd, arr);

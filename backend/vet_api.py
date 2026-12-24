@@ -1282,6 +1282,8 @@ class AddVetCowBody(BaseModel):
     cow_number: str
     reason: str = "בדיקה כללית"
     vet_notes: str | None = None
+    caught: bool = False
+    preserve_existing_reason: bool = False
 
 
 class FollowupActionBody(BaseModel):
@@ -1411,6 +1413,9 @@ def add_vet_cow(farm_id: str, body: AddVetCowBody, request: Request):
     cow = _clean_text(body.cow_number)
     if not cow:
         raise HTTPException(status_code=400, detail="נא להזין מספר פרה")
+    actor = sess.get("label") or "עובד"
+    mark_caught = bool(body.caught)
+    keep_reason = bool(body.preserve_existing_reason)
     conn = resolve_farm_db_conn(farm_id)
     try:
         with conn.cursor() as cur:
@@ -1427,24 +1432,47 @@ def add_vet_cow(farm_id: str, body: AddVetCowBody, request: Request):
             grp = ar["current_group"] if ar else None
             cur.execute("""
                 INSERT INTO vet_visit_cows (
-                    visit_id, farm_id, visit_date, cow_number, group_num, reason, visit_type, vet_notes, added_in_app, deleted_in_app, status
-                ) VALUES (%s, %s, %s, %s, %s, %s, 'ידני', NULLIF(%s,''), TRUE, FALSE, 'pending')
+                    visit_id, farm_id, visit_date, cow_number, group_num, reason, visit_type, vet_notes,
+                    added_in_app, deleted_in_app, status, caught, caught_by, caught_at
+                ) VALUES (
+                    %s, %s, %s, %s, %s, %s, 'ידני', NULLIF(%s,''),
+                    TRUE, FALSE, 'pending', %s,
+                    CASE WHEN %s THEN %s ELSE NULL END,
+                    CASE WHEN %s THEN NOW() ELSE NULL END
+                )
                 ON CONFLICT (farm_id, visit_date, cow_number) DO UPDATE SET
                     group_num = COALESCE(EXCLUDED.group_num, vet_visit_cows.group_num),
-                    reason = EXCLUDED.reason,
-                    visit_type = 'ידני',
+                    reason = CASE
+                        WHEN %s AND COALESCE(vet_visit_cows.is_deleted, FALSE) = FALSE AND NULLIF(TRIM(vet_visit_cows.reason), '') IS NOT NULL
+                        THEN vet_visit_cows.reason
+                        ELSE EXCLUDED.reason
+                    END,
+                    visit_type = CASE
+                        WHEN %s AND COALESCE(vet_visit_cows.is_deleted, FALSE) = FALSE
+                        THEN vet_visit_cows.visit_type
+                        ELSE 'ידני'
+                    END,
                     vet_notes = COALESCE(NULLIF(EXCLUDED.vet_notes, ''), vet_visit_cows.vet_notes),
                     added_in_app = TRUE,
                     is_deleted = FALSE,
                     deleted_in_app = FALSE,
                     status = CASE WHEN COALESCE(vet_visit_cows.is_deleted, FALSE) THEN 'pending' ELSE vet_visit_cows.status END,
+                    caught = CASE WHEN %s THEN TRUE WHEN COALESCE(vet_visit_cows.is_deleted, FALSE) THEN FALSE ELSE vet_visit_cows.caught END,
+                    caught_by = CASE WHEN %s THEN %s WHEN COALESCE(vet_visit_cows.is_deleted, FALSE) THEN NULL ELSE vet_visit_cows.caught_by END,
+                    caught_at = CASE WHEN %s THEN NOW() WHEN COALESCE(vet_visit_cows.is_deleted, FALSE) THEN NULL ELSE vet_visit_cows.caught_at END,
                     updated_at = NOW()
-                RETURNING id::text AS id;
-            """, (vid, farm_id, vdate, cow, grp, _clean_text(body.reason) or "בדיקה כללית", _clean_text(body.vet_notes)))
-            cid = cur.fetchone()["id"]
+                RETURNING id::text AS id, COALESCE(caught, FALSE) AS caught;
+            """, (
+                vid, farm_id, vdate, cow, grp, _clean_text(body.reason) or "בדיקה כללית", _clean_text(body.vet_notes),
+                mark_caught, mark_caught, actor, mark_caught,
+                keep_reason, keep_reason,
+                mark_caught, mark_caught, actor, mark_caught,
+            ))
+            row_ret = cur.fetchone()
+            cid = row_ret["id"]
             ver = _bump_version(cur, farm_id, "vet")
         conn.commit()
-        return {"id": cid, "cow_number": cow, "visit_date": vdate.isoformat(), "version": ver}
+        return {"id": cid, "cow_number": cow, "visit_date": vdate.isoformat(), "caught": bool(row_ret["caught"]), "version": ver}
     finally:
         conn.close()
 
