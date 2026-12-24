@@ -501,7 +501,7 @@
     const chartEvents = cowData.chart_events || [];
 
     const st = {
-      range: '90',
+      range: opts.defaultRange || '90',
       view: 'chart',
       zoomStartIdx: null,
       zoomEndIdx: null,
@@ -574,7 +574,7 @@
         body.innerHTML = `
           <div class="bck-toolbar">
             <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
-              ${['14', '30', '90', 'ALL'].map((rk) => `<button type="button" class="bck-btn ${st.range === rk ? 'active' : ''}" data-bck-r="${rk}">${rk === 'ALL' ? 'הכל' : rk + 'י׳'}</button>`).join('')}
+              ${['10', '30', '90', 'ALL'].map((rk) => `<button type="button" class="bck-btn ${st.range === rk ? 'active' : ''}" data-bck-r="${rk}">${rk === 'ALL' ? 'הכל' : rk + 'י׳'}</button>`).join('')}
             </div>
             <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
               <button type="button" class="bck-btn" id="bckRumZIn" title="התקרב">➕ זום</button>
@@ -643,7 +643,7 @@
             <strong style="font-size:14px;color:#1B365D;">🍽️ אכילה והעלאת גרה (רומינציה) ${allRows.length ? `<span style="font-size:12px;font-weight:600;color:#52627A;">(${allRows.length} ימים)</span>` : ''}</strong>
             ${allRows.length ? `
               <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
-                ${['14', '30', '90', 'ALL'].map((rk) => `<button type="button" class="bck-btn ${st.range === rk ? 'active' : ''}" data-bck-ir="${rk}">${rk === 'ALL' ? 'הכל' : rk + 'י׳'}</button>`).join('')}
+                ${['10', '30', '90', 'ALL'].map((rk) => `<button type="button" class="bck-btn ${st.range === rk ? 'active' : ''}" data-bck-ir="${rk}">${rk === 'ALL' ? 'הכל' : rk + 'י׳'}</button>`).join('')}
                 <button type="button" class="bck-btn ${st.view === 'chart' ? 'active' : ''}" data-bck-iv="chart">גרף</button>
                 <button type="button" class="bck-btn ${st.view === 'table' ? 'active' : ''}" data-bck-iv="table">טבלה</button>
                 <button type="button" class="bck-btn" id="bckRumZoomBtn">🔍 הגדל</button>
@@ -814,7 +814,7 @@
     const reviews = cowData.milk_reviews || [];
 
     const st = {
-      range: 'LAC',
+      range: opts.defaultRange || 'LAC',
       view: 'chart',
       selectedLac: lacSummary.length ? String(lacSummary[0].lactation) : 'ALL',
       zoomStart: null,
@@ -1058,6 +1058,7 @@
       if (chartMeta) bindMilkHover(host, pts, chartMeta, null, drawInline, false, pts);
     };
 
+    drawInline();
     const api = { openZoomModal, redraw: drawInline };
     return api;
   }

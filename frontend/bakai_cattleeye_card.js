@@ -372,7 +372,7 @@
     const cowUrl = insightsUrl(farmTag);
 
     const state = {
-      range: 'ALL', // '14' | '30' | 'ALL'
+      range: opts.defaultRange || 'ALL', // '10' | '14' | '30' | 'ALL'
       view: 'chart', // 'chart' | 'table'
       selMobIdx: null,
       selBcsInfo: null,
@@ -452,6 +452,7 @@
             </div>
             <div class="bce-hdr-controls">
               ${(ceHist.length || vetPtsInWin.length) ? `
+                <button type="button" class="milk-tab-btn ${state.range === '10' ? 'active' : ''}" data-bce-range="10">10י׳</button>
                 <button type="button" class="milk-tab-btn ${state.range === '14' ? 'active' : ''}" data-bce-range="14">14י׳</button>
                 <button type="button" class="milk-tab-btn ${state.range === '30' ? 'active' : ''}" data-bce-range="30">30י׳</button>
                 <button type="button" class="milk-tab-btn ${state.range === 'ALL' ? 'active' : ''}" data-bce-range="ALL">90י׳</button>
@@ -552,6 +553,7 @@
           body.innerHTML = `
             <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px;align-items:center;justify-content:space-between;">
               <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+                <button type="button" class="milk-tab-btn ${zmSt.range==='10'?'active':''}" data-zr="10">10י׳</button>
                 <button type="button" class="milk-tab-btn ${zmSt.range==='14'?'active':''}" data-zr="14">14י׳</button>
                 <button type="button" class="milk-tab-btn ${zmSt.range==='30'?'active':''}" data-zr="30">30י׳</button>
                 <button type="button" class="milk-tab-btn ${zmSt.range==='ALL'?'active':''}" data-zr="ALL">90י׳ / הכל</button>

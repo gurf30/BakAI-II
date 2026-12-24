@@ -468,7 +468,7 @@
 
     const st = {
       view: 'chart', // 'chart' | 'table'
-      range: 'LAC',
+      range: '10',
       selectedLac: lacSummary.length ? String(lacSummary[0].lactation) : 'ALL',
       evLayer: 'all', // 'all' | 'health' | 'gynecology'
       histFilter: 'all', // 'all' | 'health' | 'gynecology'
@@ -774,6 +774,7 @@
         global.BakaiChartKit.renderRuminationSection({
           containerId: rumContainerId,
           cowData: data,
+          defaultRange: '10',
         });
       }
       if (global.BakaiCattleEye) {
@@ -781,6 +782,7 @@
           containerId: ceContainerId,
           farmId,
           farmTag,
+          defaultRange: '10',
           history: data.cattleeye_history || [],
           summary: data.cattleeye_summary || null,
           vetBcsHistory: data.vet_bcs_history || [],
