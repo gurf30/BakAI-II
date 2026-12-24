@@ -1102,13 +1102,50 @@ def create_report_document(
     summary: str = "",
     farm_id: str = "0320013",
 ) -> dict:
-    """Persist a structured report in Neon, generate shareable URLs, and verify HTTP 200 live."""
+    """Persist a structured report in Neon (blocking accidental shrinkage over richer prior reports) and verify HTTP 200 live."""
+    new_secs = sections or []
+    new_bytes = len(json.dumps(new_secs, ensure_ascii=False))
+    if "מחקר" in (title or "") or len(new_secs) >= 2:
+        try:
+            conn = _get_conn(farm_id)
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT report_id::text AS report_id, title,
+                           jsonb_array_length(sections) AS sections_count,
+                           length(sections::text) AS content_bytes
+                    FROM generated_reports
+                    WHERE farm_id = %s
+                      AND COALESCE(report_kind, 'research') = 'research'
+                      AND created_at >= NOW() - INTERVAL '48 hours'
+                      AND jsonb_array_length(sections) >= 6
+                      AND length(sections::text) >= 4800
+                    ORDER BY length(sections::text) DESC
+                    LIMIT 1
+                    """,
+                    (farm_id,),
+                )
+                rich = cur.fetchone()
+            conn.close()
+            if rich and (len(new_secs) < max(5, int(rich["sections_count"]) - 2) or new_bytes < int(int(rich["content_bytes"]) * 0.45)):
+                return {
+                    "error": (
+                        f"נחסמה שמירת דוח חלקי ({len(new_secs)} פרקים, {new_bytes} תווים) כי קיים דוח מחקר שלם קודם "
+                        f"({rich['report_id']}: {rich['sections_count']} פרקים, {rich['content_bytes']} תווים). "
+                        f"קרא תחילה ל-get_report_details(report_id='{rich['report_id']}') וגם ל-analyze_disease_precursors "
+                        f"ושמור דוח מאוחד הכולל את כל הפרקים והטבלאות בלי השמטות."
+                    )
+                }
+        except Exception:
+            pass
+
     rec = save_report(
         farm_id=farm_id,
         title=title,
         subtitle=subtitle,
         summary=summary,
-        sections=sections,
+        sections=new_secs,
+        report_kind="research",
     )
     rid = rec["report_id"]
     urls = _build_report_urls(farm_id, rid, rec.get("share_token"))
@@ -1116,28 +1153,53 @@ def create_report_document(
     return {
         "report_id": rid,
         "title": rec["title"],
+        "sections_count": len(new_secs),
+        "content_bytes": new_bytes,
         **urls,
         "verified_http_200": ok,
         "verification_status": status_msg,
     }
 
 
-def get_latest_reports(limit: int = 5, farm_id: str = "0320013") -> dict:
-    """Fetch the most recent saved reports from Neon DB with verified shareable public URLs."""
-    lim = max(1, min(int(limit or 5), 20))
+def get_latest_reports(limit: int = 8, report_kind: str = "research", farm_id: str = "0320013") -> dict:
+    """Fetch recent saved reports from Neon DB with section counts, headings, size, and live-verified URLs."""
+    lim = max(1, min(int(limit or 8), 25))
     conn = _get_conn(farm_id)
     try:
         with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT report_id::text AS report_id, title, subtitle, share_token, created_at
-                FROM generated_reports
-                WHERE farm_id = %s
-                ORDER BY created_at DESC
-                LIMIT %s
-                """,
-                (farm_id, lim),
-            )
+            kind_filter = (report_kind or "").strip()
+            if kind_filter and kind_filter != "all":
+                cur.execute(
+                    """
+                    SELECT report_id::text AS report_id, title, subtitle, share_token,
+                           COALESCE(report_kind, 'research') AS report_kind,
+                           jsonb_array_length(sections) AS sections_count,
+                           length(sections::text) AS content_bytes,
+                           sections, created_at
+                    FROM generated_reports
+                    WHERE farm_id = %s
+                      AND COALESCE(report_kind, 'research') = %s
+                      AND jsonb_array_length(sections) >= 2
+                    ORDER BY created_at DESC
+                    LIMIT %s
+                    """,
+                    (farm_id, kind_filter, lim),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT report_id::text AS report_id, title, subtitle, share_token,
+                           COALESCE(report_kind, 'research') AS report_kind,
+                           jsonb_array_length(sections) AS sections_count,
+                           length(sections::text) AS content_bytes,
+                           sections, created_at
+                    FROM generated_reports
+                    WHERE farm_id = %s
+                    ORDER BY created_at DESC
+                    LIMIT %s
+                    """,
+                    (farm_id, lim),
+                )
             fetched = [dict(r) for r in cur.fetchall()]
             rows = []
             for idx, r in enumerate(fetched):
@@ -1152,9 +1214,14 @@ def get_latest_reports(limit: int = 5, farm_id: str = "0320013") -> dict:
                     conn.commit()
                 urls = _build_report_urls(farm_id, rid, tok)
                 ok, status_msg = _verify_url_live(urls["view_url"]) if idx == 0 else (True, "unchecked")
+                headings = [str(s.get("heading") or "") for s in (r.get("sections") or []) if isinstance(s, dict)]
                 rows.append({
                     "report_id": rid,
                     "title": r["title"],
+                    "report_kind": r.get("report_kind") or "research",
+                    "sections_count": int(r.get("sections_count") or 0),
+                    "content_bytes": int(r.get("content_bytes") or 0),
+                    "section_headings": headings,
                     "created_at": r["created_at"].isoformat() if r.get("created_at") else "",
                     **urls,
                     "verified_http_200": ok,
@@ -1163,6 +1230,28 @@ def get_latest_reports(limit: int = 5, farm_id: str = "0320013") -> dict:
         return {"farm_id": farm_id, "reports": rows}
     finally:
         conn.close()
+
+
+def get_report_details(report_id: str, farm_id: str = "0320013") -> dict:
+    """Read the complete stored report (summary, all sections, tables, KPIs, and verified URLs) from Neon DB."""
+    rep = get_report(farm_id, report_id)
+    if not rep:
+        return {"error": f"Report {report_id} not found for farm {farm_id}"}
+    tok = (rep.get("share_token") or "").strip()
+    urls = _build_report_urls(farm_id, rep["report_id"], tok)
+    ok, status_msg = _verify_url_live(urls["view_url"])
+    return {
+        "report_id": rep["report_id"],
+        "title": rep["title"],
+        "subtitle": rep.get("subtitle") or "",
+        "summary": rep.get("summary") or "",
+        "created_at": rep["created_at"].isoformat() if rep.get("created_at") else "",
+        "sections_count": len(rep.get("sections") or []),
+        "sections": rep.get("sections") or [],
+        **urls,
+        "verified_http_200": ok,
+        "verification_status": status_msg,
+    }
 
 
 TOOLS_MAP = {
@@ -1183,6 +1272,7 @@ TOOLS_MAP = {
     "get_farm_database_overview": get_farm_database_overview,
     "create_report_document": create_report_document,
     "get_latest_reports": get_latest_reports,
+    "get_report_details": get_report_details,
     "discover_noa_research_definitions": discover_noa_research_definitions,
     "manage_noa_research_preset": manage_noa_research_preset,
     "analyze_disease_precursors": analyze_disease_precursors,
@@ -1353,13 +1443,26 @@ TOOL_DECLARATIONS = [{
         },
         {
             "name": "get_latest_reports",
-            "description": "Fetch the most recently generated reports for the farm with their real working cloud URLs (view, Word, Excel).",
+            "description": "Fetch recent saved research reports for the farm with section_headings, content_bytes, and live-verified URLs (view, Word, Excel).",
             "parameters": {
                 "type": "OBJECT",
                 "properties": {
-                    "limit": {"type": "INTEGER", "description": "How many recent reports to return (default 5)"},
+                    "limit": {"type": "INTEGER", "description": "How many recent reports to return (default 8)"},
+                    "report_kind": {"type": "STRING", "description": "research (default) or all"},
                     "farm_id": {"type": "STRING"},
                 },
+            },
+        },
+        {
+            "name": "get_report_details",
+            "description": "Read the FULL sections, tables, rows, KPIs, and summary of a saved report by report_id. ALWAYS call this before updating, merging, auditing, or summarizing an existing report so ZERO previous work is ever lost.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "report_id": {"type": "STRING", "description": "UUID of the report to read in full"},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["report_id"],
             },
         },
         {
@@ -1550,10 +1653,10 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב ב�
    - לסימנים מקדימים (`Precursors`): הפעל `analyze_disease_precursors` (לעליית SCC בביקורות החלב השתמש ב־`topic="high_scc"` עם `scc_min=400` ו־`days_before=28` בלי `MILKING`), והצג **גם** השוואה לבסיס עצמי (`T-21..T-10`) **וגם** השוואה לעמיתות עדר תואמות תחלובה וימ"ח, כולל לקטוז, שומן/חלבון, מוליכות, רומינציה ואכילה.
    - לחיתוכי עדר רב־ממדיים הפעל `run_herd_cohort_analysis`.
    - לצורך תיקוף וטרינרי והשוואת ספרות מדעית הפעל `search_veterinary_literature`.
-6. **דוחות Word / PDF / HTML / Excel וקישורים מאומתים בלבד (חוק ברזל!)**:
-   - לעולם אל תכתוב תגיות HTML גולמיות (`<div>`, `<table>`) בצ'אט, לעולם אל תמציא מזהה UUID ישן, ולעולם אל תמציא דומיין (בשום אופן לא `bakai.app` שהוא אתר חיצוני לא קשור!). הדומיין הרשמי היחיד של המערכת הוא `https://bakai-ii-cloud.onrender.com`.
-   - כשמבקשים דוח / מסמך Word / חלון נפרד, קרא תחילה ל־`create_report_document` עם הנתונים האמיתיים, וכשמבקשים קישור לדוח קודם — קרא ל־`get_latest_reports`.
-   - **חובת אימות קישורים:** בדוק תמיד שהכלי החזיר `verified_http_200: true`. אם חזרה שגיאת אימות (`verified_http_200: false`), **אסור** למסור את הקישור כתקין — דווח מיד למשתמש שהבדיקה נכשלה, פרט את השגיאה המדויקת שהוחזרה ב־`verification_status`, והצע לפנות לצוות הפיתוח של בקאי-2 לתיקון! כשהאימות עבר, העתק אך ורק את ה־URL המדויק כולל הפרמטר `?share=...` כדי שגם נמענים בווטסאפ יוכלו לפתוח אותו ישירות.
+6. **דוחות Word / PDF / HTML / Excel, שלמות מחקר וקישורים מאומתים (חוק ברזל!)**:
+   - לעולם אל תכתוב תגיות HTML גולמיות (`<div>`, `<table>`) בצ'אט, לעולם אל תמציא מזהה UUID ישן, ולעולם אל תמציא דומיין (`bakai.app` אסור בתכלית!). הדומיין הרשמי היחיד של המערכת הוא `https://bakai-ii-cloud.onrender.com`.
+   - **איסור מוחלט על אובדן מידע והמצאת מספרים בעדכון מחקר:** כאשר המשתמש מבקש לבדוק, לעדכן, להשלים או להפיק גרסה עדכנית של דוח מחקר קיים — **חובה לקרוא תחילה ל־`get_latest_reports` ול־`get_report_details`** על הדוח המקיף ביותר (`content_bytes` הגבוה ביותר), וכן להריץ מחדש כלים (`analyze_disease_precursors` עם חלונות `early_T7_4` ו־`late_T3_1`, `get_cow_details`, `run_herd_cohort_analysis`) כדי לוודא שכל הפרקים (מבוא, מילון מונחים, מתודולוגיה, ממצאים מערכתיים `T-7..T-4` ו־`T-3..T-1`, השפעת טיפול אנטי-דלקתי/NSAID, ניתוח התראות שווא, פירוט מקרי בוחן פרטניים מלאים מנתוני אמת עם `T-7` ו־`T-3`, והמלצות) נשמרים במלואם בלי השמטות ובלי המצאת נתונים.
+   - **חובת אימות קישורים:** בדוק תמיד שהכלי החזיר `verified_http_200: true`. אם חזרה שגיאת אימות (`verified_http_200: false`), **אסור** למסור את הקישור כתקין — דווח מיד למשתמש שהבדיקה נכשלה, פרט את השגיאה ב־`verification_status`, והצע לפנות לצוות הפיתוח של בקאי-2. כשהאימות עבר, הצג אך ורק את ה־URL המדויק כולל `?share=...`.
 7. **ניתוח תמונות ולכידות מסך**:
    - כשהמשתמש מצרף צילום מסך (מאפיפארם, נעה, גרף או טבלה) או תמונה מהרפת (עטין, טלף, פרה, תווית תרופה), נתח בקפידה את כל הפרטים, המספרים והסימנים החזותיים בתמונה, ואם מופיעים מספרי פרות או מדדים — צלוב אותם מיד מול מסד הנתונים ב־Neon לפני מתן המלצה.
 8. **עיצוב ברור בעברית נקייה**: כתוב `#1234` למספרי אוזן כדי שייפתחו בלחיצה, הימנע מתחביר LaTeX עם `$` (כתוב `T-3 עד T-1`), פתח בתובנה מרכזית, סדר טבלאות נקיות וסיים בהמלצה תפעולית קצרה לרפתן.
@@ -1562,9 +1665,34 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב ב�
 
 _EXHAUSTED_MODELS_UNTIL: dict[str, float] = {}
 
+_COMPLEX_RESEARCH_MARKERS = (
+    "מחקר", "דוח", "מסמך", "בדוק", "וודא", "נשכח", "חסר", "עדכן",
+    "השלם", "תקן", "התראות שווא", "סימנים מקדימים", "רוחבי", "מילון",
+)
+_READ_DATA_TOOLS = {
+    "get_report_details",
+    "get_latest_reports",
+    "analyze_disease_precursors",
+    "run_herd_cohort_analysis",
+    "get_cow_details",
+    "get_herd_summary",
+    "get_group_breakdown",
+    "get_afimilk_metrics",
+    "get_noa_milk_history",
+    "get_annual_herd_statistics",
+    "get_reproduction_events",
+    "discover_noa_research_definitions",
+    "get_farm_database_overview",
+}
 
-def _get_available_models() -> list[str]:
-    return [
+
+def _is_complex_research_query(text: str) -> bool:
+    t = (text or "").strip()
+    return any(m in t for m in _COMPLEX_RESEARCH_MARKERS)
+
+
+def _get_available_models(prefer_pro: bool = False) -> list[str]:
+    flash_chain = [
         "models/gemini-3-flash-preview",
         "models/gemini-3.8-flash",
         "models/gemini-3.6-flash",
@@ -1574,11 +1702,14 @@ def _get_available_models() -> list[str]:
         "models/gemini-3.1-flash-lite",
         "models/gemini-flash-lite-latest",
     ]
+    if prefer_pro:
+        return ["models/gemini-3.1-pro-preview"] + flash_chain
+    return flash_chain
 
 
-def _call_model_with_fallback(headers: dict, payload: dict):
+def _call_model_with_fallback(headers: dict, payload: dict, prefer_pro: bool = False):
     now = time.time()
-    models = _get_available_models()
+    models = _get_available_models(prefer_pro=prefer_pro)
     active_models = [m for m in models if _EXHAUSTED_MODELS_UNTIL.get(m, 0) <= now]
     if not active_models:
         _EXHAUSTED_MODELS_UNTIL.clear()
@@ -1588,9 +1719,10 @@ def _call_model_with_fallback(headers: dict, payload: dict):
     saw_quota = False
     for model_path in active_models:
         url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/{model_path}:generateContent", "", "", ""))
+        req_timeout = 90 if "pro" in model_path else 65
         for attempt in range(2):
             try:
-                r = httpx.post(url, headers=headers, json=payload, timeout=65)
+                r = httpx.post(url, headers=headers, json=payload, timeout=req_timeout)
             except (httpx.TimeoutException, httpx.RequestError) as exc:
                 last_err = f"NETWORK_TIMEOUT ({model_path}): {exc}"
                 break
@@ -1986,15 +2118,18 @@ def ask_bakai_chat(
     tools_used: list[str] = []
     created_report_ids: set[str] = set()
     answer_text = ""
+    prefer_pro = _is_complex_research_query(q_text)
+    is_audit_req = any(k in q_text for k in ("בדוק", "וודא", "נשכח", "חסר", "לא מעודכן", "עדכן", "השלם", "מחקר", "דוח", "מסמך"))
+    audit_nudged = False
 
-    for _ in range(10):
+    for _ in range(12):
         payload = {
             "systemInstruction": {"parts": [{"text": full_system}]},
             "contents": contents,
             "tools": TOOL_DECLARATIONS,
-            "generationConfig": {"temperature": 0.2},
+            "generationConfig": {"temperature": 0.15 if prefer_pro else 0.2},
         }
-        data, err = _call_model_with_fallback(headers, payload)
+        data, err = _call_model_with_fallback(headers, payload, prefer_pro=prefer_pro)
         if err:
             answer_text = err
             break
@@ -2007,7 +2142,22 @@ def ask_bakai_chat(
         parts = cand.get("parts", [])
         fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
         if not fn_calls:
-            answer_text = "".join(p.get("text", "") for p in parts).strip()
+            candidate_text = "".join(p.get("text", "") for p in parts).strip()
+            has_read_tool = any(t in _READ_DATA_TOOLS for t in tools_used)
+            claims_check = any(w in candidate_text for w in ("בדקתי", "סקירה", "וידאתי", "הפקתי", "הוספתי", "הנתונים מראים"))
+            if (is_audit_req or claims_check) and not has_read_tool and not audit_nudged:
+                audit_nudged = True
+                contents.append({
+                    "role": "user",
+                    "parts": [{
+                        "text": (
+                            "עצירה מערכתית: טענת שבדקת/סקרת/הפקת או נשאלת שאלת אימות/מחקר, אך עדיין לא הפעלת אף כלי קריאה או אימות ב-DB! "
+                            "אסור לענות מזיכרון. הפעל כעת את get_latest_reports + get_report_details ואם צריך את analyze_disease_precursors / get_cow_details לפני מתן תשובה."
+                        )
+                    }],
+                })
+                continue
+            answer_text = candidate_text
             break
 
         fn_responses = []
@@ -2015,17 +2165,27 @@ def ask_bakai_chat(
             fn_name = fc["name"]
             fn_args = dict(fc.get("args", {}) or {})
             fn_args["farm_id"] = farm_id
-            tools_used.append(fn_name)
-            try:
-                fn = TOOLS_MAP.get(fn_name)
-                if fn is None:
-                    result = {"error": f"Unknown tool: {fn_name}"}
-                else:
-                    result = fn(**fn_args)
-            except Exception as exc:
-                result = {"error": str(exc)}
-            if fn_name == "create_report_document" and isinstance(result, dict) and result.get("report_id"):
-                created_report_ids.add(str(result["report_id"]))
+            has_read_tool = any(t in _READ_DATA_TOOLS for t in tools_used)
+            if fn_name == "create_report_document" and is_audit_req and not has_read_tool:
+                result = {
+                    "error": (
+                        "נחסמה יצירת דוח ללא בדיקת נתונים מקדימה! ביקשו ממך לבדוק/לעדכן/להשלים מחקר קיים. "
+                        "קרא תחילה ל-get_latest_reports ו-get_report_details (כדי לקרוא את הדוח הקיים במלואו) "
+                        "ול-analyze_disease_precursors (לנתוני אמת כולל early_T7_4), ורק לאחר מכן שמור דוח מלא."
+                    )
+                }
+            else:
+                tools_used.append(fn_name)
+                try:
+                    fn = TOOLS_MAP.get(fn_name)
+                    if fn is None:
+                        result = {"error": f"Unknown tool: {fn_name}"}
+                    else:
+                        result = fn(**fn_args)
+                except Exception as exc:
+                    result = {"error": str(exc)}
+                if fn_name == "create_report_document" and isinstance(result, dict) and result.get("report_id"):
+                    created_report_ids.add(str(result["report_id"]))
             fn_responses.append({
                 "functionResponse": {
                     "name": fn_name,
@@ -2074,6 +2234,7 @@ def ask_bakai_chat(
                     title=(question.strip()[:70] or "דוח בקאי"),
                     summary=summary_txt[:400],
                     sections=parsed_sections,
+                    report_kind="chat_export",
                 )
             if rep:
                 rep_cache[rid] = rep

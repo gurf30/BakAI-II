@@ -33,9 +33,11 @@ def ensure_reports_schema(conn=None) -> None:
                     summary TEXT,
                     sections JSONB NOT NULL DEFAULT '[]'::jsonb,
                     share_token VARCHAR(64),
+                    report_kind VARCHAR(32) NOT NULL DEFAULT 'research',
                     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
                 );
                 ALTER TABLE generated_reports ADD COLUMN IF NOT EXISTS share_token VARCHAR(64);
+                ALTER TABLE generated_reports ADD COLUMN IF NOT EXISTS report_kind VARCHAR(32) NOT NULL DEFAULT 'research';
                 CREATE INDEX IF NOT EXISTS idx_generated_reports_farm_created
                     ON generated_reports (farm_id, created_at DESC);
             """)
@@ -52,20 +54,22 @@ def save_report(
     subtitle: str = "",
     summary: str = "",
     sections: list[dict[str, Any]] | None = None,
+    report_kind: str = "research",
 ) -> dict[str, Any]:
     conn = get_core_conn()
     try:
         ensure_reports_schema(conn)
         clean_sections = sections or []
         token = secrets.token_urlsafe(24)
+        kind = (report_kind or "research").strip()[:32]
         with conn.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO generated_reports (farm_id, title, subtitle, summary, sections, share_token)
-                VALUES (%s, %s, %s, %s, %s::jsonb, %s)
-                RETURNING report_id::text AS report_id, farm_id, title, subtitle, summary, sections, share_token, created_at
+                INSERT INTO generated_reports (farm_id, title, subtitle, summary, sections, share_token, report_kind)
+                VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s)
+                RETURNING report_id::text AS report_id, farm_id, title, subtitle, summary, sections, share_token, report_kind, created_at
                 """,
-                (farm_id, (title or "דוח בקאי").strip(), (subtitle or "").strip(), (summary or "").strip(), json.dumps(clean_sections, ensure_ascii=False), token),
+                (farm_id, (title or "דוח בקאי").strip(), (subtitle or "").strip(), (summary or "").strip(), json.dumps(clean_sections, ensure_ascii=False), token, kind),
             )
             row = dict(cur.fetchone())
         conn.commit()
@@ -82,7 +86,8 @@ def get_report(farm_id: str, report_id: str) -> dict[str, Any] | None:
             cur.execute(
                 """
                 SELECT r.report_id::text AS report_id, r.farm_id, r.title, r.subtitle, r.summary,
-                       r.sections, r.share_token, r.created_at, COALESCE(f.farm_name, 'משק ' || r.farm_id) AS farm_name
+                       r.sections, r.share_token, COALESCE(r.report_kind, 'research') AS report_kind,
+                       r.created_at, COALESCE(f.farm_name, 'משק ' || r.farm_id) AS farm_name
                 FROM generated_reports r
                 LEFT JOIN farms f ON f.farm_id = r.farm_id
                 WHERE r.report_id = %s::uuid AND r.farm_id = %s

@@ -2672,6 +2672,7 @@ def create_report_from_text(farm_id: str, req: ReportFromTextRequest, request: R
         title=req.title or "דוח BakAI-II",
         summary=summary,
         sections=sections,
+        report_kind="chat_export",
     )
     rid = rec["report_id"]
     st = rec.get("share_token") or ""

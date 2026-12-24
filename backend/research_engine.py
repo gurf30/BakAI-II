@@ -1019,9 +1019,18 @@ def analyze_disease_precursors(
 
                 late_milk_drops, late_rum_drops, late_fpr_deltas = [], [], []
                 pre_milks, pre_fkg, pre_pkg, pre_fpct, pre_ppct, pre_fprs, pre_rums, pre_mobs = [], [], [], [], [], [], [], []
+                win_pts: dict[str, dict[str, list[float]]] = {
+                    k: {"milk": [], "rum": [], "eat": [], "fat_pct": [], "prot_pct": [], "fpr": []}
+                    for k in ("early", "late", "post")
+                }
                 for tr in rel_days:
                     pm = _point_metrics(t0 + dt.timedelta(days=tr), tr)
                     b = daily_buckets[tr]
+                    wk = "early" if (-7 <= tr <= -4) else ("late" if (-3 <= tr <= -1) else ("post" if (1 <= tr <= 3) else None))
+                    if wk:
+                        for mk, pk in (("milk", "milk"), ("rum", "rum"), ("eat", "eat"), ("fat_pct", "fat_pct"), ("prot_pct", "prot_pct"), ("fpr", "fpr")):
+                            if pm[pk] is not None:
+                                win_pts[wk][mk].append(pm[pk])
                     if -14 <= tr <= -1:
                         if pm["milk"] is not None:
                             pre_milks.append(pm["milk"])
@@ -1095,6 +1104,24 @@ def analyze_disease_precursors(
                 min_milk_d = min(late_milk_drops) if late_milk_drops else None
                 min_rum_d = min(late_rum_drops) if late_rum_drops else None
                 max_fpr_d = max(late_fpr_deltas) if late_fpr_deltas else None
+
+                def _ep_win_summary(wk: str) -> dict[str, Any]:
+                    pts = win_pts[wk]
+                    m_avg = _mean_or_none(pts["milk"])
+                    r_avg = _mean_or_none(pts["rum"])
+                    e_avg = _mean_or_none(pts["eat"])
+                    return {
+                        "milk_kg": _round_opt(m_avg, 1),
+                        "milk_vs_self_pct": _round_opt(((m_avg - sb_milk) / sb_milk) * 100.0, 1) if (m_avg is not None and sb_milk and sb_milk > 1) else None,
+                        "rum_min": _round_opt(r_avg, 0),
+                        "rum_vs_self_pct": _round_opt(((r_avg - sb_rum) / sb_rum) * 100.0, 1) if (r_avg is not None and sb_rum and sb_rum > 20) else None,
+                        "eat_min": _round_opt(e_avg, 0),
+                        "eat_vs_self_pct": _round_opt(((e_avg - sb_eat) / sb_eat) * 100.0, 1) if (e_avg is not None and sb_eat and sb_eat > 15) else None,
+                        "fat_pct": _round_opt(_mean_or_none(pts["fat_pct"]), 2),
+                        "prot_pct": _round_opt(_mean_or_none(pts["prot_pct"]), 2),
+                        "fpr": _round_opt(_mean_or_none(pts["fpr"]), 2),
+                    }
+
                 episode_outliers.append({
                     "cow": ep["farm_tag"],
                     "t0": t0.isoformat(),
@@ -1106,6 +1133,15 @@ def analyze_disease_precursors(
                     "min_milk_self_pct_T3_1": _round_opt(min_milk_d, 1),
                     "min_rum_self_pct_T3_1": _round_opt(min_rum_d, 1),
                     "max_fpr_delta_T5_1": _round_opt(max_fpr_d, 2),
+                    "self_baseline_T21_10": {
+                        "milk_kg": _round_opt(sb_milk, 1),
+                        "rum_min": _round_opt(sb_rum, 0),
+                        "eat_min": _round_opt(sb_eat, 0),
+                        "fpr": _round_opt(sb_fpr, 2),
+                    },
+                    "early_T7_4": _ep_win_summary("early"),
+                    "late_T3_1": _ep_win_summary("late"),
+                    "post_T1_3": _ep_win_summary("post"),
                     "pre_14d": {
                         "milk_avg_kg": _round_opt(_mean_or_none(pre_milks), 1),
                         "fat_kg_avg": _round_opt(_mean_or_none(pre_fkg), 2),
@@ -1171,6 +1207,7 @@ def analyze_disease_precursors(
             late_rum_coh, _ = _win_stats(-3, -1, "rum_coh_pct")
             early_rum_self, _ = _win_stats(-7, -4, "rum_self_pct")
             late_eat_self, _ = _win_stats(-3, -1, "eat_self_pct")
+            early_eat_self, _ = _win_stats(-7, -4, "eat_self_pct")
             late_fpr_self, n_fpr_late = _win_stats(-5, -1, "fpr_self_delta")
             late_fpr_coh, _ = _win_stats(-5, -1, "fpr_coh_delta")
 
@@ -1243,7 +1280,7 @@ def analyze_disease_precursors(
                 "active_episodes": active_eps,
                 "exited_episodes": exited_eps,
                 "windows": {
-                    "early_incubation_T7_T4": {"milk_self_pct": early_milk_self, "rum_self_pct": early_rum_self},
+                    "early_incubation_T7_T4": {"milk_self_pct": early_milk_self, "rum_self_pct": early_rum_self, "eat_self_pct": early_eat_self},
                     "late_incubation_T3_T1": {
                         "milk_self_pct": late_milk_self, "milk_cohort_pct": late_milk_coh,
                         "rum_self_pct": late_rum_self, "rum_cohort_pct": late_rum_coh,
