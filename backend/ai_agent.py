@@ -13,8 +13,8 @@ import psycopg2
 from dotenv import load_dotenv
 from psycopg2.extras import Json, RealDictCursor
 
-from backend.auth import resolve_farm_db_conn
-from backend.reports import get_report, parse_markdown_to_sections, save_report
+from backend.auth import get_core_conn, resolve_farm_db_conn
+from backend.reports import ensure_reports_schema, get_report, parse_markdown_to_sections, save_report
 from backend.research_engine import (
     analyze_disease_precursors,
     discover_noa_research_definitions,
@@ -1106,8 +1106,9 @@ def create_report_document(
     new_secs = sections or []
     new_bytes = len(json.dumps(new_secs, ensure_ascii=False))
     if "מחקר" in (title or "") or len(new_secs) >= 2:
+        conn = get_core_conn()
         try:
-            conn = _get_conn(farm_id)
+            ensure_reports_schema(conn)
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -1126,18 +1127,17 @@ def create_report_document(
                     (farm_id,),
                 )
                 rich = cur.fetchone()
+        finally:
             conn.close()
-            if rich and (len(new_secs) < max(5, int(rich["sections_count"]) - 2) or new_bytes < int(int(rich["content_bytes"]) * 0.45)):
-                return {
-                    "error": (
-                        f"נחסמה שמירת דוח חלקי ({len(new_secs)} פרקים, {new_bytes} תווים) כי קיים דוח מחקר שלם קודם "
-                        f"({rich['report_id']}: {rich['sections_count']} פרקים, {rich['content_bytes']} תווים). "
-                        f"קרא תחילה ל-get_report_details(report_id='{rich['report_id']}') וגם ל-analyze_disease_precursors "
-                        f"ושמור דוח מאוחד הכולל את כל הפרקים והטבלאות בלי השמטות."
-                    )
-                }
-        except Exception:
-            pass
+        if rich and (len(new_secs) < max(5, int(rich["sections_count"]) - 2) or new_bytes < int(int(rich["content_bytes"]) * 0.45)):
+            return {
+                "error": (
+                    f"נחסמה שמירת דוח חלקי ({len(new_secs)} פרקים, {new_bytes} תווים) כי קיים דוח מחקר שלם קודם "
+                    f"({rich['report_id']}: {rich['sections_count']} פרקים, {rich['content_bytes']} תווים). "
+                    f"קרא תחילה ל-get_report_details(report_id='{rich['report_id']}') וגם ל-analyze_disease_precursors "
+                    f"ושמור דוח מאוחד הכולל את כל הפרקים והטבלאות בלי השמטות."
+                )
+            }
 
     rec = save_report(
         farm_id=farm_id,
@@ -1164,8 +1164,9 @@ def create_report_document(
 def get_latest_reports(limit: int = 8, report_kind: str = "research", farm_id: str = "0320013") -> dict:
     """Fetch recent saved reports from Neon DB with section counts, headings, size, and live-verified URLs."""
     lim = max(1, min(int(limit or 8), 25))
-    conn = _get_conn(farm_id)
+    conn = get_core_conn()
     try:
+        ensure_reports_schema(conn)
         with conn.cursor() as cur:
             kind_filter = (report_kind or "").strip()
             if kind_filter and kind_filter != "all":
