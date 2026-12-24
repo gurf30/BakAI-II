@@ -843,12 +843,14 @@ def analyze_disease_precursors(
                                 "days_in_milk": r.get("days_in_milk"),
                                 "milk_kg": r["milk_kg"],
                             }
-                    if r.get("fat_pct") is not None or r.get("protein_pct") is not None:
+                    if r.get("fat_pct") is not None or r.get("protein_pct") is not None or r.get("lactose_pct") is not None:
                         existing_mp = cow_milking_pct.setdefault(key, {"animal_uuid": r["animal_uuid"], "d": r["d"]})
                         if existing_mp.get("fat_pct") is None and r.get("fat_pct") is not None:
                             existing_mp["fat_pct"] = r["fat_pct"]
                         if existing_mp.get("prot_pct") is None and r.get("protein_pct") is not None:
                             existing_mp["prot_pct"] = r["protein_pct"]
+                        if existing_mp.get("lac_pct") is None and r.get("lactose_pct") is not None:
+                            existing_mp["lac_pct"] = r["lactose_pct"]
                     if r.get("ecm_kg") is not None:
                         existing_afi = cow_afi.setdefault(key, {"animal_uuid": r["animal_uuid"], "d": r["d"]})
                         if existing_afi.get("ecm_today") is None:
@@ -898,7 +900,10 @@ def analyze_disease_precursors(
                     "ecm": [],
                     "rum": [], "rum_self_pct": [], "rum_coh_pct": [],
                     "eat": [], "eat_self_pct": [], "eat_coh_pct": [],
-                    "fat_pct": [], "prot_pct": [], "fpr": [], "fpr_self_delta": [], "fpr_coh_delta": [],
+                    "fat_pct": [], "fat_self_delta": [],
+                    "prot_pct": [], "prot_self_delta": [],
+                    "lac_pct": [], "lac_self_delta": [],
+                    "fpr": [], "fpr_self_delta": [], "fpr_coh_delta": [],
                     "mob": [],
                 }
                 for t in rel_days
@@ -957,6 +962,7 @@ def analyze_disease_precursors(
 
                     fat_pct = _f(mp.get("fat_pct"))
                     prot_pct = _f(mp.get("prot_pct"))
+                    lac_pct = _f(mp.get("lac_pct"))
                     fat_kg = _f(af.get("fat_kg"))
                     prot_kg = _f(af.get("prot_kg"))
                     if fat_pct is None and fat_kg is not None and ecm_v and ecm_v > 5:
@@ -991,6 +997,7 @@ def analyze_disease_precursors(
                         "prot_kg": prot_kg,
                         "fat_pct": fat_pct,
                         "prot_pct": prot_pct,
+                        "lac_pct": lac_pct,
                         "fpr": fpr,
                         "mob": _f(ce.get("mobility_score")),
                         "coh_milk": _f(cm.get("avg_milk")) if cm else None,
@@ -1004,9 +1011,12 @@ def analyze_disease_precursors(
                 sb_milk = _mean_or_none([x["milk"] for x in base_rows if x["milk"] and x["milk"] > 0])
                 sb_rum = _mean_or_none([x["rum"] for x in base_rows if x["rum"] and x["rum"] > 0])
                 sb_eat = _mean_or_none([x["eat"] for x in base_rows if x["eat"] and x["eat"] > 0])
+                sb_fat = _mean_or_none([x["fat_pct"] for x in base_rows if x["fat_pct"] and x["fat_pct"] > 0])
+                sb_prot = _mean_or_none([x["prot_pct"] for x in base_rows if x["prot_pct"] and x["prot_pct"] > 0])
+                sb_lac = _mean_or_none([x["lac_pct"] for x in base_rows if x["lac_pct"] and x["lac_pct"] > 0])
                 sb_fpr = _mean_or_none([x["fpr"] for x in base_rows if x["fpr"] and x["fpr"] > 0])
 
-                if sb_milk is None or sb_rum is None:
+                if sb_milk is None or sb_rum is None or sb_lac is None:
                     fb_rows = [_point_metrics(t0 + dt.timedelta(days=tr), tr) for tr in range(-min(pre_d, 14), -7)]
                     if sb_milk is None:
                         sb_milk = _mean_or_none([x["milk"] for x in fb_rows if x["milk"] and x["milk"] > 0])
@@ -1014,13 +1024,19 @@ def analyze_disease_precursors(
                         sb_rum = _mean_or_none([x["rum"] for x in fb_rows if x["rum"] and x["rum"] > 0])
                     if sb_eat is None:
                         sb_eat = _mean_or_none([x["eat"] for x in fb_rows if x["eat"] and x["eat"] > 0])
+                    if sb_fat is None:
+                        sb_fat = _mean_or_none([x["fat_pct"] for x in fb_rows if x["fat_pct"] and x["fat_pct"] > 0])
+                    if sb_prot is None:
+                        sb_prot = _mean_or_none([x["prot_pct"] for x in fb_rows if x["prot_pct"] and x["prot_pct"] > 0])
+                    if sb_lac is None:
+                        sb_lac = _mean_or_none([x["lac_pct"] for x in fb_rows if x["lac_pct"] and x["lac_pct"] > 0])
                     if sb_fpr is None:
                         sb_fpr = _mean_or_none([x["fpr"] for x in fb_rows if x["fpr"] and x["fpr"] > 0])
 
                 late_milk_drops, late_rum_drops, late_fpr_deltas = [], [], []
                 pre_milks, pre_fkg, pre_pkg, pre_fpct, pre_ppct, pre_fprs, pre_rums, pre_mobs = [], [], [], [], [], [], [], []
                 win_pts: dict[str, dict[str, list[float]]] = {
-                    k: {"milk": [], "rum": [], "eat": [], "fat_pct": [], "prot_pct": [], "fpr": []}
+                    k: {"milk": [], "rum": [], "eat": [], "fat_pct": [], "prot_pct": [], "lac_pct": [], "fpr": []}
                     for k in ("early", "late", "post")
                 }
                 for tr in rel_days:
@@ -1028,7 +1044,7 @@ def analyze_disease_precursors(
                     b = daily_buckets[tr]
                     wk = "early" if (-7 <= tr <= -4) else ("late" if (-3 <= tr <= -1) else ("post" if (1 <= tr <= 3) else None))
                     if wk:
-                        for mk, pk in (("milk", "milk"), ("rum", "rum"), ("eat", "eat"), ("fat_pct", "fat_pct"), ("prot_pct", "prot_pct"), ("fpr", "fpr")):
+                        for mk, pk in (("milk", "milk"), ("rum", "rum"), ("eat", "eat"), ("fat_pct", "fat_pct"), ("prot_pct", "prot_pct"), ("lac_pct", "lac_pct"), ("fpr", "fpr")):
                             if pm[pk] is not None:
                                 win_pts[wk][mk].append(pm[pk])
                     if -14 <= tr <= -1:
@@ -1076,8 +1092,16 @@ def analyze_disease_precursors(
                             b["eat_coh_pct"].append(((pm["eat"] - pm["coh_eat"]) / pm["coh_eat"]) * 100.0)
                     if pm["fat_pct"] is not None:
                         b["fat_pct"].append(pm["fat_pct"])
+                        if sb_fat is not None:
+                            b["fat_self_delta"].append(pm["fat_pct"] - sb_fat)
                     if pm["prot_pct"] is not None:
                         b["prot_pct"].append(pm["prot_pct"])
+                        if sb_prot is not None:
+                            b["prot_self_delta"].append(pm["prot_pct"] - sb_prot)
+                    if pm["lac_pct"] is not None:
+                        b["lac_pct"].append(pm["lac_pct"])
+                        if sb_lac is not None:
+                            b["lac_self_delta"].append(pm["lac_pct"] - sb_lac)
                     if pm["fpr"] is not None:
                         b["fpr"].append(pm["fpr"])
                         if sb_fpr is not None:
@@ -1110,6 +1134,9 @@ def analyze_disease_precursors(
                     m_avg = _mean_or_none(pts["milk"])
                     r_avg = _mean_or_none(pts["rum"])
                     e_avg = _mean_or_none(pts["eat"])
+                    f_avg = _mean_or_none(pts["fat_pct"])
+                    p_avg = _mean_or_none(pts["prot_pct"])
+                    l_avg = _mean_or_none(pts["lac_pct"])
                     return {
                         "milk_kg": _round_opt(m_avg, 1),
                         "milk_vs_self_pct": _round_opt(((m_avg - sb_milk) / sb_milk) * 100.0, 1) if (m_avg is not None and sb_milk and sb_milk > 1) else None,
@@ -1117,8 +1144,12 @@ def analyze_disease_precursors(
                         "rum_vs_self_pct": _round_opt(((r_avg - sb_rum) / sb_rum) * 100.0, 1) if (r_avg is not None and sb_rum and sb_rum > 20) else None,
                         "eat_min": _round_opt(e_avg, 0),
                         "eat_vs_self_pct": _round_opt(((e_avg - sb_eat) / sb_eat) * 100.0, 1) if (e_avg is not None and sb_eat and sb_eat > 15) else None,
-                        "fat_pct": _round_opt(_mean_or_none(pts["fat_pct"]), 2),
-                        "prot_pct": _round_opt(_mean_or_none(pts["prot_pct"]), 2),
+                        "fat_pct": _round_opt(f_avg, 2),
+                        "fat_delta": _round_opt(f_avg - sb_fat, 2) if (f_avg is not None and sb_fat is not None) else None,
+                        "prot_pct": _round_opt(p_avg, 2),
+                        "prot_delta": _round_opt(p_avg - sb_prot, 2) if (p_avg is not None and sb_prot is not None) else None,
+                        "lac_pct": _round_opt(l_avg, 2),
+                        "lac_delta": _round_opt(l_avg - sb_lac, 2) if (l_avg is not None and sb_lac is not None) else None,
                         "fpr": _round_opt(_mean_or_none(pts["fpr"]), 2),
                     }
 
@@ -1137,6 +1168,9 @@ def analyze_disease_precursors(
                         "milk_kg": _round_opt(sb_milk, 1),
                         "rum_min": _round_opt(sb_rum, 0),
                         "eat_min": _round_opt(sb_eat, 0),
+                        "fat_pct": _round_opt(sb_fat, 2),
+                        "prot_pct": _round_opt(sb_prot, 2),
+                        "lac_pct": _round_opt(sb_lac, 2),
                         "fpr": _round_opt(sb_fpr, 2),
                     },
                     "early_T7_4": _ep_win_summary("early"),
@@ -1187,7 +1221,11 @@ def analyze_disease_precursors(
                     "eat_vs_self_pct": _round_opt(_mean_or_none(b["eat_self_pct"]), 1),
                     "n_fpr": len(b["fpr"]),
                     "fat_pct_avg": _round_opt(_mean_or_none(b["fat_pct"]), 2),
+                    "fat_vs_self": _round_opt(_mean_or_none(b["fat_self_delta"]), 2),
                     "prot_pct_avg": _round_opt(_mean_or_none(b["prot_pct"]), 2),
+                    "prot_vs_self": _round_opt(_mean_or_none(b["prot_self_delta"]), 2),
+                    "lac_pct_avg": _round_opt(_mean_or_none(b["lac_pct"]), 2),
+                    "lac_vs_self": _round_opt(_mean_or_none(b["lac_self_delta"]), 2),
                     "fpr_avg": _round_opt(_mean_or_none(b["fpr"]), 2),
                     "fpr_vs_self": _round_opt(_mean_or_none(b["fpr_self_delta"]), 2),
                     "fpr_vs_cohort": _round_opt(_mean_or_none(b["fpr_coh_delta"]), 2),
@@ -1208,6 +1246,12 @@ def analyze_disease_precursors(
             early_rum_self, _ = _win_stats(-7, -4, "rum_self_pct")
             late_eat_self, _ = _win_stats(-3, -1, "eat_self_pct")
             early_eat_self, _ = _win_stats(-7, -4, "eat_self_pct")
+            early_fat_d, _ = _win_stats(-7, -4, "fat_self_delta")
+            late_fat_d, _ = _win_stats(-3, -1, "fat_self_delta")
+            early_prot_d, _ = _win_stats(-7, -4, "prot_self_delta")
+            late_prot_d, _ = _win_stats(-3, -1, "prot_self_delta")
+            early_lac_d, _ = _win_stats(-7, -4, "lac_self_delta")
+            late_lac_d, _ = _win_stats(-3, -1, "lac_self_delta")
             late_fpr_self, n_fpr_late = _win_stats(-5, -1, "fpr_self_delta")
             late_fpr_coh, _ = _win_stats(-5, -1, "fpr_coh_delta")
 
@@ -1280,11 +1324,15 @@ def analyze_disease_precursors(
                 "active_episodes": active_eps,
                 "exited_episodes": exited_eps,
                 "windows": {
-                    "early_incubation_T7_T4": {"milk_self_pct": early_milk_self, "rum_self_pct": early_rum_self, "eat_self_pct": early_eat_self},
+                    "early_incubation_T7_T4": {
+                        "milk_self_pct": early_milk_self, "rum_self_pct": early_rum_self, "eat_self_pct": early_eat_self,
+                        "fat_self_delta": early_fat_d, "prot_self_delta": early_prot_d, "lac_self_delta": early_lac_d,
+                    },
                     "late_incubation_T3_T1": {
                         "milk_self_pct": late_milk_self, "milk_cohort_pct": late_milk_coh,
                         "rum_self_pct": late_rum_self, "rum_cohort_pct": late_rum_coh,
                         "eat_self_pct": late_eat_self,
+                        "fat_self_delta": late_fat_d, "prot_self_delta": late_prot_d, "lac_self_delta": late_lac_d,
                         "fpr_self_delta": late_fpr_self, "fpr_cohort_delta": late_fpr_coh,
                     },
                 },
