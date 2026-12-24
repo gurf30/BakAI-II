@@ -85,6 +85,19 @@
       .bvc-kpi { background: #fff; border: 1px solid #D6DFEA; border-radius: 9px; padding: 6px 8px; }
       .bvc-kpi .l { font-size: 10.5px; color: #52627A; font-weight: 700; }
       .bvc-kpi .v { font-size: 13.5px; color: #1B365D; font-weight: 900; margin-top: 1px; font-variant-numeric: tabular-nums; }
+      .bvc-trend-note {
+        margin-top: 7px; padding: 6px 10px; border-radius: 9px; font-size: 12.5px; font-weight: 800;
+        display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      }
+      .bvc-trend-note.up { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+      .bvc-trend-note.down { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+      .bvc-trend-note.stable { background: #EFF4FA; color: #1B365D; border: 1px solid #CBD5E1; }
+      .bvc-recent-box {
+        margin-top: 8px; padding-top: 7px; border-top: 1px solid #D6DFEA;
+      }
+      .bvc-recent-row {
+        display: flex; gap: 6px; align-items: baseline; font-size: 12px; color: #111C2D; padding: 2px 0;
+      }
       .bvc-section-card { background: #fff; border: 1px solid #D6DFEA; border-radius: 14px; padding: 12px 14px; margin-top: 12px; }
       .bvc-toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
       .bvc-btn {
@@ -225,6 +238,36 @@
     return { whoPart, prodPart, probPart };
   }
 
+  function computeMilkTrend7d(noaMilkRows, visitCow) {
+    if (visitCow && visitCow.milk_trend && visitCow.milk_trend.summary) return visitCow.milk_trend;
+    const valid = (noaMilkRows || [])
+      .filter((r) => r && r.milk_kg != null && !Number.isNaN(Number(r.milk_kg)))
+      .sort((a, b) => String(b.milk_date).localeCompare(String(a.milk_date)));
+    if (valid.length < 4) return null;
+    const mcnts = valid.slice(0, 10).map((r) => Number(r.milkings_count || 0)).filter((n) => n > 0).sort((a, b) => a - b);
+    const typ = mcnts.length ? mcnts[Math.floor(mcnts.length / 2)] : 0;
+    let rows = valid;
+    if (typ >= 2 && rows.length >= 5) {
+      const m0 = Number(rows[0].milkings_count || 0), m1 = Number(rows[1].milkings_count || 0);
+      if (m0 > 0 && m0 < typ && m1 >= typ) rows = rows.slice(1);
+    }
+    if (rows.length < 4) return null;
+    const rec = rows.slice(0, 3), prev = rows.slice(3, 7);
+    if (!prev.length) return null;
+    const avgRec = rec.reduce((s, r) => s + Number(r.milk_kg), 0) / rec.length;
+    const avgPrev = prev.reduce((s, r) => s + Number(r.milk_kg), 0) / prev.length;
+    if (avgPrev <= 0.5 && avgRec <= 0.5) return null;
+    const deltaL = avgRec - avgPrev;
+    const deltaPct = avgPrev > 0.5 ? (deltaL / avgPrev) * 100 : 0;
+    if (deltaPct >= 6 && deltaL >= 1.5) {
+      return { direction: 'up', label: 'עולה', summary: `חלב עולה בשבוע האחרון (+${fmtNum(deltaL, 1)} ל׳, +${fmtNum(deltaPct, 0)}% · ממוצע ${fmtNum(avgRec, 1)} ל׳)` };
+    }
+    if (deltaPct <= -6 && deltaL <= -1.5) {
+      return { direction: 'down', label: 'יורד', summary: `חלב יורד בשבוע האחרון (${fmtNum(deltaL, 1)} ל׳, ${fmtNum(deltaPct, 0)}% · ממוצע ${fmtNum(avgRec, 1)} ל׳)` };
+    }
+    return { direction: 'stable', label: 'יציב', summary: `חלב יציב בשבוע האחרון (ממוצע ${fmtNum(avgRec, 1)} ל׳)` };
+  }
+
   function renderSummaryCard(containerOrId, data, visitCow) {
     injectCssOnce();
     const host = typeof containerOrId === 'string' ? document.getElementById(containerOrId) : containerOrId;
@@ -233,6 +276,29 @@
     const c = data.cow || {}, s = c.snapshot || {}, vc = visitCow || {};
     const ceSum = data.cattleeye_summary || null;
     const { whoPart, prodPart, probPart } = buildVetVerbalSummary(data, vc);
+    const trend = computeMilkTrend7d(data.noa_milk_history, vc);
+    const trendIcon = trend ? (trend.direction === 'up' ? '📈' : (trend.direction === 'down' ? '📉' : '➡️')) : '';
+
+    const rawRecent = (data.recent_events || [])
+      .filter((ev) => !['MILKING', 'HERD_SNAPSHOT', 'HERD_ALL_SNAPSHOT'].includes(ev.event_category))
+      .slice(0, 4);
+    const vcRecent = Array.isArray(vc.recent_events_list) ? vc.recent_events_list.slice(0, 4) : [];
+    const recentHtml = rawRecent.length
+      ? rawRecent.map((ev) => {
+          const f = (ev.payload && ev.payload.fields) || ev.payload || {};
+          const lbl = ev.event_category === 'NOA_EVENT' && f['סוג ארוע'] ? String(f['סוג ארוע']).trim() : (CAT_LABELS[ev.event_category] || ev.event_category);
+          return `<div class="bvc-recent-row">
+            <span style="color:#52627A;font-weight:800;white-space:nowrap;">${esc(fmtDateIl(ev.date).slice(0, 5))}</span>
+            <span class="bvc-pill" style="background:#EFF4FA;color:#1B365D;font-size:10.5px;padding:1px 6px;">${esc(lbl)}</span>
+            <span style="min-width:0;">${formatEvText(ev)}</span>
+          </div>`;
+        }).join('')
+      : vcRecent.map((ev) => `
+          <div class="bvc-recent-row">
+            <span style="color:#52627A;font-weight:800;white-space:nowrap;">${esc(ev.date_il || fmtDateIl(ev.date).slice(0, 5))}</span>
+            <span class="bvc-pill" style="background:#EFF4FA;color:#1B365D;font-size:10.5px;padding:1px 6px;">${esc(ev.label || '')}</span>
+            <span style="min-width:0;">${esc(ev.text || '')}</span>
+          </div>`).join('');
 
     const badges = [];
     if (c.current_group || vc.group_num) {
@@ -262,6 +328,7 @@
           <div style="margin-top:3px;color:#2B4C7E;">${esc(prodPart)}.</div>
           <div style="margin-top:3px;">${esc(probPart)}</div>
         </div>
+        ${trend ? `<div class="bvc-trend-note ${esc(trend.direction)}">${trendIcon} <span>${esc(trend.summary)}</span></div>` : ''}
         <div class="bvc-kpi-strip">
           <div class="bvc-kpi"><div class="l">חלב / חמ״מ</div><div class="v">${fmtNum(c.last_daily_yield, 1)} / ${fmtNum(c.weekly_ecm, 1)}</div></div>
           <div class="bvc-kpi"><div class="l">תחלובה / ימ״ח</div><div class="v">${esc(s.lactation ?? '—')} / ${esc(s.days_in_milk ?? '—')}</div></div>
@@ -269,6 +336,11 @@
           <div class="bvc-kpi"><div class="l">רת״ס אחרון</div><div class="v">${esc(s.last_scc ?? '—')}</div></div>
           ${ceSum ? `<div class="bvc-kpi"><div class="l">צליעה / צ.ג.</div><div class="v">${fmtNum(ceSum.latest_mobility, 0)} · ${fmtNum(ceSum.latest_bcs, 2)}</div></div>` : ''}
         </div>
+        ${recentHtml ? `
+          <div class="bvc-recent-box">
+            <div style="font-size:11.5px;font-weight:800;color:#52627A;margin-bottom:3px;">📋 אירועים אחרונים:</div>
+            ${recentHtml}
+          </div>` : ''}
       </div>
     `;
   }

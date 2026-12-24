@@ -12,7 +12,7 @@
   <script src="/static/bakai_cowcard_modal.js" defer></script>
   <script src="/static/bakai_chart_kit.js?v=3"></script>
   <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
-  <script src="/static/bakai_vet_cowcard.js?v=4" defer></script>
+  <script src="/static/bakai_vet_cowcard.js?v=5" defer></script>
   <script src="/static/bakai_app_fabs.js?v=2"></script>
   <script src="/static/bakai_pin_gate.js?v=1"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
@@ -627,6 +627,41 @@
       if (el) el.textContent = '✓ הקישור הועתק ללוח';
     }
 
+    function _renderInstantVetSummary(ex) {
+      if (!ex) return '';
+      const mt = ex.milk_trend || null;
+      const mtIcon = mt ? (mt.direction === 'up' ? '📈' : (mt.direction === 'down' ? '📉' : '➡️')) : '';
+      const mtCls = mt ? (mt.direction === 'up' ? 'background:#dcfce7;color:#166534;border:1px solid #bbf7d0;' : (mt.direction === 'down' ? 'background:#fee2e2;color:#991b1b;border:1px solid #fecaca;' : 'background:#EFF4FA;color:#1B365D;border:1px solid #CBD5E1;')) : '';
+      const recEvs = Array.isArray(ex.recent_events_list) ? ex.recent_events_list.slice(0, 4) : [];
+      const infoParts = [
+        ex.lactation != null ? `תחלובה ${ex.lactation}` : null,
+        ex.dim != null ? `${ex.dim} ימ״ח` : null,
+        ex.days_preg > 0 ? `בהריון ${ex.days_preg} י׳` : (ex.days_insem > 0 ? `${ex.days_insem} י׳ מהזרעה #${ex.insem_count || '?'}` : null),
+        ex.daily_yield != null ? `חלב ${Number(ex.daily_yield).toFixed(1)} ל׳` : null,
+      ].filter(Boolean).join(' · ');
+
+      return `
+        <div style="background:linear-gradient(135deg,#EFF4FA 0%,#FFFFFF 100%);border:1.5px solid #B6C7DE;border-radius:14px;padding:11px 13px;margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px;">
+            <strong style="font-size:13.5px;color:#1B365D;">🩺 תקציר פרה #${esc(ex.cow_number)}</strong>
+            ${ex.group_num ? `<span style="background:#1B365D;color:#fff;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:800;">${esc(shortGrp(ex.group_num))}</span>` : ''}
+          </div>
+          ${infoParts ? `<div style="font-size:13px;font-weight:700;color:#2B4C7E;">${esc(infoParts)}</div>` : ''}
+          ${ex.smart_brief ? `<div style="font-size:12.5px;color:#111C2D;margin-top:3px;line-height:1.45;">${esc(ex.smart_brief)}</div>` : ''}
+          ${mt && mt.summary ? `<div style="margin-top:6px;padding:5px 9px;border-radius:9px;font-size:12px;font-weight:800;display:flex;align-items:center;gap:6px;${mtCls}">${mtIcon} <span>${esc(mt.summary)}</span></div>` : ''}
+          ${recEvs.length ? `
+            <div style="margin-top:7px;padding-top:6px;border-top:1px solid #D6DFEA;">
+              <div style="font-size:11px;font-weight:800;color:#52627A;margin-bottom:2px;">📋 אירועים אחרונים:</div>
+              ${recEvs.map(ev => `
+                <div style="display:flex;gap:6px;align-items:baseline;font-size:12px;padding:1.5px 0;">
+                  <span style="color:#52627A;font-weight:800;white-space:nowrap;">${esc(ev.date_il || fmtD(ev.date).slice(0, 5))}</span>
+                  <span style="background:#EFF4FA;color:#1B365D;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:800;white-space:nowrap;">${esc(ev.label || '')}</span>
+                  <span>${esc(ev.text || '')}</span>
+                </div>`).join('')}
+            </div>` : ''}
+        </div>`;
+    }
+
     const __VET_COW_DATA_CACHE = {};
     async function _mountVetCowCardInExam(ex) {
       if (!ex || !window.BakaiVetCowCard) return;
@@ -654,9 +689,9 @@
         renderIntoHosts(card);
         return;
       }
-      const sumEl = document.getElementById('vetCowCardSummaryHost');
-      if (sumEl && !sumEl.innerHTML.trim()) {
-        sumEl.innerHTML = `<div style="padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:#EFF4FA;font-size:12.5px;color:var(--primary-dark);font-weight:700;margin-bottom:10px;">⏳ טוען כרטיס פרה מלא וגרפים לפרה #${esc(cowNum)}...</div>`;
+      const anaEl = document.getElementById('vetCowCardAnalyticsHost');
+      if (anaEl && !anaEl.innerHTML.trim()) {
+        anaEl.innerHTML = `<div style="padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:#EFF4FA;font-size:12px;color:var(--primary-dark);font-weight:700;margin-top:10px;">⏳ טוען גרפים (10 ימים) והיסטוריה מלאה לפרה #${esc(cowNum)}...</div>`;
       }
       try {
         const fetched = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/animals/${encodeURIComponent(cowNum)}`);
@@ -1774,7 +1809,7 @@
           ${ex.reason ? `<div class="bakai1-reason-pill">${esc(ex.reason)}</div>` : ''}
         </div>
 
-        <div id="vetCowCardSummaryHost"></div>
+        <div id="vetCowCardSummaryHost">${_renderInstantVetSummary(ex)}</div>
 
         <div class="card" style="padding:14px;">
           <h2 class="bakai1-sec-hdr">תיעוד ביקור</h2>

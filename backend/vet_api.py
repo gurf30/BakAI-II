@@ -301,7 +301,15 @@ def _build_cow_clinical_context(cur, cow_tags: list[str]) -> dict[str, dict[str,
     if not cow_tags:
         return {}
     clean_tags = list({str(t).strip() for t in cow_tags if str(t).strip()})
-    ctx: dict[str, dict[str, Any]] = {t: {"lactation": None, "dim": None, "days_insem": None, "days_preg": None, "gyn": None, "group": None, "recent_events": []} for t in clean_tags}
+    cur = conn_or_cur = cur  # keep signature clean
+    ctx: dict[str, dict[str, Any]] = {
+        t: {
+            "lactation": None, "dim": None, "days_insem": None, "days_preg": None,
+            "gyn": None, "group": None, "recent_events": [], "recent_events_list": [],
+            "daily_yield": None, "milk_trend": None,
+        }
+        for t in clean_tags
+    }
 
     # Latest Afimilk metrics or HERD_SNAPSHOT for repro/lactation/DIM
     cur.execute("""
@@ -354,34 +362,157 @@ def _build_cow_clinical_context(cur, cow_tags: list[str]) -> dict[str, dict[str,
         if not c.get("gyn"):
             c["gyn"] = r.get("gyn")
 
-    # Recent relevant clinical / reproductive events (last 90 days, excluding operational HERD_SNAPSHOT noise)
+    # Recent relevant clinical / reproductive events (last 120 days, excluding operational HERD_SNAPSHOT noise)
+    _EV_CAT_HE = {
+        "DIAG_TREAT": "אבחנה/טיפול",
+        "INSEM": "הזרעה",
+        "INSEMINATION": "הזרעה",
+        "CALVING": "המלטה",
+        "ABORTION": "הפלה",
+        "PREG_CHECK": "בדיקת הריון",
+        "AFIMILK_DISTRESS": "מצוקה",
+        "DRY_OFF": "ייבוש",
+        "NOA_EVENT": "אירוע נעה",
+    }
+    _EMPTY_TX = {"כללי", "ללא", "ללא טיפול", "ללא תרופה", "אין", "none", "null", "-", "—"}
     cur.execute("""
         SELECT a.farm_tag, e.event_category, (e.event_date AT TIME ZONE 'Asia/Jerusalem')::date AS ev_date, e.payload
         FROM events_ledger e
         JOIN animals a ON a.animal_uuid = e.animal_uuid
         WHERE a.farm_tag = ANY(%s)
-          AND e.event_category IN ('DIAG_TREAT', 'CALVING', 'ABORTION', 'PREG_CHECK', 'AFIMILK_DISTRESS', 'DRY_OFF')
+          AND e.event_category IN ('DIAG_TREAT', 'CALVING', 'ABORTION', 'PREG_CHECK', 'AFIMILK_DISTRESS', 'DRY_OFF', 'INSEM', 'INSEMINATION')
           AND e.event_date >= NOW() - INTERVAL '120 days'
         ORDER BY e.event_date DESC
-        LIMIT 800;
+        LIMIT 1200;
     """, (clean_tags,))
     for r in cur.fetchall():
         tag = r["farm_tag"]
-        evs = ctx[tag]["recent_events"]
-        if len(evs) >= 2:
+        c_row = ctx[tag]
+        evs = c_row["recent_events"]
+        ev_items = c_row["recent_events_list"]
+        if len(ev_items) >= 4:
             continue
+        cat = str(r.get("event_category") or "")
         p = r.get("payload") or {}
         f = p.get("fields") if isinstance(p.get("fields"), dict) else p
-        diag = _clean_text(f.get("אבחנה") or f.get("תאור הארוע") or f.get("alert_code") or "")
-        if not diag or diag in ("כללי", "נבדקה", "אין"):
-            continue
-        if "קטוז" in diag and ("שלילי" in diag or "ללא" in diag):
-            continue
         ev_d = r["ev_date"].strftime("%d/%m") if r.get("ev_date") else ""
-        short_diag = " ".join(diag.split()[:3])
-        entry = f"{short_diag} ({ev_d})" if ev_d else short_diag
-        if entry not in evs:
-            evs.append(entry)
+
+        if cat in ("INSEM", "INSEMINATION"):
+            bull = _clean_text(f.get("שם פר") or f.get("bull_name") or "")
+            insem_no = _clean_text(f.get("מספר הזרעה") or "")
+            txt = f"הזרעה{f' #{insem_no}' if insem_no else ''}{f' · {bull}' if bull else ''}"
+            short_txt = "הזרעה"
+        elif cat == "CALVING":
+            txt = "המלטה"
+            short_txt = "המלטה"
+        elif cat == "ABORTION":
+            txt = "הפלה"
+            short_txt = "הפלה"
+        elif cat == "DRY_OFF":
+            txt = "ייבוש"
+            short_txt = "ייבוש"
+        elif cat == "PREG_CHECK":
+            res_p = _clean_text(f.get("תוצאה") or f.get("אבחנה") or f.get("תאור הארוע") or "ב.הריון")
+            txt = f"ב.הריון: {res_p}" if res_p and res_p != "ב.הריון" else "בדיקת הריון"
+            short_txt = txt
+        elif cat == "AFIMILK_DISTRESS":
+            ac = _clean_text(f.get("alert_code") or f.get("תאור הארוע") or "התראת מצוקה")
+            txt = f"מצוקה: {ac}"
+            short_txt = ac
+        else:
+            diag = _clean_text(f.get("אבחנה") or f.get("diagnosis") or f.get("תאור הארוע") or "")
+            if not diag or diag in ("כללי", "נבדקה", "אין"):
+                continue
+            if "קטוז" in diag and ("שלילי" in diag or "ללא" in diag):
+                continue
+            treat = _clean_text(f.get("טיפול") or f.get("treatment") or "")
+            med = _clean_text(f.get("תרופה") or f.get("medication") or "")
+            extra = []
+            if treat and treat not in _EMPTY_TX:
+                extra.append(treat)
+            if med and med not in _EMPTY_TX:
+                extra.append(med)
+            txt = diag + (f" ({', '.join(extra)})" if extra else "")
+            short_txt = " ".join(diag.split()[:3])
+
+        dedup_key = f"{ev_d}:{txt}"
+        if any(x.get("_k") == dedup_key for x in ev_items):
+            continue
+        ev_items.append({
+            "_k": dedup_key,
+            "date": r["ev_date"].isoformat() if r.get("ev_date") else "",
+            "date_il": ev_d,
+            "category": cat,
+            "label": _EV_CAT_HE.get(cat, cat),
+            "text": txt,
+        })
+        if len(evs) < 2 and cat in ("DIAG_TREAT", "AFIMILK_DISTRESS", "ABORTION", "CALVING"):
+            entry = f"{short_txt} ({ev_d})" if ev_d else short_txt
+            if entry not in evs:
+                evs.append(entry)
+
+    # Remove helper dedup key and fetch last 12 days milk to compute 7-day milk trend
+    for c_row in ctx.values():
+        for it in c_row["recent_events_list"]:
+            it.pop("_k", None)
+
+    cur.execute("""
+        SELECT a.farm_tag, n.milk_date, n.milk_kg, COALESCE(n.milkings_count, 0) AS mcnt
+        FROM noa_daily_milk n
+        JOIN animals a ON a.animal_uuid = n.animal_uuid
+        WHERE a.farm_tag = ANY(%s)
+          AND n.milk_date >= CURRENT_DATE - 14
+          AND n.milk_kg IS NOT NULL
+        ORDER BY a.farm_tag, n.milk_date DESC;
+    """, (clean_tags,))
+    milk_by_tag: dict[str, list[dict[str, Any]]] = {}
+    for mr in cur.fetchall():
+        milk_by_tag.setdefault(mr["farm_tag"], []).append(dict(mr))
+
+    for tag, mrows in milk_by_tag.items():
+        if len(mrows) < 4:
+            continue
+        # Detect typical full-day milkings count; skip latest single partial milking row if incomplete day
+        mcnts = sorted(int(r.get("mcnt") or 0) for r in mrows[:10] if int(r.get("mcnt") or 0) > 0)
+        typical_mcnt = mcnts[len(mcnts) // 2] if mcnts else 0
+        filtered = list(mrows)
+        if typical_mcnt >= 2 and len(filtered) >= 5:
+            newest_mcnt = int(filtered[0].get("mcnt") or 0)
+            second_mcnt = int(filtered[1].get("mcnt") or 0)
+            if 0 < newest_mcnt < typical_mcnt and second_mcnt >= typical_mcnt:
+                filtered = filtered[1:]
+        if len(filtered) < 4:
+            continue
+        recent_slice = filtered[:3]
+        prev_slice = filtered[3:7]
+        if not prev_slice:
+            continue
+        avg_rec = sum(float(r["milk_kg"]) for r in recent_slice) / len(recent_slice)
+        avg_prev = sum(float(r["milk_kg"]) for r in prev_slice) / len(prev_slice)
+        if ctx[tag].get("daily_yield") is None:
+            ctx[tag]["daily_yield"] = float(filtered[0]["milk_kg"])
+        if avg_prev <= 0.5 and avg_rec <= 0.5:
+            continue
+        delta_l = avg_rec - avg_prev
+        delta_pct = (delta_l / avg_prev * 100.0) if avg_prev > 0.5 else 0.0
+        if delta_pct >= 6.0 and delta_l >= 1.5:
+            direction, lbl = "up", "עולה"
+            summary = f"חלב עולה בשבוע האחרון (+{delta_l:.1f} ל׳, +{delta_pct:.0f}% · ממוצע {avg_rec:.1f} ל׳)"
+        elif delta_pct <= -6.0 and delta_l <= -1.5:
+            direction, lbl = "down", "יורד"
+            summary = f"חלב יורד בשבוע האחרון ({delta_l:.1f} ל׳, {delta_pct:.0f}% · ממוצע {avg_rec:.1f} ל׳)"
+        else:
+            direction, lbl = "stable", "יציב"
+            summary = f"חלב יציב בשבוע האחרון (ממוצע {avg_rec:.1f} ל׳)"
+        ctx[tag]["milk_trend"] = {
+            "direction": direction,
+            "label": lbl,
+            "summary": summary,
+            "recent_avg": round(avg_rec, 1),
+            "prev_avg": round(avg_prev, 1),
+            "delta_l": round(delta_l, 1),
+            "delta_pct": round(delta_pct, 0),
+        }
 
     # Format concise Smart Brief for Vet (strictly <= 15 words)
     for tag, c in ctx.items():
@@ -1250,6 +1381,9 @@ def list_visit_cows(farm_id: str, visit_date: str, request: Request):
                 r["days_preg"] = cctx.get("days_preg")
                 r["insem_count"] = cctx.get("insem_count")
                 r["smart_brief"] = cctx.get("smart_brief") or r.get("smart_brief") or ""
+                r["daily_yield"] = cctx.get("daily_yield")
+                r["milk_trend"] = cctx.get("milk_trend")
+                r["recent_events_list"] = cctx.get("recent_events_list") or []
                 r["in_distress"] = cn in distress_map
                 r["distress_alert"] = distress_map.get(cn) or ""
                 r["has_followup_summon"] = bool((cn in followup_map) or r.get("needs_followup"))
