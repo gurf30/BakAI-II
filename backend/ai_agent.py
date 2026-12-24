@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import time
 from datetime import date, datetime, timedelta
 from urllib.parse import urlunparse
@@ -12,7 +13,7 @@ from dotenv import load_dotenv
 from psycopg2.extras import Json, RealDictCursor
 
 from backend.auth import resolve_farm_db_conn
-from backend.reports import save_report
+from backend.reports import get_report, parse_markdown_to_sections, save_report
 from backend.research_engine import (
     analyze_disease_precursors,
     discover_noa_research_definitions,
@@ -1294,8 +1295,8 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ ניהול העד
 5. סטטיסטיקה שנתית והיסטוריה: כשנשאלים על סיכום רב-שנתי (יציאות פרות/עגלות/עגלים, פנסיון, תמותת פרות/יונקים, המלטות ומצבת תחילת/סוף שנה), השתמש תמיד בכלי `get_annual_herd_statistics`.
 6. הפקת דוחות, חלון נפרד, HTML / Word / PDF:
    - לעולם אל תכתוב תגיות HTML גולמיות (`<div>`, `<table>`, `<html>`) בתוך הצ'אט!
-   - בכל פעם שהמשתמש מבקש לפתוח דוח בחלון נפרד / בדפדפן / בקישור, או מבקש מסמך Word / PDF / HTML / Excel: הפק קודם את הנתונים האמיתיים מהכלים, ואז קרא לכלי `create_report_document` עם כותרת, תקציר, טבלאות (`headers` + `rows`) ומדדים (`kpis`).
-   - בתשובה הצג קישורי Markdown לחיצים בדיוק בנתיבים היחסיים שהוחזרו מהכלי:
+   - בכל פעם שהמשתמש מבקש לפתוח דוח בחלון נפרד / בדפדפן / בקישור, או מבקש מסמך Word / PDF / HTML / Excel: הפק קודם את הנתונים האמיתיים מהכלים, ואז קרא תמיד לכלי `create_report_document` עם כותרת, תקציר, טבלאות (`headers` + `rows`) ומדדים (`kpis`).
+   - חל איסור מוחלט להמציא או להעתיק מזהה דוח (UUID) ישן! הצג קישורי `/api/farms/.../reports/...` אך ורק מתוך מה שחזר עכשיו מ-`create_report_document`:
      - `[🌐 פתח דוח בחלון נפרד / הדפס כ-PDF](view_url)`
      - `[📄 הורד מסמך Word (.docx)](docx_url)`
      - `[💾 הורד דוח HTML](html_url)`
@@ -1306,13 +1307,16 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ ניהול העד
    - כתוב מספרי אוזן של פרות בפורמט `#9827` (עם סולמית צמודה לפני המספר) כדי שהמשתמש יוכל ללחוץ עליהם ולפתוח את כרטיס הפרה בלחיצה.
    - סיים בהצעה קצרה ורלוונטית להמשך (למשל בדיקת כרטיס פרה, סינון משנה או זימוני רופא).
 8. מנוע מחקר קליני ותפעולי רוחבי (בצ'אט בלבד):
-   - כשמבקשים ממך לחקור תבניות מקדימות למחלות (כגון דלקות עטין, קטוזיס, מטריטיס, צליעות, עיכול), סיבות אירועים, חתכים רב-ממדיים בעדר או בדיקת השערות:
+   - כשמבקשים ממך לחקור תבניות מקדימות למחלות (כגון דלקות עטין, קטוזיס, מטריטיס, צליעות, עיכול, או עליות סומטיים בביקורת החלב), סיבות אירועים, חתכים רב-ממדיים בעדר או בדיקת השערות:
      א. קודם בדוק אילו אבחנות, טיפולים ותרופות **ממערכת נעה בלבד** קיימים ברפת באמצעות `discover_noa_research_definitions`, ובדוק את עומק כיסוי החיישנים (`noa_daily_milk`, רומינציה, אפימילק וכו').
      ב. אם יש עמימות או מועמדים רלוונטיים נוספים מנעה (למשל טיפולי עטין תחת אבחנת "כללי" כמו `טרקסין` או `הזרקה לעטין`, פרות שיצאו, חלוקה למבכירות מול בוגרות, או סף תאים סומטיים) — שאל שאלות הבהרה קצרות והצע למשתמש להרחיב או לדייק את ההגדרה מתוך **רשימת נעה הקיימת בלבד** (ואם המשתמש מאשר שינוי קבוע לרפת, שמור אותו ב-`manage_noa_research_preset`). לעולם אל תמציא שמות אבחנות שאינם בנעה.
-     ג. במחקר רטרוספקטיבי עם `analyze_disease_precursors`, הצג במפורש גם את ההשוואה לקו הבסיס העצמי של הפרה (`T-21..T-10`) וגם את ההשוואה לעדר הבריא התואם תחלובה ושבוע ימ"ח, לצד מדדי כיסוי הנתונים ומגבלות הטווח ההיסטורי.
+     ג. במחקר רטרוספקטיבי עם `analyze_disease_precursors`:
+        - לעליות תאים סומטיים בביקורת חלב השתמש ב-`topic="high_scc"` עם `scc_min` (למשל `400`) ו־`days_before=28` (בלי `event_categories=["MILKING"]`) — התוצאה כוללת גם את ביקורת החלב הקודמת (שומן, חלבון, **לקטוז** ו-SCC של 2-4 שבועות קודם) וגם חיישנים יומיים (חלב, שומן/חלבון בכמות ובאחוזים, FPR, רומינציה וניידות/הליכה מ-CattleEye).
+        - הצג במפורש גם את ההשוואה לקו הבסיס העצמי של הפרה (`T-21..T-10`) וגם את ההשוואה לעדר הבריא התואם תחלובה ושבוע ימ"ח, לצד מדדי כיסוי הנתונים ומגבלות הטווח ההיסטורי.
      ד. לחתכים כלליים על פני כלל הטבלאות השתמש ב-`run_herd_cohort_analysis`.
      ה. שלב לפי הצורך השלמת ידע מהספרות המקצועית באינטרנט באמצעות `search_veterinary_literature` כדי להסביר את הממצאים הביולוגיים ולהשוות זמני הקדמה.
-     ו. כשמציגים מחקר מלא עם טבלאות ימים `T-14..T+3`, הצע והפק במקביל גם דוח מסודר ב-`create_report_document`.
+     ו. כשמציגים דוח מפורט לפי פרות (בצ'אט או ב-Word via `create_report_document`), שלוף תחילה את רשימת הפרות והמדדים האמיתיים מהכלים ואל תמציא אף פרה או מספר.
+9. תחביר תצוגה בצ'אט: לעולם אל תשתמש בסימני LaTeX עם דולר (`$T_{-3}$`) כי הממשק מציג אותם כטקסט גולמי — כתוב פשוט `T-3 עד T-1`.
 """
 
 
@@ -1330,10 +1334,28 @@ def _call_model_with_fallback(headers: dict, payload: dict):
     for model_path in _get_available_models():
         url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/{model_path}:generateContent", "", "", ""))
         for attempt in range(2):
-            r = httpx.post(url, headers=headers, json=payload, timeout=35)
+            try:
+                r = httpx.post(url, headers=headers, json=payload, timeout=50)
+            except (httpx.TimeoutException, httpx.RequestError) as exc:
+                last_err = f"NETWORK_TIMEOUT ({model_path}): {exc}"
+                if attempt == 0:
+                    time.sleep(1.0)
+                    continue
+                break
             if r.status_code == 200:
-                return r.json(), None
-            last_err = f"API_HTTP_{r.status_code} ({model_path}): {r.text}"
+                try:
+                    data = r.json()
+                    cand = (data.get("candidates") or [None])[0]
+                    content = cand.get("content") if isinstance(cand, dict) else None
+                    if content and isinstance(content.get("parts"), list):
+                        return data, None
+                    reason = (cand or {}).get("finishReason", "NO_CONTENT")
+                    last_err = f"MODEL_EMPTY ({model_path}): {reason}"
+                    break
+                except Exception as exc:
+                    last_err = f"JSON_PARSE_ERR ({model_path}): {exc}"
+                    break
+            last_err = f"API_HTTP_{r.status_code} ({model_path}): {r.text[:300]}"
             if r.status_code in (429, 503):
                 time.sleep(1.5)
             else:
@@ -1558,6 +1580,7 @@ def ask_bakai_chat(
         contents.append({"role": "user", "parts": [{"text": question.strip()}]})
 
     tools_used: list[str] = []
+    created_report_ids: set[str] = set()
     answer_text = ""
 
     for _ in range(8):
@@ -1572,7 +1595,10 @@ def ask_bakai_chat(
             answer_text = err
             break
 
-        cand = data["candidates"][0]["content"]
+        cand = (data.get("candidates") or [{}])[0].get("content") or {}
+        if not cand or not cand.get("parts"):
+            answer_text = "מודל השפה החזיר תשובה ריקה בשלב הביניים. נסה לנסח את הבקשה בקיצור או למקד את טווח הפרות."
+            break
         contents.append(cand)
         parts = cand.get("parts", [])
         fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
@@ -1594,6 +1620,8 @@ def ask_bakai_chat(
                     result = fn(**fn_args)
             except Exception as exc:
                 result = {"error": str(exc)}
+            if fn_name == "create_report_document" and isinstance(result, dict) and result.get("report_id"):
+                created_report_ids.add(str(result["report_id"]))
             fn_responses.append({
                 "functionResponse": {
                     "name": fn_name,
@@ -1603,6 +1631,30 @@ def ask_bakai_chat(
         contents.append({"role": "user", "parts": fn_responses})
     else:
         answer_text = "לא הצלחתי להשלים את הבדיקה בתוך מספר השלבים המותר. נסה למקד את השאלה."
+
+    # Guardrail 1: clean raw LaTeX $T_{-3..-1}$ artifacts that frontend renders literally
+    if "$" in answer_text:
+        answer_text = re.sub(r"\$([A-Za-z]+)_\{([^}]+)\}\$", r"\1(\2)", answer_text)
+        answer_text = re.sub(r"\$([A-Za-z]+)_([^\s$]+)\$", r"\1\2", answer_text)
+
+    # Guardrail 2: eliminate hallucinated /api/farms/.../reports/<uuid> links that don't exist in DB
+    mentioned_rids = set(re.findall(r"/api/farms/[^/\s]+/reports/([0-9a-fA-F-]{36})", answer_text))
+    missing_rids = [rid for rid in mentioned_rids if rid not in created_report_ids and not get_report(farm_id, rid)]
+    if missing_rids:
+        summary_txt, parsed_sections = parse_markdown_to_sections(answer_text)
+        if not parsed_sections:
+            parsed_sections = [{"heading": "סיכום ממצאים", "text": answer_text}]
+        rec = save_report(
+            farm_id=farm_id,
+            title=(question.strip()[:70] or "דוח בקאי"),
+            summary=summary_txt[:400],
+            sections=parsed_sections,
+        )
+        real_rid = str(rec["report_id"])
+        for bad_rid in missing_rids:
+            answer_text = answer_text.replace(bad_rid, real_rid)
+        if "create_report_document" not in tools_used:
+            tools_used.append("create_report_document")
 
     conn = _get_conn()
     try:

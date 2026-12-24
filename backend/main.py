@@ -2567,13 +2567,23 @@ def transcribe_farm_chat_audio(farm_id: str, body: ChatTranscribeBody, request: 
 @app.post("/api/farms/{farm_id}/chat")
 def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
     require_farm_access(request, farm_id, allow_viewer=True)
-    result = ask_bakai_chat(
-        question=req.question,
-        farm_id=farm_id,
-        session_id=req.session_id,
-        channel=req.channel,
-    )
-    return {"farm_id": farm_id, "question": req.question, **result}
+    try:
+        result = ask_bakai_chat(
+            question=req.question,
+            farm_id=farm_id,
+            session_id=req.session_id,
+            channel=req.channel,
+        )
+        return {"farm_id": farm_id, "question": req.question, **result}
+    except Exception as exc:
+        logging.exception("Chat endpoint failed for farm %s", farm_id)
+        return {
+            "farm_id": farm_id,
+            "question": req.question,
+            "session_id": req.session_id,
+            "answer": f"חלה שגיאה בעיבוד השאלה במנוע הצ'אט ({type(exc).__name__}). נסה לנסח בקצרה או לפצל את הבקשה לשני שלבים.",
+            "tools_used": [],
+        }
 
 
 class ReportFromTextRequest(BaseModel):

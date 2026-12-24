@@ -81,6 +81,17 @@ DEFAULT_TOPIC_SEEDS: dict[str, dict[str, Any]] = {
         "exclude_drugs": [],
         "event_categories": ["ABORTION", "DIAG_TREAT"],
     },
+    "high_scc": {
+        "label": "עליית תאים סומטיים בביקורת חלב (SCC)",
+        "include_diagnoses": [],
+        "exclude_diagnoses": [],
+        "include_treatments": [],
+        "exclude_treatments": [],
+        "include_drugs": [],
+        "exclude_drugs": [],
+        "event_categories": [],
+        "default_scc_min": 400,
+    },
 }
 
 _TOPIC_ALIASES = {
@@ -109,6 +120,11 @@ _TOPIC_ALIASES = {
     "הפלה": "abortion",
     "הפלות": "abortion",
     "abortion": "abortion",
+    "סומטי": "high_scc",
+    "סומטיות": "high_scc",
+    "תאים סומטיים": "high_scc",
+    "scc": "high_scc",
+    "ביקורת חלב": "high_scc",
 }
 
 
@@ -278,7 +294,12 @@ def _load_effective_filter(
             return [_clean(x) for x in explicit if _clean(x)]
         return [_clean(x) for x in (base.get(key) or []) if _clean(x)]
 
-    cats = [_clean(x) for x in (event_categories or seed.get("event_categories") or ["DIAG_TREAT"]) if _clean(x)]
+    if event_categories is not None:
+        cats = [_clean(x) for x in event_categories if _clean(x) and _clean(x) != "MILKING"]
+    elif "event_categories" in seed:
+        cats = [_clean(x) for x in (seed.get("event_categories") or []) if _clean(x)]
+    else:
+        cats = ["DIAG_TREAT"]
     return {
         "topic_key": tkey or _clean(topic) or "custom",
         "label": (saved or seed).get("label") or _clean(topic) or "מחקר מותאם אישית",
@@ -290,6 +311,7 @@ def _load_effective_filter(
         "include_drugs": _merge(include_drugs, "include_drugs"),
         "exclude_drugs": _merge(exclude_drugs, "exclude_drugs"),
         "event_categories": cats,
+        "default_scc_min": seed.get("default_scc_min"),
     }
 
 
@@ -470,6 +492,9 @@ def _matches_filter(ev: dict[str, Any], flt: dict[str, Any]) -> bool:
         if ex.lower() in drug or ex.lower() in desc:
             return False
 
+    if cat == "MILKING":
+        return False
+
     if cat in ("ABORTION", "AFIMILK_DISTRESS") and cat in flt["event_categories"] and not (
         flt["include_diagnoses"] or flt["include_treatments"] or flt["include_drugs"]
     ):
@@ -477,7 +502,7 @@ def _matches_filter(ev: dict[str, Any], flt: dict[str, Any]) -> bool:
 
     has_any_inc = bool(flt["include_diagnoses"] or flt["include_treatments"] or flt["include_drugs"])
     if not has_any_inc:
-        return True
+        return bool(cat == "DIAG_TREAT")
 
     if any(t.lower() in diag or t.lower() in desc for t in flt["include_diagnoses"]):
         return True
@@ -546,62 +571,84 @@ def analyze_disease_precursors(
             )
             coverage = _get_sensor_coverage(cur)
 
+            effective_scc_min = scc_min if scc_min is not None else flt.get("default_scc_min")
+            if effective_scc_min is not None and not (
+                flt["include_diagnoses"] or flt["include_treatments"] or flt["include_drugs"]
+            ) and event_categories is None:
+                flt["event_categories"] = []
+
             # 1. Fetch candidate events across ALL cows (ACTIVE + EXITED)
-            cur.execute("""
-                SELECT
-                    e.animal_uuid::text AS animal_uuid,
-                    a.farm_tag,
-                    COALESCE(cms.herd_status, 'UNKNOWN') AS herd_status,
-                    COALESCE(cms.current_group, a.current_group, '') AS current_group,
-                    e.event_category,
-                    (e.event_date AT TIME ZONE 'Asia/Jerusalem')::date AS ev_date,
-                    COALESCE(NULLIF(TRIM(e.payload->'fields'->>'אבחנה'), ''), NULLIF(TRIM(e.payload->>'diagnosis'), ''), '') AS diag,
-                    COALESCE(NULLIF(TRIM(e.payload->'fields'->>'טיפול'), ''), NULLIF(TRIM(e.payload->>'treatment'), ''), '') AS treat,
-                    COALESCE(NULLIF(TRIM(e.payload->'fields'->>'תרופה'), ''), NULLIF(TRIM(e.payload->>'medication'), ''), '') AS drug,
-                    COALESCE(NULLIF(TRIM(e.payload->'fields'->>'תאור הארוע'), ''), '') AS desc_txt
-                FROM events_ledger e
-                JOIN animals a ON a.animal_uuid = e.animal_uuid
-                LEFT JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
-                WHERE e.event_category = ANY(%s)
-                  AND e.event_date >= NOW() - (%s || ' months')::interval
-                ORDER BY e.animal_uuid, e.event_date ASC;
-            """, (flt["event_categories"], safe_m))
-
             raw_candidates: list[dict[str, Any]] = []
-            for r in cur.fetchall():
-                ev = {
-                    "animal_uuid": r["animal_uuid"],
-                    "farm_tag": r["farm_tag"],
-                    "herd_status": r["herd_status"],
-                    "current_group": r["current_group"],
-                    "event_category": r["event_category"],
-                    "ev_date": r["ev_date"],
-                    "diag": _clean(r["diag"]),
-                    "treat": _clean(r["treat"]),
-                    "drug": _clean(r["drug"]),
-                    "desc": _clean(r["desc_txt"]),
-                    "scc": None,
-                }
-                if _matches_filter(ev, flt):
-                    raw_candidates.append(ev)
-
-            if scc_min is not None:
+            if flt["event_categories"]:
                 cur.execute("""
                     SELECT
-                        r.animal_uuid::text AS animal_uuid,
+                        e.animal_uuid::text AS animal_uuid,
                         a.farm_tag,
                         COALESCE(cms.herd_status, 'UNKNOWN') AS herd_status,
                         COALESCE(cms.current_group, a.current_group, '') AS current_group,
-                        r.review_date AS ev_date,
-                        r.scc
-                    FROM noa_milk_reviews r
-                    JOIN animals a ON a.animal_uuid = r.animal_uuid
+                        e.event_category,
+                        (e.event_date AT TIME ZONE 'Asia/Jerusalem')::date AS ev_date,
+                        COALESCE(NULLIF(TRIM(e.payload->'fields'->>'אבחנה'), ''), NULLIF(TRIM(e.payload->>'diagnosis'), ''), '') AS diag,
+                        COALESCE(NULLIF(TRIM(e.payload->'fields'->>'טיפול'), ''), NULLIF(TRIM(e.payload->>'treatment'), ''), '') AS treat,
+                        COALESCE(NULLIF(TRIM(e.payload->'fields'->>'תרופה'), ''), NULLIF(TRIM(e.payload->>'medication'), ''), '') AS drug,
+                        COALESCE(NULLIF(TRIM(e.payload->'fields'->>'תאור הארוע'), ''), '') AS desc_txt
+                    FROM events_ledger e
+                    JOIN animals a ON a.animal_uuid = e.animal_uuid
                     LEFT JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
-                    WHERE r.scc >= %s
-                      AND r.review_date >= CURRENT_DATE - (%s || ' days')::interval
-                    ORDER BY r.animal_uuid, r.review_date ASC;
-                """, (int(scc_min), safe_m * 31))
+                    WHERE e.event_category = ANY(%s)
+                      AND e.event_date >= NOW() - (%s || ' months')::interval
+                    ORDER BY e.animal_uuid, e.event_date ASC;
+                """, (flt["event_categories"], safe_m))
+
                 for r in cur.fetchall():
+                    ev = {
+                        "animal_uuid": r["animal_uuid"],
+                        "farm_tag": r["farm_tag"],
+                        "herd_status": r["herd_status"],
+                        "current_group": r["current_group"],
+                        "event_category": r["event_category"],
+                        "ev_date": r["ev_date"],
+                        "diag": _clean(r["diag"]),
+                        "treat": _clean(r["treat"]),
+                        "drug": _clean(r["drug"]),
+                        "desc": _clean(r["desc_txt"]),
+                        "scc": None,
+                    }
+                    if _matches_filter(ev, flt):
+                        raw_candidates.append(ev)
+
+            if effective_scc_min is not None:
+                cur.execute("""
+                    WITH ordered_rev AS (
+                        SELECT
+                            r.animal_uuid::text AS animal_uuid,
+                            a.farm_tag,
+                            COALESCE(cms.herd_status, 'UNKNOWN') AS herd_status,
+                            COALESCE(cms.current_group, a.current_group, '') AS current_group,
+                            r.review_date AS ev_date,
+                            r.scc,
+                            r.lactose_pct,
+                            r.fat_pct,
+                            r.protein_pct,
+                            r.milk_kg,
+                            LAG(r.scc) OVER (PARTITION BY r.animal_uuid ORDER BY r.review_date ASC) AS prev_scc,
+                            LAG(r.review_date) OVER (PARTITION BY r.animal_uuid ORDER BY r.review_date ASC) AS prev_rev_date
+                        FROM noa_milk_reviews r
+                        JOIN animals a ON a.animal_uuid = r.animal_uuid
+                        LEFT JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
+                        WHERE r.review_date >= CURRENT_DATE - (%s || ' days')::interval
+                    )
+                    SELECT *
+                    FROM ordered_rev
+                    WHERE scc >= %s
+                      AND (prev_scc IS NULL OR prev_scc < %s)
+                    ORDER BY animal_uuid, ev_date ASC;
+                """, (safe_m * 31 + 60, int(effective_scc_min), int(effective_scc_min)))
+                cutoff_scc = dt.date.today() - dt.timedelta(days=safe_m * 31)
+                for r in cur.fetchall():
+                    if r["ev_date"] < cutoff_scc:
+                        continue
+                    prev_tag = f" (מ-{r['prev_scc']}K)" if r.get("prev_scc") is not None else ""
                     raw_candidates.append({
                         "animal_uuid": r["animal_uuid"],
                         "farm_tag": r["farm_tag"],
@@ -609,7 +656,7 @@ def analyze_disease_precursors(
                         "current_group": r["current_group"],
                         "event_category": "HIGH_SCC",
                         "ev_date": r["ev_date"],
-                        "diag": f"סומטיים {r['scc']} אלף",
+                        "diag": f"עלייה ל-SCC {r['scc']}K{prev_tag}",
                         "treat": "",
                         "drug": "",
                         "desc": "",
@@ -788,6 +835,19 @@ def analyze_disease_precursors(
             except Exception:
                 cur.connection.rollback()
 
+            # 2e. Monthly NOA Milk Reviews (for lactose_pct, SCC, fat/protein 2-6 weeks before T0)
+            cow_reviews: dict[str, list[dict[str, Any]]] = {}
+            cur.execute("""
+                SELECT animal_uuid::text AS animal_uuid, review_date, milk_kg, ecm_kg,
+                       fat_pct, protein_pct, lactose_pct, scc
+                FROM noa_milk_reviews
+                WHERE animal_uuid = ANY(%s::uuid[])
+                  AND review_date BETWEEN (%s::date - INTERVAL '45 days') AND (%s::date + INTERVAL '7 days')
+                ORDER BY animal_uuid, review_date ASC;
+            """, (ep_uuids, min_t0, max_t0))
+            for r in cur.fetchall():
+                cow_reviews.setdefault(r["animal_uuid"], []).append(dict(r))
+
             # 3. Filter episodes by lactation / DIM at T0 and construct aligned daily metrics
             rel_days = list(range(-pre_d, post_d + 1))
             daily_buckets: dict[int, dict[str, list[float]]] = {
@@ -885,6 +945,8 @@ def analyze_disease_precursors(
                         "ecm": ecm_v,
                         "rum": rum_v,
                         "eat": eat_v,
+                        "fat_kg": fat_kg,
+                        "prot_kg": prot_kg,
                         "fat_pct": fat_pct,
                         "prot_pct": prot_pct,
                         "fpr": fpr,
@@ -914,9 +976,27 @@ def analyze_disease_precursors(
                         sb_fpr = _mean_or_none([x["fpr"] for x in fb_rows if x["fpr"] and x["fpr"] > 0])
 
                 late_milk_drops, late_rum_drops, late_fpr_deltas = [], [], []
+                pre_milks, pre_fkg, pre_pkg, pre_fpct, pre_ppct, pre_fprs, pre_rums, pre_mobs = [], [], [], [], [], [], [], []
                 for tr in rel_days:
                     pm = _point_metrics(t0 + dt.timedelta(days=tr), tr)
                     b = daily_buckets[tr]
+                    if -14 <= tr <= -1:
+                        if pm["milk"] is not None:
+                            pre_milks.append(pm["milk"])
+                        if pm["fat_kg"] is not None:
+                            pre_fkg.append(pm["fat_kg"])
+                        if pm["prot_kg"] is not None:
+                            pre_pkg.append(pm["prot_kg"])
+                        if pm["fat_pct"] is not None:
+                            pre_fpct.append(pm["fat_pct"])
+                        if pm["prot_pct"] is not None:
+                            pre_ppct.append(pm["prot_pct"])
+                        if pm["fpr"] is not None:
+                            pre_fprs.append(pm["fpr"])
+                        if pm["rum"] is not None:
+                            pre_rums.append(pm["rum"])
+                        if pm["mob"] is not None:
+                            pre_mobs.append(pm["mob"])
                     if pm["milk"] is not None:
                         b["milk"].append(pm["milk"])
                         if sb_milk and sb_milk > 1:
@@ -959,6 +1039,17 @@ def analyze_disease_precursors(
                     if pm["mob"] is not None:
                         b["mob"].append(pm["mob"])
 
+                # Find prior NOA milk review 10-45 days before T0 & review at T0 (if any) for lactose/SCC/solids
+                revs = cow_reviews.get(uid, [])
+                prior_rev = None
+                t0_rev = None
+                for rv in revs:
+                    rd = rv["review_date"]
+                    if -3 <= (rd - t0).days <= 3:
+                        t0_rev = rv
+                    elif -45 <= (rd - t0).days <= -10:
+                        prior_rev = rv
+
                 min_milk_d = min(late_milk_drops) if late_milk_drops else None
                 min_rum_d = min(late_rum_drops) if late_rum_drops else None
                 max_fpr_d = max(late_fpr_deltas) if late_fpr_deltas else None
@@ -973,6 +1064,29 @@ def analyze_disease_precursors(
                     "min_milk_self_pct_T3_1": _round_opt(min_milk_d, 1),
                     "min_rum_self_pct_T3_1": _round_opt(min_rum_d, 1),
                     "max_fpr_delta_T5_1": _round_opt(max_fpr_d, 2),
+                    "pre_14d": {
+                        "milk_avg_kg": _round_opt(_mean_or_none(pre_milks), 1),
+                        "fat_kg_avg": _round_opt(_mean_or_none(pre_fkg), 2),
+                        "prot_kg_avg": _round_opt(_mean_or_none(pre_pkg), 2),
+                        "fat_pct_avg": _round_opt(_mean_or_none(pre_fpct), 2),
+                        "prot_pct_avg": _round_opt(_mean_or_none(pre_ppct), 2),
+                        "fpr_avg": _round_opt(_mean_or_none(pre_fprs), 2),
+                        "rum_avg_min": _round_opt(_mean_or_none(pre_rums), 0),
+                        "mobility_avg": _round_opt(_mean_or_none(pre_mobs), 1),
+                    },
+                    "prior_milk_review_2_6w": {
+                        "date": str(prior_rev["review_date"]),
+                        "milk_kg": _round_opt(_f(prior_rev.get("milk_kg")), 1),
+                        "fat_pct": _round_opt(_f(prior_rev.get("fat_pct")), 2),
+                        "protein_pct": _round_opt(_f(prior_rev.get("protein_pct")), 2),
+                        "lactose_pct": _round_opt(_f(prior_rev.get("lactose_pct")), 2),
+                        "scc": prior_rev.get("scc"),
+                    } if prior_rev else None,
+                    "milk_review_at_t0": {
+                        "date": str(t0_rev["review_date"]),
+                        "lactose_pct": _round_opt(_f(t0_rev.get("lactose_pct")), 2),
+                        "scc": t0_rev.get("scc"),
+                    } if t0_rev else None,
                 })
 
             # 4. Build daily aligned curve summary table
@@ -1048,6 +1162,23 @@ def analyze_disease_precursors(
                     + f" (n={n_fpr_late} מדידות יומיות)"
                 )
 
+            # Prior milk review lactose/solids comparison (T-45d..-10d vs T0)
+            lact_priors = [
+                e["prior_milk_review_2_6w"]["lactose_pct"]
+                for e in episode_outliers
+                if e.get("prior_milk_review_2_6w") and e["prior_milk_review_2_6w"].get("lactose_pct") is not None
+            ]
+            lact_t0s = [
+                e["milk_review_at_t0"]["lactose_pct"]
+                for e in episode_outliers
+                if e.get("milk_review_at_t0") and e["milk_review_at_t0"].get("lactose_pct") is not None
+            ]
+            if lact_priors:
+                msg_lac = f"לקטוז בביקורת החלב (2-6 שבועות טרם T0): ממוצע {round(_mean_or_none(lact_priors) or 0, 2)}% (n={len(lact_priors)})"
+                if lact_t0s:
+                    msg_lac += f" לעומת {round(_mean_or_none(lact_t0s) or 0, 2)}% בביקורת האירוע"
+                signatures.append(msg_lac)
+
             # Sort outliers by strongest combined pre-clinical drop
             episode_outliers.sort(
                 key=lambda x: min(
@@ -1077,6 +1208,11 @@ def analyze_disease_precursors(
                         "eat_self_pct": late_eat_self,
                         "fpr_self_delta": late_fpr_self, "fpr_cohort_delta": late_fpr_coh,
                     },
+                },
+                "milk_review_prior_summary": {
+                    "cows_with_prior_review_2_6w": len(lact_priors),
+                    "avg_prior_lactose_pct": _round_opt(_mean_or_none(lact_priors), 2),
+                    "avg_t0_lactose_pct": _round_opt(_mean_or_none(lact_t0s), 2),
                 },
                 "early_warning_signatures": signatures,
                 "daily_curve": curve,
