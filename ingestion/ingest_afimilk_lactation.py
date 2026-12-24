@@ -55,10 +55,13 @@ CREATE TABLE IF NOT EXISTS afimilk_lactation_daily (
     rumination_minutes INT,
     eating_minutes INT,
     feed_intake_fe NUMERIC(6,2),
+    extra_metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
     ingestion_id UUID REFERENCES ingestions_log(ingestion_id),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (farm_tag, report_date)
 );
+ALTER TABLE afimilk_lactation_daily
+    ADD COLUMN IF NOT EXISTS extra_metrics JSONB NOT NULL DEFAULT '{}'::jsonb;
 CREATE INDEX IF NOT EXISTS idx_afimilk_lact_tag_date
     ON afimilk_lactation_daily (farm_tag, report_date DESC);
 CREATE INDEX IF NOT EXISTS idx_afimilk_lact_uuid_date
@@ -93,9 +96,57 @@ HEADER_TO_FIELD: dict[tuple[str, str], str] = {
     ("זמן", "העלאת גרה"): "rumination_minutes",
     ("זמן", "אכילה"): "eating_minutes",
     ("צריכת מזון", "(f.e.)"): "feed_intake_fe",
+    # English / alternate header variants
+    ("days", ""): "days_in_milk",
+    ("dim", ""): "days_in_milk",
+    ("date", ""): "report_date",
+    ("milk", ""): "milk_kg",
+    ("conductivity", ""): "conductivity",
+    ("activity", ""): "activity_index",
+    ("estrus index", ""): "activity_index",
+    ("weight", ""): "body_weight_kg",
+    ("bcs", ""): "bcs",
+    ("fat", ""): "fat_pct",
+    ("protein", ""): "protein_pct",
+    ("lactose", ""): "lactose_pct",
+    ("blood", ""): "blood_pct",
+    ("fat/protein", ""): "fpr",
+    ("ecm", ""): "ecm_kg",
+    ("scm", ""): "scm_kg",
+    ("rumination", ""): "rumination_minutes",
+    ("eating", ""): "eating_minutes",
+}
+
+COMBINED_HEADER_ALIASES: dict[str, str] = {
+    "זמן החלבות": "milking_duration_min",
+    "זמן העלאת גרה": "rumination_minutes",
+    "זמן אכילה": "eating_minutes",
+    "צריכת מזון (f.e.)": "feed_intake_fe",
+    "milking time": "milking_duration_min",
+    "rumination time": "rumination_minutes",
+    "eating time": "eating_minutes",
 }
 
 INT_FIELDS = {"days_in_milk", "activity_index", "review_scc", "rumination_minutes", "eating_minutes"}
+
+
+def _norm_hdr(s: str) -> str:
+    return re.sub(r"\s+", " ", (s or "").strip())
+
+
+def _match_header_field(h2: str, h3: str) -> str | None:
+    a = _norm_hdr(h2)
+    b = _norm_hdr(h3)
+    if (a, b) in HEADER_TO_FIELD:
+        return HEADER_TO_FIELD[(a, b)]
+    if (a.lower(), b.lower()) in HEADER_TO_FIELD:
+        return HEADER_TO_FIELD[(a.lower(), b.lower())]
+    comb = _norm_hdr(f"{a} {b}").lower()
+    if comb in COMBINED_HEADER_ALIASES:
+        return COMBINED_HEADER_ALIASES[comb]
+    if b == "" and (a, "") in HEADER_TO_FIELD:
+        return HEADER_TO_FIELD[(a, "")]
+    return None
 
 
 def ensure_afimilk_lactation_schema(conn) -> None:
@@ -220,14 +271,30 @@ def _parse_dmy(raw: str) -> dt.date | None:
 
 
 def parse_afimilk_lactation_xlsx(path: Path) -> tuple[str, str, list[dict[str, Any]], dict[str, Any]]:
-    """Validate and parse an exported AfiFarm cow lactation workbook."""
+    """Validate and parse an exported AfiFarm cow lactation workbook (order-independent, optional/new columns safe)."""
     rows = _read_xlsx_sheet_rows(path)
-    if len(rows) < 4:
-        raise ValueError(f"{path.name}: fewer than 4 rows (cannot verify lactation headers)")
+    if len(rows) < 3:
+        raise ValueError(f"{path.name}: fewer than 3 rows (cannot locate lactation headers)")
 
-    row1 = rows[0]
-    row2 = rows[1]
-    row3 = rows[2]
+    # Locate header row dynamically by finding 'תאריך' or 'Date' (usually row index 1, subheader row index 2)
+    hdr_idx = None
+    for idx in range(min(6, len(rows))):
+        norm_cells = {_norm_hdr(c).lower() for c in rows[idx]}
+        if "תאריך" in norm_cells or "date" in norm_cells:
+            hdr_idx = idx
+            break
+    if hdr_idx is None:
+        raise ValueError(f"{path.name}: schema verification failed, missing date column ('תאריך' / 'Date')")
+
+    row1 = rows[0] if hdr_idx > 0 else []
+    row2 = rows[hdr_idx]
+    has_subhdr = (
+        hdr_idx + 1 < len(rows)
+        and rows[hdr_idx + 1]
+        and _parse_dmy(rows[hdr_idx + 1][rows[hdr_idx].index("תאריך")] if "תאריך" in rows[hdr_idx] and rows[hdr_idx].index("תאריך") < len(rows[hdr_idx + 1]) else "") is None
+    )
+    row3 = rows[hdr_idx + 1] if has_subhdr else []
+    data_start = hdr_idx + (2 if has_subhdr else 1)
 
     stem_digits = re.sub(r"\D", "", path.stem)
     cell_tag = re.sub(r"\D", "", (row1[0] if row1 else ""))
@@ -237,25 +304,26 @@ def parse_afimilk_lactation_xlsx(path: Path) -> tuple[str, str, list[dict[str, A
 
     width = max(len(row2), len(row3))
     col_map: dict[int, str] = {}
+    extra_col_map: dict[int, str] = {}
     for idx in range(width):
-        h2 = (row2[idx] if idx < len(row2) else "").strip()
-        h3 = (row3[idx] if idx < len(row3) else "").strip()
-        field = HEADER_TO_FIELD.get((h2, h3))
+        h2 = row2[idx] if idx < len(row2) else ""
+        h3 = row3[idx] if idx < len(row3) else ""
+        field = _match_header_field(h2, h3)
         if field:
             col_map[idx] = field
+        else:
+            extra_label = _norm_hdr(f"{h2} {h3}")
+            if extra_label:
+                extra_col_map[idx] = extra_label
 
-    required = {"report_date", "milk_kg", "rumination_minutes", "fat_pct", "protein_pct"}
-    missing = sorted(required - set(col_map.values()))
-    if missing:
-        raise ValueError(
-            f"{path.name}: schema verification failed, missing expected lactation columns {missing}; found {sorted(col_map.values())}"
-        )
+    if "report_date" not in col_map.values():
+        raise ValueError(f"{path.name}: schema verification failed, missing required date column")
 
+    date_idx = next(k for k, v in col_map.items() if v == "report_date")
     parsed: dict[dt.date, dict[str, Any]] = {}
     skipped_rows = 0
-    for raw_row in rows[3:]:
-        date_idx = next((k for k, v in col_map.items() if v == "report_date"), None)
-        if date_idx is None or date_idx >= len(raw_row):
+    for raw_row in rows[data_start:]:
+        if date_idx >= len(raw_row):
             skipped_rows += 1
             continue
         rep_date = _parse_dmy(raw_row[date_idx])
@@ -277,7 +345,16 @@ def parse_afimilk_lactation_xlsx(path: Path) -> tuple[str, str, list[dict[str, A
             if field != "days_in_milk" and val is not None:
                 has_any_metric = True
 
-        # Store every valid calendar day row in the cow's lactation history (or even early dry/pre-sensor days if valid date)
+        extra_obj: dict[str, Any] = {}
+        for idx, extra_label in extra_col_map.items():
+            raw_v = (raw_row[idx] if idx < len(raw_row) else "").strip()
+            if not raw_v or raw_v == "--":
+                continue
+            num_v = _clean_num(raw_v)
+            extra_obj[extra_label] = num_v if num_v is not None else raw_v
+            has_any_metric = True
+        rec["extra_metrics"] = extra_obj
+
         rec["_has_metric"] = has_any_metric
         parsed[rep_date] = rec
 
@@ -285,6 +362,8 @@ def parse_afimilk_lactation_xlsx(path: Path) -> tuple[str, str, list[dict[str, A
     meta = {
         "farm_tag": farm_tag,
         "columns_mapped": len(col_map),
+        "mapped_fields": sorted(col_map.values()),
+        "extra_columns": sorted(extra_col_map.values()),
         "rows_parsed": len(ordered),
         "rows_with_metrics": sum(1 for r in ordered if r["_has_metric"]),
         "skipped_rows": skipped_rows,
@@ -359,7 +438,7 @@ def ingest_afimilk_lactation_xlsx(path: Path | str, farm_id: str | None = None, 
                     "review_fat_pct", "review_protein_pct", "review_lactose_pct", "review_scc",
                     "fat_pct", "protein_pct", "lactose_pct", "blood_pct", "fpr",
                     "ecm_kg", "scm_kg", "rumination_minutes", "eating_minutes", "feed_intake_fe",
-                    "ingestion_id",
+                    "extra_metrics", "ingestion_id",
                 ]
                 tuples = [
                     (
@@ -389,6 +468,7 @@ def ingest_afimilk_lactation_xlsx(path: Path | str, farm_id: str | None = None, 
                         r.get("rumination_minutes"),
                         r.get("eating_minutes"),
                         r.get("feed_intake_fe"),
+                        Json(r.get("extra_metrics") or {}),
                         ingestion_id,
                     )
                     for r in rows
@@ -423,6 +503,7 @@ def ingest_afimilk_lactation_xlsx(path: Path | str, farm_id: str | None = None, 
                         rumination_minutes = COALESCE(EXCLUDED.rumination_minutes, afimilk_lactation_daily.rumination_minutes),
                         eating_minutes = COALESCE(EXCLUDED.eating_minutes, afimilk_lactation_daily.eating_minutes),
                         feed_intake_fe = COALESCE(EXCLUDED.feed_intake_fe, afimilk_lactation_daily.feed_intake_fe),
+                        extra_metrics = afimilk_lactation_daily.extra_metrics || EXCLUDED.extra_metrics,
                         ingestion_id = EXCLUDED.ingestion_id,
                         updated_at = NOW()
                     """,

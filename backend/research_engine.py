@@ -825,7 +825,7 @@ def analyze_disease_precursors(
             try:
                 cur.execute("""
                     SELECT animal_uuid::text AS animal_uuid, report_date AS d,
-                           milk_kg, ecm_kg, fat_pct, protein_pct, lactose_pct, fpr,
+                           days_in_milk, milk_kg, ecm_kg, fat_pct, protein_pct, lactose_pct, fpr,
                            conductivity, activity_index, rumination_minutes, eating_minutes
                     FROM afimilk_lactation_daily
                     WHERE animal_uuid = ANY(%s::uuid[])
@@ -833,6 +833,16 @@ def analyze_disease_precursors(
                 """, (ep_uuids, win_start, win_end))
                 for r in cur.fetchall():
                     key = (r["animal_uuid"], r["d"])
+                    if r.get("milk_kg") is not None:
+                        existing_mk = cow_milk.get(key)
+                        if not existing_mk:
+                            cow_milk[key] = {
+                                "animal_uuid": r["animal_uuid"],
+                                "d": r["d"],
+                                "lactation": None,
+                                "days_in_milk": r.get("days_in_milk"),
+                                "milk_kg": r["milk_kg"],
+                            }
                     if r.get("fat_pct") is not None or r.get("protein_pct") is not None:
                         existing_mp = cow_milking_pct.setdefault(key, {"animal_uuid": r["animal_uuid"], "d": r["d"]})
                         if existing_mp.get("fat_pct") is None and r.get("fat_pct") is not None:

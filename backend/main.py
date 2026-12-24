@@ -1433,10 +1433,20 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
             lact_daily AS (
                 SELECT
                     report_date,
+                    MAX(days_in_milk) AS lact_dim,
                     MAX(milk_kg) AS lact_milk,
                     MAX(COALESCE(ecm_kg, review_ecm_kg)) AS lact_ecm,
+                    MAX(scm_kg) AS lact_scm,
                     MAX(fat_pct) AS lact_fat_pct,
-                    MAX(protein_pct) AS lact_prot_pct
+                    MAX(protein_pct) AS lact_prot_pct,
+                    MAX(lactose_pct) AS lact_lactose_pct,
+                    MAX(fpr) AS lact_fpr,
+                    MAX(conductivity) AS conductivity,
+                    MAX(activity_index) AS activity_index,
+                    MAX(blood_pct) AS blood_pct,
+                    MAX(body_weight_kg) AS body_weight_kg,
+                    MAX(milking_duration_min) AS milking_duration_min,
+                    MAX(feed_intake_fe) AS feed_intake_fe
                 FROM afimilk_lactation_daily
                 WHERE animal_uuid = %s::uuid
                 GROUP BY report_date
@@ -1458,12 +1468,21 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
             SELECT
                 COALESCE(ndm.milk_date, ic.event_day, ld.report_date) AS milk_date,
                 COALESCE(ndm.lactation, ll.lactation) AS lactation,
-                ndm.days_in_milk,
+                COALESCE(ndm.days_in_milk, ld.lact_dim) AS days_in_milk,
                 COALESCE(ndm.group_name, ll.group_name) AS group_name,
                 COALESCE(ndm.milk_kg, ic.icba_milk, ld.lact_milk) AS milk_kg,
                 COALESCE(ic.icba_ecm, af.afi_ecm, ld.lact_ecm) AS ecm_kg,
+                ld.lact_scm AS scm_kg,
                 COALESCE(ic.fat_pct, ld.lact_fat_pct) AS fat_pct,
                 COALESCE(ic.protein_pct, ld.lact_prot_pct) AS protein_pct,
+                ld.lact_lactose_pct AS lactose_pct,
+                ld.lact_fpr AS fpr,
+                ld.conductivity,
+                ld.activity_index,
+                ld.blood_pct,
+                ld.body_weight_kg,
+                ld.milking_duration_min,
+                ld.feed_intake_fe,
                 ndm.milkings_count
             FROM ndm_recent ndm
             FULL OUTER JOIN icba_daily ic ON ic.event_day = ndm.milk_date
