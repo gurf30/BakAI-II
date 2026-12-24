@@ -243,6 +243,7 @@ def _get_sensor_coverage(cur) -> dict[str, Any]:
         ("noa_daily_milk", "SELECT COUNT(*) AS rows, COUNT(DISTINCT animal_uuid) AS cows, MIN(milk_date) AS min_d, MAX(milk_date) AS max_d FROM noa_daily_milk"),
         ("rumination_history", "SELECT COUNT(*) AS rows, COUNT(DISTINCT animal_uuid) AS cows, MIN(report_date) AS min_d, MAX(report_date) AS max_d FROM afimilk_rumination_history WHERE daily_rumination_min IS NOT NULL OR daily_eating_min IS NOT NULL"),
         ("afimilk_daily_metrics", "SELECT COUNT(*) AS rows, COUNT(DISTINCT animal_uuid) AS cows, MIN(report_date) AS min_d, MAX(report_date) AS max_d FROM afimilk_daily_metrics"),
+        ("afimilk_lactation_daily", "SELECT COUNT(*) AS rows, COUNT(DISTINCT farm_tag) AS cows, MIN(report_date) AS min_d, MAX(report_date) AS max_d FROM afimilk_lactation_daily"),
         ("milk_reviews", "SELECT COUNT(*) AS rows, COUNT(DISTINCT animal_uuid) AS cows, MIN(review_date) AS min_d, MAX(review_date) AS max_d FROM noa_milk_reviews"),
         ("cattleeye_observations", "SELECT COUNT(*) AS rows, COUNT(DISTINCT animal_uuid) AS cows, MIN(observed_date_il) AS min_d, MAX(observed_date_il) AS max_d FROM cattleeye_observations WHERE animal_uuid IS NOT NULL"),
         ("milking_events", "SELECT COUNT(*) AS rows, COUNT(DISTINCT animal_uuid) AS cows, MIN((event_date AT TIME ZONE 'Asia/Jerusalem')::date) AS min_d, MAX((event_date AT TIME ZONE 'Asia/Jerusalem')::date) AS max_d FROM events_ledger WHERE event_category = 'MILKING' AND NULLIF(payload->>'fat_pct','') IS NOT NULL"),
@@ -819,6 +820,37 @@ def analyze_disease_precursors(
             cow_milking_pct: dict[tuple[str, dt.date], dict[str, Any]] = {}
             for r in cur.fetchall():
                 cow_milking_pct[(r["animal_uuid"], r["d"])] = dict(r)
+
+            # 2d-ext. Backfill missing milk/fat%/protein%/lactose%/FPR/rumination/eating/ECM from afimilk_lactation_daily
+            try:
+                cur.execute("""
+                    SELECT animal_uuid::text AS animal_uuid, report_date AS d,
+                           milk_kg, ecm_kg, fat_pct, protein_pct, lactose_pct, fpr,
+                           conductivity, activity_index, rumination_minutes, eating_minutes
+                    FROM afimilk_lactation_daily
+                    WHERE animal_uuid = ANY(%s::uuid[])
+                      AND report_date BETWEEN %s AND %s;
+                """, (ep_uuids, win_start, win_end))
+                for r in cur.fetchall():
+                    key = (r["animal_uuid"], r["d"])
+                    if r.get("fat_pct") is not None or r.get("protein_pct") is not None:
+                        existing_mp = cow_milking_pct.setdefault(key, {"animal_uuid": r["animal_uuid"], "d": r["d"]})
+                        if existing_mp.get("fat_pct") is None and r.get("fat_pct") is not None:
+                            existing_mp["fat_pct"] = r["fat_pct"]
+                        if existing_mp.get("prot_pct") is None and r.get("protein_pct") is not None:
+                            existing_mp["prot_pct"] = r["protein_pct"]
+                    if r.get("ecm_kg") is not None:
+                        existing_afi = cow_afi.setdefault(key, {"animal_uuid": r["animal_uuid"], "d": r["d"]})
+                        if existing_afi.get("ecm_today") is None:
+                            existing_afi["ecm_today"] = r["ecm_kg"]
+                    if r.get("rumination_minutes") is not None or r.get("eating_minutes") is not None:
+                        existing_rum = cow_rum.setdefault(key, {"animal_uuid": r["animal_uuid"], "d": r["d"]})
+                        if existing_rum.get("daily_rumination_min") is None:
+                            existing_rum["daily_rumination_min"] = r["rumination_minutes"]
+                        if existing_rum.get("daily_eating_min") is None:
+                            existing_rum["daily_eating_min"] = r["eating_minutes"]
+            except Exception:
+                cur.connection.rollback()
 
             cow_ce: dict[tuple[str, dt.date], dict[str, Any]] = {}
             try:

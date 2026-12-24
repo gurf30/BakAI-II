@@ -22,6 +22,7 @@ from backend.insem_api import router as insem_router
 from backend.noa_outbox_api import router as noa_outbox_router
 from backend.robot_insem_api import router as robot_insem_router
 from backend.milk_tests_api import router as milk_tests_router
+from backend.afimilk_lactation_api import router as afimilk_lactation_router
 from backend.history_backfill import router as history_backfill_router, sync_farm_backfill_queue
 
 from backend.ai_agent import (
@@ -57,6 +58,10 @@ from backend.auth import (
     verify_plain_code,
 )
 from ingestion.ingest_afimilk import ingest_afimilk_csv
+from ingestion.ingest_afimilk_lactation import (
+    ensure_afimilk_lactation_schema,
+    ingest_afimilk_lactation_xlsx,
+)
 from ingestion.ingest_afimilk_alerts import (
     ingest_single_alert_file as ingest_afimilk_alert_csv,
     parse_report_dt_from_name as parse_afi_alert_dt,
@@ -106,6 +111,7 @@ async def _no_store_html_middleware(request: Request, call_next):
 
 _DAILY_TASKS_CACHE: dict[tuple[str, int], tuple[float, dict]] = {}
 _DAILY_TASKS_CACHE_LOCK = threading.Lock()
+_LACT_SCHEMA_READY_FARMS: set[str] = set()
 
 
 @app.on_event("startup")
@@ -127,6 +133,7 @@ app.include_router(noa_outbox_router)
 app.include_router(robot_insem_router)
 app.include_router(milk_tests_router)
 app.include_router(history_backfill_router)
+app.include_router(afimilk_lactation_router)
 
 
 def get_db_conn(farm_id: str):
@@ -1341,6 +1348,13 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
                 "results": matched_results,
             }
 
+        if farm_id not in _LACT_SCHEMA_READY_FARMS:
+            try:
+                ensure_afimilk_lactation_schema(conn)
+                _LACT_SCHEMA_READY_FARMS.add(farm_id)
+            except Exception:
+                conn.rollback()
+
         cur.execute("""
             SELECT
                 report_at,
@@ -1416,6 +1430,17 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
                 WHERE animal_uuid = %s::uuid
                 GROUP BY report_date
             ),
+            lact_daily AS (
+                SELECT
+                    report_date,
+                    MAX(milk_kg) AS lact_milk,
+                    MAX(COALESCE(ecm_kg, review_ecm_kg)) AS lact_ecm,
+                    MAX(fat_pct) AS lact_fat_pct,
+                    MAX(protein_pct) AS lact_prot_pct
+                FROM afimilk_lactation_daily
+                WHERE animal_uuid = %s::uuid
+                GROUP BY report_date
+            ),
             ndm_recent AS (
                 SELECT milk_date, lactation, days_in_milk, group_name, milk_kg, milkings_count
                 FROM noa_daily_milk
@@ -1431,22 +1456,23 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
                 LIMIT 1
             )
             SELECT
-                COALESCE(ndm.milk_date, ic.event_day) AS milk_date,
+                COALESCE(ndm.milk_date, ic.event_day, ld.report_date) AS milk_date,
                 COALESCE(ndm.lactation, ll.lactation) AS lactation,
                 ndm.days_in_milk,
                 COALESCE(ndm.group_name, ll.group_name) AS group_name,
-                COALESCE(ndm.milk_kg, ic.icba_milk) AS milk_kg,
-                COALESCE(ic.icba_ecm, af.afi_ecm) AS ecm_kg,
-                ic.fat_pct,
-                ic.protein_pct,
+                COALESCE(ndm.milk_kg, ic.icba_milk, ld.lact_milk) AS milk_kg,
+                COALESCE(ic.icba_ecm, af.afi_ecm, ld.lact_ecm) AS ecm_kg,
+                COALESCE(ic.fat_pct, ld.lact_fat_pct) AS fat_pct,
+                COALESCE(ic.protein_pct, ld.lact_prot_pct) AS protein_pct,
                 ndm.milkings_count
             FROM ndm_recent ndm
             FULL OUTER JOIN icba_daily ic ON ic.event_day = ndm.milk_date
-            LEFT JOIN afi_daily af ON af.report_date = COALESCE(ndm.milk_date, ic.event_day)
+            FULL OUTER JOIN lact_daily ld ON ld.report_date = COALESCE(ndm.milk_date, ic.event_day)
+            LEFT JOIN afi_daily af ON af.report_date = COALESCE(ndm.milk_date, ic.event_day, ld.report_date)
             LEFT JOIN latest_lac ll ON TRUE
             ORDER BY 1 DESC
             LIMIT 2000
-        """, (cow_dict["animal_uuid"], cow_dict["animal_uuid"], cow_dict["animal_uuid"], cow_dict["animal_uuid"]))
+        """, (cow_dict["animal_uuid"], cow_dict["animal_uuid"], cow_dict["animal_uuid"], cow_dict["animal_uuid"], cow_dict["animal_uuid"]))
         noa_milk_history = [dict(r) for r in cur.fetchall()]
 
         cur.execute("""
@@ -3845,6 +3871,9 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
             elif rtype == "icba_milk":
                 result = ingest_icba_file(saved_path)
                 logger.info("[INGEST_BG] Completed ingest_icba file=%s result=%s", saved_path.name, result)
+            elif rtype == "afimilk_lactation":
+                result = ingest_afimilk_lactation_xlsx(saved_path, farm_id=farm_id)
+                logger.info("[INGEST_BG] Completed ingest_afimilk_lactation file=%s result=%s", saved_path.name, result)
             elif rtype in ("afimilk_feed_efficiency", "afimilk_feed") or (
                 saved_path.suffix.lower() == ".csv" and "יעילות הזנה" in saved_path.name
             ):

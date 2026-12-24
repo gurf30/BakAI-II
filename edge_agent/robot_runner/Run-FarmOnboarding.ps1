@@ -4,13 +4,15 @@
     [string]$ConfigPath = "C:\BakAI2_Data\config\farm_identity.json",
     [string]$StateFile = "C:\BakAI2_Data\config\farm_onboarding.json",
     [string]$LogFile = "C:\BakAI2_Data\logs\farm_onboarding.log",
-    [string]$PythonExe = ""
+    [string]$PythonExe = "",
+    [switch]$IncludeAfimilkHistory
 )
 
 $ErrorActionPreference = "Stop"
 $RunnerDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = (Resolve-Path (Join-Path $RunnerDir "..\..")).Path
 $HerdAllScript = Join-Path $RunnerDir "Bakai2_HerdDataAll.ps1"
+$AfimilkLactScript = Join-Path $RunnerDir "Run-AfimilkLactation.ps1"
 $EdgeScript = Join-Path $RepoRoot "edge_agent\bakai_edge_agent.py"
 
 $logDir = Split-Path -Parent $LogFile
@@ -91,6 +93,16 @@ $stateObj = @{
     farm_ready = $true
     verified_at = (Get-Date).ToString("s")
 }
+
+if ($IncludeAfimilkHistory -and (Test-Path -LiteralPath $AfimilkLactScript)) {
+    Log-Onboard "Bootstrap step 4: running full-herd AfiFarm lactation & rumination history export for farm $FarmId"
+    & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $AfimilkLactScript -AllHerd -SkipExisting -ConfigPath $ConfigPath *>> $LogFile
+    $afiExit = $LASTEXITCODE
+    Log-Onboard "AfiFarm lactation history export exited with code=$afiExit"
+    $stateObj["afimilk_history_exit_code"] = $afiExit
+    $stateObj["afimilk_history_ran_at"] = (Get-Date).ToString("s")
+}
+
 ($stateObj | ConvertTo-Json -Depth 3) | Set-Content -LiteralPath $StateFile -Encoding UTF8
 Log-Onboard "SUCCESS: Farm $FarmId onboarding complete (herd_all_bootstrap_done=true)."
 exit 0

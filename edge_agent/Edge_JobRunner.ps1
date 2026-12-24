@@ -38,9 +38,11 @@ while ($true) {
             $targetPath = Join-Path -Path $RunnerDir -ChildPath $safeName
             [System.IO.File]::WriteAllText($targetPath, $job.script_content, [System.Text.UTF8Encoding]::new($true))
             $output = powershell -ExecutionPolicy Bypass -File $targetPath 2>&1 | Out-String
-            $status = if ($LASTEXITCODE -eq 0) { "completed" } else { "failed" }
+            $jobExit = $LASTEXITCODE
+            $status = if ($jobExit -eq 0) { "completed" } else { "failed" }
+            $fullLog = "[EXITCODE=$jobExit]`n" + $output
 
-            $bodyObj = @{ status = $status; log_output = $output }
+            $bodyObj = @{ status = $status; log_output = $fullLog }
             $bodyJson = $bodyObj | ConvertTo-Json -Depth 3 -Compress
             $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($bodyJson)
 

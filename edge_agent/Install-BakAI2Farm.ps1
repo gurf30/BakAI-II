@@ -149,7 +149,18 @@ Write-Host "Registering BakAI-II Windows Scheduled Tasks..." -ForegroundColor Ye
 Write-Host ""
 $runOnboard = Read-Host "Run initial NOA full-herd onboarding (noa_herd_all) now? Do not touch mouse/keyboard during run [y/N]"
 if ($runOnboard.Trim().ToLower() -in @("y", "yes")) {
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $OnboardingScript -FarmId $farmId -BackendUrl $backendUrl -ConfigPath $ConfigPath -PythonExe $PythonExe
+    $runAfiHist = Read-Host "Also run AfiFarm full-herd milk/components/rumination history export right after? (AfiFarm must be open; do not touch mouse/keyboard) [y/N]"
+    if ($runAfiHist.Trim().ToLower() -in @("y", "yes")) {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $OnboardingScript -FarmId $farmId -BackendUrl $backendUrl -ConfigPath $ConfigPath -PythonExe $PythonExe -IncludeAfimilkHistory
+    } else {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $OnboardingScript -FarmId $farmId -BackendUrl $backendUrl -ConfigPath $ConfigPath -PythonExe $PythonExe
+    }
+} else {
+    $runAfiOnly = Read-Host "Run AfiFarm full-herd milk/components/rumination history export (Run-AfimilkLactation.ps1 -AllHerd) now? [y/N]"
+    if ($runAfiOnly.Trim().ToLower() -in @("y", "yes")) {
+        $afiLauncher = Join-Path $RepoRoot "edge_agent\robot_runner\Run-AfimilkLactation.ps1"
+        & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $afiLauncher -AllHerd -SkipExisting -ConfigPath $ConfigPath
+    }
 }
 
 Write-Host "[COMPLETE] BakAI-II farm setup finished for farm $farmId ($farmName)." -ForegroundColor Green
