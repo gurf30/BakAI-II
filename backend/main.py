@@ -2520,10 +2520,17 @@ def get_onboarding_status(farm_id: str, request: Request, x_api_key: str | None 
         conn.close()
 
 
+class ChatAttachment(BaseModel):
+    mime_type: str = "image/jpeg"
+    data_base64: str
+    name: str | None = None
+
+
 class AskRequest(BaseModel):
-    question: str
+    question: str = ""
     session_id: str | None = None
     channel: str = "web"
+    attachments: list[ChatAttachment] = []
 
 
 class CreateSessionRequest(BaseModel):
@@ -2531,7 +2538,7 @@ class CreateSessionRequest(BaseModel):
 
 
 @app.get("/api/farms/{farm_id}/chat/sessions")
-def get_farm_chat_sessions(farm_id: str, request: Request, days: int = MEMORY_DAYS):
+def get_farm_chat_sessions(farm_id: str, request: Request, days: int = 0):
     require_farm_access(request, farm_id, allow_viewer=True)
     sessions = list_chat_sessions(farm_id=farm_id, days=days)
     return {"farm_id": farm_id, "days": days, "sessions": sessions}
@@ -2545,9 +2552,24 @@ def create_farm_chat_session(farm_id: str, request: Request, req: CreateSessionR
 
 
 @app.get("/api/farms/{farm_id}/chat/sessions/{session_id}")
-def get_farm_chat_session_detail(farm_id: str, session_id: str, request: Request, days: int = MEMORY_DAYS):
+def get_farm_chat_session_detail(
+    farm_id: str,
+    session_id: str,
+    request: Request,
+    days: int = 0,
+    limit: int = 120,
+    after_seq: int = 0,
+    before_seq: int = 0,
+):
     require_farm_access(request, farm_id, allow_viewer=True)
-    detail = get_chat_session_messages(farm_id=farm_id, session_id=session_id, days=days)
+    detail = get_chat_session_messages(
+        farm_id=farm_id,
+        session_id=session_id,
+        days=days,
+        limit=limit,
+        after_seq=after_seq,
+        before_seq=before_seq,
+    )
     if not detail:
         raise HTTPException(status_code=404, detail="Chat session not found")
     return {"farm_id": farm_id, **detail}
@@ -2612,12 +2634,16 @@ def transcribe_farm_chat_audio(farm_id: str, body: ChatTranscribeBody, request: 
 @app.post("/api/farms/{farm_id}/chat")
 def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
     require_farm_access(request, farm_id, allow_viewer=True)
+    atts = [a.model_dump() for a in (req.attachments or [])]
+    if not (req.question or "").strip() and not atts:
+        raise HTTPException(status_code=400, detail="נא להזין שאלה או לצרף תמונה.")
     try:
         result = ask_bakai_chat(
             question=req.question,
             farm_id=farm_id,
             session_id=req.session_id,
             channel=req.channel,
+            attachments=atts,
         )
         return {"farm_id": farm_id, "question": req.question, **result}
     except Exception as exc:
@@ -3512,6 +3538,11 @@ def serve_bakai_chart_kit_js():
 @app.get("/static/bakai_agent_voice.js")
 def serve_bakai_agent_voice_js():
     return FileResponse("frontend/bakai_agent_voice.js", media_type="application/javascript; charset=utf-8")
+
+
+@app.get("/static/bakai_chat_kit.js")
+def serve_bakai_chat_kit_js():
+    return FileResponse("frontend/bakai_chat_kit.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/sw.js")

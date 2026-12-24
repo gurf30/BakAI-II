@@ -1,0 +1,1029 @@
+/**
+ * BakAI-II Shared Chat Capabilities Module
+ * Provides for both index.html and portal_advanced.html:
+ * - Copy full message & WhatsApp forwarding formatter
+ * - Image attachment: Camera/Gallery/Screenshot picker, Desktop Screen Capture, Clipboard Paste (Ctrl+V), Lightbox
+ * - Infinite cross-device synced session history (unlimited days, incremental seq sync, load older history)
+ */
+(function (global) {
+  'use strict';
+
+  const MAX_IMG_DIM = 1280;
+  const MAX_ATTACHMENTS = 4;
+
+  function injectCssOnce() {
+    if (document.getElementById('bakaiChatKitCss')) return;
+    const st = document.createElement('style');
+    st.id = 'bakaiChatKitCss';
+    st.textContent = `
+      .bck-preview-bar {
+        display: none; flex-wrap: wrap; gap: 8px; padding: 8px 14px;
+        background: #F4F7FC; border-top: 1px solid #D6DFEA;
+      }
+      .bck-preview-bar.open { display: flex; }
+      .bck-thumb {
+        position: relative; width: 58px; height: 58px; border-radius: 10px;
+        overflow: hidden; border: 1.5px solid #B6C7DE; background: #fff; flex-shrink: 0;
+      }
+      .bck-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; cursor: pointer; }
+      .bck-thumb-remove {
+        position: absolute; top: 2px; left: 2px; width: 20px; height: 20px;
+        border-radius: 50%; border: none; background: rgba(15, 23, 42, 0.78);
+        color: #fff; font-size: 12px; font-weight: 800; line-height: 1;
+        cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0;
+      }
+      .bck-attach-wrap { position: relative; flex-shrink: 0; }
+      .bck-attach-btn {
+        width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0;
+        border: 1.5px solid #B6C7DE; background: #fff; color: #1B365D;
+        display: inline-flex; align-items: center; justify-content: center;
+        cursor: pointer; padding: 0; position: relative;
+      }
+      .bck-attach-btn:hover { background: #E7EEF6; }
+      .bck-attach-btn.has-files { border-color: #2563EB; background: #EFF6FF; color: #1D4ED8; }
+      .bck-attach-badge {
+        position: absolute; top: -4px; right: -4px; min-width: 17px; height: 17px;
+        border-radius: 999px; background: #2563EB; color: #fff; font-size: 10px;
+        font-weight: 800; display: flex; align-items: center; justify-content: center;
+        padding: 0 4px;
+      }
+      .bck-attach-menu {
+        position: absolute; bottom: 48px; left: 0; min-width: 215px; max-width: calc(100vw - 32px);
+        background: #fff; border: 1px solid #CBD5E1; border-radius: 12px;
+        box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18); padding: 6px;
+        display: none; flex-direction: column; gap: 4px; z-index: 40;
+      }
+      .bck-attach-menu.open { display: flex; }
+      .bck-attach-item {
+        display: flex; align-items: center; gap: 8px; width: 100%;
+        background: transparent; border: none; border-radius: 8px;
+        padding: 9px 10px; font-size: 13px; font-weight: 700; color: #1E293B;
+        cursor: pointer; text-align: right; font-family: inherit;
+      }
+      .bck-attach-item:hover { background: #EFF4FA; color: #1B365D; }
+      .bck-msg-imgs {
+        display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;
+      }
+      .bck-msg-imgs img {
+        max-width: 170px; max-height: 150px; border-radius: 8px;
+        border: 1px solid #CBD5E1; cursor: zoom-in; object-fit: cover;
+      }
+      .bck-user-actions {
+        display: flex; gap: 6px; margin-top: 6px; justify-content: flex-end;
+        opacity: 0.85;
+      }
+      .bck-user-actions .msg-action-btn {
+        font-size: 11px; padding: 2px 7px; background: rgba(255,255,255,0.75);
+      }
+      .bck-load-older-wrap {
+        display: flex; justify-content: center; padding: 4px 0 8px;
+      }
+      .bck-load-older-btn {
+        background: #F1F5F9; color: #1B365D; border: 1px solid #CBD5E1;
+        border-radius: 999px; padding: 5px 14px; font-size: 12px; font-weight: 700;
+        cursor: pointer; font-family: inherit;
+      }
+      .bck-load-older-btn:hover { background: #E2E8F0; }
+      .bck-lightbox {
+        position: fixed; inset: 0; z-index: 220; background: rgba(15, 23, 42, 0.88);
+        display: none; align-items: center; justify-content: center; padding: 16px;
+      }
+      .bck-lightbox.open { display: flex; }
+      .bck-lightbox img {
+        max-width: 96vw; max-height: 90vh; border-radius: 10px;
+        box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+      }
+      .bck-lightbox-close {
+        position: fixed; top: 14px; left: 16px; background: rgba(255,255,255,0.92);
+        color: #0F172A; border: none; border-radius: 999px; padding: 6px 14px;
+        font-size: 14px; font-weight: 800; cursor: pointer;
+      }
+      .bck-toast {
+        position: fixed; bottom: 82px; left: 50%; transform: translateX(-50%);
+        z-index: 210; background: #1B365D; color: #fff; border-radius: 999px;
+        padding: 7px 16px; font-size: 13px; font-weight: 700;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+        display: none; max-width: 90vw; text-align: center;
+      }
+      .bck-toast.open { display: block; }
+    `;
+    document.head.appendChild(st);
+  }
+
+  function showToast(msg, ms) {
+    injectCssOnce();
+    let el = document.getElementById('bckToast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'bckToast';
+      el.className = 'bck-toast';
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.classList.add('open');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove('open'), ms || 2400);
+  }
+
+  function openLightbox(src) {
+    injectCssOnce();
+    let lb = document.getElementById('bckLightbox');
+    if (!lb) {
+      lb = document.createElement('div');
+      lb.id = 'bckLightbox';
+      lb.className = 'bck-lightbox';
+      lb.innerHTML = '<button type="button" class="bck-lightbox-close">✕ סגור</button><img alt="תמונה מוגדלת">';
+      lb.addEventListener('click', (e) => {
+        if (e.target === lb || e.target.classList.contains('bck-lightbox-close')) {
+          lb.classList.remove('open');
+        }
+      });
+      document.body.appendChild(lb);
+    }
+    lb.querySelector('img').src = src;
+    lb.classList.add('open');
+  }
+
+  function markdownToCleanText(rawMd) {
+    let s = String(rawMd || '').trim();
+    if (!s) return '';
+    const origin = global.location && global.location.origin ? global.location.origin : '';
+    s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => {
+      const full = url.startsWith('/') ? (origin + url) : url;
+      return label === full ? full : `${label} (${full})`;
+    });
+    const out = [];
+    for (const line of s.split('\n')) {
+      const t = line.trim();
+      if (t.startsWith('|') && t.endsWith('|')) {
+        const cells = t.slice(1, -1).split('|').map(c => c.trim());
+        if (cells.every(c => /^[:\-]+$/.test(c))) continue;
+        out.push(cells.join(' | '));
+        continue;
+      }
+      let ln = line.replace(/^#{1,6}\s+/, '');
+      ln = ln.replace(/^[-*]\s+/, '• ');
+      ln = ln.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1');
+      out.push(ln);
+    }
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function markdownToWhatsapp(rawMd) {
+    let s = String(rawMd || '').trim();
+    if (!s) return '';
+    const origin = global.location && global.location.origin ? global.location.origin : '';
+    s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => {
+      const full = url.startsWith('/') ? (origin + url) : url;
+      return `${label}: ${full}`;
+    });
+    const out = [];
+    for (const line of s.split('\n')) {
+      const t = line.trim();
+      if (t.startsWith('|') && t.endsWith('|')) {
+        const cells = t.slice(1, -1).split('|').map(c => c.trim());
+        if (cells.every(c => /^[:\-]+$/.test(c))) continue;
+        out.push('• ' + cells.map(c => c.replace(/\*\*([^*]+)\*\*/g, '$1')).join(' · '));
+        continue;
+      }
+      if (/^#{1,6}\s+/.test(t)) {
+        const h = t.replace(/^#{1,6}\s+/, '').replace(/\*\*([^*]+)\*\*/g, '$1');
+        out.push('*' + h + '*');
+        continue;
+      }
+      let ln = line.replace(/^[-*]\s+/, '• ');
+      ln = ln.replace(/\*\*([^*]+)\*\*/g, '*$1*').replace(/`([^`]+)`/g, '$1');
+      out.push(ln);
+    }
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  async function copyText(text, btnEl, rawMode) {
+    const clean = rawMode ? String(text || '') : markdownToCleanText(text);
+    if (!clean) return false;
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(clean);
+        ok = true;
+      }
+    } catch (_) {}
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = clean;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, ta.value.length);
+        ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (_) {}
+    }
+    if (ok) {
+      if (btnEl) {
+        if (!btnEl.dataset.origText) btnEl.dataset.origText = btnEl.textContent;
+        btnEl.textContent = '✓ הועתק';
+        clearTimeout(btnEl._copyTimer);
+        btnEl._copyTimer = setTimeout(() => {
+          btnEl.textContent = btnEl.dataset.origText || '📋 העתק';
+        }, 2000);
+      }
+      showToast('ההודעה הועתקה ללוח');
+    } else {
+      showToast('לא ניתן להעתיק אוטומטית בדפדפן זה');
+    }
+    return ok;
+  }
+
+  function shareWhatsApp(rawMd) {
+    const waFull = markdownToWhatsapp(rawMd);
+    if (!waFull) return;
+    // Best-effort copy full text so even huge reports can be pasted completely
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(waFull).catch(() => {});
+      }
+    } catch (_) {}
+    let payload = waFull;
+    if (payload.length > 3200) {
+      payload = payload.slice(0, 3100).trim() + '\n\n... (ההודעה ארוכה — הנוסח המלא הועתק גם ללוח)';
+    }
+    const url = 'https://wa.me/?text=' + encodeURIComponent(payload);
+    const w = window.open(url, '_blank', 'noopener');
+    if (!w) window.location.href = url;
+  }
+
+  function renderMessageAttachmentsHtml(atts) {
+    if (!Array.isArray(atts) || !atts.length) return '';
+    const imgs = atts.map((a) => {
+      const mime = a.mime_type || 'image/jpeg';
+      const b64 = a.data_base64 || '';
+      if (!b64) return '';
+      const src = b64.startsWith('data:') ? b64 : `data:${mime};base64,${b64}`;
+      return `<img src="${src.replace(/"/g, '&quot;')}" alt="${String(a.name || 'תמונה').replace(/"/g, '&quot;')}" loading="lazy">`;
+    }).filter(Boolean).join('');
+    return imgs ? `<div class="bck-msg-imgs">${imgs}</div>` : '';
+  }
+
+  function wireMessageImages(container) {
+    if (!container) return;
+    container.querySelectorAll('.bck-msg-imgs img').forEach((img) => {
+      if (img.dataset.bckZoomed) return;
+      img.dataset.bckZoomed = '1';
+      img.addEventListener('click', () => openLightbox(img.src));
+    });
+  }
+
+  function loadImageFromSource(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('שגיאה בטעינת התמונה'));
+      img.src = src;
+    });
+  }
+
+  async function compressImageBlob(blob, filename) {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(fr.result);
+      fr.onerror = () => reject(new Error('קריאת הקובץ נכשלה'));
+      fr.readAsDataURL(blob);
+    });
+    const img = await loadImageFromSource(dataUrl);
+    let w = img.naturalWidth || img.width || 1024;
+    let h = img.naturalHeight || img.height || 768;
+    if (w > MAX_IMG_DIM || h > MAX_IMG_DIM) {
+      const scale = Math.min(MAX_IMG_DIM / w, MAX_IMG_DIM / h);
+      w = Math.max(1, Math.round(w * scale));
+      h = Math.max(1, Math.round(h * scale));
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+    let outUrl = canvas.toDataURL('image/png');
+    let mime = 'image/png';
+    if (outUrl.length > 380000) {
+      outUrl = canvas.toDataURL('image/jpeg', 0.84);
+      mime = 'image/jpeg';
+    }
+    const b64 = outUrl.split(',', 2)[1] || '';
+    return {
+      mime_type: mime,
+      data_base64: b64,
+      name: filename || 'screenshot.jpg',
+      previewUrl: outUrl,
+    };
+  }
+
+  function createAttachmentManager(drawerEl) {
+    injectCssOnce();
+    const pending = [];
+    const inputBar = drawerEl.querySelector('.chat-input-bar');
+    const qInput = drawerEl.querySelector('#aiQuestion');
+    if (!inputBar) {
+      return {
+        getPending: () => [],
+        clear: () => {},
+        addFiles: async () => {},
+      };
+    }
+
+    let previewBar = drawerEl.querySelector('#bckPreviewBar');
+    if (!previewBar) {
+      previewBar = document.createElement('div');
+      previewBar.id = 'bckPreviewBar';
+      previewBar.className = 'bck-preview-bar';
+      inputBar.parentNode.insertBefore(previewBar, inputBar);
+    }
+
+    let fileInput = drawerEl.querySelector('#bckFileInput');
+    if (!fileInput) {
+      fileInput = document.createElement('input');
+      fileInput.id = 'bckFileInput';
+      fileInput.type = 'file';
+      fileInput.accept = 'image/*';
+      fileInput.multiple = true;
+      fileInput.style.display = 'none';
+      drawerEl.appendChild(fileInput);
+    }
+
+    let wrap = drawerEl.querySelector('#bckAttachWrap');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.id = 'bckAttachWrap';
+      wrap.className = 'bck-attach-wrap';
+      const canDisplayMedia = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+      wrap.innerHTML = `
+        <div class="bck-attach-menu" id="bckAttachMenu">
+          <button type="button" class="bck-attach-item" id="bckPickFileBtn">📷 צלם / בחר תמונה או צילום</button>
+          ${canDisplayMedia ? '<button type="button" class="bck-attach-item" id="bckScreenCapBtn">🖥️ לכידת מסך מיידית</button>' : ''}
+          <div style="font-size:11px;color:#64748B;padding:4px 10px;">טיפ: במחשב אפשר גם להדביק ישירות (Ctrl+V)</div>
+        </div>
+        <button type="button" class="bck-attach-btn" id="bckAttachBtn" title="צרף צילום מסך או תמונה" aria-label="צרף תמונה או לכידת מסך">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/>
+            <circle cx="12" cy="13" r="3"/>
+          </svg>
+        </button>
+      `;
+      const sendBtn = inputBar.querySelector('#aiSendBtn');
+      if (sendBtn) inputBar.insertBefore(wrap, sendBtn);
+      else inputBar.appendChild(wrap);
+    }
+
+    const menuEl = wrap.querySelector('#bckAttachMenu');
+    const btnEl = wrap.querySelector('#bckAttachBtn');
+    const pickBtn = wrap.querySelector('#bckPickFileBtn');
+    const capBtn = wrap.querySelector('#bckScreenCapBtn');
+
+    function renderPreview() {
+      previewBar.innerHTML = '';
+      if (!pending.length) {
+        previewBar.classList.remove('open');
+        btnEl.classList.remove('has-files');
+        const oldBadge = btnEl.querySelector('.bck-attach-badge');
+        if (oldBadge) oldBadge.remove();
+        return;
+      }
+      previewBar.classList.add('open');
+      btnEl.classList.add('has-files');
+      let badge = btnEl.querySelector('.bck-attach-badge');
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'bck-attach-badge';
+        btnEl.appendChild(badge);
+      }
+      badge.textContent = String(pending.length);
+
+      pending.forEach((item, idx) => {
+        const card = document.createElement('div');
+        card.className = 'bck-thumb';
+        card.innerHTML = `<img src="${item.previewUrl}" alt="${item.name}"><button type="button" class="bck-thumb-remove" title="הסר">✕</button>`;
+        card.querySelector('img').addEventListener('click', () => openLightbox(item.previewUrl));
+        card.querySelector('.bck-thumb-remove').addEventListener('click', () => {
+          pending.splice(idx, 1);
+          renderPreview();
+        });
+        previewBar.appendChild(card);
+      });
+    }
+
+    async function addFiles(fileList) {
+      const files = Array.from(fileList || []).filter(f => f && String(f.type || '').startsWith('image/'));
+      if (!files.length) return;
+      for (const f of files) {
+        if (pending.length >= MAX_ATTACHMENTS) {
+          showToast(`אפשר לצרף עד ${MAX_ATTACHMENTS} תמונות בהודעה`);
+          break;
+        }
+        try {
+          const item = await compressImageBlob(f, f.name || 'image.jpg');
+          pending.push(item);
+        } catch (err) {
+          showToast('לא ניתן לעבד את התמונה: ' + (err.message || ''));
+        }
+      }
+      renderPreview();
+    }
+
+    async function captureScreen() {
+      menuEl.classList.remove('open');
+      if (!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia)) {
+        fileInput.click();
+        return;
+      }
+      let stream = null;
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({ video: { cursor: 'always' }, audio: false });
+        const track = stream.getVideoTracks()[0];
+        const video = document.createElement('video');
+        video.srcObject = stream;
+        video.muted = true;
+        await video.play();
+        await new Promise(r => setTimeout(r, 150));
+        const vw = video.videoWidth || 1280;
+        const vh = video.videoHeight || 720;
+        const scale = Math.min(1, MAX_IMG_DIM / Math.max(vw, vh));
+        const cw = Math.max(1, Math.round(vw * scale));
+        const ch = Math.max(1, Math.round(vh * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = cw;
+        canvas.height = ch;
+        canvas.getContext('2d').drawImage(video, 0, 0, cw, ch);
+        if (track) track.stop();
+        stream.getTracks().forEach(t => t.stop());
+        const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.86));
+        if (blob) {
+          await addFiles([new File([blob], 'screen_capture.jpg', { type: 'image/jpeg' })]);
+          showToast('לכידת המסך צורפה לצ׳אט');
+          if (qInput) qInput.focus();
+        }
+      } catch (err) {
+        if (stream) stream.getTracks().forEach(t => t.stop());
+        if (err && err.name !== 'AbortError' && err.name !== 'NotAllowedError') {
+          showToast('לכידת המסך בוטלה או לא זמינה במכשיר זה');
+        }
+      }
+    }
+
+    btnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      menuEl.classList.toggle('open');
+    });
+    document.addEventListener('click', (e) => {
+      if (!wrap.contains(e.target)) menuEl.classList.remove('open');
+    });
+    pickBtn.addEventListener('click', () => {
+      menuEl.classList.remove('open');
+      fileInput.value = '';
+      fileInput.click();
+    });
+    if (capBtn) capBtn.addEventListener('click', captureScreen);
+    fileInput.addEventListener('change', () => addFiles(fileInput.files));
+
+    drawerEl.addEventListener('paste', (e) => {
+      const items = (e.clipboardData && e.clipboardData.items) ? Array.from(e.clipboardData.items) : [];
+      const imgFiles = items.filter(it => it.type && it.type.startsWith('image/')).map(it => it.getAsFile()).filter(Boolean);
+      if (imgFiles.length) {
+        e.preventDefault();
+        addFiles(imgFiles);
+        showToast('התמונה הודבקה מהלוח');
+      }
+    });
+
+    return {
+      getPending: () => pending.map(p => ({ mime_type: p.mime_type, data_base64: p.data_base64, name: p.name })),
+      getPendingFull: () => pending.slice(),
+      clear: () => { pending.length = 0; renderPreview(); },
+      addFiles,
+    };
+  }
+
+  function createSyncController(cfg) {
+    let pollTimer = null;
+    let syncing = false;
+
+    async function tick() {
+      const drawer = document.getElementById('aiDrawer');
+      if (!drawer || !drawer.classList.contains('open')) return;
+      if (document.hidden || syncing || cfg.isSending()) return;
+      syncing = true;
+      try {
+        await cfg.onSync();
+      } catch (_) {
+      } finally {
+        syncing = false;
+      }
+    }
+
+    function start() {
+      stop();
+      pollTimer = setInterval(tick, cfg.intervalMs || 4000);
+    }
+
+    function stop() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) tick();
+    });
+    global.addEventListener('focus', () => { tick(); });
+
+    return { start, stop, tick };
+  }
+
+  function createChatController(opts) {
+    const cache = [];
+    let attachMgr = null;
+    let syncCtrl = null;
+    let loadedSessionId = '';
+    let loadedMinSeq = 0;
+    let loadedMaxSeq = 0;
+    let loadedMsgCount = 0;
+    let totalMsgCount = 0;
+    let knownUpdatedAt = '';
+    let isSending = false;
+    let lastFarmId = opts.getFarmId();
+
+    function storageKey() { return `bakai_chat_session_${opts.getFarmId()}`; }
+    function manualKey() { return `bakai_chat_manual_${opts.getFarmId()}`; }
+
+    function getSessionId() { return localStorage.getItem(storageKey()) || ''; }
+    function setSessionId(id) {
+      if (id) localStorage.setItem(storageKey(), id);
+      else localStorage.removeItem(storageKey());
+    }
+    function isManualPick() { return localStorage.getItem(manualKey()) === '1'; }
+    function setManualPick(flag) {
+      if (flag) localStorage.setItem(manualKey(), '1');
+      else localStorage.removeItem(manualKey());
+    }
+
+    function ensureAttachMgr() {
+      const drawer = document.getElementById('aiDrawer');
+      if (!drawer) return null;
+      if (!attachMgr) attachMgr = createAttachmentManager(drawer);
+      return attachMgr;
+    }
+
+    function ensureSyncCtrl() {
+      if (!syncCtrl) {
+        syncCtrl = createSyncController({
+          intervalMs: 4000,
+          isSending: () => isSending,
+          onSync: () => syncFromServer(false),
+        });
+      }
+      return syncCtrl;
+    }
+
+    function updateMemoryInfo(total) {
+      const el = document.getElementById('chatMemoryInfo');
+      if (!el) return;
+      const n = Number(total || loadedMsgCount || 0);
+      el.textContent = n
+        ? `שיחה אינסופית מסונכרנת בין מכשירים · ${n} הודעות`
+        : 'שיחה אינסופית מסונכרנת בין מחשב לטלפון';
+    }
+
+    function bindBotActionsHtml(idx) {
+      const htmlBtn = opts.includeHtmlExport
+        ? `<button class="msg-action-btn" data-act="export" data-mode="html" data-idx="${idx}">🌐 HTML</button>`
+        : '';
+      const pdfLbl = opts.includeHtmlExport ? '🔗 פתח בחלון נפרד / PDF' : '🔗 PDF / דף';
+      return `
+        <div class="msg-actions">
+          <button class="msg-action-btn" data-act="copy" data-idx="${idx}">📋 העתק</button>
+          <button class="msg-action-btn" data-act="whatsapp" data-idx="${idx}">📲 ווטסאפ</button>
+          <button class="msg-action-btn" data-act="export" data-mode="view" data-idx="${idx}">${pdfLbl}</button>
+          <button class="msg-action-btn" data-act="export" data-mode="docx" data-idx="${idx}">📄 Word</button>
+          ${htmlBtn}
+          <button class="msg-action-btn" data-act="export" data-mode="csv" data-idx="${idx}">📊 Excel</button>
+        </div>`;
+    }
+
+    function wireActionButtons(container) {
+      container.querySelectorAll('[data-act]').forEach((btn) => {
+        if (btn.dataset.bckBound) return;
+        btn.dataset.bckBound = '1';
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.idx);
+          const raw = cache[idx] || '';
+          const act = btn.dataset.act;
+          if (act === 'copy') copyText(raw, btn, btn.dataset.raw === '1');
+          else if (act === 'whatsapp') shareWhatsApp(raw);
+          else if (act === 'export') exportMessage(raw, btn.dataset.mode);
+        });
+      });
+    }
+
+    async function exportMessage(raw, mode) {
+      if (!raw || !raw.trim()) return;
+      const firstLine = raw.split('\n').map(x => x.trim()).find(Boolean) || 'דוח BakAI-II';
+      const title = firstLine.replace(/[#*`]/g, '').slice(0, 60) || 'דוח BakAI-II';
+      const popup = (mode === 'view') ? window.open('about:blank', '_blank') : null;
+      try {
+        const data = await opts.fetchJson(`/api/farms/${opts.getFarmId()}/reports/from-text`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title, markdown_content: raw }),
+        });
+        if (mode === 'view') {
+          if (popup) popup.location.href = data.view_url;
+          else window.open(data.view_url, '_blank', 'noopener');
+        } else {
+          window.location.href = data[mode + '_url'];
+        }
+      } catch (err) {
+        if (popup) popup.close();
+        alert('שגיאה בהפקת דוח: ' + err.message);
+      }
+    }
+
+    function setBotContent(div, content, msgNum, seq) {
+      const raw = String(content || '');
+      const idx = cache.push(raw) - 1;
+      const badge = msgNum ? `<div class="msg-num-badge">#${msgNum}</div>` : '';
+      div.className = 'msg bot';
+      if (seq) div.dataset.seq = String(seq);
+      div.innerHTML = badge + opts.renderBotMarkdown(raw) + bindBotActionsHtml(idx);
+      wireActionButtons(div);
+      if (global.BakaiAgentVoice) global.BakaiAgentVoice.enhanceBotMessage(div, raw);
+    }
+
+    function buildMsgEl(role, content, msgNum, attachments, seq) {
+      const div = document.createElement('div');
+      div.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
+      if (seq) div.dataset.seq = String(seq);
+      if (role === 'user') {
+        const raw = String(content || '');
+        const idx = cache.push(raw) - 1;
+        const attHtml = renderMessageAttachmentsHtml(attachments);
+        div.innerHTML =
+          (msgNum ? `<div class="msg-num-badge">#${msgNum}</div>` : '') +
+          attHtml +
+          `<div>${opts.esc(raw)}</div>` +
+          `<div class="bck-user-actions">
+             <button type="button" class="msg-action-btn" data-act="copy" data-raw="1" data-idx="${idx}">📋 העתק</button>
+             <button type="button" class="msg-action-btn" data-act="whatsapp" data-idx="${idx}">📲 ווטסאפ</button>
+           </div>`;
+        wireActionButtons(div);
+        wireMessageImages(div);
+      } else {
+        setBotContent(div, content, msgNum, seq);
+      }
+      return div;
+    }
+
+    function updateOlderBanner(box, hasMore) {
+      const existing = box.querySelector('.bck-load-older-wrap');
+      if (existing) existing.remove();
+      if (!hasMore) return;
+      const wrap = document.createElement('div');
+      wrap.className = 'bck-load-older-wrap';
+      wrap.innerHTML = '<button type="button" class="bck-load-older-btn">⬆️ טען הודעות קודמות</button>';
+      wrap.querySelector('button').addEventListener('click', () => loadOlderMessages());
+      box.insertBefore(wrap, box.firstChild);
+    }
+
+    async function loadOlderMessages() {
+      const sid = getSessionId();
+      const box = document.getElementById('chatMessages');
+      if (!sid || !box || !loadedMinSeq) return;
+      const btn = box.querySelector('.bck-load-older-btn');
+      if (btn) { btn.disabled = true; btn.textContent = 'טוען...'; }
+      try {
+        const prevDistFromBottom = box.scrollHeight - box.scrollTop;
+        const data = await opts.fetchJson(
+          `/api/farms/${opts.getFarmId()}/chat/sessions/${encodeURIComponent(sid)}?days=0&limit=120&before_seq=${loadedMinSeq}`
+        );
+        const msgs = data.messages || [];
+        const wrap = box.querySelector('.bck-load-older-wrap');
+        if (wrap) wrap.remove();
+        if (msgs.length) {
+          const anchor = box.firstChild;
+          const baseIdx = Math.max(0, (totalMsgCount || (loadedMsgCount + msgs.length)) - loadedMsgCount - msgs.length);
+          msgs.forEach((m, i) => {
+            if (m.seq && box.querySelector(`[data-seq="${m.seq}"]`)) return;
+            const el = buildMsgEl(m.role, m.content, baseIdx + i + 1, m.attachments, m.seq);
+            box.insertBefore(el, anchor);
+          });
+          loadedMsgCount += msgs.length;
+          const seqs = msgs.map(m => Number(m.seq || 0)).filter(Boolean);
+          if (seqs.length) loadedMinSeq = Math.min(loadedMinSeq, ...seqs);
+        }
+        updateOlderBanner(box, !!data.has_more);
+        box.scrollTop = Math.max(0, box.scrollHeight - prevDistFromBottom);
+      } catch (_) {
+        if (btn) { btn.disabled = false; btn.textContent = '⬆️ טען הודעות קודמות'; }
+      }
+    }
+
+    async function loadSession(sessionId) {
+      const box = document.getElementById('chatMessages');
+      if (!box) return;
+      loadedSessionId = sessionId || '';
+      loadedMinSeq = 0;
+      loadedMaxSeq = 0;
+      loadedMsgCount = 0;
+      totalMsgCount = 0;
+      if (!sessionId) {
+        box.innerHTML = '<div class="msg bot">שלום! אני בקאי. שאל כל שאלה, צרף צילום מסך או תמונה — והשיחה מסונכרנת ברצף אינסופי בין המחשב לטלפון.</div>';
+        updateMemoryInfo(0);
+        return;
+      }
+      try {
+        const data = await opts.fetchJson(`/api/farms/${opts.getFarmId()}/chat/sessions/${encodeURIComponent(sessionId)}?days=0&limit=120`);
+        const msgs = data.messages || [];
+        totalMsgCount = Number(data.total_count || msgs.length || 0);
+        knownUpdatedAt = (data.session && data.session.updated_at) || knownUpdatedAt;
+        box.innerHTML = '';
+        if (!msgs.length) {
+          box.innerHTML = '<div class="msg bot">שיחה זו מוכנה. במה אוכל לעזור?</div>';
+          updateMemoryInfo(0);
+          return;
+        }
+        const startNum = Math.max(0, totalMsgCount - msgs.length);
+        msgs.forEach((m, i) => {
+          box.appendChild(buildMsgEl(m.role, m.content, startNum + i + 1, m.attachments, m.seq));
+        });
+        loadedMsgCount = msgs.length;
+        const seqs = msgs.map(m => Number(m.seq || 0)).filter(Boolean);
+        loadedMinSeq = seqs.length ? Math.min(...seqs) : 0;
+        loadedMaxSeq = seqs.length ? Math.max(...seqs) : 0;
+        updateOlderBanner(box, !!data.has_more);
+        updateMemoryInfo(totalMsgCount);
+        box.scrollTop = box.scrollHeight;
+      } catch (_) {
+        setSessionId('');
+        setManualPick(false);
+        loadedSessionId = '';
+        box.innerHTML = '<div class="msg bot">מתחיל שיחה חדשה. במה אוכל לעזור?</div>';
+        updateMemoryInfo(0);
+      }
+    }
+
+    async function appendNewMessages(sessionId) {
+      const box = document.getElementById('chatMessages');
+      if (!box || !sessionId) return;
+      const nearBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 90;
+      try {
+        const data = await opts.fetchJson(
+          `/api/farms/${opts.getFarmId()}/chat/sessions/${encodeURIComponent(sessionId)}?days=0&limit=120&after_seq=${loadedMaxSeq}`
+        );
+        const msgs = data.messages || [];
+        if (data.session && data.session.updated_at) knownUpdatedAt = data.session.updated_at;
+        totalMsgCount = Number(data.total_count || totalMsgCount);
+        if (!msgs.length) return;
+        // Remove empty greeting if first real messages arrived from another device
+        if (loadedMsgCount === 0 && box.querySelectorAll('.msg').length <= 1 && !box.querySelector('[data-seq]')) {
+          box.innerHTML = '';
+        }
+        let added = 0;
+        msgs.forEach((m) => {
+          if (m.seq && box.querySelector(`[data-seq="${m.seq}"]`)) return;
+          const num = (loadedMsgCount + added + 1);
+          box.appendChild(buildMsgEl(m.role, m.content, num, m.attachments, m.seq));
+          added++;
+          if (m.seq) {
+            if (!loadedMinSeq) loadedMinSeq = Number(m.seq);
+            loadedMaxSeq = Math.max(loadedMaxSeq, Number(m.seq));
+          }
+        });
+        loadedMsgCount += added;
+        updateMemoryInfo(Math.max(totalMsgCount, loadedMsgCount));
+        if (nearBottom || added > 0) box.scrollTop = box.scrollHeight;
+      } catch (_) {}
+    }
+
+    async function refreshSessions(selectLatest) {
+      const farmId = opts.getFarmId();
+      if (farmId !== lastFarmId) {
+        lastFarmId = farmId;
+        loadedSessionId = '';
+        loadedMinSeq = 0;
+        loadedMaxSeq = 0;
+        loadedMsgCount = 0;
+        knownUpdatedAt = '';
+      }
+      try {
+        const data = await opts.fetchJson(`/api/farms/${farmId}/chat/sessions?days=0`);
+        const sessions = data.sessions || [];
+        const sel = document.getElementById('chatSessionSelect');
+        if (sel) {
+          sel.innerHTML = '<option value="">+ שיחה חדשה</option>' + sessions.map((s) => {
+            const dt = (s.updated_at || '').slice(0, 16).replace('T', ' ');
+            return `<option value="${opts.esc(s.session_id)}">${opts.esc(s.title)} (${s.message_count} · ${opts.esc(dt)})</option>`;
+          }).join('');
+        }
+        let curId = getSessionId();
+        const exists = curId && sessions.some(s => s.session_id === curId);
+        const top = sessions.find(s => Number(s.message_count || 0) > 0) || sessions[0] || null;
+        if ((!curId || !exists) && sessions.length) {
+          if (selectLatest) {
+            curId = (top || sessions[0]).session_id;
+            setSessionId(curId);
+            setManualPick(false);
+          } else {
+            curId = '';
+            setSessionId('');
+          }
+        } else if (!isManualPick() && top && Number(top.message_count || 0) > 0 && top.session_id !== curId) {
+          const curSess = sessions.find(s => s.session_id === curId);
+          const curUpd = (curSess && curSess.updated_at) || knownUpdatedAt || '';
+          if (String(top.updated_at || '') > String(curUpd)) {
+            curId = top.session_id;
+            setSessionId(curId);
+          }
+        }
+        if (sel) sel.value = curId || '';
+        return { sessions, currentId: curId };
+      } catch (_) {
+        return { sessions: [], currentId: getSessionId() };
+      }
+    }
+
+    async function syncFromServer(forceReload) {
+      const { sessions, currentId } = await refreshSessions(true);
+      if (!currentId) {
+        if (forceReload || loadedSessionId) await loadSession('');
+        return;
+      }
+      if (forceReload || loadedSessionId !== currentId) {
+        await loadSession(currentId);
+        return;
+      }
+      const srv = sessions.find(s => s.session_id === currentId);
+      if (srv && (Number(srv.last_seq || 0) > loadedMaxSeq || Number(srv.message_count || 0) !== totalMsgCount)) {
+        if (loadedMaxSeq > 0) await appendNewMessages(currentId);
+        else await loadSession(currentId);
+      }
+    }
+
+    async function switchSession(id) {
+      const target = id || '';
+      setSessionId(target);
+      try {
+        const data = await opts.fetchJson(`/api/farms/${opts.getFarmId()}/chat/sessions?days=0`);
+        const top = (data.sessions || [])[0];
+        setManualPick(!!(target && top && top.session_id !== target));
+      } catch (_) {
+        setManualPick(false);
+      }
+      await loadSession(target);
+    }
+
+    async function startNewSession() {
+      setManualPick(false);
+      try {
+        const res = await opts.fetchJson(`/api/farms/${opts.getFarmId()}/chat/sessions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: 'שיחה חדשה' }),
+        });
+        const sid = res.session && res.session.session_id ? res.session.session_id : '';
+        setSessionId(sid);
+        await refreshSessions(false);
+        await loadSession(sid);
+      } catch (_) {
+        setSessionId('');
+        const sel = document.getElementById('chatSessionSelect');
+        if (sel) sel.value = '';
+        await loadSession('');
+      }
+      const qEl = document.getElementById('aiQuestion');
+      if (qEl) qEl.focus();
+    }
+
+    async function open() {
+      ensureAttachMgr();
+      await syncFromServer(true);
+      ensureSyncCtrl().start();
+    }
+
+    function close() {
+      if (syncCtrl) syncCtrl.stop();
+    }
+
+    async function send() {
+      const input = document.getElementById('aiQuestion');
+      const btn = document.getElementById('aiSendBtn');
+      const box = document.getElementById('chatMessages');
+      if (!input || !btn || !box || isSending) return;
+      const mgr = ensureAttachMgr();
+      const atts = mgr ? mgr.getPending() : [];
+      const attsFull = mgr ? mgr.getPendingFull() : [];
+      let q = input.value.trim();
+      if (!q && !atts.length) return;
+      if (!q && atts.length) q = 'נתח את התמונה / לכידת המסך המצורפת.';
+
+      isSending = true;
+      setManualPick(false);
+      input.value = '';
+      if (mgr) mgr.clear();
+      btn.disabled = true;
+
+      if (loadedMsgCount === 0 && box.querySelectorAll('.msg').length <= 1 && !box.querySelector('[data-seq]')) {
+        box.innerHTML = '';
+      }
+      const uNum = Math.max(totalMsgCount, loadedMsgCount) + 1;
+      const uDiv = buildMsgEl('user', q, uNum, attsFull, 0);
+      box.appendChild(uDiv);
+
+      const bNum = uNum + 1;
+      const bDiv = document.createElement('div');
+      bDiv.className = 'msg bot';
+      bDiv.innerHTML = `<div class="msg-num-badge">#${bNum}</div><div>בודק נתונים ברפת...</div>`;
+      box.appendChild(bDiv);
+      box.scrollTop = box.scrollHeight;
+
+      try {
+        const res = await fetch(`/api/farms/${opts.getFarmId()}/ask`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: opts.getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            question: q,
+            session_id: getSessionId() || null,
+            attachments: atts,
+          }),
+        });
+        if (res.status === 401) {
+          opts.showLoginOverlay('הסשן פג תוקף, נא להתחבר מחדש.');
+          return;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+        if (data.session_id) {
+          setSessionId(data.session_id);
+          loadedSessionId = data.session_id;
+        }
+        if (data.user_seq) {
+          uDiv.dataset.seq = String(data.user_seq);
+          if (!loadedMinSeq) loadedMinSeq = Number(data.user_seq);
+          loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.user_seq));
+        }
+        if (data.seq) {
+          loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.seq));
+        }
+        const ans = data.answer || 'לא התקבלה תשובה.';
+        setBotContent(bDiv, ans, bNum, data.seq);
+        if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(ans, bDiv);
+        loadedMsgCount += 2;
+        totalMsgCount = Number(data.message_count || Math.max(totalMsgCount + 2, loadedMsgCount));
+        updateMemoryInfo(totalMsgCount);
+        refreshSessions(false);
+      } catch (err) {
+        bDiv.innerHTML = `<div class="msg-num-badge">#${bNum}</div><div>שגיאה: ${opts.esc(err.message)}</div>`;
+      } finally {
+        isSending = false;
+        btn.disabled = false;
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+
+    return {
+      open,
+      close,
+      send,
+      refreshSessions,
+      loadSession,
+      switchSession,
+      startNewSession,
+      setBotContent,
+      appendMessage: (role, content, atts) => {
+        const box = document.getElementById('chatMessages');
+        if (!box) return null;
+        const el = buildMsgEl(role, content, ++loadedMsgCount, atts, 0);
+        box.appendChild(el);
+        box.scrollTop = box.scrollHeight;
+        return el;
+      },
+      exportMessage: (idx, mode) => exportMessage(cache[idx] || '', mode),
+      getSessionId,
+    };
+  }
+
+  global.BakaiChatKit = {
+    copyText,
+    shareWhatsApp,
+    markdownToCleanText,
+    markdownToWhatsapp,
+    renderMessageAttachmentsHtml,
+    wireMessageImages,
+    openLightbox,
+    showToast,
+    createAttachmentManager,
+    createSyncController,
+    createChatController,
+  };
+})(window);

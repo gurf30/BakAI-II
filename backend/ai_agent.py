@@ -25,7 +25,7 @@ from backend.research_engine import (
 load_dotenv(".env.local")
 load_dotenv()
 
-MEMORY_DAYS = 180
+MEMORY_DAYS = 0  # 0 = infinite retention; rolling summary keeps Gemini fast across unlimited turns
 MAX_HISTORY_MESSAGES = 60
 SUMMARIZE_THRESHOLD = 48
 
@@ -70,10 +70,16 @@ def ensure_chat_schema(conn=None) -> None:
                     role VARCHAR(20) NOT NULL CHECK (role IN ('user', 'assistant')),
                     content TEXT NOT NULL,
                     tool_calls JSONB,
+                    attachments JSONB,
+                    seq BIGSERIAL,
                     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
                 );
+                ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS attachments JSONB;
+                ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS seq BIGSERIAL;
                 CREATE INDEX IF NOT EXISTS idx_chat_messages_session_created
                     ON chat_messages (session_id, created_at ASC);
+                CREATE INDEX IF NOT EXISTS idx_chat_messages_session_seq
+                    ON chat_messages (session_id, seq ASC);
             """)
         conn.commit()
         _SCHEMA_READY = True
@@ -1463,7 +1469,9 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב ב�
 6. **דוחות Word / PDF / HTML / Excel**:
    - לעולם אל תכתוב תגיות HTML גולמיות (`<div>`, `<table>`) בצ'אט, ולעולם אל תמציא מזהה UUID ישן!
    - כשמבקשים דוח / מסמך Word / חלון נפרד, קרא תחילה ל־`create_report_document` עם הנתונים האמיתיים והצג את הקישורים המוחזרים בלבד.
-7. **עיצוב ברור בעברית נקייה**: כתוב `#1234` למספרי אוזן כדי שייפתחו בלחיצה, הימנע מתחביר LaTeX עם `$` (כתוב `T-3 עד T-1`), פתח בתובנה מרכזית, סדר טבלאות נקיות וסיים בהמלצה תפעולית קצרה לרפתן.
+7. **ניתוח תמונות ולכידות מסך**:
+   - כשהמשתמש מצרף צילום מסך (מאפיפארם, נעה, גרף או טבלה) או תמונה מהרפת (עטין, טלף, פרה, תווית תרופה), נתח בקפידה את כל הפרטים, המספרים והסימנים החזותיים בתמונה, ואם מופיעים מספרי פרות או מדדים — צלוב אותם מיד מול מסד הנתונים ב־Neon לפני מתן המלצה.
+8. **עיצוב ברור בעברית נקייה**: כתוב `#1234` למספרי אוזן כדי שייפתחו בלחיצה, הימנע מתחביר LaTeX עם `$` (כתוב `T-3 עד T-1`), פתח בתובנה מרכזית, סדר טבלאות נקיות וסיים בהמלצה תפעולית קצרה לרפתן.
 """
 
 
@@ -1484,7 +1492,7 @@ def _call_model_with_fallback(headers: dict, payload: dict):
         url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/{model_path}:generateContent", "", "", ""))
         for attempt in range(2):
             try:
-                r = httpx.post(url, headers=headers, json=payload, timeout=45)
+                r = httpx.post(url, headers=headers, json=payload, timeout=65)
             except (httpx.TimeoutException, httpx.RequestError) as exc:
                 last_err = f"NETWORK_TIMEOUT ({model_path}): {exc}"
                 break
@@ -1511,27 +1519,34 @@ def _call_model_with_fallback(headers: dict, payload: dict):
 
 # === Persistent Multi-Turn Memory Helpers ===
 
-def list_chat_sessions(farm_id: str = "0320013", days: int = MEMORY_DAYS, limit: int = 30) -> list[dict]:
+def list_chat_sessions(farm_id: str = "0320013", days: int = MEMORY_DAYS, limit: int = 50) -> list[dict]:
     conn = _get_conn()
     try:
         ensure_chat_schema(conn)
         with conn.cursor() as cur:
-            cur.execute("""
+            days_val = int(days or 0)
+            date_clause = "AND s.updated_at >= (NOW() - (%s || ' days')::interval)" if days_val > 0 else ""
+            params: list = [farm_id]
+            if days_val > 0:
+                params.append(days_val)
+            params.append(int(limit))
+            cur.execute(f"""
                 SELECT
                     s.session_id::text AS session_id,
                     s.farm_id,
-                    COALESCE(NULLIF(s.title, ''), 'שיחה ללא כותרת') AS title,
+                    COALESCE(NULLIF(s.title, ''), 'שיחה מתמשכת') AS title,
                     s.created_at,
                     s.updated_at,
-                    COUNT(m.message_id) AS message_count
+                    COUNT(m.message_id) AS message_count,
+                    COALESCE(MAX(m.seq), 0) AS last_seq
                 FROM chat_sessions s
                 LEFT JOIN chat_messages m ON m.session_id = s.session_id
                 WHERE s.farm_id = %s
-                  AND s.updated_at >= (NOW() - (%s || ' days')::interval)
+                  {date_clause}
                 GROUP BY s.session_id
                 ORDER BY s.updated_at DESC
                 LIMIT %s
-            """, (farm_id, int(days), int(limit)))
+            """, tuple(params))
             return [dict(r) for r in cur.fetchall()]
     finally:
         conn.close()
@@ -1553,12 +1568,20 @@ def create_chat_session(farm_id: str = "0320013", title: str | None = None) -> d
             row = dict(cur.fetchone())
         conn.commit()
         row["message_count"] = 0
+        row["last_seq"] = 0
         return row
     finally:
         conn.close()
 
 
-def get_chat_session_messages(farm_id: str, session_id: str, days: int = MEMORY_DAYS, limit: int = 200) -> dict | None:
+def get_chat_session_messages(
+    farm_id: str,
+    session_id: str,
+    days: int = MEMORY_DAYS,
+    limit: int = 120,
+    after_seq: int = 0,
+    before_seq: int = 0,
+) -> dict | None:
     conn = _get_conn()
     try:
         ensure_chat_schema(conn)
@@ -1575,19 +1598,78 @@ def get_chat_session_messages(farm_id: str, session_id: str, days: int = MEMORY_
             sess = cur.fetchone()
             if not sess:
                 return None
-            cur.execute(
-                """
-                SELECT message_id::text AS message_id, role, content, tool_calls, created_at
-                FROM chat_messages
-                WHERE session_id = %s::uuid
-                  AND created_at >= (NOW() - (%s || ' days')::interval)
-                ORDER BY created_at ASC
-                LIMIT %s
-                """,
-                (session_id, int(days), int(limit)),
-            )
-            msgs = [dict(r) for r in cur.fetchall()]
-        return {"session": dict(sess), "messages": msgs}
+
+            days_val = int(days or 0)
+            date_clause = "AND created_at >= (NOW() - (%s || ' days')::interval)" if days_val > 0 else ""
+
+            cur.execute("SELECT COUNT(*) AS cnt, COALESCE(MAX(seq), 0) AS max_seq FROM chat_messages WHERE session_id = %s::uuid", (session_id,))
+            meta_row = cur.fetchone() or {}
+            total_count = int(meta_row.get("cnt") or 0)
+            max_seq = int(meta_row.get("max_seq") or 0)
+
+            lim = max(1, min(int(limit or 120), 500))
+            if int(after_seq or 0) > 0:
+                params: list = [session_id, int(after_seq)]
+                if days_val > 0:
+                    params.append(days_val)
+                params.append(lim)
+                cur.execute(f"""
+                    SELECT message_id::text AS message_id, role, content, tool_calls, attachments, seq, created_at
+                    FROM chat_messages
+                    WHERE session_id = %s::uuid
+                      AND seq > %s
+                      {date_clause}
+                    ORDER BY seq ASC, created_at ASC
+                    LIMIT %s
+                """, tuple(params))
+                msgs = [dict(r) for r in cur.fetchall()]
+                has_more = False
+            elif int(before_seq or 0) > 0:
+                params = [session_id, int(before_seq)]
+                if days_val > 0:
+                    params.append(days_val)
+                params.append(lim + 1)
+                cur.execute(f"""
+                    SELECT * FROM (
+                        SELECT message_id::text AS message_id, role, content, tool_calls, attachments, seq, created_at
+                        FROM chat_messages
+                        WHERE session_id = %s::uuid
+                          AND seq < %s
+                          {date_clause}
+                        ORDER BY seq DESC, created_at DESC
+                        LIMIT %s
+                    ) sub
+                    ORDER BY seq ASC, created_at ASC
+                """, tuple(params))
+                rows = [dict(r) for r in cur.fetchall()]
+                has_more = len(rows) > lim
+                msgs = rows[-lim:] if has_more else rows
+            else:
+                params = [session_id]
+                if days_val > 0:
+                    params.append(days_val)
+                params.append(lim + 1)
+                cur.execute(f"""
+                    SELECT * FROM (
+                        SELECT message_id::text AS message_id, role, content, tool_calls, attachments, seq, created_at
+                        FROM chat_messages
+                        WHERE session_id = %s::uuid
+                          {date_clause}
+                        ORDER BY seq DESC, created_at DESC
+                        LIMIT %s
+                    ) sub
+                    ORDER BY seq ASC, created_at ASC
+                """, tuple(params))
+                rows = [dict(r) for r in cur.fetchall()]
+                has_more = len(rows) > lim
+                msgs = rows[-lim:] if has_more else rows
+
+        return {
+            "session": {**dict(sess), "message_count": total_count, "last_seq": max_seq},
+            "messages": msgs,
+            "has_more": has_more,
+            "total_count": total_count,
+        }
     finally:
         conn.close()
 
@@ -1636,15 +1718,49 @@ def _build_gemini_history(rows: list[dict]) -> list[dict]:
     return contents
 
 
+_ALLOWED_IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+
+
+def _sanitize_attachments(attachments: list[dict] | None) -> list[dict]:
+    """Validate and normalize client image attachments for DB storage & Gemini inlineData."""
+    cleaned: list[dict] = []
+    for raw in (attachments or [])[:4]:
+        if not isinstance(raw, dict):
+            continue
+        mime = str(raw.get("mime_type") or "image/jpeg").split(";")[0].strip().lower()
+        if mime == "image/jpg":
+            mime = "image/jpeg"
+        if mime not in _ALLOWED_IMAGE_MIMES:
+            continue
+        b64 = str(raw.get("data_base64") or "").strip()
+        if "," in b64 and b64.startswith("data:"):
+            b64 = b64.split(",", 1)[1].strip()
+        # Reject empty or > 4MB base64 strings (~3MB binary)
+        if not b64 or len(b64) > 4_200_000:
+            continue
+        cleaned.append({
+            "mime_type": mime,
+            "data_base64": b64,
+            "name": str(raw.get("name") or "תמונה")[:80],
+        })
+    return cleaned
+
+
 def ask_bakai_chat(
     question: str,
     farm_id: str = "0320013",
     session_id: str | None = None,
     channel: str = "web",
+    attachments: list[dict] | None = None,
 ) -> dict:
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is missing in .env.local")
+
+    clean_atts = _sanitize_attachments(attachments)
+    q_text = (question or "").strip()
+    if not q_text and clean_atts:
+        q_text = "נתח את התמונה / לכידת המסך המצורפת."
 
     headers = {"Content-Type": "application/json", "X-goog-api-key": api_key}
     farm_label = f"משק {farm_id}"
@@ -1668,7 +1784,7 @@ def ask_bakai_chat(
                 if not sess:
                     session_id = None
             if not session_id:
-                title_preview = question.strip()[:60]
+                title_preview = q_text[:60] or "שיחה עם תמונה"
                 cur.execute(
                     "INSERT INTO chat_sessions (farm_id, title) VALUES (%s, %s) RETURNING session_id::text AS session_id, title, summary, summarized_count",
                     (farm_id, title_preview),
@@ -1682,10 +1798,9 @@ def ask_bakai_chat(
                 SELECT role, content, created_at
                 FROM chat_messages
                 WHERE session_id = %s::uuid
-                  AND created_at >= (NOW() - (%s || ' days')::interval)
-                ORDER BY created_at ASC
+                ORDER BY seq ASC, created_at ASC
                 """,
-                (session_id, MEMORY_DAYS),
+                (session_id,),
             )
             all_msgs = [dict(r) for r in cur.fetchall()]
 
@@ -1702,6 +1817,27 @@ def ask_bakai_chat(
                         (summary, summarized_count, session_id),
                     )
                     conn.commit()
+
+            # Persist user turn immediately so synced devices see it right away
+            cur.execute(
+                """
+                INSERT INTO chat_messages (session_id, role, content, attachments)
+                VALUES (%s::uuid, 'user', %s, %s)
+                RETURNING seq
+                """,
+                (session_id, q_text, Json(clean_atts) if clean_atts else None),
+            )
+            user_seq = int(cur.fetchone()["seq"])
+            cur.execute(
+                """
+                UPDATE chat_sessions
+                SET title = COALESCE(NULLIF(title, ''), %s),
+                    updated_at = NOW()
+                WHERE session_id = %s::uuid
+                """,
+                (q_text[:60], session_id),
+            )
+            conn.commit()
 
             recent_msgs = all_msgs[-MAX_HISTORY_MESSAGES:]
     finally:
@@ -1720,10 +1856,13 @@ def ask_bakai_chat(
     full_system = "\n".join(system_parts)
 
     contents = _build_gemini_history(recent_msgs)
+    user_parts: list[dict] = [{"text": q_text}]
+    for att in clean_atts:
+        user_parts.append({"inlineData": {"mimeType": att["mime_type"], "data": att["data_base64"]}})
     if contents and contents[-1]["role"] == "user":
-        contents[-1]["parts"][0]["text"] += "\n\n" + question.strip()
+        contents[-1]["parts"].extend(user_parts)
     else:
-        contents.append({"role": "user", "parts": [{"text": question.strip()}]})
+        contents.append({"role": "user", "parts": user_parts})
 
     tools_used: list[str] = []
     created_report_ids: set[str] = set()
@@ -1806,13 +1945,10 @@ def ask_bakai_chat(
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO chat_messages (session_id, role, content) VALUES (%s::uuid, 'user', %s)",
-                (session_id, question.strip()),
-            )
-            cur.execute(
-                "INSERT INTO chat_messages (session_id, role, content, tool_calls) VALUES (%s::uuid, 'assistant', %s, %s)",
+                "INSERT INTO chat_messages (session_id, role, content, tool_calls) VALUES (%s::uuid, 'assistant', %s, %s) RETURNING seq",
                 (session_id, answer_text, Json(tools_used) if tools_used else None),
             )
+            bot_seq = int(cur.fetchone()["seq"])
             cur.execute(
                 """
                 UPDATE chat_sessions
@@ -1820,7 +1956,7 @@ def ask_bakai_chat(
                     updated_at = NOW()
                 WHERE session_id = %s::uuid
                 """,
-                (question.strip()[:60], session_id),
+                (q_text[:60], session_id),
             )
             cur.execute(
                 "SELECT COUNT(*) AS cnt FROM chat_messages WHERE session_id = %s::uuid",
@@ -1835,10 +1971,12 @@ def ask_bakai_chat(
 
     return {
         "session_id": session_id,
-        "title": title_row["title"] if title_row else question.strip()[:60],
+        "title": title_row["title"] if title_row else q_text[:60],
         "answer": answer_text,
         "tools_used": tools_used,
         "message_count": msg_count,
+        "user_seq": user_seq,
+        "seq": bot_seq,
     }
 
 

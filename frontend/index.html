@@ -14,6 +14,7 @@
 <script src="/static/bakai_herd_table.js?v=2" defer></script>
 <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
 <script src="/static/bakai_agent_voice.js" defer></script>
+<script src="/static/bakai_chat_kit.js?v=1" defer></script>
 <meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -1054,7 +1055,7 @@
   <div class="drawer-header">
     <div>
       <h2 style="margin:0;">BakAI — יועץ העדר האישי</h2>
-      <div style="font-size:12px; color:var(--muted);" id="chatMemoryInfo">זיכרון שיחה פעיל (180 ימים)</div>
+      <div style="font-size:12px; color:var(--muted);" id="chatMemoryInfo">שיחה אינסופית מסונכרנת בין מכשירים</div>
     </div>
     <div style="display:flex; align-items:center; gap:6px;">
       <button class="btn" onclick="closeDrawers()">סגור ✕</button>
@@ -2206,72 +2207,69 @@ function renderChatMarkdown(text) {
     } else {
       if (inTable) { html += '</tbody></table>'; inTable = false; }
       if (/^[-*]\s+/.test(t)) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${formatInlineMarkdown(t.replace(/^[-*]\s+/, ''))}</li>`; }
-      else { if (inList) { html += '</ul>'; inList = false; } if (t) html += `<p>${formatInlineMarkdown(t)}</p>`; }
+      else {
+        if (inList) { html += '</ul>'; inList = false; }
+        if (/^#{1,3}\s+/.test(t)) html += `<p style="font-weight:700; margin:8px 0 4px;">${formatInlineMarkdown(t.replace(/^#{1,3}\s+/, ''))}</p>`;
+        else if (t) html += `<p>${formatInlineMarkdown(t)}</p>`;
+      }
     }
   }
   if (inList) html += '</ul>';
   if (inTable) html += '</tbody></table>';
   return html || `<p>${formatInlineMarkdown(text)}</p>`;
 }
-function setBotMessageContent(div, content, msgNum) {
-  const raw = String(content || '');
-  const idx = botMessagesCache.push(raw) - 1;
-  div.innerHTML = (msgNum ? `<div class="msg-num-badge">#${msgNum}</div>` : '') + renderChatMarkdown(raw) + `
-    <div class="msg-actions">
-      <button class="msg-action-btn" onclick="exportBotMessage(${idx}, 'view')">🔗 PDF / דף</button>
-      <button class="msg-action-btn" onclick="exportBotMessage(${idx}, 'docx')">📄 Word</button>
-      <button class="msg-action-btn" onclick="exportBotMessage(${idx}, 'csv')">📊 Excel</button>
-    </div>`;
-  if (window.BakaiAgentVoice) window.BakaiAgentVoice.enhanceBotMessage(div, raw);
+let _bakaiChatCtrl = null;
+function getChatCtrl() {
+  if (!_bakaiChatCtrl && window.BakaiChatKit) {
+    _bakaiChatCtrl = window.BakaiChatKit.createChatController({
+      getFarmId: () => FARM_ID,
+      getAuthHeaders: (extra) => getAuthHeaders(extra),
+      fetchJson: (url, opts) => fetchJson(url, opts),
+      showLoginOverlay: (msg) => showLoginOverlay(msg),
+      esc: (v) => esc(v),
+      renderBotMarkdown: (raw) => renderChatMarkdown(raw),
+      includeHtmlExport: false,
+    });
+  }
+  return _bakaiChatCtrl;
+}
+function setBotMessageContent(div, content, msgNum, seq) {
+  const c = getChatCtrl();
+  if (c) { c.setBotContent(div, content, msgNum, seq); return; }
+  div.innerHTML = renderChatMarkdown(content);
 }
 async function exportBotMessage(idx, mode) {
-  const raw = botMessagesCache[idx] || '';
-  if (!raw.trim()) return;
-  const title = (raw.split('\n').map(x => x.trim()).find(Boolean) || 'דוח BakAI-II').replace(/[#*`]/g, '').slice(0, 60);
-  const popup = mode === 'view' ? window.open('about:blank', '_blank') : null;
-  try {
-    const data = await fetchJson(`/api/farms/${FARM_ID}/reports/from-text`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, markdown_content: raw }),
-    });
-    if (mode === 'view') { if (popup) popup.location.href = data.view_url; else window.open(data.view_url, '_blank'); }
-    else window.location.href = data[mode + '_url'];
-  } catch (err) { if (popup) popup.close(); alert('שגיאה: ' + err.message); }
+  const c = getChatCtrl();
+  if (c) return c.exportMessage(idx, mode);
 }
-function appendChatMessage(role, content) {
-  const box = document.getElementById('chatMessages');
-  const div = document.createElement('div'); div.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
-  const num = ++chatMsgCounter;
-  if (role === 'user') div.innerHTML = `<div class="msg-num-badge">#${num}</div><div>${esc(content)}</div>`;
-  else setBotMessageContent(div, content, num);
-  box.appendChild(div); box.scrollTop = box.scrollHeight;
-  return div;
+function appendChatMessage(role, content, atts) {
+  const c = getChatCtrl();
+  if (c) return c.appendMessage(role, content, atts);
+  return null;
 }
 async function refreshChatSessions(selectLatest = false) {
-  try {
-    const data = await fetchJson(`/api/farms/${FARM_ID}/chat/sessions?days=180`);
-    const sessions = data.sessions || [];
-    const sel = document.getElementById('chatSessionSelect');
-    sel.innerHTML = '<option value="">+ שיחה חדשה</option>' + sessions.map(s => `<option value="${esc(s.session_id)}">${esc(s.title)} (${s.message_count})</option>`).join('');
-    if (selectLatest && (!currentChatSessionId || !sessions.some(s => s.session_id === currentChatSessionId)) && sessions.length) {
-      currentChatSessionId = sessions[0].session_id;
-      localStorage.setItem(getChatStorageKey(), currentChatSessionId);
-    }
-    sel.value = currentChatSessionId || '';
-  } catch (_) {}
+  const c = getChatCtrl();
+  if (!c) return;
+  const r = await c.refreshSessions(selectLatest);
+  currentChatSessionId = c.getSessionId();
+  return r;
 }
 async function loadChatSession(sessionId) {
-  const box = document.getElementById('chatMessages'); chatMsgCounter = 0;
-  if (!sessionId) { box.innerHTML = '<div class="msg bot">שלום! אני בקאי. שאל כל שאלה על העדר.</div>'; return; }
-  try {
-    const data = await fetchJson(`/api/farms/${FARM_ID}/chat/sessions/${encodeURIComponent(sessionId)}?days=180`);
-    const msgs = data.messages || []; box.innerHTML = '';
-    if (!msgs.length) { box.innerHTML = '<div class="msg bot">במה אוכל לעזור?</div>'; return; }
-    for (const m of msgs) appendChatMessage(m.role, m.content);
-  } catch (_) { box.innerHTML = '<div class="msg bot">מתחיל שיחה חדשה.</div>'; }
+  const c = getChatCtrl();
+  if (c) return c.loadSession(sessionId);
 }
-async function switchChatSession(id) { currentChatSessionId = id || ''; if (id) localStorage.setItem(getChatStorageKey(), id); else localStorage.removeItem(getChatStorageKey()); await loadChatSession(id); }
-async function startNewChatSession() { await switchChatSession(''); document.getElementById('chatSessionSelect').value = ''; }
+async function switchChatSession(id) {
+  const c = getChatCtrl();
+  if (!c) return;
+  await c.switchSession(id);
+  currentChatSessionId = c.getSessionId();
+}
+async function startNewChatSession() {
+  const c = getChatCtrl();
+  if (!c) return;
+  await c.startNewSession();
+  currentChatSessionId = c.getSessionId();
+}
 async function openAiDrawer(startVoice = false) {
   closeDrawers();
   document.getElementById('drawerBackdrop').classList.add('open');
@@ -2283,8 +2281,11 @@ async function openAiDrawer(startVoice = false) {
       onSendQuestion: () => sendAiQuestion(),
     });
   }
-  await refreshChatSessions(true);
-  await loadChatSession(currentChatSessionId);
+  const c = getChatCtrl();
+  if (c) {
+    await c.open();
+    currentChatSessionId = c.getSessionId();
+  }
   if (startVoice && window.BakaiAgentVoice) {
     window.BakaiAgentVoice.startVoiceCall();
   } else {
@@ -2294,30 +2295,16 @@ async function openAiDrawer(startVoice = false) {
 function openAiVoiceCall() { return openAiDrawer(true); }
 function askStarter(text) { document.getElementById('aiQuestion').value = text; sendAiQuestion(); }
 async function sendAiQuestion() {
-  const input = document.getElementById('aiQuestion'); const btn = document.getElementById('aiSendBtn');
-  const q = input.value.trim(); if (!q) return;
-  appendChatMessage('user', q); input.value = ''; btn.disabled = true;
-  const bDiv = appendChatMessage('bot', 'חושב ובודק נתונים ב-Neon DB...');
-  try {
-    const res = await fetch(`/api/farms/${FARM_ID}/ask`, {
-      method: 'POST', credentials: 'same-origin',
-      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ question: q, session_id: currentChatSessionId || null }),
-    });
-    if (res.status === 401) return showLoginOverlay('הסשן פג תוקף.');
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
-    if (data.session_id) { currentChatSessionId = data.session_id; localStorage.setItem(getChatStorageKey(), currentChatSessionId); }
-    const ans = data.answer || 'לא התקבלה תשובה.';
-    setBotMessageContent(bDiv, ans, chatMsgCounter);
-    if (window.BakaiAgentVoice) window.BakaiAgentVoice.onBotReply(ans, bDiv);
-    refreshChatSessions(false);
-  } catch (err) { bDiv.textContent = 'שגיאה: ' + err.message; }
-  finally { btn.disabled = false; }
+  const c = getChatCtrl();
+  if (!c) return;
+  await c.send();
+  currentChatSessionId = c.getSessionId();
 }
 
 function closeDrawers() {
   if (window.BakaiAgentVoice) window.BakaiAgentVoice.stopAll();
+  const c = getChatCtrl();
+  if (c) c.close();
   document.getElementById('drawerBackdrop').classList.remove('open');
   document.getElementById('cowDrawer').classList.remove('open');
   document.getElementById('aiDrawer').classList.remove('open');
