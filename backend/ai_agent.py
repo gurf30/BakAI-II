@@ -1524,6 +1524,12 @@ def _call_model_with_fallback(headers: dict, payload: dict):
                     break
             body_txt = r.text or ""
             last_err = f"API_HTTP_{r.status_code} ({model_path}): {body_txt[:300]}"
+            if r.status_code == 402:
+                return None, (
+                    "יתרת הטעינה מראש (Prepayment credits) בפרויקט ב־Google AI Studio נגמרה (`HTTP 402`).\n\n"
+                    "**איך פותרים מיד:**\n"
+                    "• היכנס ל־Google AI Studio בכתובת `https://aistudio.google.com/projects` -> **Billing** והוסף יתרה/אמצעי חיוב לפרויקט (`BakAI-II-GLC`). מיד לאחר ההוספה כל המודלים חוזרים לפעול."
+                )
             if r.status_code == 429:
                 saw_quota = True
                 is_daily_or_zero = ("PerDay" in body_txt) or ("free_tier" in body_txt) or ("limit: 0" in body_txt)
