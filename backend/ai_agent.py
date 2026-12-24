@@ -1467,12 +1467,15 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב ב�
    - לחיתוכי עדר רב־ממדיים הפעל `run_herd_cohort_analysis`.
    - לצורך תיקוף וטרינרי והשוואת ספרות מדעית הפעל `search_veterinary_literature`.
 6. **דוחות Word / PDF / HTML / Excel**:
-   - לעולם אל תכתוב תגיות HTML גולמיות (`<div>`, `<table>`) בצ'אט, ולעולם אל תמציא מזהה UUID ישן!
-   - כשמבקשים דוח / מסמך Word / חלון נפרד, קרא תחילה ל־`create_report_document` עם הנתונים האמיתיים והצג את הקישורים המוחזרים בלבד.
+   - לעולם אל תכתוב תגיות HTML גולמיות (`<div>`, `<table>`) בצ'אט, לעולם אל תמציא מזהה UUID ישן, ולעולם אל תכתוב "המסמך זמין אצלי במערכת" בלי לצרף קישור אמיתי!
+   - כשמבקשים דוח / מסמך Word / חלון נפרד (או מציגים דוח מחקר מפורט), קרא תחילה ל־`create_report_document` עם הנתונים האמיתיים והצג בצ'אט את הקישורים המוחזרים בלבד (ובנוסף ציין שמתחת לכל הודעה יש כפתורי `🔗 PDF / דף`, `📄 Word` ו־`📊 Excel`).
 7. **ניתוח תמונות ולכידות מסך**:
    - כשהמשתמש מצרף צילום מסך (מאפיפארם, נעה, גרף או טבלה) או תמונה מהרפת (עטין, טלף, פרה, תווית תרופה), נתח בקפידה את כל הפרטים, המספרים והסימנים החזותיים בתמונה, ואם מופיעים מספרי פרות או מדדים — צלוב אותם מיד מול מסד הנתונים ב־Neon לפני מתן המלצה.
 8. **עיצוב ברור בעברית נקייה**: כתוב `#1234` למספרי אוזן כדי שייפתחו בלחיצה, הימנע מתחביר LaTeX עם `$` (כתוב `T-3 עד T-1`), פתח בתובנה מרכזית, סדר טבלאות נקיות וסיים בהמלצה תפעולית קצרה לרפתן.
 """
+
+
+_EXHAUSTED_MODELS_UNTIL: dict[str, float] = {}
 
 
 def _get_available_models() -> list[str]:
@@ -1481,14 +1484,24 @@ def _get_available_models() -> list[str]:
         "models/gemini-3.8-flash",
         "models/gemini-3.6-flash",
         "models/gemini-3.5-flash",
-        "models/gemini-3.5-flash-lite",
         "models/gemini-flash-latest",
+        "models/gemini-3.5-flash-lite",
+        "models/gemini-3.1-flash-lite",
+        "models/gemini-flash-lite-latest",
     ]
 
 
 def _call_model_with_fallback(headers: dict, payload: dict):
+    now = time.time()
+    models = _get_available_models()
+    active_models = [m for m in models if _EXHAUSTED_MODELS_UNTIL.get(m, 0) <= now]
+    if not active_models:
+        _EXHAUSTED_MODELS_UNTIL.clear()
+        active_models = models
+
     last_err = ""
-    for model_path in _get_available_models():
+    saw_quota = False
+    for model_path in active_models:
         url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/{model_path}:generateContent", "", "", ""))
         for attempt in range(2):
             try:
@@ -1509,11 +1522,26 @@ def _call_model_with_fallback(headers: dict, payload: dict):
                 except Exception as exc:
                     last_err = f"JSON_PARSE_ERR ({model_path}): {exc}"
                     break
-            last_err = f"API_HTTP_{r.status_code} ({model_path}): {r.text[:300]}"
-            if r.status_code == 429 and attempt == 0:
-                time.sleep(0.8)
-            else:
-                break
+            body_txt = r.text or ""
+            last_err = f"API_HTTP_{r.status_code} ({model_path}): {body_txt[:300]}"
+            if r.status_code == 429:
+                saw_quota = True
+                is_daily_or_zero = ("PerDay" in body_txt) or ("free_tier" in body_txt) or ("limit: 0" in body_txt)
+                if is_daily_or_zero:
+                    _EXHAUSTED_MODELS_UNTIL[model_path] = time.time() + 900
+                    break
+                if attempt == 0:
+                    time.sleep(0.8)
+                    continue
+            break
+
+    if saw_quota and "API_HTTP_429" in last_err:
+        return None, (
+            "מכסת הבקשות היומית של מפתח ה־Gemini Free Tier הסתיימה כרגע (מוגבלת ל־20 בקשות ביום למודלים הראשיים).\n\n"
+            "**איך פותרים מיד:**\n"
+            "• ב־Google AI Studio (`aistudio.google.com`): לחבר חשבון חיוב (Pay-as-you-go / Tier 1) לפרויקט של ה־`GEMINI_API_KEY` — ואז המכסה עולה לאלפי בקשות.\n"
+            "• לחלופין, המכסה החינמית מתאפסת מדי 24 שעות."
+        )
     return None, last_err
 
 
