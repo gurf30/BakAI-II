@@ -1350,10 +1350,10 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
 
         if farm_id not in _LACT_SCHEMA_READY_FARMS:
             try:
-                ensure_afimilk_lactation_schema(conn)
+                ensure_afimilk_lactation_schema(cur.connection)
                 _LACT_SCHEMA_READY_FARMS.add(farm_id)
             except Exception:
-                conn.rollback()
+                cur.connection.rollback()
 
         cur.execute("""
             SELECT
