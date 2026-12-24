@@ -280,6 +280,8 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
                     + "</ul>"
                 )
             parts.append("".join(paras))
+        if sec.get("chart_svg"):
+            parts.append(f'<div style="margin:12px 0 14px; padding:12px; background:#F8FAFC; border:1px solid #D6DFEA; border-radius:12px; overflow-x:auto;">{sec["chart_svg"]}</div>')
         if headers or rows:
             cow_cols = {
                 idx
