@@ -13,6 +13,13 @@ from psycopg2.extras import Json, RealDictCursor
 
 from backend.auth import resolve_farm_db_conn
 from backend.reports import save_report
+from backend.research_engine import (
+    analyze_disease_precursors,
+    discover_noa_research_definitions,
+    manage_noa_research_preset,
+    run_herd_cohort_analysis,
+    search_veterinary_literature,
+)
 
 load_dotenv(".env.local")
 load_dotenv()
@@ -963,6 +970,11 @@ TOOLS_MAP = {
     "get_cattleeye_lameness_and_bcs": get_cattleeye_lameness_and_bcs,
     "get_afimilk_live_alerts": get_afimilk_live_alerts,
     "create_report_document": create_report_document,
+    "discover_noa_research_definitions": discover_noa_research_definitions,
+    "manage_noa_research_preset": manage_noa_research_preset,
+    "analyze_disease_precursors": analyze_disease_precursors,
+    "run_herd_cohort_analysis": run_herd_cohort_analysis,
+    "search_veterinary_literature": search_veterinary_literature,
 }
 
 TOOL_DECLARATIONS = [{
@@ -1153,6 +1165,121 @@ TOOL_DECLARATIONS = [{
                 "required": ["title", "sections"],
             },
         },
+        {
+            "name": "discover_noa_research_definitions",
+            "description": (
+                "גלה אילו אבחנות, טיפולים ותרופות אמיתיים מתוך מערכת נעה קיימים ברפת (כולל ספירת אירועים), "
+                "מה הפריסט הפעיל של נושא מחקר (למשל mastitis, metritis, ketosis, lameness, digestive), "
+                "ומה עומק הכיסוי של חיישני החלב, הרומינציה, אפימילק ו-CattleEye ברפת."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "topic_or_query": {"type": "STRING", "description": "נושא או מונח לחיפוש בנעה (למשל mastitis / דלקת עטין / קטוזיס / צליעה / חפירה)."},
+                    "months_back": {"type": "INTEGER", "description": "כמה חודשים אחורה לסרוק (ברירת מחדל 12)."},
+                    "farm_id": {"type": "STRING"},
+                },
+            },
+        },
+        {
+            "name": "manage_noa_research_preset",
+            "description": (
+                "קרא או שמור הגדרות מחקר שמורות לרפת עבור נושא קליני, תוך אימות קשיח שכל האבחנות, הטיפולים והתרופות "
+                "קיימים אך ורק במערכת נעה (נדחה מונחים שאינם מנעה)."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "action": {"type": "STRING", "description": "'get' או 'save'."},
+                    "topic_key": {"type": "STRING", "description": "מזהה נושא (mastitis, metritis, ketosis, lameness, digestive, abortion או שם מותאם)."},
+                    "label": {"type": "STRING", "description": "שם תצוגה בעברית לנושא."},
+                    "include_diagnoses": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "exclude_diagnoses": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "include_treatments": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "exclude_treatments": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "include_drugs": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "exclude_drugs": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["action", "topic_key"],
+            },
+        },
+        {
+            "name": "analyze_disease_precursors",
+            "description": (
+                "מנוע רטרוספקטיבי לחקר סימנים מקדימים (Precursors) מחלון T-14 ועד T+3 סביב אירועי מחלה/טיפול/סומטיים: "
+                "מנקה כפילויות לאפיזודה אחת, מנרמל הן מול קו בסיס עצמי של הפרה (T-21..T-10) והן מול עדר בריא תואם תחלובה ושבוע ימ\"ח, "
+                "ומחזיר עקומת ימים מפורטת, מדדי דיוק והופעה מוקדמת ודוגמאות אפיזודות."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "topic": {"type": "STRING", "description": "נושא קליני (למשל mastitis, metritis, ketosis, lameness, digestive, scc או אבחנה חופשית מנעה)."},
+                    "months_back": {"type": "INTEGER", "description": "חודשים אחורה לניתוח (ברירת מחדל 12)."},
+                    "days_before": {"type": "INTEGER", "description": "ימים לפני היום הקליני T0 (ברירת מחדל 14)."},
+                    "days_after": {"type": "INTEGER", "description": "ימים אחרי T0 (ברירת מחדל 3)."},
+                    "episode_gap_days": {"type": "INTEGER", "description": "מרווח מינימלי בימים לאיחוד לאפיזודה אחת (ברירת מחדל 14)."},
+                    "include_diagnoses": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "exclude_diagnoses": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "include_treatments": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "exclude_treatments": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "include_drugs": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "exclude_drugs": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "event_categories": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "למשל ['DIAG_TREAT'] או ['DIAG_TREAT','MILKING']."},
+                    "scc_min": {"type": "INTEGER", "description": "סף סומטיים חלופי או משלים לאירוע (באלפים, למשל 400)."},
+                    "herd_status": {"type": "STRING", "description": "'ALL' (ברירת מחדל, כולל פרות שיצאו) או 'ACTIVE'."},
+                    "lactation_filter": {"type": "STRING", "description": "'ALL', 'HEIFER' (מבכירות תחלובה 1), או 'MULTIPAROUS' (תחלובה 2+)."},
+                    "dim_min": {"type": "INTEGER"},
+                    "dim_max": {"type": "INTEGER"},
+                    "group_filter": {"type": "STRING", "description": "סינון לפי שם קבוצה (למשל חולבות 1)."},
+                    "farm_id": {"type": "STRING"},
+                },
+            },
+        },
+        {
+            "name": "run_herd_cohort_analysis",
+            "description": (
+                "מנוע חיתוכים וסטטיסטיקה רוחבי על כלל נתוני העדר (תנובה יומית, חמ\"מ, יחס שומן/חלבון, רומינציה, אכילה, "
+                "סומטיים אחרונים, צליעה וצ\"ג מ-CattleEye, ואבחנות נעה) לפי קבוצה, תחלובה, שלב ימ\"ח, חודש או סטטוס פרה."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "group_by": {"type": "STRING", "description": "'group' | 'lactation' | 'dim_bucket' | 'herd_status' | 'diagnosis'."},
+                    "herd_status": {"type": "STRING", "description": "'ACTIVE' (ברירת מחדל) | 'ALL' | 'EXITED'."},
+                    "group_filter": {"type": "STRING"},
+                    "lactation_min": {"type": "INTEGER"},
+                    "lactation_max": {"type": "INTEGER"},
+                    "dim_min": {"type": "INTEGER"},
+                    "dim_max": {"type": "INTEGER"},
+                    "milk_min": {"type": "NUMBER"},
+                    "milk_max": {"type": "NUMBER"},
+                    "scc_min": {"type": "INTEGER"},
+                    "rumination_max": {"type": "INTEGER"},
+                    "mobility_min": {"type": "NUMBER"},
+                    "diagnosis_filter": {"type": "STRING"},
+                    "diagnosis_days": {"type": "INTEGER", "description": "חלון ימים לאירועי נעה (ברירת מחדל 90)."},
+                    "limit": {"type": "INTEGER"},
+                    "farm_id": {"type": "STRING"},
+                },
+            },
+        },
+        {
+            "name": "search_veterinary_literature",
+            "description": (
+                "חיפוש והשלמת מידע מקצועי עדכני מהאינטרנט (ספרות וטרינרית ומחקרי רפת: דלקות עטין, מטבוליזם, רומינציה, "
+                "יחס שומן/חלבון, זמני הקדמה וסימני אזהרה מוקדמת) לצורך הצלבת ממצאי הרפת עם הידע העולמי."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "query": {"type": "STRING", "description": "שאלת המחקר או המונח המקצועי לחיפוש."},
+                    "context": {"type": "STRING", "description": "תקציר הממצאים שעלו בנתוני הרפת כדי להתמקד בהשוואה."},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["query"],
+            },
+        },
     ]
 }]
 
@@ -1178,6 +1305,14 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ ניהול העד
    - כשמציגים רשימה של 3+ פרות או קבוצות או נתונים שנתיים, סדר בטבלת Markdown קצרה או רשימה נקייה.
    - כתוב מספרי אוזן של פרות בפורמט `#9827` (עם סולמית צמודה לפני המספר) כדי שהמשתמש יוכל ללחוץ עליהם ולפתוח את כרטיס הפרה בלחיצה.
    - סיים בהצעה קצרה ורלוונטית להמשך (למשל בדיקת כרטיס פרה, סינון משנה או זימוני רופא).
+8. מנוע מחקר קליני ותפעולי רוחבי (בצ'אט בלבד):
+   - כשמבקשים ממך לחקור תבניות מקדימות למחלות (כגון דלקות עטין, קטוזיס, מטריטיס, צליעות, עיכול), סיבות אירועים, חתכים רב-ממדיים בעדר או בדיקת השערות:
+     א. קודם בדוק אילו אבחנות, טיפולים ותרופות **ממערכת נעה בלבד** קיימים ברפת באמצעות `discover_noa_research_definitions`, ובדוק את עומק כיסוי החיישנים (`noa_daily_milk`, רומינציה, אפימילק וכו').
+     ב. אם יש עמימות או מועמדים רלוונטיים נוספים מנעה (למשל טיפולי עטין תחת אבחנת "כללי" כמו `טרקסין` או `הזרקה לעטין`, פרות שיצאו, חלוקה למבכירות מול בוגרות, או סף תאים סומטיים) — שאל שאלות הבהרה קצרות והצע למשתמש להרחיב או לדייק את ההגדרה מתוך **רשימת נעה הקיימת בלבד** (ואם המשתמש מאשר שינוי קבוע לרפת, שמור אותו ב-`manage_noa_research_preset`). לעולם אל תמציא שמות אבחנות שאינם בנעה.
+     ג. במחקר רטרוספקטיבי עם `analyze_disease_precursors`, הצג במפורש גם את ההשוואה לקו הבסיס העצמי של הפרה (`T-21..T-10`) וגם את ההשוואה לעדר הבריא התואם תחלובה ושבוע ימ"ח, לצד מדדי כיסוי הנתונים ומגבלות הטווח ההיסטורי.
+     ד. לחתכים כלליים על פני כלל הטבלאות השתמש ב-`run_herd_cohort_analysis`.
+     ה. שלב לפי הצורך השלמת ידע מהספרות המקצועית באינטרנט באמצעות `search_veterinary_literature` כדי להסביר את הממצאים הביולוגיים ולהשוות זמני הקדמה.
+     ו. כשמציגים מחקר מלא עם טבלאות ימים `T-14..T+3`, הצע והפק במקביל גם דוח מסודר ב-`create_report_document`.
 """
 
 
@@ -1425,7 +1560,7 @@ def ask_bakai_chat(
     tools_used: list[str] = []
     answer_text = ""
 
-    for _ in range(6):
+    for _ in range(8):
         payload = {
             "systemInstruction": {"parts": [{"text": full_system}]},
             "contents": contents,
@@ -1451,7 +1586,14 @@ def ask_bakai_chat(
             fn_args = dict(fc.get("args", {}) or {})
             fn_args["farm_id"] = farm_id
             tools_used.append(fn_name)
-            result = TOOLS_MAP[fn_name](**fn_args)
+            try:
+                fn = TOOLS_MAP.get(fn_name)
+                if fn is None:
+                    result = {"error": f"Unknown tool: {fn_name}"}
+                else:
+                    result = fn(**fn_args)
+            except Exception as exc:
+                result = {"error": str(exc)}
             fn_responses.append({
                 "functionResponse": {
                     "name": fn_name,
