@@ -287,6 +287,90 @@
   .pulse-card.pulse-urgent.has-items .pulse-val { color: var(--danger-text); }
   .pulse-sub { font-size: 12px; color: var(--muted); line-height: 1.35; }
 
+  /* Mastitis Precursor Traffic Light (Red / Yellow / Green) */
+  .mastitis-tl-card {
+    margin-top: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    box-shadow: var(--shadow);
+  }
+  .tl-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap; margin-bottom: 10px;
+  }
+  .tl-hdr-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .tl-hdr-title h3 { margin: 0; font-size: 15px; font-weight: 800; color: var(--brand); }
+  .tl-hdr-meta { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .tl-lamps-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .tl-lamp-btn {
+    text-align: right;
+    font-family: inherit;
+    background: #F8FAFD;
+    border: 1.5px solid var(--border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    transition: transform 0.12s, border-color 0.14s, box-shadow 0.14s, background 0.14s;
+  }
+  .tl-lamp-btn:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(15, 27, 24, 0.08); }
+  .tl-lamp-btn.tl-red { border-color: #fecaca; background: linear-gradient(180deg, #fffafa 0%, #fef2f2 100%); }
+  .tl-lamp-btn.tl-red:hover { border-color: #dc2626; }
+  .tl-lamp-btn.tl-yellow { border-color: #fde68a; background: linear-gradient(180deg, #fffdf5 0%, #fffbeb 100%); }
+  .tl-lamp-btn.tl-yellow:hover { border-color: #d97706; }
+  .tl-lamp-btn.tl-green { border-color: #bbf7d0; background: linear-gradient(180deg, #f9fefb 0%, #f0fdf4 100%); }
+  .tl-lamp-btn.tl-green:hover { border-color: #16a34a; }
+  .tl-lamp-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .tl-lamp-label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 800; color: var(--text); }
+  .tl-dot { width: 15px; height: 15px; border-radius: 999px; flex: 0 0 auto; display: inline-block; }
+  .tl-dot.red { background: #dc2626; box-shadow: 0 0 0 3px rgba(220,38,38,0.18), 0 0 10px rgba(220,38,38,0.45); }
+  .tl-dot.yellow { background: #eab308; box-shadow: 0 0 0 3px rgba(234,179,8,0.22), 0 0 10px rgba(234,179,8,0.45); }
+  .tl-dot.green { background: #16a34a; box-shadow: 0 0 0 3px rgba(22,163,74,0.18), 0 0 10px rgba(22,163,74,0.4); }
+  .tl-pct { font-size: 11.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px; }
+  .tl-red .tl-pct { background: #fee2e2; color: #991b1b; }
+  .tl-yellow .tl-pct { background: #fef3c7; color: #92400e; }
+  .tl-green .tl-pct { background: #dcfce7; color: #166534; }
+  .tl-count-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 2px; }
+  .tl-count { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .tl-red .tl-count { color: #b91c1c; }
+  .tl-yellow .tl-count { color: #b45309; }
+  .tl-green .tl-count { color: #15803d; }
+  .tl-open-hint { font-size: 11px; font-weight: 700; color: var(--brand); }
+  .tl-mini-stats { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+  .tl-stats-strip {
+    margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--border);
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+    font-size: 12px; color: var(--muted);
+  }
+  .tl-tier-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .tl-tier-pill {
+    border: 1px solid var(--border); background: #fff; color: var(--text);
+    border-radius: 999px; padding: 6px 12px; font-family: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .tl-tier-pill.active.red { background: #fef2f2; border-color: #dc2626; color: #991b1b; }
+  .tl-tier-pill.active.yellow { background: #fffbeb; border-color: #d97706; color: #92400e; }
+  .tl-tier-pill.active.green { background: #f0fdf4; border-color: #16a34a; color: #166534; }
+  .tl-modal-stats {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px;
+  }
+  .tl-mstat {
+    background: #F8FAFD; border: 1px solid var(--border); border-radius: 10px; padding: 7px 9px;
+  }
+  .tl-mstat .lbl { font-size: 10.5px; color: var(--muted); font-weight: 700; }
+  .tl-mstat .val { font-size: 14px; font-weight: 800; color: var(--brand); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .delta-bad { color: #b91c1c; font-weight: 700; }
+  .delta-warn { color: #b45309; font-weight: 700; }
+  .delta-ok { color: #15803d; font-weight: 700; }
+
   /* Portal Navigation Tabs */
   .portal-tabs {
     display: flex;
@@ -637,6 +721,9 @@
     .app-tile-desc { display: none; }
     .pulse-card { padding: 10px 11px; }
     .pulse-val { font-size: 20px; }
+    .mastitis-tl-card { padding: 11px 12px; }
+    .tl-lamps-grid { grid-template-columns: 1fr; gap: 8px; }
+    .tl-modal-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .cow-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .drawer { width: 100vw; height: 100dvh; border-right: none; }
     .chat-input-bar { padding: 10px 12px; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
@@ -797,6 +884,57 @@
         <div class="pulse-top"><span>יציאות, בדיקה ונעה</span><span>🏷️</span></div>
         <div class="pulse-val" id="kpiMarkedExit">—</div>
         <div class="pulse-sub" id="kpiNeedsReviewSub">מועמדות ליציאה</div>
+      </div>
+    </div>
+
+    <!-- Mastitis Precursor Traffic Light -->
+    <div class="mastitis-tl-card" id="mastitisTrafficCard">
+      <div class="tl-hdr">
+        <div class="tl-hdr-title">
+          <h3>🚦 רמזור חשודות בדלקת עטין</h3>
+          <span class="badge badge-blue" id="tlSummaryBadge">טוען מדדי חליבה...</span>
+        </div>
+        <div class="tl-hdr-meta" id="tlFreshnessMeta">מבוסס על אכילה, לקטוז, שומן/FPR, מוליכות ותנובה מול בסיס עצמי</div>
+      </div>
+      <div class="tl-lamps-grid">
+        <button type="button" class="tl-lamp-btn tl-red" onclick="openMastitisTrafficModal('red')">
+          <div class="tl-lamp-top">
+            <span class="tl-lamp-label"><span class="tl-dot red"></span> אדום · חשד גבוה</span>
+            <span class="tl-pct" id="tlRedPct">—%</span>
+          </div>
+          <div class="tl-count-row">
+            <span class="tl-count" id="tlRedCount">—</span>
+            <span class="tl-open-hint">לרשימת הפרות ▾</span>
+          </div>
+          <div class="tl-mini-stats" id="tlRedStats">טוען סטטיסטיקות...</div>
+        </button>
+
+        <button type="button" class="tl-lamp-btn tl-yellow" onclick="openMastitisTrafficModal('yellow')">
+          <div class="tl-lamp-top">
+            <span class="tl-lamp-label"><span class="tl-dot yellow"></span> צהוב · סימנים מקדימים</span>
+            <span class="tl-pct" id="tlYellowPct">—%</span>
+          </div>
+          <div class="tl-count-row">
+            <span class="tl-count" id="tlYellowCount">—</span>
+            <span class="tl-open-hint">לרשימת הפרות ▾</span>
+          </div>
+          <div class="tl-mini-stats" id="tlYellowStats">טוען סטטיסטיקות...</div>
+        </button>
+
+        <button type="button" class="tl-lamp-btn tl-green" onclick="openMastitisTrafficModal('green')">
+          <div class="tl-lamp-top">
+            <span class="tl-lamp-label"><span class="tl-dot green"></span> ירוק · תקין</span>
+            <span class="tl-pct" id="tlGreenPct">—%</span>
+          </div>
+          <div class="tl-count-row">
+            <span class="tl-count" id="tlGreenCount">—</span>
+            <span class="tl-open-hint">לרשימת הפרות ▾</span>
+          </div>
+          <div class="tl-mini-stats" id="tlGreenStats">טוען סטטיסטיקות...</div>
+        </button>
+      </div>
+      <div class="tl-stats-strip" id="tlBottomStrip">
+        <span>לחץ על צבע ברמזור כדי לפתוח את רשימת הפרות והמדדים המלאים.</span>
       </div>
     </div>
   </section>
@@ -1020,6 +1158,49 @@
       <button class="btn" style="padding:5px 11px;" onclick="closeEventDetailModal()">סגור ✕</button>
     </div>
     <div class="ev-modal-body" id="evModalBody"></div>
+  </div>
+</div>
+
+<!-- Mastitis Traffic Light Drill-Down Modal -->
+<div class="ev-modal-backdrop" id="mastitisTrafficModal" onclick="if(event.target===this) closeMastitisTrafficModal()">
+  <div class="ev-modal-card" role="dialog" aria-modal="true" style="max-width:980px;">
+    <div class="ev-modal-hdr" id="tlModalHdr">
+      <div>
+        <h3 id="tlModalTitle" style="margin:0; font-size:17px; color:var(--brand);">🚦 רמזור דלקות עטין</h3>
+        <div id="tlModalSub" style="font-size:12px; color:var(--muted); margin-top:2px;"></div>
+      </div>
+      <button class="btn" style="padding:5px 11px;" onclick="closeMastitisTrafficModal()">סגור ✕</button>
+    </div>
+    <div class="ev-modal-body">
+      <div class="tl-tier-tabs" id="tlModalTierTabs"></div>
+      <div class="tl-modal-stats" id="tlModalStats"></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        <input type="search" id="tlModalSearch" placeholder="סינון לפי מספר פרה, קבוצה או סיבה..." oninput="renderMastitisModalTable()" style="flex:1;min-width:200px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-family:inherit;font-size:13px;">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:var(--text);cursor:pointer;">
+          <input type="checkbox" id="tlOnlyUntreated" onchange="renderMastitisModalTable()">
+          הצג רק פרות שטרם נרשם להן טיפול (7 ימים)
+        </label>
+      </div>
+      <div style="overflow-x:auto;border:1px solid var(--border);border-radius:12px;">
+        <table>
+          <thead>
+            <tr>
+              <th>פרה</th>
+              <th>קב.</th>
+              <th>ימ״ח</th>
+              <th>מדדים חשודים / סיבה</th>
+              <th>חלב (מול בסיס)</th>
+              <th>אכילה</th>
+              <th>הע״ג</th>
+              <th>שומן / FPR</th>
+              <th>לקטוז</th>
+              <th>מוליכות</th>
+            </tr>
+          </thead>
+          <tbody id="tlModalBody"></tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -1533,18 +1714,21 @@ async function loadDashboard(forceReloadAnimals = false) {
       renderSummary(cached.summaryData);
       if (cached.tasksData) renderDailyTasks(cached.tasksData);
       if (cached.alertsData) renderAfimilkAlerts(cached.alertsData);
+      if (cached.mastitisData) renderMastitisTrafficLight(cached.mastitisData);
     }
   } catch {}
   try {
-    const [summaryData, tasksData, alertsData] = await Promise.all([
+    const [summaryData, tasksData, alertsData, mastitisData] = await Promise.all([
       fetchJson(`/api/farms/${FARM_ID}/herd/summary`),
       fetchJson(`/api/farms/${FARM_ID}/daily-tasks?days=7`),
       fetchJson(`/api/farms/${FARM_ID}/afimilk-alerts`).catch(() => null),
+      fetchJson(`/api/farms/${FARM_ID}/mastitis-traffic-light`).catch(() => null),
     ]);
-    try { localStorage.setItem(ck, JSON.stringify({ summaryData, tasksData, alertsData })); } catch {}
+    try { localStorage.setItem(ck, JSON.stringify({ summaryData, tasksData, alertsData, mastitisData })); } catch {}
     renderSummary(summaryData);
     renderDailyTasks(tasksData);
     if (alertsData) renderAfimilkAlerts(alertsData);
+    if (mastitisData) renderMastitisTrafficLight(mastitisData);
     if (state.tab === 'herd' || forceReloadAnimals) loadAnimals().catch(() => {});
 
     fetchJson(`/api/farms/${FARM_ID}/noa-outbox/queues`).then((qd) => {
@@ -2344,10 +2528,167 @@ function goHome(evt) {
   if (evt) evt.preventDefault();
   closeDrawers();
   closeInstallerModal();
+  closeMastitisTrafficModal();
   toggleMoreMenu(false);
   switchPortalTab('start');
   window.scrollTo({ top: 0, behavior: 'smooth' });
   return false;
+}
+
+/* Mastitis Traffic Light Widget & Drill-Down Modal */
+let _mastitisTrafficState = { data: null, activeTier: 'red' };
+
+function _fmtSigned(v, digits = 1, suffix = '') {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '—';
+  const n = Number(v);
+  return `${n > 0 ? '+' : ''}${n.toFixed(digits)}${suffix}`;
+}
+
+function renderMastitisTrafficLight(data) {
+  _mastitisTrafficState.data = data || null;
+  if (!data || !data.tiers) return;
+  const tiers = data.tiers;
+  const red = tiers.red || { count: 0, pct: 0, stats: {}, cows: [] };
+  const yellow = tiers.yellow || { count: 0, pct: 0, stats: {}, cows: [] };
+  const green = tiers.green || { count: 0, pct: 0, stats: {}, cows: [] };
+
+  document.getElementById('tlSummaryBadge').textContent =
+    `${fmtNum(data.suspect_total, 0)} חשודות (${fmtNum(data.suspect_pct, 1)}%) מתוך ${fmtNum(data.total_milking, 0)} חולבות`;
+  document.getElementById('tlFreshnessMeta').textContent =
+    `עודכן ל־${data.as_of_date || '—'} · שטרם טופלו: ${fmtNum(data.untreated_suspect_count, 0)} · בסיס עצמי 14 ימים`;
+
+  document.getElementById('tlRedCount').textContent = fmtNum(red.count, 0);
+  document.getElementById('tlRedPct').textContent = `${fmtNum(red.pct, 1)}%`;
+  const rs = red.stats || {};
+  document.getElementById('tlRedStats').textContent =
+    `חלב: ${_fmtSigned(rs.avg_milk_delta_pct, 1, '%')} · לקטוז: ${_fmtSigned(rs.avg_lac_delta, 2, '%')} · מוליכות: ${_fmtSigned(rs.avg_cond_delta_pct, 1, '%')} · ללא טיפול: ${fmtNum(red.untreated_count, 0)}`;
+
+  document.getElementById('tlYellowCount').textContent = fmtNum(yellow.count, 0);
+  document.getElementById('tlYellowPct').textContent = `${fmtNum(yellow.pct, 1)}%`;
+  const ys = yellow.stats || {};
+  document.getElementById('tlYellowStats').textContent =
+    `לקטוז: ${ys.avg_lac_pct != null ? fmtNum(ys.avg_lac_pct, 2) + '%' : '—'} (${_fmtSigned(ys.avg_lac_delta, 2, '%')}) · שומן: ${_fmtSigned(ys.avg_fat_delta, 2, '%')} · FPR: ${ys.avg_fpr != null ? fmtNum(ys.avg_fpr, 2) : '—'}`;
+
+  document.getElementById('tlGreenCount').textContent = fmtNum(green.count, 0);
+  document.getElementById('tlGreenPct').textContent = `${fmtNum(green.pct, 1)}%`;
+  const gs = green.stats || {};
+  document.getElementById('tlGreenStats').textContent =
+    `ממ׳ חלב: ${gs.avg_milk_kg != null ? fmtNum(gs.avg_milk_kg, 1) + ' ק״ג' : '—'} · לקטוז: ${gs.avg_lac_pct != null ? fmtNum(gs.avg_lac_pct, 2) + '%' : '—'} · אכילה: ${gs.avg_eat_min != null ? fmtNum(gs.avg_eat_min, 0) + ' דק׳' : '—'}`;
+
+  document.getElementById('tlBottomStrip').innerHTML =
+    `<span><b>חוקיות זיהוי:</b> 🔴 אדום = חתימה משולשת (אכילה+לקטוז+FPR) / מוליכות + פגיעה / קריסת לקטוז+חלב · 🟡 צהוב = צמד סימנים מקדימים / מעקב · 🟢 ירוק = תקין</span>` +
+    `<span>סה״כ בטיפול מ־7 ימים: <b>${fmtNum((red.treated_count || 0) + (yellow.treated_count || 0), 0)}</b></span>`;
+}
+
+function openMastitisTrafficModal(tierKey = 'red') {
+  if (!_mastitisTrafficState.data) return;
+  _mastitisTrafficState.activeTier = ['red', 'yellow', 'green'].includes(tierKey) ? tierKey : 'red';
+  document.getElementById('tlModalSearch').value = '';
+  document.getElementById('tlOnlyUntreated').checked = false;
+  document.getElementById('mastitisTrafficModal').classList.add('open');
+  renderMastitisModalBody();
+}
+
+function closeMastitisTrafficModal() {
+  const m = document.getElementById('mastitisTrafficModal');
+  if (m) m.classList.remove('open');
+}
+
+function renderMastitisModalBody() {
+  const data = _mastitisTrafficState.data;
+  if (!data || !data.tiers) return;
+  const tierKey = _mastitisTrafficState.activeTier;
+  const t = data.tiers[tierKey] || { count: 0, pct: 0, stats: {}, cows: [] };
+
+  const meta = {
+    red: { label: '🔴 אדום — חשד גבוה לדלקת עטין (בדיקה דחופה היום)', short: '🔴 אדום' },
+    yellow: { label: '🟡 צהוב — סימנים מקדימים / למעקב צמוד (T-7..T-1)', short: '🟡 צהוב' },
+    green: { label: '🟢 ירוק — פרות חולבות תקינות (ללא חשד)', short: '🟢 ירוק' },
+  }[tierKey];
+
+  document.getElementById('tlModalTitle').textContent = `${meta.label} · ${fmtNum(t.count, 0)} פרות (${fmtNum(t.pct, 1)}%)`;
+  document.getElementById('tlModalSub').textContent =
+    `סה״כ חולבות פעילות: ${fmtNum(data.total_milking, 0)} · תאריך חיישן אחרון: ${data.as_of_date || '—'} · לחץ על מספר פרה לפתיחת כרטיס פרה`;
+
+  document.getElementById('tlModalTierTabs').innerHTML = ['red', 'yellow', 'green'].map(k => {
+    const td = data.tiers[k] || { count: 0 };
+    const lbl = k === 'red' ? '🔴 אדום (חשד גבוה)' : (k === 'yellow' ? '🟡 צהוב (מקדים)' : '🟢 ירוק (תקין)');
+    return `<button type="button" class="tl-tier-pill ${k} ${k === tierKey ? 'active' : ''}" onclick="_mastitisTrafficState.activeTier='${k}'; renderMastitisModalBody();">${lbl} · ${fmtNum(td.count, 0)}</button>`;
+  }).join('');
+
+  const s = t.stats || {};
+  document.getElementById('tlModalStats').innerHTML = `
+    <div class="tl-mstat"><div class="lbl">ממוצע חלב (ושינוי)</div><div class="val">${s.avg_milk_kg != null ? fmtNum(s.avg_milk_kg, 1) + ' ק״ג' : '—'} (${_fmtSigned(s.avg_milk_delta_pct, 1, '%')})</div></div>
+    <div class="tl-mstat"><div class="lbl">ממוצע אכילה</div><div class="val">${s.avg_eat_min != null ? fmtNum(s.avg_eat_min, 0) + ' דק׳' : '—'} (${_fmtSigned(s.avg_eat_delta_pct, 1, '%')})</div></div>
+    <div class="tl-mstat"><div class="lbl">לקטוז יומי (ושינוי)</div><div class="val">${s.avg_lac_pct != null ? fmtNum(s.avg_lac_pct, 2) + '%' : '—'} (${_fmtSigned(s.avg_lac_delta, 2, '%')})</div></div>
+    <div class="tl-mstat"><div class="lbl">שינוי שומן / FPR</div><div class="val">${_fmtSigned(s.avg_fat_delta, 2, '%')} · FPR ${s.avg_fpr != null ? fmtNum(s.avg_fpr, 2) : '—'}</div></div>
+    <div class="tl-mstat"><div class="lbl">מוליכות / ללא טיפול</div><div class="val">${_fmtSigned(s.avg_cond_delta_pct, 1, '%')} · ${fmtNum(t.untreated_count, 0)}/${fmtNum(t.count, 0)}</div></div>
+  `;
+
+  renderMastitisModalTable();
+}
+
+function renderMastitisModalTable() {
+  const data = _mastitisTrafficState.data;
+  if (!data || !data.tiers) return;
+  const tierKey = _mastitisTrafficState.activeTier;
+  const allRows = (data.tiers[tierKey] && data.tiers[tierKey].cows) || [];
+  const q = (document.getElementById('tlModalSearch').value || '').trim().toLowerCase();
+  const onlyUntreated = !!document.getElementById('tlOnlyUntreated').checked;
+
+  const filtered = allRows.filter(c => {
+    if (onlyUntreated && c.treated_recently) return false;
+    if (!q) return true;
+    const blob = `${c.farm_tag} ${c.current_group} ${(c.reasons || []).join(' ')}`.toLowerCase();
+    return blob.includes(q);
+  });
+
+  const tbody = document.getElementById('tlModalBody');
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="10" class="empty-state">אין פרות תואמות ברשימה זו.</td></tr>';
+    return;
+  }
+
+  const fmtCell = (val, dVal, unit, vDigits, dDigits, badCheck) => {
+    const baseTxt = val !== null && val !== undefined ? `${fmtNum(val, vDigits)}${unit}` : '—';
+    if (dVal === null || dVal === undefined) return baseTxt;
+    const cls = badCheck(Number(dVal)) ? 'delta-bad' : '';
+    return `${baseTxt} <span class="${cls}">(${_fmtSigned(dVal, dDigits, '%')})</span>`;
+  };
+
+  tbody.innerHTML = filtered.map(c => {
+    const grp = window.BakaiHerdTable ? window.BakaiHerdTable.formatShortGroup(c.current_group) : (c.current_group || '—');
+    const rBadges = (c.reasons || []).length
+      ? c.reasons.map(r => {
+          const cls = r.includes('בטיפול') ? 'badge-blue' : (tierKey === 'red' ? 'badge-danger' : 'badge-warn');
+          return `<span class="badge ${cls}" style="margin:1px;">${esc(r)}</span>`;
+        }).join(' ')
+      : '<span class="badge badge-ok">ללא חריגות</span>';
+    const milkHtml = fmtCell(c.milk_kg, c.d_milk_pct, ' ק״ג', 1, 0, d => d <= -15);
+    const eatHtml = fmtCell(c.eat_min, c.d_eat_pct, ' דק׳', 0, 0, d => d <= -15);
+    const rumHtml = fmtCell(c.rum_min, c.d_rum_pct, ' דק׳', 0, 0, d => d <= -15);
+    const fatFprHtml = (c.fat_pct != null || c.fpr != null)
+      ? `${c.fat_pct != null ? fmtNum(c.fat_pct, 2) + '%' : '—'} <span class="${(c.d_fat || 0) >= 0.25 ? 'delta-warn' : ''}">(${_fmtSigned(c.d_fat, 2, '%')})</span> · FPR ${c.fpr != null ? fmtNum(c.fpr, 2) : '—'}`
+      : '—';
+    const lacHtml = fmtCell(c.lactose_pct, c.d_lac, '%', 2, 2, d => d <= -0.15);
+    const condHtml = c.conductivity != null || c.d_cond_pct != null
+      ? `${c.conductivity != null ? fmtNum(c.conductivity, 1) : '—'}${c.d_cond_pct != null ? ` <span class="${c.d_cond_pct >= 8 ? 'delta-bad' : ''}">(${_fmtSigned(c.d_cond_pct, 0, '%')})</span>` : ''}`
+      : '—';
+    return `
+      <tr>
+        <td data-sort="${esc(c.farm_tag)}"><button class="tag-link" onclick="closeMastitisTrafficModal(); openCowCard('${esc(c.farm_tag)}')">${esc(c.farm_tag)}</button></td>
+        <td style="white-space:nowrap;" title="${esc(c.current_group)}">${esc(grp)}</td>
+        <td data-sort="${c.dim ?? ''}">${c.dim ?? '—'}</td>
+        <td class="wrap">${rBadges}</td>
+        <td data-sort="${c.d_milk_pct ?? ''}">${milkHtml}</td>
+        <td data-sort="${c.d_eat_pct ?? ''}">${eatHtml}</td>
+        <td data-sort="${c.d_rum_pct ?? ''}">${rumHtml}</td>
+        <td data-sort="${c.d_fpr ?? ''}">${fatFprHtml}</td>
+        <td data-sort="${c.d_lac ?? ''}">${lacHtml}</td>
+        <td data-sort="${c.d_cond_pct ?? ''}">${condHtml}</td>
+      </tr>
+    `;
+  }).join('');
 }
 
 /* Sortable tables */

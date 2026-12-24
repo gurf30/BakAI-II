@@ -112,6 +112,8 @@ async def _no_store_html_middleware(request: Request, call_next):
 
 _DAILY_TASKS_CACHE: dict[tuple[str, int], tuple[float, dict]] = {}
 _DAILY_TASKS_CACHE_LOCK = threading.Lock()
+_MASTITIS_TRAFFIC_CACHE: dict[str, tuple[float, dict]] = {}
+_MASTITIS_TRAFFIC_CACHE_LOCK = threading.Lock()
 _LACT_SCHEMA_READY_FARMS: set[str] = set()
 
 
@@ -2488,6 +2490,356 @@ def get_afimilk_live_alerts(farm_id: str, request: Request):
         conn.close()
 
 
+@app.get("/api/farms/{farm_id}/mastitis-traffic-light")
+def get_mastitis_traffic_light(farm_id: str, request: Request):
+    """Live 3-tier mastitis traffic light (red/yellow/green) over active milking cows."""
+    require_farm_access(request, farm_id, allow_viewer=True)
+    now_m = time.monotonic()
+    with _MASTITIS_TRAFFIC_CACHE_LOCK:
+        hit = _MASTITIS_TRAFFIC_CACHE.get(farm_id)
+        if hit and (now_m - hit[0]) < 45.0:
+            return hit[1]
+
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT
+                EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='afimilk_lactation_daily') AS has_ld,
+                EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='afimilk_rumination_history') AS has_rh,
+                EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='afimilk_live_feed_status') AS has_feeds
+            """
+        )
+        tbl_flags = dict(cur.fetchone() or {})
+        has_ld = bool(tbl_flags.get("has_ld"))
+        has_rh = bool(tbl_flags.get("has_rh"))
+        has_feeds = bool(tbl_flags.get("has_feeds"))
+
+        anoms_map: dict[str, dict] = {}
+        if has_feeds:
+            cur.execute("SELECT active_cows FROM afimilk_live_feed_status WHERE feed_key = 'HEALTH_ANOMALIES'")
+            feed_row = cur.fetchone()
+            for item in ((feed_row or {}).get("active_cows") or []):
+                if item.get("farm_tag"):
+                    anoms_map[str(item["farm_tag"])] = item
+
+        cur.execute("""
+            SELECT a.farm_tag,
+                   MAX(e.event_date::date) AS last_dt,
+                   MAX(TRIM(BOTH ' · ' FROM CONCAT_WS(' · ',
+                       NULLIF(e.payload->'fields'->>'אבחנה', ''),
+                       NULLIF(e.payload->'fields'->>'תרופה', '')
+                   ))) AS label
+            FROM events_ledger e
+            JOIN animals a ON a.animal_uuid = e.animal_uuid
+            WHERE e.event_date >= CURRENT_DATE - 7
+              AND (
+                COALESCE(e.payload->'fields'->>'אבחנה','') ~* 'עטין|mast|סומט|מסט'
+                OR COALESCE(e.payload->'fields'->>'סיבת זימון','') ~* 'עטין|mast|סומט|מסט'
+                OR COALESCE(e.payload->'fields'->>'תרופה','') ~* 'טרקסין|נורוצילין|מרבוסיל|סינולוקס|אורבנין|מאסטילק'
+              )
+            GROUP BY a.farm_tag
+        """)
+        recent_tx = {str(r["farm_tag"]): dict(r) for r in cur.fetchall()}
+
+        ld_cte = (
+            """
+            SELECT animal_uuid, report_date, days_in_milk, milk_kg, fat_pct, protein_pct, lactose_pct, fpr, conductivity
+            FROM afimilk_lactation_daily
+            WHERE report_date >= CURRENT_DATE - 20
+            """
+            if has_ld
+            else """
+            SELECT NULL::uuid AS animal_uuid, NULL::date AS report_date, NULL::int AS days_in_milk,
+                   NULL::numeric AS milk_kg, NULL::numeric AS fat_pct, NULL::numeric AS protein_pct,
+                   NULL::numeric AS lactose_pct, NULL::numeric AS fpr, NULL::numeric AS conductivity
+            WHERE FALSE
+            """
+        )
+        rh_join = (
+            "LEFT JOIN afimilk_rumination_history rh ON rh.animal_uuid = am.animal_uuid AND rh.report_date = d.report_date"
+            if has_rh
+            else "LEFT JOIN (SELECT NULL::uuid AS animal_uuid, NULL::date AS report_date, NULL::numeric AS daily_eating_min, NULL::numeric AS daily_rumination_min WHERE FALSE) rh ON FALSE"
+        )
+
+        cur.execute(f"""
+            WITH active_milking AS (
+                SELECT cms.animal_uuid, a.farm_tag, COALESCE(cms.current_group, 'ללא קבוצה') AS current_group,
+                       cms.last_daily_yield, cms.last_milk_date
+                FROM cattle_master_state cms
+                JOIN animals a ON a.animal_uuid = cms.animal_uuid
+                WHERE cms.herd_status = 'ACTIVE'
+                  AND (cms.last_daily_yield > 0 OR cms.last_milk_date >= CURRENT_DATE - 3)
+            ),
+            ld_recent AS ({ld_cte}),
+            dm_daily AS (
+                SELECT animal_uuid, report_date,
+                       MAX(days_in_milk) AS days_in_milk,
+                       SUM(daily_yield) FILTER (WHERE daily_yield IS NOT NULL) AS dm_milk_sum,
+                       AVG(CASE WHEN daily_protein > 0.05 AND daily_fat > 0.05 THEN daily_fat / daily_protein END) AS dm_fpr,
+                       MAX(eating_minutes) AS eating_minutes,
+                       MAX(rumination_minutes) AS rumination_minutes
+                FROM afimilk_daily_metrics
+                WHERE report_date >= CURRENT_DATE - 20
+                GROUP BY animal_uuid, report_date
+            ),
+            combined_days AS (
+                SELECT
+                    am.animal_uuid,
+                    d.report_date,
+                    COALESCE(dm.days_in_milk, l.days_in_milk) AS days_in_milk,
+                    COALESCE(l.milk_kg, dm.dm_milk_sum) AS milk_kg,
+                    l.fat_pct,
+                    l.protein_pct,
+                    l.lactose_pct,
+                    COALESCE(
+                        l.fpr,
+                        CASE WHEN l.fat_pct > 0 AND l.protein_pct > 0 THEN l.fat_pct / l.protein_pct END,
+                        dm.dm_fpr
+                    ) AS fpr,
+                    l.conductivity,
+                    COALESCE(dm.eating_minutes, rh.daily_eating_min) AS eat_min,
+                    COALESCE(dm.rumination_minutes, rh.daily_rumination_min) AS rum_min
+                FROM active_milking am
+                CROSS JOIN LATERAL (
+                    SELECT report_date FROM ld_recent x WHERE x.animal_uuid = am.animal_uuid
+                    UNION
+                    SELECT report_date FROM dm_daily x WHERE x.animal_uuid = am.animal_uuid
+                ) d
+                LEFT JOIN ld_recent l ON l.animal_uuid = am.animal_uuid AND l.report_date = d.report_date
+                LEFT JOIN dm_daily dm ON dm.animal_uuid = am.animal_uuid AND dm.report_date = d.report_date
+                {rh_join}
+            ),
+            baseline AS (
+                SELECT
+                    animal_uuid,
+                    AVG(milk_kg) FILTER (WHERE report_date BETWEEN CURRENT_DATE - 18 AND CURRENT_DATE - 4 AND milk_kg > 1) AS b_milk,
+                    COUNT(milk_kg) FILTER (WHERE report_date BETWEEN CURRENT_DATE - 18 AND CURRENT_DATE - 4 AND milk_kg > 1) AS n_milk,
+                    AVG(fat_pct) FILTER (WHERE report_date BETWEEN CURRENT_DATE - 18 AND CURRENT_DATE - 4 AND fat_pct > 0) AS b_fat,
+                    COUNT(fat_pct) FILTER (WHERE report_date BETWEEN CURRENT_DATE - 18 AND CURRENT_DATE - 4 AND fat_pct > 0) AS n_fat,
+                    AVG(protein_pct) FILTER (WHERE report_date BETWEEN CURRENT_DATE - 18 AND CURRENT_DATE - 4 AND protein_pct > 0) AS b_prot,
+                    COUNT(protein_pct) FILTER (WHERE report_date BETWEEN CURRENT_DATE - 18 AND CURRENT_DATE - 4 AND protein_pct > 0) AS n_prot,
+                    AVG(lactose_pct) FILTER (WHERE report_date BETWEEN CURRENT_DATE - 18 AND CURRENT_DATE - 4 AND lactose_pct > 0) AS b_lac,
+                    COUNT(lactose_pct) FILTER (WHERE report_date BETWEEN CURRENT_DATE - 18 AND CURRENT_DATE - 4 AND lactose_pct > 0) AS n_lac,
+                    AVG(fpr) FILTER (WHERE report_date BETWEEN CURRENT_DATE - 18 AND CURRENT_DATE - 4 AND fpr > 0) AS b_fpr,
+                    COUNT(fpr) FILTER (WHERE report_date BETWEEN CURRENT_DATE - 18 AND CURRENT_DATE - 4 AND fpr > 0) AS n_fpr,
+                    AVG(conductivity) FILTER (WHERE report_date BETWEEN CURRENT_DATE - 18 AND CURRENT_DATE - 4 AND conductivity > 0) AS b_cond,
+                    COUNT(conductivity) FILTER (WHERE report_date BETWEEN CURRENT_DATE - 18 AND CURRENT_DATE - 4 AND conductivity > 0) AS n_cond,
+                    AVG(eat_min) FILTER (WHERE report_date BETWEEN CURRENT_DATE - 18 AND CURRENT_DATE - 4 AND eat_min > 0) AS b_eat,
+                    COUNT(eat_min) FILTER (WHERE report_date BETWEEN CURRENT_DATE - 18 AND CURRENT_DATE - 4 AND eat_min > 0) AS n_eat,
+                    AVG(rum_min) FILTER (WHERE report_date BETWEEN CURRENT_DATE - 18 AND CURRENT_DATE - 4 AND rum_min > 0) AS b_rum,
+                    COUNT(rum_min) FILTER (WHERE report_date BETWEEN CURRENT_DATE - 18 AND CURRENT_DATE - 4 AND rum_min > 0) AS n_rum
+                FROM combined_days
+                GROUP BY animal_uuid
+            ),
+            latest AS (
+                SELECT
+                    am.animal_uuid,
+                    am.farm_tag,
+                    am.current_group,
+                    am.last_daily_yield,
+                    am.last_milk_date,
+                    (SELECT report_date FROM combined_days c WHERE c.animal_uuid = am.animal_uuid ORDER BY c.report_date DESC LIMIT 1) AS latest_date,
+                    (SELECT days_in_milk FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.days_in_milk IS NOT NULL ORDER BY c.report_date DESC LIMIT 1) AS dim,
+                    (SELECT milk_kg FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.milk_kg > 0 AND c.report_date < CURRENT_DATE ORDER BY c.report_date DESC LIMIT 1) AS c_milk,
+                    (SELECT fat_pct FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.fat_pct > 0 AND c.report_date >= CURRENT_DATE - 2 ORDER BY c.report_date DESC LIMIT 1) AS c_fat,
+                    (SELECT protein_pct FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.protein_pct > 0 AND c.report_date >= CURRENT_DATE - 2 ORDER BY c.report_date DESC LIMIT 1) AS c_prot,
+                    (SELECT lactose_pct FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.lactose_pct > 0 AND c.report_date >= CURRENT_DATE - 2 ORDER BY c.report_date DESC LIMIT 1) AS c_lac,
+                    (SELECT fpr FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.fpr > 0 AND c.report_date >= CURRENT_DATE - 2 ORDER BY c.report_date DESC LIMIT 1) AS c_fpr,
+                    (SELECT conductivity FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.conductivity > 0 AND c.report_date >= CURRENT_DATE - 2 ORDER BY c.report_date DESC LIMIT 1) AS c_cond,
+                    (SELECT eat_min FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.eat_min > 0 AND c.report_date >= CURRENT_DATE - 2 ORDER BY c.report_date DESC LIMIT 1) AS c_eat,
+                    (SELECT rum_min FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.rum_min > 0 AND c.report_date >= CURRENT_DATE - 2 ORDER BY c.report_date DESC LIMIT 1) AS c_rum
+                FROM active_milking am
+            )
+            SELECT l.*, b.b_milk, b.n_milk, b.b_fat, b.n_fat, b.b_prot, b.n_prot,
+                   b.b_lac, b.n_lac, b.b_fpr, b.n_fpr, b.b_cond, b.n_cond, b.b_eat, b.n_eat, b.b_rum, b.n_rum
+            FROM latest l
+            LEFT JOIN baseline b ON b.animal_uuid = l.animal_uuid
+        """)
+        rows = [dict(r) for r in cur.fetchall()]
+
+        def _f(v):
+            return float(v) if v is not None else None
+
+        def _pct(c, b, n):
+            if c is None or b is None or float(b) <= 0 or (n or 0) < 3:
+                return None
+            return round((float(c) - float(b)) / float(b) * 100.0, 1)
+
+        def _diff(c, b, n):
+            if c is None or b is None or (n or 0) < 3:
+                return None
+            return round(float(c) - float(b), 2)
+
+        buckets: dict[str, list[dict]] = {"red": [], "yellow": [], "green": []}
+        max_date = None
+
+        for r in rows:
+            tag = str(r["farm_tag"])
+            ld = r.get("latest_date") or r.get("last_milk_date")
+            if ld and (max_date is None or str(ld) > str(max_date)):
+                max_date = str(ld)[:10]
+
+            anom = anoms_map.get(tag)
+            tx = recent_tx.get(tag)
+
+            c_milk = _f(r.get("c_milk")) or _f(r.get("last_daily_yield"))
+            c_fat = _f(r.get("c_fat"))
+            c_prot = _f(r.get("c_prot"))
+            c_lac = _f(r.get("c_lac"))
+            c_fpr = _f(r.get("c_fpr"))
+            c_cond = _f(r.get("c_cond"))
+            c_eat = _f(r.get("c_eat"))
+            c_rum = _f(r.get("c_rum"))
+
+            d_milk = _pct(r.get("c_milk"), r.get("b_milk"), r.get("n_milk"))
+            d_eat = _pct(c_eat, r.get("b_eat"), r.get("n_eat"))
+            d_rum = _pct(c_rum, r.get("b_rum"), r.get("n_rum"))
+            d_cond = _pct(c_cond, r.get("b_cond"), r.get("n_cond"))
+            d_lac = _diff(c_lac, r.get("b_lac"), r.get("n_lac"))
+            d_fat = _diff(c_fat, r.get("b_fat"), r.get("n_fat"))
+            d_prot = _diff(c_prot, r.get("b_prot"), r.get("n_prot"))
+            d_fpr = _diff(c_fpr, r.get("b_fpr"), r.get("n_fpr"))
+
+            anom_cond = max(float(anom.get("cond_dev_1") or 0), float(anom.get("cond_dev_2") or 0)) if anom else 0.0
+            anom_milk = float(anom.get("daily_yield_dev_pct") or 0) if anom else 0.0
+
+            sig_eat = d_eat is not None and d_eat <= -15.0
+            sig_lac = d_lac is not None and d_lac <= -0.15
+            sig_lac_strong = d_lac is not None and d_lac <= -0.20
+            sig_fpr = (d_fpr is not None and d_fpr >= 0.10) or (d_fat is not None and d_fat >= 0.25)
+            sig_cond = (d_cond is not None and d_cond >= 8.0) or (anom_cond >= 8.0)
+            sig_milk = (d_milk is not None and d_milk <= -15.0) or (anom_milk <= -20.0)
+            sig_rum = d_rum is not None and d_rum <= -15.0
+
+            eff_cond = max(d_cond if d_cond is not None else -999.0, anom_cond if anom else -999.0)
+            eff_milk = min(d_milk if d_milk is not None else 999.0, anom_milk if anom else 999.0)
+
+            reasons: list[str] = []
+            if sig_eat:
+                reasons.append(f"אכילה {d_eat:+.0f}%")
+            if sig_lac:
+                reasons.append(f"לקטוז {d_lac:+.2f}%")
+            if sig_fpr:
+                reasons.append(f"שומן/FPR {(d_fat or 0):+.2f}/{(d_fpr or 0):+.2f}")
+            if sig_cond:
+                reasons.append(f"מוליכות {eff_cond:+.0f}%")
+            if sig_milk:
+                reasons.append(f"חלב {eff_milk:+.0f}%")
+            if sig_rum:
+                reasons.append(f"הע״ג {d_rum:+.0f}%")
+            if anom:
+                reasons.append("חריגת AfiFarm")
+            if tx:
+                reasons.append(f"בטיפול ({tx['last_dt']})")
+
+            n_bio = sum([sig_eat, sig_lac, sig_fpr, sig_cond, sig_milk, sig_rum])
+            is_red = (
+                (sig_eat and sig_lac and sig_fpr)
+                or (sig_cond and (sig_lac or sig_milk or sig_eat))
+                or (sig_lac_strong and sig_milk)
+                or (n_bio >= 4)
+            )
+            is_yellow = (not is_red) and (
+                (sig_lac and (sig_fpr or sig_eat or sig_rum or sig_milk))
+                or (sig_eat and sig_fpr)
+                or (sig_cond and sig_fpr)
+                or (anom is not None and sig_milk)
+                or (tx is not None)
+            )
+            tier = "red" if is_red else ("yellow" if is_yellow else "green")
+
+            severity = round(
+                n_bio * 20
+                + (35 if is_red else (12 if is_yellow else 0))
+                + (max(0.0, -(d_lac or 0.0)) * 40.0)
+                + (max(0.0, -(d_eat or 0.0)) * 0.6)
+                + (max(0.0, eff_cond if eff_cond > -100 else 0.0) * 1.2)
+                + (max(0.0, -(eff_milk if eff_milk < 100 else 0.0)) * 0.5)
+                + (15.0 if anom else 0.0),
+                1,
+            )
+
+            buckets[tier].append(
+                {
+                    "farm_tag": tag,
+                    "current_group": r.get("current_group") or "ללא קבוצה",
+                    "dim": int(r["dim"]) if r.get("dim") is not None else None,
+                    "tier": tier,
+                    "severity_score": severity,
+                    "reasons": reasons,
+                    "treated_recently": bool(tx),
+                    "has_afifarm_anom": bool(anom),
+                    "milk_kg": round(c_milk, 1) if c_milk is not None else None,
+                    "d_milk_pct": d_milk,
+                    "eat_min": round(c_eat) if c_eat is not None else None,
+                    "d_eat_pct": d_eat,
+                    "rum_min": round(c_rum) if c_rum is not None else None,
+                    "d_rum_pct": d_rum,
+                    "fat_pct": round(c_fat, 2) if c_fat is not None else None,
+                    "d_fat": d_fat,
+                    "prot_pct": round(c_prot, 2) if c_prot is not None else None,
+                    "d_prot": d_prot,
+                    "lactose_pct": round(c_lac, 2) if c_lac is not None else None,
+                    "d_lac": d_lac,
+                    "fpr": round(c_fpr, 2) if c_fpr is not None else None,
+                    "d_fpr": d_fpr,
+                    "conductivity": round(c_cond, 2) if c_cond is not None else None,
+                    "d_cond_pct": round(eff_cond, 1) if eff_cond > -100 else d_cond,
+                    "latest_date": str(ld)[:10] if ld else None,
+                }
+            )
+
+        total_milking = len(rows)
+
+        def _avg(lst: list[dict], key: str, digits: int = 2):
+            vals = [x[key] for x in lst if x.get(key) is not None]
+            return round(sum(vals) / len(vals), digits) if vals else None
+
+        tiers_out: dict[str, dict] = {}
+        for k in ("red", "yellow", "green"):
+            lst = buckets[k]
+            lst.sort(key=lambda x: (-x["severity_score"], int(x["farm_tag"]) if x["farm_tag"].isdigit() else 999999, x["farm_tag"]))
+            treated_cnt = sum(1 for x in lst if x["treated_recently"])
+            cnt = len(lst)
+            tiers_out[k] = {
+                "count": cnt,
+                "pct": round(cnt / total_milking * 100.0, 1) if total_milking > 0 else 0.0,
+                "treated_count": treated_cnt,
+                "untreated_count": cnt - treated_cnt,
+                "stats": {
+                    "avg_milk_kg": _avg(lst, "milk_kg", 1),
+                    "avg_milk_delta_pct": _avg(lst, "d_milk_pct", 1),
+                    "avg_eat_min": _avg(lst, "eat_min", 0),
+                    "avg_eat_delta_pct": _avg(lst, "d_eat_pct", 1),
+                    "avg_lac_pct": _avg(lst, "lactose_pct", 2),
+                    "avg_lac_delta": _avg(lst, "d_lac", 2),
+                    "avg_fat_delta": _avg(lst, "d_fat", 2),
+                    "avg_fpr": _avg(lst, "fpr", 2),
+                    "avg_cond_delta_pct": _avg(lst, "d_cond_pct", 1),
+                },
+                "cows": lst,
+            }
+
+        suspect_total = tiers_out["red"]["count"] + tiers_out["yellow"]["count"]
+        untreated_suspect = tiers_out["red"]["untreated_count"] + tiers_out["yellow"]["untreated_count"]
+        payload = {
+            "farm_id": farm_id,
+            "as_of_date": max_date,
+            "total_milking": total_milking,
+            "suspect_total": suspect_total,
+            "suspect_pct": round(suspect_total / total_milking * 100.0, 1) if total_milking > 0 else 0.0,
+            "untreated_suspect_count": untreated_suspect,
+            "tiers": tiers_out,
+        }
+        with _MASTITIS_TRAFFIC_CACHE_LOCK:
+            _MASTITIS_TRAFFIC_CACHE[farm_id] = (time.monotonic(), payload)
+        return payload
+    finally:
+        conn.close()
+
+
 @app.get("/api/farms/{farm_id}/onboarding-status")
 def get_onboarding_status(farm_id: str, request: Request, x_api_key: str | None = Header(default=None)):
     if not is_trusted_local_or_agent_request(request, x_api_key, farm_id):
@@ -3869,6 +4221,8 @@ def _maybe_sync_vet_visit_detail(farm_id: str, rtype: str, filename: str) -> Non
     """Sync NOA vet visit detail/list uploads immediately into live vet tables and clear cache."""
     with _DAILY_TASKS_CACHE_LOCK:
         _DAILY_TASKS_CACHE.clear()
+    with _MASTITIS_TRAFFIC_CACHE_LOCK:
+        _MASTITIS_TRAFFIC_CACHE.pop(farm_id, None)
     fname_l = filename.lower()
     if (
         rtype not in ("noa_vetvisit_detail", "noa_vetvisits_list")
