@@ -272,6 +272,155 @@ function Close-KnownDialog {
     return ""
 }
 
+function Find-MainMenuBar {
+    $hwnd = Get-AfiHwnd
+    $mainRect = New-Object AfiLact+RECT
+    [void][AfiLact]::GetWindowRect($hwnd, [ref]$mainRect)
+    $script:MainMenu = $null
+    $cb = [AfiLact+EnumProc]{
+        param($h, $l)
+        if (-not [AfiLact]::IsWindowVisible($h)) { return $true }
+        $t = New-Object System.Text.StringBuilder 64
+        [void][AfiLact]::GetWindowText($h, $t, 64)
+        if ($t.ToString() -ne $TxtMenuBar) { return $true }
+        $r = New-Object AfiLact+RECT
+        [void][AfiLact]::GetWindowRect($h, [ref]$r)
+        if (($r.R - $r.L) -gt 400 -and $r.T -lt ($mainRect.T + 80)) {
+            $script:MainMenu = [pscustomobject]@{ L = $r.L; T = $r.T; W = ($r.R - $r.L) }
+            return $false
+        }
+        return $true
+    }
+    [void][AfiLact]::EnumChildWindows($hwnd, $cb, [IntPtr]::Zero)
+    return $script:MainMenu
+}
+
+function Get-MainMenuLabels($Menu) {
+    $bmp = New-Object System.Drawing.Bitmap ([Math]::Min(700, $Menu.W)), 16
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($Menu.L, ($Menu.T + 4), 0, 0, $bmp.Size)
+    $g.Dispose()
+    $runs = New-Object System.Collections.Generic.List[object]
+    $runL = -1
+    for ($x = 0; $x -le $bmp.Width; $x++) {
+        $dark = 0
+        if ($x -lt $bmp.Width) {
+            for ($y = 0; $y -lt $bmp.Height; $y++) {
+                $p = $bmp.GetPixel($x, $y)
+                if ((($p.R + $p.G + $p.B) / 3) -lt 170) { $dark++ }
+            }
+        }
+        if ($x -lt $bmp.Width -and $dark -ge 1) { if ($runL -lt 0) { $runL = $x } }
+        elseif ($runL -ge 0) { $runs.Add(@([int]$runL, [int]($x - 1))); $runL = -1 }
+    }
+    $bmp.Dispose()
+    $merged = New-Object System.Collections.Generic.List[object]
+    foreach ($run in $runs) {
+        if ($merged.Count -eq 0) { $merged.Add(@([int]$run[0], [int]$run[1])); continue }
+        $last = $merged[$merged.Count - 1]
+        if (([int]$run[0] - [int]$last[1]) -le 6) { $last[1] = [int]$run[1] }
+        else { $merged.Add(@([int]$run[0], [int]$run[1])) }
+    }
+    $labels = New-Object System.Collections.Generic.List[object]
+    foreach ($m in $merged) {
+        if (([int]$m[1] - [int]$m[0]) -lt 12) { continue }
+        $labels.Add([pscustomobject]@{
+            X = $Menu.L + [int](([int]$m[0] + [int]$m[1]) / 2)
+            Y = $Menu.T + 9
+        })
+    }
+    return $labels
+}
+
+function Find-AfiPopupMenu {
+    $wantPid = [uint32](Get-AfiProcess).Id
+    $script:PopupRect = $null
+    $script:PopupPid = $wantPid
+    $cb = [AfiLact+EnumProc]{
+        param($h, $l)
+        if (-not [AfiLact]::IsWindowVisible($h)) { return $true }
+        $procId = [uint32]0
+        [void][AfiLact]::GetWindowThreadProcessId($h, [ref]$procId)
+        if ($procId -ne $script:PopupPid) { return $true }
+        $c = New-Object System.Text.StringBuilder 80
+        [void][AfiLact]::GetClassName($h, $c, 80)
+        if ($c.ToString() -notlike "Afx:*") { return $true }
+        $r = New-Object AfiLact+RECT
+        [void][AfiLact]::GetWindowRect($h, [ref]$r)
+        $w = $r.R - $r.L
+        $ht = $r.B - $r.T
+        # The Window menu narrows when few child windows are open. Measured 126x106 with one window, and about 355 wide when several windows were open.
+        if ($w -ge 90 -and $w -le 500 -and $ht -ge 60 -and $ht -le 320 -and $r.T -gt 140) {
+            $script:PopupRect = $r
+            return $false
+        }
+        return $true
+    }
+    [void][AfiLact]::EnumWindows($cb, [IntPtr]::Zero)
+    return $script:PopupRect
+}
+
+function Get-CloseAllPoint($Popup) {
+    $w = $Popup.R - $Popup.L
+    $h = $Popup.B - $Popup.T
+    $bmp = New-Object System.Drawing.Bitmap $w, $h
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($Popup.L, $Popup.T, 0, 0, $bmp.Size)
+    $g.Dispose()
+    $rows = New-Object System.Collections.Generic.List[int]
+    $in = $false
+    $start = 0
+    for ($y = 0; $y -le $bmp.Height; $y++) {
+        $dark = 0
+        if ($y -lt $bmp.Height) {
+            for ($x = 8; $x -lt ($bmp.Width - 8); $x++) {
+                $p = $bmp.GetPixel($x, $y)
+                if ((($p.R + $p.G + $p.B) / 3) -lt 140) { $dark++ }
+            }
+        }
+        if ($y -lt $bmp.Height -and $dark -ge 4) { if (-not $in) { $in = $true; $start = $y } }
+        elseif ($in) {
+            $in = $false
+            if (($y - $start) -ge 6) { $rows.Add([int](($start + $y - 1) / 2)) }
+        }
+    }
+    $bmp.Dispose()
+    if ($rows.Count -lt 2) { throw "Window menu rows were not found" }
+    # Close All is the last command above the separator, before the open-window list.
+    $closeRow = $rows[0]
+    for ($i = 1; $i -lt $rows.Count; $i++) {
+        if (([int]$rows[$i] - [int]$rows[$i - 1]) -gt 18) { $closeRow = $rows[$i - 1]; break }
+        $closeRow = $rows[$i]
+    }
+    return @{ X = [int](($Popup.L + $Popup.R) / 2); Y = ($Popup.T + [int]$closeRow) }
+}
+
+function Close-AllAfiWindows {
+    [void](Focus-Afi)
+    $popup = Find-AfiPopupMenu
+    if (-not $popup) {
+        $menu = Find-MainMenuBar
+        if (-not $menu) { throw "main menu bar was not found" }
+        $labels = @(Get-MainMenuLabels $menu)
+        if ($labels.Count -lt 6) { throw "main menu labels were not found" }
+        # Measured left to right on this AfiFarm menu: File, Edit, View, Tools, Window, Help.
+        $windowItem = $labels[4]
+        Write-LactLog ("open Window menu at " + $windowItem.X + "," + $windowItem.Y)
+        Click-At $windowItem.X $windowItem.Y
+        $popupDeadline = (Get-Date).AddSeconds(2)
+        while ((Get-Date) -lt $popupDeadline -and -not $popup) {
+            Wait-BkGuard 200
+            $popup = Find-AfiPopupMenu
+        }
+    }
+    if (-not $popup) { throw "Window menu did not open" }
+    $pt = Get-CloseAllPoint $popup
+    Write-LactLog ("close all at " + $pt.X + "," + $pt.Y)
+    Click-At $pt.X $pt.Y
+    Wait-BkGuard 800
+    Write-LactLog "closed all AfiFarm windows"
+}
+
 function Find-CowMenuBar {
     $p = Get-AfiProcess
     $mainRect = New-Object AfiLact+RECT
@@ -570,7 +719,7 @@ function Get-ClipboardDifBytes {
 function Convert-DifRows([byte[]]$Bytes) {
     $lines = [Text.Encoding]::GetEncoding(862).GetString($Bytes) -split "`r?`n"
     $i = 0
-    while ($i -lt $lines.Count -and $lines[$i] -ne "DATA") { $i++ }
+    while ($i -lt $lines.Count -and $lines[$i].Trim() -ne "DATA") { $i++ }
     if ($i -ge $lines.Count) { throw "clipboard DIF has no DATA section" }
     $i += 3
     $rows = New-Object System.Collections.Generic.List[object]
@@ -754,23 +903,33 @@ function Open-LactationScreen {
     return $menu
 }
 
+function Wait-LactationList {
+    $deadline = (Get-Date).AddMilliseconds(1200)
+    while ((Get-Date) -lt $deadline) {
+        $list = Find-TopWindow "ComboLBox"
+        if ($list -ne [IntPtr]::Zero) { return $list }
+        Wait-BkGuard 150
+    }
+    return [IntPtr]::Zero
+}
+
 function Open-LactationList($Menu) {
     if ((Find-TopWindow "ComboLBox") -ne [IntPtr]::Zero) {
-        Send-RobotKeys "{ESC}"
-        Wait-BkGuard 250
+        Close-LactationList $Menu
     }
     $arrow = $null
     for ($i = 0; $i -lt 4 -and -not $arrow; $i++) {
         try { $arrow = Find-LactationComboArrow $Menu } catch { Wait-BkGuard 200 }
     }
     if (-not $arrow) { throw "lactation selector was not found" }
-    Click-At $arrow.X $arrow.Y
-    Wait-BkGuard 400
-    $list = Find-TopWindow "ComboLBox"
-    if ($list -eq [IntPtr]::Zero) {
+    $list = [IntPtr]::Zero
+    for ($try = 0; $try -lt 3 -and $list -eq [IntPtr]::Zero; $try++) {
+        try { $arrow = Find-LactationComboArrow $Menu } catch { }
+        Write-LactLog ("open lactation list try " + ($try + 1) + " at " + $arrow.X + "," + $arrow.Y)
         Click-At $arrow.X $arrow.Y
-        Wait-BkGuard 400
-        $list = Find-TopWindow "ComboLBox"
+        $list = Wait-LactationList
+        # A second click closes a list that opened slowly. Wait again before clicking.
+        if ($list -eq [IntPtr]::Zero) { $list = Wait-LactationList }
     }
     if ($list -eq [IntPtr]::Zero) { throw "lactation list did not open" }
     return $list
@@ -819,33 +978,19 @@ function Select-LactationListRow($List, [int]$Index, [int]$Count) {
 }
 
 function Select-AllLactations($Menu) {
+    # Open the lactation list once. Choose All only if it is not already selected.
     $list = Open-LactationList $Menu
     $state = Get-LactationListState $list
     if ($state.AllIndex -lt 0) {
-        Send-RobotKeys "{ESC}"
+        Close-LactationList $Menu
         throw "lactation list has no All item"
     }
     Write-LactLog ("lactation list selected '" + $state.SelectedText + "' allIndex=" + $state.AllIndex + " count=" + $state.Count)
     if ($state.SelectedText -ne $TxtAll) {
         Select-LactationListRow $list $state.AllIndex $state.Count
-    } else {
-        Send-RobotKeys "{ESC}"
-        Wait-BkGuard 300
-    }
-    $list = Open-LactationList $Menu
-    $state = Get-LactationListState $list
-    if ($state.SelectedText -ne $TxtAll) {
-        Write-LactLog ("lactation list still '" + $state.SelectedText + "', selecting All with the keyboard")
-        Send-RobotKeys "{HOME}"
-        Wait-BkGuard 150
-        for ($i = 0; $i -lt $state.AllIndex; $i++) {
-            Send-RobotKeys "{DOWN}"
-            Wait-BkGuard 80
-        }
-        Send-RobotKeys "{ENTER}"
-        Wait-BkGuard 1200
-        $list = Open-LactationList $Menu
-        $state = Get-LactationListState $list
+        $list = Find-TopWindow "ComboLBox"
+        if ($list -ne [IntPtr]::Zero) { $state = Get-LactationListState $list }
+        else { $state.SelectedText = $TxtAll }
     }
     Close-LactationList $Menu
     if ($state.SelectedText -ne $TxtAll) { throw "lactation selector is not on All" }
@@ -918,7 +1063,11 @@ function Copy-LactationReport($Menu) {
     $deadline = (Get-Date).AddSeconds(8)
     while ((Get-Date) -lt $deadline) {
         $bytes = Get-ClipboardDifBytes
-        if ($bytes -and $bytes.Length -gt 100) { return $bytes }
+        if ($bytes -and $bytes.Length -gt 100) {
+            $text = [Text.Encoding]::GetEncoding(862).GetString($bytes)
+            $clipLines = @($text -split "`r?`n" | ForEach-Object { $_.Trim() })
+            if ($clipLines -contains "DATA") { return $bytes }
+        }
         Wait-BkGuard 250
     }
     return $null
@@ -956,11 +1105,24 @@ function Export-OneCow([string]$Cow, [string]$Group) {
     $bytes = Copy-LactationReport $menu
     $dlg = Close-KnownDialog
     if ($dlg -eq "closed") { throw "AfiFarm error dialog on cow $Cow" }
-    if (-not $bytes) {
+    $rows = $null
+    if ($bytes) {
+        try { $rows = Convert-DifRows $bytes } catch { $rows = $null; Write-LactLog ("copy retry cow " + $Cow + " " + $_.Exception.Message) }
+    }
+    if (-not $rows) {
+        Wait-BkGuard 500
+        $menu = Find-CowMenuBar
+        if ($menu) { $bytes = Copy-LactationReport $menu }
+        $dlg = Close-KnownDialog
+        if ($dlg -eq "closed") { throw "AfiFarm error dialog on cow $Cow" }
+        if ($bytes) {
+            try { $rows = Convert-DifRows $bytes } catch { $rows = $null }
+        }
+    }
+    if (-not $rows) {
         Send-RobotKeys "{ESC}"
         return [pscustomobject]@{ Cow = $Cow; Group = $Group; Rows = 0; FirstDate = ""; LastDate = ""; File = ""; Status = "copy_failed"; Error = "report was not copied" }
     }
-    $rows = Convert-DifRows $bytes
     $data = @($rows | Select-Object -Skip 2)
     $first = ""
     $last = ""
@@ -1009,7 +1171,7 @@ try {
         $wanted = @($wanted | Select-Object -Unique)
     }
 
-    [void](Focus-Afi)
+    Close-AllAfiWindows
     $seed = "1522"
     if ($wanted.Count -gt 0) { $seed = [string]$wanted[0] }
     if (-not (Open-Cow $seed)) { throw "could not open herd view with cow $seed" }
