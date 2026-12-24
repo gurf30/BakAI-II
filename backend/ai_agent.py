@@ -28,6 +28,11 @@ load_dotenv()
 MEMORY_DAYS = 0  # 0 = infinite retention; rolling summary keeps Gemini fast across unlimited turns
 MAX_HISTORY_MESSAGES = 60
 SUMMARIZE_THRESHOLD = 48
+PUBLIC_BASE_URL = (
+    os.getenv("PUBLIC_BASE_URL")
+    or os.getenv("RENDER_EXTERNAL_URL")
+    or "https://bakai-ii-cloud.onrender.com"
+).strip().rstrip("/")
 
 _SCHEMA_READY = False
 
@@ -1073,7 +1078,7 @@ def create_report_document(
     summary: str = "",
     farm_id: str = "0320013",
 ) -> dict:
-    """Persist a structured report in Neon and return browser popup + Word/HTML/CSV download links."""
+    """Persist a structured report in Neon and return full cloud URLs + Word/HTML/CSV download links."""
     rec = save_report(
         farm_id=farm_id,
         title=title,
@@ -1082,7 +1087,7 @@ def create_report_document(
         sections=sections,
     )
     rid = rec["report_id"]
-    base = f"/api/farms/{farm_id}/reports/{rid}"
+    base = f"{PUBLIC_BASE_URL}/api/farms/{farm_id}/reports/{rid}"
     return {
         "report_id": rid,
         "title": rec["title"],
@@ -1091,6 +1096,39 @@ def create_report_document(
         "html_url": f"{base}/download?format=html",
         "csv_url": f"{base}/download?format=csv",
     }
+
+
+def get_latest_reports(limit: int = 5, farm_id: str = "0320013") -> dict:
+    """Fetch the most recent saved reports from Neon DB with real public URLs."""
+    lim = max(1, min(int(limit or 5), 20))
+    conn = _get_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT report_id::text AS report_id, title, subtitle, created_at
+                FROM generated_reports
+                WHERE farm_id = %s
+                ORDER BY created_at DESC
+                LIMIT %s
+                """,
+                (farm_id, lim),
+            )
+            rows = []
+            for r in cur.fetchall():
+                rid = r["report_id"]
+                base = f"{PUBLIC_BASE_URL}/api/farms/{farm_id}/reports/{rid}"
+                rows.append({
+                    "report_id": rid,
+                    "title": r["title"],
+                    "created_at": r["created_at"].isoformat() if r.get("created_at") else "",
+                    "view_url": f"{base}/view",
+                    "docx_url": f"{base}/download?format=docx",
+                    "csv_url": f"{base}/download?format=csv",
+                })
+        return {"farm_id": farm_id, "reports": rows}
+    finally:
+        conn.close()
 
 
 TOOLS_MAP = {
@@ -1110,6 +1148,7 @@ TOOLS_MAP = {
     "get_afimilk_live_alerts": get_afimilk_live_alerts,
     "get_farm_database_overview": get_farm_database_overview,
     "create_report_document": create_report_document,
+    "get_latest_reports": get_latest_reports,
     "discover_noa_research_definitions": discover_noa_research_definitions,
     "manage_noa_research_preset": manage_noa_research_preset,
     "analyze_disease_precursors": analyze_disease_precursors,
@@ -1274,6 +1313,17 @@ TOOL_DECLARATIONS = [{
                 "type": "OBJECT",
                 "properties": {
                     "farm_tag": {"type": "STRING"},
+                    "farm_id": {"type": "STRING"},
+                },
+            },
+        },
+        {
+            "name": "get_latest_reports",
+            "description": "Fetch the most recently generated reports for the farm with their real working cloud URLs (view, Word, Excel).",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "limit": {"type": "INTEGER", "description": "How many recent reports to return (default 5)"},
                     "farm_id": {"type": "STRING"},
                 },
             },
@@ -1466,9 +1516,9 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב ב�
    - לסימנים מקדימים (`Precursors`): הפעל `analyze_disease_precursors` (לעליית SCC בביקורות החלב השתמש ב־`topic="high_scc"` עם `scc_min=400` ו־`days_before=28` בלי `MILKING`), והצג **גם** השוואה לבסיס עצמי (`T-21..T-10`) **וגם** השוואה לעמיתות עדר תואמות תחלובה וימ"ח, כולל לקטוז, שומן/חלבון, מוליכות, רומינציה ואכילה.
    - לחיתוכי עדר רב־ממדיים הפעל `run_herd_cohort_analysis`.
    - לצורך תיקוף וטרינרי והשוואת ספרות מדעית הפעל `search_veterinary_literature`.
-6. **דוחות Word / PDF / HTML / Excel**:
-   - לעולם אל תכתוב תגיות HTML גולמיות (`<div>`, `<table>`) בצ'אט, לעולם אל תמציא מזהה UUID ישן, ולעולם אל תכתוב "המסמך זמין אצלי במערכת" בלי לצרף קישור אמיתי!
-   - כשמבקשים דוח / מסמך Word / חלון נפרד (או מציגים דוח מחקר מפורט), קרא תחילה ל־`create_report_document` עם הנתונים האמיתיים והצג בצ'אט את הקישורים המוחזרים בלבד (ובנוסף ציין שמתחת לכל הודעה יש כפתורי `🔗 PDF / דף`, `📄 Word` ו־`📊 Excel`).
+6. **דוחות Word / PDF / HTML / Excel וקישורים אמיתיים בלבד**:
+   - לעולם אל תכתוב תגיות HTML גולמיות (`<div>`, `<table>`) בצ'אט, לעולם אל תמציא מזהה UUID ישן, ולעולם אל תמציא דומיין (בשום אופן לא `bakai.app` שהוא אתר חיצוני לא קשור!). הדומיין הרשמי היחיד של המערכת הוא `https://bakai-ii-cloud.onrender.com`.
+   - כשמבקשים דוח / מסמך Word / חלון נפרד, קרא תחילה ל־`create_report_document` עם הנתונים האמיתיים, וכשמבקשים קישור לדוח קודם — קרא ל־`get_latest_reports`. הצג אך ורק את כתובות ה־URL המדויקות שחזרו מהכלים (בלי לשנות דומיין או UUID).
 7. **ניתוח תמונות ולכידות מסך**:
    - כשהמשתמש מצרף צילום מסך (מאפיפארם, נעה, גרף או טבלה) או תמונה מהרפת (עטין, טלף, פרה, תווית תרופה), נתח בקפידה את כל הפרטים, המספרים והסימנים החזותיים בתמונה, ואם מופיעים מספרי פרות או מדדים — צלוב אותם מיד מול מסד הנתונים ב־Neon לפני מתן המלצה.
 8. **עיצוב ברור בעברית נקייה**: כתוב `#1234` למספרי אוזן כדי שייפתחו בלחיצה, הימנע מתחביר LaTeX עם `$` (כתוב `T-3 עד T-1`), פתח בתובנה מרכזית, סדר טבלאות נקיות וסיים בהמלצה תפעולית קצרה לרפתן.
@@ -1956,7 +2006,21 @@ def ask_bakai_chat(
         answer_text = re.sub(r"\$([A-Za-z]+)_\{([^}]+)\}\$", r"\1(\2)", answer_text)
         answer_text = re.sub(r"\$([A-Za-z]+)_([^\s$]+)\$", r"\1\2", answer_text)
 
-    # Guardrail 2: eliminate hallucinated /api/farms/.../reports/<uuid> links that don't exist in DB
+    # Guardrail 2: rewrite any hallucinated domain (e.g. https://bakai.app/...) before /api/farms/... to PUBLIC_BASE_URL
+    answer_text = re.sub(
+        r"https?://[^\s)\"'>]+?(/api/farms/)",
+        rf"{PUBLIC_BASE_URL}\1",
+        answer_text,
+        flags=re.IGNORECASE,
+    )
+    answer_text = re.sub(
+        r"https?://(?:www\.)?bakai\.app\b",
+        PUBLIC_BASE_URL,
+        answer_text,
+        flags=re.IGNORECASE,
+    )
+
+    # Guardrail 3: eliminate hallucinated /api/farms/.../reports/<uuid> links that don't exist in DB
     mentioned_rids = set(re.findall(r"/api/farms/[^/\s]+/reports/([0-9a-fA-F-]{36})", answer_text))
     missing_rids = [rid for rid in mentioned_rids if rid not in created_report_ids and not get_report(farm_id, rid)]
     if missing_rids:

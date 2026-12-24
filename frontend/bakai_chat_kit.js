@@ -144,10 +144,19 @@
     lb.classList.add('open');
   }
 
+  function getPublicShareOrigin() {
+    const o = (global.location && global.location.origin) ? global.location.origin : '';
+    if (!o || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(o)) {
+      return 'https://bakai-ii-cloud.onrender.com';
+    }
+    return o;
+  }
+
   function markdownToCleanText(rawMd) {
     let s = String(rawMd || '').trim();
     if (!s) return '';
-    const origin = global.location && global.location.origin ? global.location.origin : '';
+    const origin = getPublicShareOrigin();
+    s = s.replace(/https?:\/\/(?:www\.)?bakai\.app\b/gi, origin);
     s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => {
       const full = url.startsWith('/') ? (origin + url) : url;
       return label === full ? full : `${label} (${full})`;
@@ -172,7 +181,8 @@
   function markdownToWhatsapp(rawMd) {
     let s = String(rawMd || '').trim();
     if (!s) return '';
-    const origin = global.location && global.location.origin ? global.location.origin : '';
+    const origin = getPublicShareOrigin();
+    s = s.replace(/https?:\/\/(?:www\.)?bakai\.app\b/gi, origin);
     s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => {
       const full = url.startsWith('/') ? (origin + url) : url;
       return `${label}: ${full}`;
