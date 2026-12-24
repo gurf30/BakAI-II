@@ -14,6 +14,7 @@ $RepoRoot = (Resolve-Path (Join-Path $RunnerDir "..\..")).Path
 $HerdAllScript = Join-Path $RunnerDir "Bakai2_HerdDataAll.ps1"
 $AfimilkLactScript = Join-Path $RunnerDir "Run-AfimilkLactation.ps1"
 $EdgeScript = Join-Path $RepoRoot "edge_agent\bakai_edge_agent.py"
+. (Join-Path $RunnerDir "Bakai2_Paths.ps1")
 
 $logDir = Split-Path -Parent $LogFile
 if ($logDir -and -not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }

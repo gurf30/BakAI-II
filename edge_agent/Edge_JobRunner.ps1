@@ -40,6 +40,13 @@ while ($true) {
             $output = powershell -ExecutionPolicy Bypass -File $targetPath 2>&1 | Out-String
             $jobExit = $LASTEXITCODE
             $status = if ($jobExit -eq 0) { "completed" } else { "failed" }
+            $resumeTask = "BakAI2-Resume-Job-$($job.id)"
+            if ($jobExit -eq 0) {
+                Unregister-BakaiResumeTask -TaskName $resumeTask
+            } elseif ($jobExit -eq 9) {
+                [void](Register-BakaiResumeTask -TaskName $resumeTask -ScriptPath $targetPath -DelayMinutes 15 -UseSTA)
+                $output = "[HUMAN_ABORT_EXIT_9] Auto-scheduled completion task '$resumeTask' in +15m`n" + $output
+            }
             $fullLog = "[EXITCODE=$jobExit]`n" + $output
 
             $bodyObj = @{ status = $status; log_output = $fullLog }

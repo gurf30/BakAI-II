@@ -147,9 +147,9 @@ Write-Host "Registering BakAI-II Windows Scheduled Tasks..." -ForegroundColor Ye
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $TaskSetupScript -RepoRoot $RepoRoot -ConfigPath $ConfigPath -LogDir (Join-Path $dataRoot "logs") -PythonExe $PythonExe
 
 Write-Host ""
-$runOnboard = Read-Host "Run initial NOA full-herd onboarding (noa_herd_all) now? Do not touch mouse/keyboard during run [y/N]"
+$runOnboard = Read-Host "Run initial NOA full-herd onboarding (noa_herd_all) now? [y/N]"
 if ($runOnboard.Trim().ToLower() -in @("y", "yes")) {
-    $runAfiHist = Read-Host "Also run AfiFarm full-herd milk/components/rumination history export right after? (AfiFarm must be open; do not touch mouse/keyboard) [y/N]"
+    $runAfiHist = Read-Host "Also run AfiFarm full-herd milk/components/rumination history export right after? [y/N]"
     if ($runAfiHist.Trim().ToLower() -in @("y", "yes")) {
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $OnboardingScript -FarmId $farmId -BackendUrl $backendUrl -ConfigPath $ConfigPath -PythonExe $PythonExe -IncludeAfimilkHistory
     } else {

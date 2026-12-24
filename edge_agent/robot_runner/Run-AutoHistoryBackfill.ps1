@@ -106,7 +106,17 @@ if ($bfCode -eq 0 -and (Test-Path -LiteralPath $edgePy)) {
     }
 }
 
+if ($bfCode -eq 9) {
+    $resArgs = @()
+    if ($script:BakaiConfigPath) { $resArgs += @("-ConfigPath", $script:BakaiConfigPath) }
+    if ($ResolvedExportDir) { $resArgs += @("-ExportDir", $ResolvedExportDir) }
+    [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-AutoBackfill" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -DelayMinutes 15)
+    Log-Auto "Human input detected (exit 9). Auto-scheduled completion run in +15m; keeping job pending."
+    exit 9
+}
+
 $finalStatus = if ($bfCode -eq 0 -and $uploadOk) { "done" } else { "failed" }
+if ($finalStatus -eq "done") { Unregister-BakaiResumeTask -TaskName "BakAI2-Resume-AutoBackfill" }
 try {
     $completeBody = (@{
         job_ids = $jobIds

@@ -187,7 +187,12 @@ foreach ($item in $toExport) {
         $failed++
         Log-Vet "[FAIL exit=$code] row=$($v.row) date=$($v.date_iso)"
         if ($code -eq 9) {
-            Log-Vet "Human input detected (exit 9). Stopping safely; re-run to resume."
+            Log-Vet "Human input detected (exit 9). Stopping safely and scheduling completion in +15m."
+            $resArgs = @()
+            if ($AllLastYear) { $resArgs += "-AllLastYear" }
+            if ($ExportDir) { $resArgs += @("-ExportDir", $ExportDir) }
+            if ($ConfigPath) { $resArgs += @("-ConfigPath", $ConfigPath) }
+            [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-VetVisitSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -DelayMinutes 15)
             exit 9
         }
     }
@@ -195,5 +200,6 @@ foreach ($item in $toExport) {
 }
 
 Log-Vet "VetVisitSync complete. Exported=$ran Failed=$failed TotalDone=$($done.Count)"
+Unregister-BakaiResumeTask -TaskName "BakAI2-Resume-VetVisitSync"
 if ($failed -gt 0) { exit 1 }
 exit 0

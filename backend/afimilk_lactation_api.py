@@ -150,7 +150,8 @@ def _build_ps_wrapper_script(
         'if (-not (Test-Path -LiteralPath $launcher)) { Write-Error "Run-AfimilkLactation.ps1 missing"; exit 1 }',
         '. (Join-Path $here "Bakai2_Paths.ps1")',
         "$null = Resolve-BakaiPaths",
-        '$expDir = [string]$script:BakaiAfimilkExportDir',
+        '$expDir = [string]$script:BakaiAfimilkExport',
+        'if ([string]::IsNullOrWhiteSpace($expDir)) { $expDir = Join-Path $script:BakaiDataRoot "exports\afimilk" }',
         'if (-not (Test-Path -LiteralPath $expDir)) { New-Item -ItemType Directory -Path $expDir -Force | Out-Null }',
         f'$params = @{{ RunId = "{run_id}" }}',
     ]
@@ -315,7 +316,7 @@ def _execute_local_run(
                     skip_cnt,
                     Json(failed),
                     Json(manifest_rows),
-                    (proc.stdout or "")[-4000:],
+                    (proc.stdout + "\n" + proc.stderr).strip()[-4000:] if (proc.stdout or proc.stderr) else "",
                     run_id,
                 ),
             )

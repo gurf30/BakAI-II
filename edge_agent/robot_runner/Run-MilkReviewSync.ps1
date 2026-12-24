@@ -85,6 +85,9 @@ if ($needList) {
     $ErrorActionPreference = $prev
     if ($listCode -ne 0) {
         Log-Milk "ERROR: MilkReviews list failed with exit=$listCode"
+        if ($listCode -eq 9) {
+            [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-MilkReviewSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs @("-Force") -DelayMinutes 15)
+        }
         exit $listCode
     }
     $list = Find-LatestList
@@ -232,7 +235,8 @@ foreach ($item in $pending) {
         $failed++
         Log-Milk "[FAIL exit=$code] $fromS .. $toS"
         if ($code -eq 9) {
-            Log-Milk "Human input detected (exit 9). Stopping. Re-run to resume."
+            Log-Milk "Human input detected (exit 9). Stopping and scheduling completion in +15m."
+            [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-MilkReviewSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs @("-Force") -DelayMinutes 15)
             exit 9
         }
         exit 1
@@ -274,5 +278,6 @@ foreach ($item in $pending) {
 }
 
 Log-Milk "MilkReviewSync complete. Chunks=$ran Failed=$failed Tracked=$($done.Count)"
+Unregister-BakaiResumeTask -TaskName "BakAI2-Resume-MilkReviewSync"
 if ($failed -gt 0) { exit 1 }
 exit 0

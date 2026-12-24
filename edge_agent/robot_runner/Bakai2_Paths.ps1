@@ -92,3 +92,51 @@ function Resolve-BakaiPaths {
     $script:BakaiIcbaSource = $icba
     return $noaExport
 }
+
+function Register-BakaiResumeTask {
+    param(
+        [Parameter(Mandatory = $true)][string]$TaskName,
+        [Parameter(Mandatory = $true)][string]$ScriptPath,
+        [string[]]$ScriptArgs = @(),
+        [int]$DelayMinutes = 15,
+        [switch]$UseSTA
+    )
+    if ([string]::IsNullOrWhiteSpace($TaskName) -or [string]::IsNullOrWhiteSpace($ScriptPath)) { return $false }
+    try {
+        $delay = [Math]::Max(1, $DelayMinutes)
+        $runAt = (Get-Date).AddMinutes($delay)
+        $logDir = "C:\BakAI2_Data\logs"
+        if ($script:BakaiLogDir) { $logDir = $script:BakaiLogDir }
+        if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
+        $resumeLog = Join-Path $logDir "robot_resume.log"
+
+        $escapedArgs = ($ScriptArgs | ForEach-Object {
+            $s = [string]$_
+            if ($s -match '[\s"]') { '"' + $s.Replace('"', '\"') + '"' } else { $s }
+        }) -join " "
+        $staFlag = if ($UseSTA) { "-STA " } else { "" }
+        $psArgs = "-NoProfile ${staFlag}-ExecutionPolicy Bypass -File `"$ScriptPath`" $escapedArgs".Trim()
+
+        $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $psArgs -WorkingDirectory (Split-Path -Parent $ScriptPath)
+        $trigger = New-ScheduledTaskTrigger -Once -At $runAt
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
+        $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+
+        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
+        $stamp = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
+        Add-Content -LiteralPath $resumeLog -Value "[$stamp] SCHEDULED $TaskName at $($runAt.ToString('yyyy-MM-dd HH:mm:ss')) cmd=powershell.exe $psArgs" -Encoding UTF8
+        Write-Host "[RESUME] Scheduled follow-up completion task '$TaskName' for $($runAt.ToString('HH:mm:ss'))"
+        return $true
+    } catch {
+        Write-Warning "[RESUME] Failed scheduling task '$TaskName': $($_.Exception.Message)"
+        return $false
+    }
+}
+
+function Unregister-BakaiResumeTask {
+    param([Parameter(Mandatory = $true)][string]$TaskName)
+    try {
+        $existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        if ($existing) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue }
+    } catch {}
+}

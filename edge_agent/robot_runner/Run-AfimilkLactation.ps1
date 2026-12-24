@@ -25,7 +25,8 @@ $farmId = [string]$script:BakaiFarmId
 $apiBase = ([string]$script:BakaiApiUrl).TrimEnd("/")
 $apiKey = [string]$script:BakaiApiKey
 $dataRoot = [string]$script:BakaiDataRoot
-$afimilkDir = [string]$script:BakaiAfimilkExportDir
+$afimilkDir = [string]$script:BakaiAfimilkExport
+if ([string]::IsNullOrWhiteSpace($afimilkDir)) { $afimilkDir = Join-Path $dataRoot "exports\afimilk" }
 $logRoot = Join-Path $dataRoot "logs\_robot_test"
 
 if ([string]::IsNullOrWhiteSpace($farmId)) {
@@ -151,63 +152,109 @@ if (Test-Path -LiteralPath $manifestPath) {
 # Upload saved workbooks via /api/farms/{farm_id}/ingest (verified SHA-256)
 $uploadedCount = 0
 $uploadErrors = New-Object System.Collections.Generic.List[string]
-if (-not $NoUpload -and $savedFiles.Count -gt 0 -and $apiBase) {
+if ($apiBase) {
     Add-Type -AssemblyName System.Net.Http
     $http = New-Object System.Net.Http.HttpClient
     $http.Timeout = [TimeSpan]::FromSeconds(60)
     if ($apiKey) {
         $http.DefaultRequestHeaders.Add("X-API-Key", $apiKey)
     }
-    $ingestUrl = "$apiBase/api/farms/$farmId/ingest"
-    foreach ($fp in $savedFiles) {
-        try {
-            $sha = (Get-FileHash -LiteralPath $fp -Algorithm SHA256).Hash.ToLower()
-            $form = New-Object System.Net.Http.MultipartFormDataContent
-            $form.Add((New-Object System.Net.Http.StringContent("afimilk_lactation")), "report_type")
-            $form.Add((New-Object System.Net.Http.StringContent($sha)), "expected_sha256")
-            $bytes = [System.IO.File]::ReadAllBytes($fp)
-            $fileContent = New-Object System.Net.Http.ByteArrayContent($bytes)
-            $fileContent.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse("application/octet-stream")
-            $form.Add($fileContent, "file", [System.IO.Path]::GetFileName($fp))
-            $resp = $http.PostAsync($ingestUrl, $form).GetAwaiter().GetResult()
-            if ($resp.IsSuccessStatusCode) {
-                $uploadedCount++
-            } else {
-                [void]$uploadErrors.Add("$([System.IO.Path]::GetFileName($fp)): HTTP $([int]$resp.StatusCode)")
+
+    if (-not $NoUpload -and $savedFiles.Count -gt 0) {
+        $ingestUrl = "$apiBase/api/farms/$farmId/ingest"
+        foreach ($fp in $savedFiles) {
+            try {
+                $sha = (Get-FileHash -LiteralPath $fp -Algorithm SHA256).Hash.ToLower()
+                $form = [System.Net.Http.MultipartFormDataContent]::new()
+                $form.Add([System.Net.Http.StringContent]::new("afimilk_lactation"), "report_type")
+                $form.Add([System.Net.Http.StringContent]::new($sha), "expected_sha256")
+                $bytes = [System.IO.File]::ReadAllBytes($fp)
+                $fileContent = [System.Net.Http.ByteArrayContent]::new($bytes)
+                $fileContent.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse("application/octet-stream")
+                $form.Add($fileContent, "file", [System.IO.Path]::GetFileName($fp))
+                $resp = $http.PostAsync($ingestUrl, $form).GetAwaiter().GetResult()
+                if ($resp.IsSuccessStatusCode) {
+                    $uploadedCount++
+                } else {
+                    $errBody = $resp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+                    [void]$uploadErrors.Add("$([System.IO.Path]::GetFileName($fp)): HTTP $([int]$resp.StatusCode) $errBody")
+                }
+                $form.Dispose()
+            } catch {
+                [void]$uploadErrors.Add("$([System.IO.Path]::GetFileName($fp)): $($_.Exception.Message)")
             }
-        } catch {
-            [void]$uploadErrors.Add("$([System.IO.Path]::GetFileName($fp)): $($_.Exception.Message)")
         }
+    }
+
+    # Report structured manifest result to BakAI-II backend
+    try {
+        $reportPayload = [ordered]@{
+            run_id         = [string]$RunId
+            exit_code      = [int]$robotExit
+            cow_list_file  = [string]$effectiveCowList
+            output_dir     = [string]$outDir
+            manifest_path  = [string]$manifestPath
+            log_path       = [string]$latestLog
+            saved_count    = [int]$savedCount
+            skipped_count  = [int]$skippedCount
+            failed_cows    = @($failedCows.ToArray())
+            uploaded_count = [int]$uploadedCount
+            upload_errors  = @($uploadErrors.ToArray())
+            manifest_rows  = @($manifestRows)
+            log_tail       = [string]$logTail
+        } | ConvertTo-Json -Depth 6 -Compress
+        $sc = [System.Net.Http.StringContent]::new($reportPayload, [System.Text.Encoding]::UTF8, "application/json")
+        $rRep = $http.PostAsync("$apiBase/api/farms/$farmId/afimilk-lactation/report", $sc).GetAwaiter().GetResult()
+        if (-not $rRep.IsSuccessStatusCode) {
+            Write-Warning "[REPORT] HTTP $([int]$rRep.StatusCode): $($rRep.Content.ReadAsStringAsync().GetAwaiter().GetResult())"
+        }
+    } catch {
+        Write-Warning "[REPORT] Failed posting run report: $($_.Exception.Message)"
     }
     $http.Dispose()
 }
 
-# Report structured manifest result to BakAI-II backend
-if ($apiBase) {
-    try {
-        $hdrs = @{}
-        if ($apiKey) { $hdrs["X-API-Key"] = $apiKey }
-        $reportPayload = [ordered]@{
-            run_id         = $RunId
-            exit_code      = $robotExit
-            cow_list_file  = $effectiveCowList
-            output_dir     = $outDir
-            manifest_path  = $manifestPath
-            log_path       = $latestLog
-            saved_count    = $savedCount
-            skipped_count  = $skippedCount
-            failed_cows    = @($failedCows)
-            uploaded_count = $uploadedCount
-            upload_errors  = @($uploadErrors)
-            manifest_rows  = @($manifestRows)
-            log_tail       = $logTail
-        } | ConvertTo-Json -Depth 6 -Compress
-        $reportBytes = [System.Text.Encoding]::UTF8.GetBytes($reportPayload)
-        Invoke-RestMethod -Uri "$apiBase/api/farms/$farmId/afimilk-lactation/report" `
-            -Headers $hdrs -Method Post -Body $reportBytes -ContentType "application/json; charset=utf-8" -TimeoutSec 20 | Out-Null
-    } catch {
-        Write-Warning "[REPORT] Failed posting run report: $($_.Exception.Message)"
+$completedOrSkipped = New-Object 'System.Collections.Generic.HashSet[string]'
+foreach ($mr in $manifestRows) {
+    if ($mr.status -eq "saved" -or $mr.status -eq "skipped_existing") {
+        [void]$completedOrSkipped.Add([string]$mr.cow)
     }
+}
+
+$resumeTaskName = "BakAI2-Resume-AfimilkLactation"
+if ($robotExit -eq 0) {
+    Unregister-BakaiResumeTask -TaskName $resumeTaskName
+} elseif ($robotExit -eq 9) {
+    $resumeArgs = New-Object System.Collections.Generic.List[string]
+    if (-not [string]::IsNullOrWhiteSpace($effectiveCowList) -and (Test-Path -LiteralPath $effectiveCowList)) {
+        $remaining = New-Object System.Collections.Generic.List[string]
+        foreach ($ln in (Get-Content -LiteralPath $effectiveCowList -Encoding UTF8)) {
+            foreach ($tok in ($ln -split "[,;\s]+")) {
+                $t = $tok.Trim()
+                if ($t -match "^\d+$" -and -not $completedOrSkipped.Contains($t) -and -not $remaining.Contains($t)) {
+                    [void]$remaining.Add($t)
+                }
+            }
+        }
+        if ($remaining.Count -gt 0) {
+            $resumeFile = Join-Path $afimilkDir ("lactation_resume_" + $farmId + "_" + (Get-Date -Format "yyyyMMdd_HHmmss") + ".txt")
+            [System.IO.File]::WriteAllLines($resumeFile, $remaining, [System.Text.UTF8Encoding]::new($false))
+            [void]$resumeArgs.Add("-CowList")
+            [void]$resumeArgs.Add($resumeFile)
+        } else {
+            [void]$resumeArgs.Add("-CowList")
+            [void]$resumeArgs.Add($effectiveCowList)
+            [void]$resumeArgs.Add("-SkipExisting")
+        }
+    } else {
+        [void]$resumeArgs.Add("-AllHerd")
+        [void]$resumeArgs.Add("-SkipExisting")
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ConfigPath)) {
+        [void]$resumeArgs.Add("-ConfigPath")
+        [void]$resumeArgs.Add($ConfigPath)
+    }
+    [void](Register-BakaiResumeTask -TaskName $resumeTaskName -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs @($resumeArgs) -DelayMinutes 15 -UseSTA)
 }
 
 Write-Output "=== AFIMILK LACTATION RUN SUMMARY ==="
