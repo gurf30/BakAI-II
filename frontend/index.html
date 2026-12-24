@@ -9,9 +9,10 @@
 <link rel="apple-touch-icon" href="/logo-512.png?v=4">
 <script src="/static/bakai_app_fabs.js?v=2"></script>
 <script src="/static/bakai_pin_gate.js?v=1"></script>
+<script src="/static/bakai_chart_kit.js?v=2"></script>
 <script src="/static/bakai_pwa.js" defer></script>
 <script src="/static/bakai_herd_table.js?v=2" defer></script>
-<script src="/static/bakai_cattleeye_card.js" defer></script>
+<script src="/static/bakai_cattleeye_card.js?v=3" defer></script>
 <script src="/static/bakai_agent_voice.js" defer></script>
 <meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2117,21 +2118,8 @@ async function openCowCard(farmTag) {
         <div class="stat-tile"><div class="lbl">חמ״מ שבוע / חלב אחרון</div><div class="val">${c.weekly_ecm != null ? fmtNum(c.weekly_ecm, 1) : '—'} / ${c.last_daily_yield != null ? fmtNum(c.last_daily_yield, 1) : '—'}</div></div>
         <div class="stat-tile"><div class="lbl">ימי הריון / הזרעה</div><div class="val">${esc(s.days_pregnant ?? '—')} / #${esc(s.last_insemination_no ?? '—')}</div></div>
       </div>
-      <div class="milk-chart-card" id="cowMilkChartBox">
-        <div class="milk-chart-toolbar">
-          <div style="font-weight:700;font-size:14px;">📈 תנובת חלב וחמ״מ</div>
-          <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
-            <button class="milk-tab-btn" id="cowRangeBtn_10" onclick="setCowMilkRange('10')">10י׳</button>
-            <button class="milk-tab-btn" id="cowRangeBtn_30" onclick="setCowMilkRange('30')">30י׳</button>
-            <button class="milk-tab-btn active" id="cowRangeBtn_LAC" onclick="setCowMilkRange('LAC')">תחלובה</button>
-            <select class="admin-select" onchange="filterCowMilkLac(this.value)">${lacOptions}</select>
-            <button class="milk-tab-btn active" id="cowMilkTabChart" onclick="switchCowMilkMode('chart')">גרף</button>
-            <button class="milk-tab-btn" id="cowMilkTabTable" onclick="switchCowMilkMode('table')">טבלה</button>
-            <a class="panel-detail-link" href="${milkDrill}" target="_blank" rel="noopener">🔗 מלא</a>
-          </div>
-        </div>
-        <div id="cowMilkVisualArea"></div>
-      </div>
+      <div class="milk-chart-card" id="cowMilkChartBox"></div>
+      <div id="portalCowRuminationSection"></div>
       <div id="portalCowCattleEyeSection"></div>
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
@@ -2146,7 +2134,17 @@ async function openCowCard(farmTag) {
       </div>`;
     window.__currentCowEvents = events;
     filterCowEvents('all');
-    renderCowMilkSection();
+    if (window.BakaiChartKit) {
+      window.BakaiChartKit.renderMilkSection({
+        containerId: 'cowMilkChartBox',
+        cowData: data,
+        drillUrl: milkDrill,
+      });
+      window.BakaiChartKit.renderRuminationSection({
+        containerId: 'portalCowRuminationSection',
+        cowData: data,
+      });
+    }
     if (window.BakaiCattleEye) {
       window.BakaiCattleEye.renderSection({
         containerId: 'portalCowCattleEyeSection',

@@ -474,6 +474,7 @@
       histFilter: 'all', // 'all' | 'health' | 'gynecology'
       zoomStart: null,
       zoomEnd: null,
+      touchBrush: false,
       selectedBanner: '',
     };
 
@@ -513,6 +514,7 @@
           xAtIdx: meta.xAt,
           padL: meta.padL, padR: meta.padR, padT: meta.padT, pH: meta.pH, W: meta.W,
           isModal,
+          touchBrush: st.touchBrush,
           readoutEl,
           ignoreSelector: '[data-bvc-ev-idx],[data-bvc-rv-idx]',
           getMarkers: (pt) => [
@@ -593,12 +595,13 @@
               <button type="button" class="bvc-btn" id="bvcZmOut" title="התרחק">➖ התרחק</button>
               <button type="button" class="bvc-btn" id="bvcZmPanL" title="קדימה בזמן">◀</button>
               <button type="button" class="bvc-btn" id="bvcZmPanR" title="אחורה בזמן">▶</button>
+              <button type="button" class="bvc-btn ${st.touchBrush ? 'active' : ''}" id="bvcZmTouchBrush" title="בנייד: גרור אצבע לבחירת חלק מהטווח">✂️ בחר טווח</button>
               ${st.zoomStart ? '<button type="button" class="bvc-btn" id="bvcZmReset">↺ איפוס</button>' : ''}
             </div>
           </div>
           <div id="bvcZmSvgBox">${built.html}</div>
           <div class="bck-readout" id="bvcZmReadout">
-            ${lastPt ? `<span>הזז סמן (או גרור לסימון זום) · אחרון ${esc(fmtDateIl(lastPt.milk_date))}: חלב <strong>${fmtNum(lastPt.milk_kg, 1)}</strong> · חמ״מ <strong>${fmtNum(lastPt.ecm_kg, 1)}</strong></span>` : 'אין נתונים'}
+            ${lastPt ? `<span>${st.touchBrush ? 'גרור על הגרף לבחירת טווח · ' : 'הזז סמן או גרור טווח לזום · '}אחרון ${esc(fmtDateIl(lastPt.milk_date))}: חלב <strong>${fmtNum(lastPt.milk_kg, 1)}</strong> · חמ״מ <strong>${fmtNum(lastPt.ecm_kg, 1)}</strong></span>` : 'אין נתונים'}
           </div>
         `;
         body.querySelectorAll('[data-zm-r]').forEach((b) => b.addEventListener('click', () => {
@@ -610,6 +613,7 @@
         body.querySelectorAll('[data-zm-ev]').forEach((b) => b.addEventListener('click', () => {
           st.evLayer = b.getAttribute('data-zm-ev'); drawZoom(); drawMain();
         }));
+        body.querySelector('#bvcZmTouchBrush')?.addEventListener('click', () => { st.touchBrush = !st.touchBrush; drawZoom(); });
         const zoomSpan = (factor) => {
           if (!basePts.length) return;
           let i1 = st.zoomStart ? basePts.findIndex((p) => p.milk_date >= st.zoomStart) : 0;

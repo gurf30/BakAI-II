@@ -9,7 +9,9 @@
 <link rel="apple-touch-icon" href="/logo-512.png?v=4">
 <script src="/static/bakai_app_fabs.js?v=2"></script>
 <script src="/static/bakai_pin_gate.js?v=1"></script>
+<script src="/static/bakai_chart_kit.js?v=2"></script>
 <script src="/static/bakai_pwa.js" defer></script>
+<script src="/static/bakai_cattleeye_card.js?v=3" defer></script>
 <script src="/static/bakai_agent_voice.js" defer></script>
 <meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2518,6 +2520,7 @@ function renderCowMilkSection() {
         <span style="color:var(--muted);">📍 אירועים: ${visEvents.length}</span>
       </div>
       <div style="display:flex; flex-wrap:wrap; gap:4px; align-items:center;">
+        <button class="milk-tab-btn" onclick="openAdvCowMilkZoom()" title="פתח חלון קופץ מוגדל עם זום">🔍 הגדל וזום</button>
         <button class="milk-tab-btn" onclick="zoomCowMilkStep(0.5)" title="התקרב למרכז התקופה">🔍+ זום</button>
         ${isZoomed ? `
           <button class="milk-tab-btn" onclick="panCowMilk(-1)" title="הזז לתקופה מוקדמת יותר">◀</button>
@@ -2640,6 +2643,14 @@ function cowMilkDragEnd(evt) {
     currentCowMilkState.zoomStart = pts[i1].milk_date;
     currentCowMilkState.zoomEnd = pts[i2].milk_date;
     renderCowMilkSection();
+  } else if (span < 6) {
+    openAdvCowMilkZoom();
+  }
+}
+
+function openAdvCowMilkZoom() {
+  if (window.BakaiChartKit && window.__lastAdvCowData) {
+    window.BakaiChartKit.openMilkZoomModalForData(window.__lastAdvCowData);
   }
 }
 
@@ -2909,6 +2920,8 @@ async function openCowCard(farmTag) {
         </div>
         <div id="cowMilkVisualArea"></div>
       </div>
+      <div id="portalAdvRuminationSection"></div>
+      <div id="portalAdvCattleEyeSection"></div>
       <div>
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin:6px 0 10px;">
           <h3 style="margin:0; font-size:15px;">היסטוריית אירועים (${events.length})</h3>
@@ -2921,9 +2934,26 @@ async function openCowCard(farmTag) {
         <div class="event-list" id="cowEventsListBox"></div>
       </div>
     `;
+    window.__lastAdvCowData = data;
     window.__currentCowEvents = events;
     filterCowEvents('all');
     renderCowMilkSection();
+    if (window.BakaiChartKit) {
+      window.BakaiChartKit.renderRuminationSection({
+        containerId: 'portalAdvRuminationSection',
+        cowData: data,
+      });
+    }
+    if (window.BakaiCattleEye) {
+      window.BakaiCattleEye.renderSection({
+        containerId: 'portalAdvCattleEyeSection',
+        farmId: FARM_ID,
+        farmTag,
+        history: data.cattleeye_history || [],
+        summary: ceSum,
+        vetBcsHistory: data.vet_bcs_history || [],
+      });
+    }
   } catch (err) {
     body.innerHTML = `<div class="empty-state">שגיאה בטעינת כרטיס פרה: ${esc(err.message)}</div>`;
   }
