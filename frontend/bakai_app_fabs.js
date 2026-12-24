@@ -26,6 +26,8 @@
       .bakai-fab-home { right: 16px; background: #1B365D; }
       .bakai-fab-home.is-home { background: #cbd5e1; cursor: default; box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
       .bakai-fab-add { left: 16px; background: #2563EB; }
+      body.bakai-drawer-open .bakai-fab,
+      body:has(.drawer.open) .bakai-fab { display: none !important; }
       @media print { .bakai-fab { display: none !important; } }
     `;
     document.head.appendChild(st);
@@ -93,12 +95,29 @@
     renderButtons();
   };
 
+  function syncDrawerState() {
+    if (!document.body) return;
+    document.body.classList.toggle('bakai-drawer-open', !!document.querySelector('.drawer.open'));
+  }
+
+  function observeDrawers() {
+    if (typeof MutationObserver === 'undefined' || !document.body) return;
+    document.querySelectorAll('.drawer').forEach(function (el) {
+      if (el.dataset.bakaiFabObserved) return;
+      el.dataset.bakaiFabObserved = '1';
+      new MutationObserver(syncDrawerState).observe(el, { attributes: true, attributeFilter: ['class'] });
+    });
+    syncDrawerState();
+  }
+
   // Guarantee Home FAB renders even before/if an app completes async bootstrap
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function () {
       if (!document.getElementById('bakaiFabHomeBtn') && !_cfg.hideHome) renderButtons();
+      observeDrawers();
     });
   } else {
     renderButtons();
+    observeDrawers();
   }
 })();

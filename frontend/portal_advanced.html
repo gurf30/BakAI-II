@@ -7,7 +7,7 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" type="image/png" href="/logo-512.png?v=4">
 <link rel="apple-touch-icon" href="/logo-512.png?v=4">
-<script src="/static/bakai_app_fabs.js?v=2"></script>
+<script src="/static/bakai_app_fabs.js?v=3"></script>
 <script src="/static/bakai_pin_gate.js?v=1"></script>
 <script src="/static/bakai_chart_kit.js?v=3"></script>
 <script src="/static/bakai_pwa.js" defer></script>
@@ -536,7 +536,7 @@
     position: fixed;
     inset: 0;
     background: rgba(15, 23, 42, 0.25);
-    z-index: 40;
+    z-index: 100;
     display: none;
   }
   .drawer-backdrop.open { display: block; }
@@ -549,7 +549,7 @@
     background: var(--surface);
     border-right: 1px solid var(--border);
     box-shadow: 6px 0 32px rgba(15, 23, 42, 0.14);
-    z-index: 50;
+    z-index: 105;
     display: flex;
     flex-direction: column;
     transform: translateX(-100%);
@@ -776,10 +776,12 @@
     border-top: 1px solid var(--border);
     background: var(--surface-soft);
     display: flex;
+    align-items: center;
     gap: 8px;
   }
   .chat-input-bar input {
     flex: 1;
+    min-width: 0;
     padding: 10px 12px;
     border: 1px solid #cbd5e1;
     border-radius: 8px;
@@ -856,7 +858,7 @@
   .ev-more-link:hover { color: var(--brand-2); }
   .event-item.clickable-ev { cursor: pointer; transition: border-color 0.15s, background 0.15s; }
   .event-item.clickable-ev:hover { border-color: var(--brand); background: #F4F7FC; } padding: 12px 14px; }
-    .chat-input-bar { padding: 10px 12px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+    .chat-input-bar { padding: 10px 12px; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
     .btn { min-height: 40px; }
   }
 
