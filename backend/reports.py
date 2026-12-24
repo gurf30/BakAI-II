@@ -5,6 +5,7 @@ import html
 import io
 import json
 import re
+import secrets
 import zipfile
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape
@@ -31,8 +32,10 @@ def ensure_reports_schema(conn=None) -> None:
                     subtitle TEXT,
                     summary TEXT,
                     sections JSONB NOT NULL DEFAULT '[]'::jsonb,
+                    share_token VARCHAR(64),
                     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
                 );
+                ALTER TABLE generated_reports ADD COLUMN IF NOT EXISTS share_token VARCHAR(64);
                 CREATE INDEX IF NOT EXISTS idx_generated_reports_farm_created
                     ON generated_reports (farm_id, created_at DESC);
             """)
@@ -54,14 +57,15 @@ def save_report(
     try:
         ensure_reports_schema(conn)
         clean_sections = sections or []
+        token = secrets.token_urlsafe(24)
         with conn.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO generated_reports (farm_id, title, subtitle, summary, sections)
-                VALUES (%s, %s, %s, %s, %s::jsonb)
-                RETURNING report_id::text AS report_id, farm_id, title, subtitle, summary, sections, created_at
+                INSERT INTO generated_reports (farm_id, title, subtitle, summary, sections, share_token)
+                VALUES (%s, %s, %s, %s, %s::jsonb, %s)
+                RETURNING report_id::text AS report_id, farm_id, title, subtitle, summary, sections, share_token, created_at
                 """,
-                (farm_id, (title or "דוח בקאי").strip(), (subtitle or "").strip(), (summary or "").strip(), json.dumps(clean_sections, ensure_ascii=False)),
+                (farm_id, (title or "דוח בקאי").strip(), (subtitle or "").strip(), (summary or "").strip(), json.dumps(clean_sections, ensure_ascii=False), token),
             )
             row = dict(cur.fetchone())
         conn.commit()
@@ -78,7 +82,7 @@ def get_report(farm_id: str, report_id: str) -> dict[str, Any] | None:
             cur.execute(
                 """
                 SELECT r.report_id::text AS report_id, r.farm_id, r.title, r.subtitle, r.summary,
-                       r.sections, r.created_at, COALESCE(f.farm_name, 'משק ' || r.farm_id) AS farm_name
+                       r.sections, r.share_token, r.created_at, COALESCE(f.farm_name, 'משק ' || r.farm_id) AS farm_name
                 FROM generated_reports r
                 LEFT JOIN farms f ON f.farm_id = r.farm_id
                 WHERE r.report_id = %s::uuid AND r.farm_id = %s
@@ -86,9 +90,40 @@ def get_report(farm_id: str, report_id: str) -> dict[str, Any] | None:
                 (report_id, farm_id),
             )
             row = cur.fetchone()
-            return dict(row) if row else None
+            if not row:
+                return None
+            d = dict(row)
+            if not d.get("share_token"):
+                tok = secrets.token_urlsafe(24)
+                cur.execute(
+                    "UPDATE generated_reports SET share_token = %s WHERE report_id = %s::uuid AND farm_id = %s",
+                    (tok, report_id, farm_id),
+                )
+                conn.commit()
+                d["share_token"] = tok
+            return d
     finally:
         conn.close()
+
+
+def verify_report_share_token_db(farm_id: str, report_id: str, share_token: str) -> dict[str, Any] | None:
+    """Validate per-report share_token in Postgres cleanly without requiring user session cookie."""
+    tok = (share_token or "").strip()
+    if not tok:
+        return None
+    try:
+        rep = get_report(farm_id, report_id)
+    except Exception:
+        return None
+    if not rep:
+        return None
+    expected = (rep.get("share_token") or "").strip()
+    if not expected:
+        return None
+    import hmac
+    if not hmac.compare_digest(tok, expected):
+        return None
+    return rep
 
 
 def parse_markdown_to_sections(markdown_text: str) -> tuple[str, list[dict[str, Any]]]:
@@ -267,14 +302,17 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
     cow_drawer_html = ""
     home_href = f"/?farm={html.escape(farm_id)}"
     if not standalone_download:
+        from urllib.parse import quote as _url_quote
         base_dl = f"/api/farms/{html.escape(farm_id)}/reports/{html.escape(report_id)}/download"
+        st_tok = str(report.get("share_token") or "").strip()
+        share_q = f"&share={html.escape(_url_quote(st_tok, safe=''))}" if st_tok else ""
         toolbar = f"""
         <div class="toolbar no-print">
           <a class="btn home-btn" href="{home_href}">🏠 דף הבית (חזרה לדף הפתיחה)</a>
           <button class="btn primary" onclick="window.print()">🖨️ הדפס / שמור כ-PDF</button>
-          <a class="btn" href="{base_dl}?format=docx">📄 הורד Word (.docx)</a>
-          <a class="btn" href="{base_dl}?format=html">🌐 הורד HTML</a>
-          <a class="btn" href="{base_dl}?format=csv">📊 הורד Excel (CSV)</a>
+          <a class="btn" href="{base_dl}?format=docx{share_q}">📄 הורד Word (.docx)</a>
+          <a class="btn" href="{base_dl}?format=html{share_q}">🌐 הורד HTML</a>
+          <a class="btn" href="{base_dl}?format=csv{share_q}">📊 הורד Excel (CSV)</a>
         </div>
         """
         footer_nav = f"""

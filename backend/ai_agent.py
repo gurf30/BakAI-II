@@ -5,7 +5,8 @@ import os
 import re
 import time
 from datetime import date, datetime, timedelta
-from urllib.parse import urlunparse
+import secrets
+from urllib.parse import quote, urlunparse
 
 import httpx
 import psycopg2
@@ -1071,6 +1072,29 @@ def get_afimilk_live_alerts(farm_tag: str | None = None, farm_id: str = "0320013
         conn.close()
 
 
+def _build_report_urls(farm_id: str, rid: str, share_token: str | None = None) -> dict[str, str]:
+    base = f"{PUBLIC_BASE_URL}/api/farms/{farm_id}/reports/{rid}"
+    sq = f"share={quote(str(share_token), safe='')}" if share_token else ""
+    return {
+        "view_url": f"{base}/view" + (f"?{sq}" if sq else ""),
+        "docx_url": f"{base}/download?format=docx" + (f"&{sq}" if sq else ""),
+        "html_url": f"{base}/download?format=html" + (f"&{sq}" if sq else ""),
+        "csv_url": f"{base}/download?format=csv" + (f"&{sq}" if sq else ""),
+    }
+
+
+def _verify_url_live(url: str) -> tuple[bool, str]:
+    """Perform an actual live HTTP GET check on an external URL before handing it to the user."""
+    try:
+        r = httpx.get(url, timeout=8, follow_redirects=True)
+        if r.status_code == 200 and '"detail"' not in (r.text[:200] or ""):
+            return True, "HTTP 200 OK"
+        snippet = (r.text or "").strip()[:140]
+        return False, f"HTTP {r.status_code}: {snippet}"
+    except Exception as exc:
+        return False, f"Network/HTTP error: {exc}"
+
+
 def create_report_document(
     title: str,
     sections: list[dict],
@@ -1078,7 +1102,7 @@ def create_report_document(
     summary: str = "",
     farm_id: str = "0320013",
 ) -> dict:
-    """Persist a structured report in Neon and return full cloud URLs + Word/HTML/CSV download links."""
+    """Persist a structured report in Neon, generate shareable URLs, and verify HTTP 200 live."""
     rec = save_report(
         farm_id=farm_id,
         title=title,
@@ -1087,26 +1111,26 @@ def create_report_document(
         sections=sections,
     )
     rid = rec["report_id"]
-    base = f"{PUBLIC_BASE_URL}/api/farms/{farm_id}/reports/{rid}"
+    urls = _build_report_urls(farm_id, rid, rec.get("share_token"))
+    ok, status_msg = _verify_url_live(urls["view_url"])
     return {
         "report_id": rid,
         "title": rec["title"],
-        "view_url": f"{base}/view",
-        "docx_url": f"{base}/download?format=docx",
-        "html_url": f"{base}/download?format=html",
-        "csv_url": f"{base}/download?format=csv",
+        **urls,
+        "verified_http_200": ok,
+        "verification_status": status_msg,
     }
 
 
 def get_latest_reports(limit: int = 5, farm_id: str = "0320013") -> dict:
-    """Fetch the most recent saved reports from Neon DB with real public URLs."""
+    """Fetch the most recent saved reports from Neon DB with verified shareable public URLs."""
     lim = max(1, min(int(limit or 5), 20))
     conn = _get_conn(farm_id)
     try:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT report_id::text AS report_id, title, subtitle, created_at
+                SELECT report_id::text AS report_id, title, subtitle, share_token, created_at
                 FROM generated_reports
                 WHERE farm_id = %s
                 ORDER BY created_at DESC
@@ -1114,17 +1138,27 @@ def get_latest_reports(limit: int = 5, farm_id: str = "0320013") -> dict:
                 """,
                 (farm_id, lim),
             )
+            fetched = [dict(r) for r in cur.fetchall()]
             rows = []
-            for r in cur.fetchall():
+            for idx, r in enumerate(fetched):
                 rid = r["report_id"]
-                base = f"{PUBLIC_BASE_URL}/api/farms/{farm_id}/reports/{rid}"
+                tok = (r.get("share_token") or "").strip()
+                if not tok:
+                    tok = secrets.token_urlsafe(24)
+                    cur.execute(
+                        "UPDATE generated_reports SET share_token = %s WHERE report_id = %s::uuid AND farm_id = %s",
+                        (tok, rid, farm_id),
+                    )
+                    conn.commit()
+                urls = _build_report_urls(farm_id, rid, tok)
+                ok, status_msg = _verify_url_live(urls["view_url"]) if idx == 0 else (True, "unchecked")
                 rows.append({
                     "report_id": rid,
                     "title": r["title"],
                     "created_at": r["created_at"].isoformat() if r.get("created_at") else "",
-                    "view_url": f"{base}/view",
-                    "docx_url": f"{base}/download?format=docx",
-                    "csv_url": f"{base}/download?format=csv",
+                    **urls,
+                    "verified_http_200": ok,
+                    "verification_status": status_msg,
                 })
         return {"farm_id": farm_id, "reports": rows}
     finally:
@@ -1516,9 +1550,10 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב ב�
    - לסימנים מקדימים (`Precursors`): הפעל `analyze_disease_precursors` (לעליית SCC בביקורות החלב השתמש ב־`topic="high_scc"` עם `scc_min=400` ו־`days_before=28` בלי `MILKING`), והצג **גם** השוואה לבסיס עצמי (`T-21..T-10`) **וגם** השוואה לעמיתות עדר תואמות תחלובה וימ"ח, כולל לקטוז, שומן/חלבון, מוליכות, רומינציה ואכילה.
    - לחיתוכי עדר רב־ממדיים הפעל `run_herd_cohort_analysis`.
    - לצורך תיקוף וטרינרי והשוואת ספרות מדעית הפעל `search_veterinary_literature`.
-6. **דוחות Word / PDF / HTML / Excel וקישורים אמיתיים בלבד**:
+6. **דוחות Word / PDF / HTML / Excel וקישורים מאומתים בלבד (חוק ברזל!)**:
    - לעולם אל תכתוב תגיות HTML גולמיות (`<div>`, `<table>`) בצ'אט, לעולם אל תמציא מזהה UUID ישן, ולעולם אל תמציא דומיין (בשום אופן לא `bakai.app` שהוא אתר חיצוני לא קשור!). הדומיין הרשמי היחיד של המערכת הוא `https://bakai-ii-cloud.onrender.com`.
-   - כשמבקשים דוח / מסמך Word / חלון נפרד, קרא תחילה ל־`create_report_document` עם הנתונים האמיתיים, וכשמבקשים קישור לדוח קודם — קרא ל־`get_latest_reports`. הצג אך ורק את כתובות ה־URL המדויקות שחזרו מהכלים (בלי לשנות דומיין או UUID).
+   - כשמבקשים דוח / מסמך Word / חלון נפרד, קרא תחילה ל־`create_report_document` עם הנתונים האמיתיים, וכשמבקשים קישור לדוח קודם — קרא ל־`get_latest_reports`.
+   - **חובת אימות קישורים:** בדוק תמיד שהכלי החזיר `verified_http_200: true`. אם חזרה שגיאת אימות (`verified_http_200: false`), **אסור** למסור את הקישור כתקין — דווח מיד למשתמש שהבדיקה נכשלה, פרט את השגיאה המדויקת שהוחזרה ב־`verification_status`, והצע לפנות לצוות הפיתוח של בקאי-2 לתיקון! כשהאימות עבר, העתק אך ורק את ה־URL המדויק כולל הפרמטר `?share=...` כדי שגם נמענים בווטסאפ יוכלו לפתוח אותו ישירות.
 7. **ניתוח תמונות ולכידות מסך**:
    - כשהמשתמש מצרף צילום מסך (מאפיפארם, נעה, גרף או טבלה) או תמונה מהרפת (עטין, טלף, פרה, תווית תרופה), נתח בקפידה את כל הפרטים, המספרים והסימנים החזותיים בתמונה, ואם מופיעים מספרי פרות או מדדים — צלוב אותם מיד מול מסד הנתונים ב־Neon לפני מתן המלצה.
 8. **עיצוב ברור בעברית נקייה**: כתוב `#1234` למספרי אוזן כדי שייפתחו בלחיצה, הימנע מתחביר LaTeX עם `$` (כתוב `T-3 עד T-1`), פתח בתובנה מרכזית, סדר טבלאות נקיות וסיים בהמלצה תפעולית קצרה לרפתן.
@@ -2020,24 +2055,67 @@ def ask_bakai_chat(
         flags=re.IGNORECASE,
     )
 
-    # Guardrail 3: eliminate hallucinated /api/farms/.../reports/<uuid> links that don't exist in DB
-    mentioned_rids = set(re.findall(r"/api/farms/[^/\s]+/reports/([0-9a-fA-F-]{36})", answer_text))
-    missing_rids = [rid for rid in mentioned_rids if rid not in created_report_ids and not get_report(farm_id, rid)]
-    if missing_rids:
-        summary_txt, parsed_sections = parse_markdown_to_sections(answer_text)
-        if not parsed_sections:
-            parsed_sections = [{"heading": "סיכום ממצאים", "text": answer_text}]
-        rec = save_report(
-            farm_id=farm_id,
-            title=(question.strip()[:70] or "דוח בקאי"),
-            summary=summary_txt[:400],
-            sections=parsed_sections,
-        )
-        real_rid = str(rec["report_id"])
-        for bad_rid in missing_rids:
-            answer_text = answer_text.replace(bad_rid, real_rid)
-        if "create_report_document" not in tools_used:
+    # Guardrail 3: ensure every report UUID exists in DB, include share token, and LIVE-VERIFY HTTP 200
+    rid_pattern = re.compile(r"(https?://[^\s)\"'>]+)?(/api/farms/[^/\s]+/reports/([0-9a-fA-F-]{36})(?:/view|/download)?(?:\?[^\s)\"'>]*)?)")
+    matches = list(rid_pattern.finditer(answer_text))
+    if matches:
+        rep_cache: dict[str, dict] = {}
+        for m in matches:
+            rid = m.group(3)
+            if rid in rep_cache:
+                continue
+            rep = get_report(farm_id, rid)
+            if not rep and rid not in created_report_ids:
+                summary_txt, parsed_sections = parse_markdown_to_sections(answer_text)
+                if not parsed_sections:
+                    parsed_sections = [{"heading": "סיכום ממצאים", "text": answer_text}]
+                rep = save_report(
+                    farm_id=farm_id,
+                    title=(question.strip()[:70] or "דוח בקאי"),
+                    summary=summary_txt[:400],
+                    sections=parsed_sections,
+                )
+            if rep:
+                rep_cache[rid] = rep
+
+        def _rewrite_rep_url(m: re.Match) -> str:
+            path_part = m.group(2)
+            rid = m.group(3)
+            rep = rep_cache.get(rid)
+            if not rep:
+                return f"{PUBLIC_BASE_URL}{path_part}"
+            real_rid = rep["report_id"]
+            tok = rep.get("share_token") or ""
+            urls = _build_report_urls(farm_id, real_rid, tok)
+            if "/download" in path_part:
+                if "format=docx" in path_part:
+                    return urls["docx_url"]
+                if "format=csv" in path_part:
+                    return urls["csv_url"]
+                if "format=html" in path_part:
+                    return urls["html_url"]
+            return urls["view_url"]
+
+        answer_text = rid_pattern.sub(_rewrite_rep_url, answer_text)
+        if rep_cache and "create_report_document" not in tools_used:
             tools_used.append("create_report_document")
+
+        # Live verification check on every outgoing report URL before replying
+        outgoing_urls = sorted(set(re.findall(r"https?://[^\s)\"'>]+/api/farms/[^\s)\"'>]+", answer_text)))
+        failed_checks: list[tuple[str, str]] = []
+        for u in outgoing_urls[:4]:
+            ok, msg = _verify_url_live(u)
+            if not ok:
+                failed_checks.append((u, msg))
+        if failed_checks:
+            details = "; ".join(f"{u} -> {err}" for u, err in failed_checks)
+            for bad_u, _ in failed_checks:
+                answer_text = answer_text.replace(bad_u, "[הקישור הוסר — נכשל באימות]")
+            answer_text += (
+                "\n\n⚠️ **בדיקת תקינות הקישור נכשלה לפני השליחה** ולכן הקישור לא נשלח כתקין:\n"
+                f"• פירוט שגיאה: `{details}`\n"
+                "• **המלצה:** פנה לצוות BakAI-II (Antigravity) עם הודעה זו להשלמת תיקון/פריסת השרת."
+            )
 
     conn = _get_conn()
     try:

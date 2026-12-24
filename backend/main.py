@@ -39,6 +39,7 @@ from backend.reports import (
     render_report_docx,
     render_report_html,
     save_report,
+    verify_report_share_token_db,
 )
 from backend.auth import (
     COOKIE_NAME,
@@ -2673,13 +2674,15 @@ def create_report_from_text(farm_id: str, req: ReportFromTextRequest, request: R
         sections=sections,
     )
     rid = rec["report_id"]
+    st = rec.get("share_token") or ""
+    sq = f"share={quote(st, safe='')}" if st else ""
     base = f"/api/farms/{farm_id}/reports/{rid}"
     return {
         "report_id": rid,
-        "view_url": f"{base}/view",
-        "docx_url": f"{base}/download?format=docx",
-        "html_url": f"{base}/download?format=html",
-        "csv_url": f"{base}/download?format=csv",
+        "view_url": f"{base}/view" + (f"?{sq}" if sq else ""),
+        "docx_url": f"{base}/download?format=docx" + (f"&{sq}" if sq else ""),
+        "html_url": f"{base}/download?format=html" + (f"&{sq}" if sq else ""),
+        "csv_url": f"{base}/download?format=csv" + (f"&{sq}" if sq else ""),
     }
 
 
@@ -3255,19 +3258,24 @@ def drilldown_report_view(
     return HTMLResponse(content=render_report_html(loaded, standalone_download=False))
 
 
+@app.get("/api/farms/{farm_id}/reports/{report_id}")
 @app.get("/api/farms/{farm_id}/reports/{report_id}/view")
-def view_generated_report(farm_id: str, report_id: str, request: Request):
-    require_farm_access(request, farm_id, allow_viewer=True)
-    report = get_report(farm_id, report_id)
+def view_generated_report(farm_id: str, report_id: str, request: Request, share: str = ""):
+    report = verify_report_share_token_db(farm_id, report_id, share) if share else None
+    if not report:
+        require_farm_access(request, farm_id, allow_viewer=True)
+        report = get_report(farm_id, report_id)
     if not report:
         raise HTTPException(status_code=404, detail="Report not found")
     return HTMLResponse(content=render_report_html(report, standalone_download=False))
 
 
 @app.get("/api/farms/{farm_id}/reports/{report_id}/download")
-def download_generated_report(farm_id: str, report_id: str, request: Request, format: str = "docx"):
-    require_farm_access(request, farm_id, allow_viewer=True)
-    report = get_report(farm_id, report_id)
+def download_generated_report(farm_id: str, report_id: str, request: Request, format: str = "docx", share: str = ""):
+    report = verify_report_share_token_db(farm_id, report_id, share) if share else None
+    if not report:
+        require_farm_access(request, farm_id, allow_viewer=True)
+        report = get_report(farm_id, report_id)
     if not report:
         raise HTTPException(status_code=404, detail="Report not found")
     fmt = format.strip().lower()
