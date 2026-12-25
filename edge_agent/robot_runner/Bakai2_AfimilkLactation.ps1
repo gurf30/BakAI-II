@@ -480,13 +480,14 @@ function Find-HerdTree {
         [void][AfiLact]::GetWindowRect($h, [ref]$r)
         # herd tree sits inside the cow/herd view, to the right of the folder tree
         if ($r.L -gt ($mainRect.L + 250) -and ($r.B - $r.T) -gt 200) {
-            $script:TreeHits.Add($h)
+            $script:TreeHits.Add([pscustomobject]@{ Hwnd = $h; L = $r.L })
         }
         return $true
     }
     [void][AfiLact]::EnumChildWindows((Get-AfiHwnd), $cb, [IntPtr]::Zero)
     if ($script:TreeHits.Count -eq 0) { return [IntPtr]::Zero }
-    return [IntPtr]$script:TreeHits[0]
+    $best = $script:TreeHits | Sort-Object L -Descending | Select-Object -First 1
+    return [IntPtr]$best.Hwnd
 }
 
 function Find-AnimalEdit {
@@ -1189,20 +1190,21 @@ try {
         $wanted = @($wanted | Select-Object -Unique)
     }
 
+    [void](Close-KnownDialog)
     Close-AllAfiWindows
+    if ($wanted.Count -gt 0) {
+        $seed = [string]$wanted[0]
+    } else {
+        $seed = Get-AnimalFieldText
+        if ($seed -notmatch '^\d+$') { $seed = "1522" }
+    }
+    if (-not (Open-Cow $seed)) { throw "could not open herd view with cow $seed" }
+
     if ($wanted.Count -eq 0) {
-        if ((Find-HerdTree) -eq [IntPtr]::Zero) {
-            $seed = Get-AnimalFieldText
-            if ($seed -notmatch '^\d+$') { $seed = "1522" }
-            if (-not (Open-Cow $seed)) { throw "could not open herd view with cow $seed" }
-        }
         Ensure-GroupTree
         $herd = Get-HerdCows
         $wanted = @($herd | ForEach-Object { $_.Cow } | Select-Object -Unique)
         Write-LactLog ("herd cows " + $wanted.Count)
-    } else {
-        $seed = [string]$wanted[0]
-        if (-not (Open-Cow $seed)) { throw "could not open herd view with cow $seed" }
     }
     if ($Limit -gt 0 -and $wanted.Count -gt $Limit) { $wanted = $wanted[0..($Limit - 1)] }
     Write-LactLog ("cows to export " + $wanted.Count)
