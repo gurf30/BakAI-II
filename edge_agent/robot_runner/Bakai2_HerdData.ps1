@@ -163,7 +163,7 @@ public class NoaDdFind {
             if (sb.ToString() != "pbdw") return true;
             RECT r; GetWindowRect(hwnd, out r);
             int ww = r.R - r.L, hh = r.B - r.T;
-            if (ww > 40 && ww < 400 && hh >= 28 && hh < 320) {
+            if (ww > 40 && ww < 450 && hh >= 28 && hh < 700) {
                 if (!ok || hh < h) { l = r.L; t = r.T; w = ww; h = hh; ok = true; }
             }
             return true;
@@ -901,19 +901,21 @@ function Open-ShortHerdDropdown([uint32]$ProcId, [int]$ClickX, [int]$ClickY) {
     return @{ Ok = $false; L = 0; T = 0; W = 0; H = 0 }
 }
 
-function Select-HerdCriteriaOption([IntPtr]$HerdHwnd, [uint32]$ProcId, [int]$ClickX, [int]$ClickY, [string]$Want, [int]$MaxRows = 12) {
-    $dd = Open-HerdCriteriaDropdown $ProcId $ClickX $ClickY
-    if (-not $dd.Ok) {
-        # Retry a few px left (dropdown arrow / field center)
-        $dd = Open-HerdCriteriaDropdown $ProcId ($ClickX - 35) $ClickY
+function Select-HerdCriteriaOption([IntPtr]$HerdHwnd, [uint32]$ProcId, [int]$ClickX, [int]$ClickY, [string]$Want, [int]$MaxRows = 12, [int[]]$ExtraXs = @()) {
+    $tryXs = @($ClickX, ($ClickX - 35)) + @($ExtraXs) | Select-Object -Unique
+    $activeX = $ClickX
+    $dd = @{ Ok = $false; L = 0; T = 0; W = 0; H = 0 }
+    foreach ($tx in $tryXs) {
+        $dd = Open-HerdCriteriaDropdown $ProcId $tx $ClickY
+        if ($dd.Ok) { $activeX = $tx; break }
     }
     if (-not $dd.Ok) {
-        Log-Step "Criteria dropdown did not open at $ClickX,$ClickY"
+        Log-Step "Criteria dropdown did not open at any candidate X ($($tryXs -join ',')) y=$ClickY"
         return $false
     }
     $left = [int]$dd.L; $top = [int]$dd.T; $width = [int]$dd.W; $height = [int]$dd.H
     $script:HerdLastDd = @{ L = $left; T = $top; W = $width; H = $height }
-    Log-Step ("Dropdown " + $width + "x" + $height + " @" + $left + "," + $top + " want='" + $Want + "'")
+    Log-Step ("Dropdown " + $width + "x" + $height + " @" + $left + "," + $top + " (x=" + $activeX + ") want='" + $Want + "'")
     $rowH = 16
     $n = [Math]::Max(1, [int]($height / $rowH))
     for ($i = 0; $i -lt [Math]::Min($n, $MaxRows); $i++) {
@@ -926,7 +928,7 @@ function Select-HerdCriteriaOption([IntPtr]$HerdHwnd, [uint32]$ProcId, [int]$Cli
         $cap = Get-HerdListCaption $HerdHwnd
         Log-Step ("  row$i -> $texts | $cap")
         if ($texts -like ("*" + $Want + "*")) { return $true }
-        $dd = Open-HerdCriteriaDropdown $ProcId $ClickX $ClickY
+        $dd = Open-HerdCriteriaDropdown $ProcId $activeX $ClickY
         if (-not $dd.Ok) { break }
         $left = [int]$dd.L; $top = [int]$dd.T; $width = [int]$dd.W; $height = [int]$dd.H
     }
@@ -961,7 +963,13 @@ function Set-HerdCriteriaAll([IntPtr]$HerdHwnd, $NoaProc) {
 
     $grpX = $rc.Left + 420
     if ($grpX -ge ($rc.Right - 80)) { $grpX = $rc.Left + [int](($rc.Right - $rc.Left) * 0.55) }
-    if (-not (Select-HerdCriteriaOption $HerdHwnd $procId $grpX $cy $HebAllGroups 16)) {
+    $grpExtra = @()
+    if ($popDd -and [int]$popDd.L -gt 0) {
+        $pl = [int]$popDd.L
+        $grpExtra += @($pl - 50, $pl - 90, $pl - 135, $pl - 175)
+    }
+    $grpExtra += @($rc.Left + 455, $rc.Left + 385, $rc.Left + 345, $rc.Left + 305)
+    if (-not (Select-HerdCriteriaOption $HerdHwnd $procId $grpX $cy $HebAllGroups 28 $grpExtra)) {
         throw "Failed to set group to כל הקבוצות"
     }
     $grpDd = $script:HerdLastDd
