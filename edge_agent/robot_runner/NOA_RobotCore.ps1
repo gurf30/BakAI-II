@@ -930,12 +930,56 @@ function Clear-StaleExcel(){
   # Rule now: only an untouched, never-saved workbook named exactly hoveretN / BookN may be closed.
   # Anything with a date range in its name is a saved report, and a foreign app window is never touched.
   $n = 0
-  $xlApp = $null
-  try { $xlApp = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application') } catch { $xlApp = $null }
-  if($xlApp){
+  $apps = New-Object System.Collections.Generic.List[object]
+  try {
+    $rotApp = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application')
+    if($rotApp){ [void]$apps.Add($rotApp) }
+  } catch {}
+  if(-not ('BkExcelProbe' -as [type])){
+    try {
+      Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public class BkExcelProbe {
+  public delegate bool EnumProc(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr p, EnumProc fn, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int m);
+  [DllImport("oleacc.dll")] public static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint dwId, ref Guid riid, [MarshalAs(UnmanagedType.IDispatch)] out object ppv);
+  public static object AppFromMain(IntPtr mainHwnd) {
+    if (mainHwnd == IntPtr.Zero) return null;
+    IntPtr desk = IntPtr.Zero;
+    EnumChildWindows(mainHwnd, (h, _) => {
+      var sb = new System.Text.StringBuilder(64);
+      GetClassName(h, sb, 64);
+      if (sb.ToString() == "EXCEL7") { desk = h; return false; }
+      return true;
+    }, IntPtr.Zero);
+    if (desk == IntPtr.Zero) return null;
+    Guid g = new Guid("00020400-0000-0000-C000-000000000046");
+    object obj = null;
+    if (AccessibleObjectFromWindow(desk, 0xFFFFFFF0u, ref g, out obj) == 0 && obj != null) return obj;
+    return null;
+  }
+}
+"@ -ErrorAction SilentlyContinue
+    } catch {}
+  }
+  if(('BkExcelProbe' -as [type])){
+    foreach($ep in @(Get-Process -Name EXCEL -ErrorAction SilentlyContinue)){
+      if($ep.MainWindowHandle -eq [IntPtr]::Zero){ continue }
+      try {
+        $winObj = [BkExcelProbe]::AppFromMain($ep.MainWindowHandle)
+        if($winObj -and $winObj.Application){ [void]$apps.Add($winObj.Application) }
+      } catch {}
+    }
+  }
+  $seenWb = @{}
+  foreach($xlApp in $apps){
+    if(-not $xlApp){ continue }
     foreach($wb in @($xlApp.Workbooks)){
       $nm = ''; $pth = 'x'
       try { $nm = [string]$wb.Name; $pth = [string]$wb.Path } catch { continue }
+      if($seenWb.ContainsKey($nm)){ continue }
+      $seenWb[$nm] = $true
       if($nm -match '^(\u05D7\u05D5\u05D1\u05E8\u05EA|Book)\s*\d+$' -and [string]::IsNullOrEmpty($pth)){
         try { $wb.Close($false); $n++; Log ('stale workbook closed: ' + $nm) } catch {}
       }

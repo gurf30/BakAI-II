@@ -20,7 +20,7 @@ $EdgeScript = Join-Path $RepoRoot "edge_agent\bakai_edge_agent.py"
 $null = Resolve-BakaiPaths -ConfigPath $ConfigPath
 
 if ([string]::IsNullOrWhiteSpace($FarmId)) { $FarmId = [string]$script:BakaiFarmId }
-if ([string]::IsNullOrWhiteSpace($FarmId)) { $FarmId = "0320013" }
+if ([string]::IsNullOrWhiteSpace($FarmId)) { throw "Missing FarmId: configure farm_identity.json or pass -FarmId explicitly" }
 if ([string]::IsNullOrWhiteSpace($BackendUrl)) { $BackendUrl = [string]$script:BakaiApiUrl }
 if ([string]::IsNullOrWhiteSpace($BackendUrl)) { $BackendUrl = "http://127.0.0.1:8000" }
 $ApiKey = [string]$script:BakaiApiKey

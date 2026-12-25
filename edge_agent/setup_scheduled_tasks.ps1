@@ -20,9 +20,10 @@ $VetWatchTaskName = "BakAI2-VetVisitWatch"
 $MilkReviewTaskName = "BakAI2-MilkReviewSync"
 $CattleEyeTaskName = "BakAI2-CattleEyeSync"
 $JobRunnerTaskName = "BakAI2-JobRunner"
+$AutoUpdateTaskName = "BakAI2-AutoUpdate"
 
 if ($Unregister) {
-    foreach ($name in @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName, $JobRunnerTaskName)) {
+    foreach ($name in @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName, $JobRunnerTaskName, $AutoUpdateTaskName)) {
         $existing = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
         if ($existing) {
             Unregister-ScheduledTask -TaskName $name -Confirm:$false
@@ -47,6 +48,7 @@ $EdgeScript = Join-Path $RepoRoot "edge_agent\bakai_edge_agent.py"
 $CattleEyeScript = Join-Path $RepoRoot "edge_agent\cattleeye_fetcher.py"
 $BackendScript = Join-Path $RepoRoot "backend\run_backend_silent.py"
 $JobRunnerScript = Join-Path $RepoRoot "edge_agent\Edge_JobRunner.ps1"
+$AutoUpdateScript = Join-Path $RepoRoot "edge_agent\AutoUpdate-BakAI2.ps1"
 
 if (-not (Test-Path -LiteralPath $DailyScript)) {
     throw "Missing daily export script: $DailyScript"
@@ -320,6 +322,39 @@ if (Test-Path -LiteralPath $JobRunnerScript) {
     Start-ScheduledTask -TaskName $JobRunnerTaskName -ErrorAction SilentlyContinue
 }
 
+# 9. Automatic Safe Git Sync every 6 hours (03:15, 09:15, 15:15, 21:15) so fixes propagate to all farms
+if (Test-Path -LiteralPath $AutoUpdateScript) {
+    $AutoUpdateLog = Join-Path $LogDir "autoupdate.log"
+    $AutoUpdateAction = New-ScheduledTaskAction `
+        -Execute "powershell.exe" `
+        -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$AutoUpdateScript`" -RepoRoot `"$RepoRoot`" -ConfigPath `"$ConfigPath`" -LogFile `"$AutoUpdateLog`"" `
+        -WorkingDirectory $RepoRoot
+
+    $auAnchor = (Get-Date).Date.AddHours(3).AddMinutes(15)
+    if ($auAnchor -lt (Get-Date)) { $auAnchor = $auAnchor.AddHours(6) }
+    while ($auAnchor -lt (Get-Date)) { $auAnchor = $auAnchor.AddHours(6) }
+    $AutoUpdateTrigger = New-ScheduledTaskTrigger `
+        -Once `
+        -At $auAnchor `
+        -RepetitionInterval (New-TimeSpan -Hours 6)
+
+    $AutoUpdateSettings = New-ScheduledTaskSettingsSet `
+        -AllowStartIfOnBatteries `
+        -DontStopIfGoingOnBatteries `
+        -StartWhenAvailable `
+        -ExecutionTimeLimit (New-TimeSpan -Minutes 5) `
+        -MultipleInstances IgnoreNew
+
+    Register-ScheduledTask `
+        -TaskName $AutoUpdateTaskName `
+        -Action $AutoUpdateAction `
+        -Trigger $AutoUpdateTrigger `
+        -Principal $Principal `
+        -Settings $AutoUpdateSettings `
+        -Description "BakAI-II automatic safe git pull (--ff-only) every 6h so robot fixes propagate across all farms" `
+        -Force | Out-Null
+}
+
 # Ensure persistent backend task is running when enabled
 if (-not $SkipBackend) {
     Start-ScheduledTask -TaskName $BackendTaskName -ErrorAction SilentlyContinue
@@ -327,7 +362,8 @@ if (-not $SkipBackend) {
 
 Write-Host "=== BakAI-II Scheduled Tasks Configured ==="
 $allTasks = @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName)
-$allTasks += $JobRunnerTaskName
+if (Test-Path -LiteralPath $JobRunnerScript) { $allTasks += $JobRunnerTaskName }
+if (Test-Path -LiteralPath $AutoUpdateScript) { $allTasks += $AutoUpdateTaskName }
 if (-not $SkipBackend) { $allTasks += $BackendTaskName }
 Get-ScheduledTask -TaskName $allTasks | ForEach-Object {
     $info = Get-ScheduledTaskInfo -TaskName $_.TaskName

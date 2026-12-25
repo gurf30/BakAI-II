@@ -91,7 +91,9 @@ def get_access_token() -> str:
         from backend.auth import resolve_farm_db_conn
         from backend.cattleeye_client import get_token_and_ce_farm
         ident = _load_farm_identity()
-        fid = str(ident.get("farm_id") or os.getenv("FARM_ID") or "0320013").strip() or "0320013"
+        fid = str(ident.get("farm_id") or os.getenv("FARM_ID") or "").strip()
+        if not fid:
+            raise RuntimeError("Missing farm_id in farm_identity.json / FARM_ID")
         conn = resolve_farm_db_conn(fid)
         try:
             with conn.cursor() as cur:
@@ -419,7 +421,9 @@ def main() -> None:
             from backend.auth import resolve_farm_db_conn
             from backend.cattleeye_client import refresh_farm_video_cache
             ident = _load_farm_identity(args.config)
-            fid = str(ident.get("farm_id") or os.getenv("FARM_ID") or "0320013").strip() or "0320013"
+            fid = str(ident.get("farm_id") or os.getenv("FARM_ID") or "").strip()
+            if not fid:
+                raise RuntimeError("Missing farm_id in farm_identity.json / FARM_ID")
             conn = resolve_farm_db_conn(fid)
             try:
                 vstats = refresh_farm_video_cache(fid, conn)

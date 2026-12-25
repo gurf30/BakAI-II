@@ -52,7 +52,8 @@ if ($listCode -ne 0) {
     exit $listCode
 }
 
-$fid = if ($script:BakaiFarmId) { $script:BakaiFarmId } else { "0320013" }
+$fid = [string]$script:BakaiFarmId
+if ([string]::IsNullOrWhiteSpace($fid)) { throw "Missing farm_id in farm_identity.json (Run-VetVisitSync)" }
 $dataRoot = if ($script:BakaiDataRoot) { $script:BakaiDataRoot } else { "C:\BakAI2_Data" }
 $searchDirs = @(
     $ResolvedExportDir,
