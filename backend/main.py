@@ -23,6 +23,7 @@ from backend.noa_outbox_api import router as noa_outbox_router
 from backend.robot_insem_api import router as robot_insem_router
 from backend.milk_tests_api import router as milk_tests_router
 from backend.afimilk_lactation_api import router as afimilk_lactation_router
+from backend.avidan_apps_api import router as avidan_apps_router
 from backend.history_backfill import router as history_backfill_router, sync_farm_backfill_queue
 
 from backend.ai_agent import (
@@ -139,6 +140,7 @@ app.include_router(robot_insem_router)
 app.include_router(milk_tests_router)
 app.include_router(history_backfill_router)
 app.include_router(afimilk_lactation_router)
+app.include_router(avidan_apps_router)
 
 
 def get_db_conn(farm_id: str):
