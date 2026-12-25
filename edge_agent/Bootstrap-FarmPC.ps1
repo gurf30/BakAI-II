@@ -103,7 +103,9 @@ if (-not $gitExe -and -not $DryRun) {
         $log.git_action = "winget_not_found"
         $log.errors += "Git missing and winget not found; skipped fallback installer to protect open farm apps."
     } else {
+        $prevEap = $ErrorActionPreference
         try {
+            $ErrorActionPreference = "Continue"
             $wgOut = (& $winget.Source install --id Git.Git -e --silent --accept-package-agreements --accept-source-agreements --scope machine 2>&1 | Out-String).Trim()
             $wgExit = $LASTEXITCODE
             $gitExe = Find-RealGit
@@ -116,12 +118,17 @@ if (-not $gitExe -and -not $DryRun) {
         } catch {
             $log.git_action = "winget_exception"
             $log.errors += "Git winget exception: $($_.Exception.Message)"
+        } finally {
+            $ErrorActionPreference = $prevEap
         }
     }
 }
 if ($gitExe) {
     $log.git_exe = $gitExe
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     $log.git_version = (& $gitExe --version 2>&1 | Out-String).Trim()
+    $ErrorActionPreference = $prevEap
 }
 
 # 2. Install real Python 3.12 if missing (never touch WindowsApps stub)
@@ -132,11 +139,15 @@ if (-not $pyExe -and $DryRun) {
 if (-not $pyExe -and -not $DryRun) {
     $winget = Get-Command winget -ErrorAction SilentlyContinue
     if ($winget) {
+        $prevEap = $ErrorActionPreference
         try {
-            & $winget.Source install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements --scope machine | Out-Null
+            $ErrorActionPreference = "Continue"
+            & $winget.Source install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements --scope machine 2>&1 | Out-Null
             $pyExe = Find-RealPython
             if ($pyExe) { $log.python_action = "installed_via_winget" }
-        } catch {}
+        } catch {} finally {
+            $ErrorActionPreference = $prevEap
+        }
     }
 }
 if (-not $pyExe -and -not $DryRun) {
@@ -154,8 +165,10 @@ if (-not $pyExe -and -not $DryRun) {
 }
 if ($pyExe) {
     $log.python_exe = $pyExe
-    $log.python_version = (& $pyExe --version 2>&1 | Out-String).Trim()
+    $prevEap = $ErrorActionPreference
     try {
+        $ErrorActionPreference = "Continue"
+        $log.python_version = (& $pyExe --version 2>&1 | Out-String).Trim()
         if (-not $DryRun) {
             & $pyExe -m pip install --upgrade pip --quiet 2>&1 | Out-Null
             & $pyExe -m pip install httpx python-dotenv openpyxl --quiet 2>&1 | Out-Null
@@ -166,14 +179,18 @@ if ($pyExe) {
         }
     } catch {
         $log.errors += "pip check/install error: $($_.Exception.Message)"
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
 } else {
     $log.errors += "Real Python 3.11+ still not found after install attempt."
 }
 
-# 3. Clone or update BakAI-II repo
+# 3. Clone or update BakAI-II repo (avoid PowerShell 5.1 stderr NativeCommandError trap on git progress output)
 if ($gitExe) {
+    $prevEap = $ErrorActionPreference
     try {
+        $ErrorActionPreference = "Continue"
         if ($DryRun) {
             if (Test-Path -LiteralPath (Join-Path $RepoDir ".git")) {
                 $log.repo_action = "dry_run_exists_would_pull"
@@ -182,19 +199,46 @@ if ($gitExe) {
                 $log.repo_action = "dry_run_would_clone"
             }
         } else {
+            if ((Test-Path -LiteralPath $RepoDir) -and -not (Test-Path -LiteralPath (Join-Path $RepoDir ".git"))) {
+                $hasMainPy = Test-Path -LiteralPath (Join-Path $RepoDir "backend\main.py")
+                if (-not $hasMainPy) {
+                    Remove-Item -LiteralPath $RepoDir -Recurse -Force -ErrorAction SilentlyContinue
+                }
+            }
             if (Test-Path -LiteralPath (Join-Path $RepoDir ".git")) {
-                & $gitExe -C $RepoDir pull --ff-only origin main 2>&1 | Out-Null
-                $log.repo_action = "pulled_origin_main"
+                $gOut = (& $gitExe -C $RepoDir pull --ff-only origin main 2>&1 | Out-String).Trim()
+                if ($LASTEXITCODE -ne 0) {
+                    $gOut2 = (& $gitExe -C $RepoDir fetch --quiet origin main 2>&1 | Out-String).Trim()
+                    if ($LASTEXITCODE -eq 0) {
+                        & $gitExe -C $RepoDir checkout -q main 2>&1 | Out-Null
+                        & $gitExe -C $RepoDir reset --hard origin/main 2>&1 | Out-Null
+                    }
+                    if ($LASTEXITCODE -ne 0) {
+                        $log.errors += "Git pull error: $gOut $gOut2"
+                    } else {
+                        $log.repo_action = "fetched_and_reset_origin_main"
+                    }
+                } else {
+                    $log.repo_action = "pulled_origin_main"
+                }
             } else {
                 $parent = Split-Path -Parent $RepoDir
                 if ($parent -and -not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
-                & $gitExe clone https://github.com/gurf30/BakAI-II.git $RepoDir 2>&1 | Out-Null
-                $log.repo_action = "cloned_fresh"
+                $cOut = (& $gitExe clone --quiet https://github.com/gurf30/BakAI-II.git $RepoDir 2>&1 | Out-String).Trim()
+                if ($LASTEXITCODE -ne 0) {
+                    $log.errors += "Git clone error (exit=$LASTEXITCODE): $cOut"
+                } else {
+                    $log.repo_action = "cloned_fresh"
+                }
             }
-            $log.repo_commit = (& $gitExe -C $RepoDir rev-parse --short HEAD 2>&1 | Out-String).Trim()
+            if (Test-Path -LiteralPath (Join-Path $RepoDir ".git")) {
+                $log.repo_commit = (& $gitExe -C $RepoDir rev-parse --short HEAD 2>&1 | Out-String).Trim()
+            }
         }
     } catch {
         $log.errors += "Git clone/pull error: $($_.Exception.Message)"
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
 }
 
