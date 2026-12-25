@@ -1,6 +1,7 @@
 ﻿from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
@@ -12,6 +13,17 @@ import httpx
 import psycopg2
 from dotenv import load_dotenv
 from psycopg2.extras import Json, RealDictCursor
+
+logger = logging.getLogger("bakai.ai_agent")
+_FRIENDLY_RETRY_MSG = (
+    "מצטער, העיבוד נקטע זמנית לפני שהושלם (ייתכן עומס רגעי במנוע הנתונים). "
+    "נא לשלוח את השאלה שוב ואשמח להשיב מיד."
+)
+
+
+def _json_safe(obj):
+    """Ensure nested tool outputs containing datetime/date/Decimal/UUID are strictly JSON-serializable."""
+    return json.loads(json.dumps(obj, ensure_ascii=False, default=str))
 
 from backend.auth import get_core_conn, resolve_farm_db_conn
 from backend.reports import ensure_reports_schema, get_report, parse_markdown_to_sections, save_report
@@ -1708,7 +1720,7 @@ def _get_available_models(prefer_pro: bool = False) -> list[str]:
     return flash_chain
 
 
-def _call_model_with_fallback(headers: dict, payload: dict, prefer_pro: bool = False):
+def _call_model_with_fallback(headers: dict, payload: dict, prefer_pro: bool = False, deadline: float | None = None):
     now = time.time()
     models = _get_available_models(prefer_pro=prefer_pro)
     active_models = [m for m in models if _EXHAUSTED_MODELS_UNTIL.get(m, 0) <= now]
@@ -1716,14 +1728,27 @@ def _call_model_with_fallback(headers: dict, payload: dict, prefer_pro: bool = F
         _EXHAUSTED_MODELS_UNTIL.clear()
         active_models = models
 
+    try:
+        body_bytes = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+    except Exception as exc:
+        logger.warning("Failed to serialize Gemini payload: %s", exc)
+        return None, _FRIENDLY_RETRY_MSG
+
     last_err = ""
     saw_quota = False
     for model_path in active_models:
+        if deadline is not None:
+            rem = deadline - time.monotonic()
+            if rem <= 4.0:
+                last_err = "DEADLINE_EXCEEDED"
+                break
+        else:
+            rem = 90.0
         url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/{model_path}:generateContent", "", "", ""))
-        req_timeout = 90 if "pro" in model_path else 65
+        req_timeout = min(55.0 if "pro" in model_path else 40.0, max(5.0, rem - 1.0))
         for attempt in range(2):
             try:
-                r = httpx.post(url, headers=headers, json=payload, timeout=req_timeout)
+                r = httpx.post(url, headers=headers, content=body_bytes, timeout=req_timeout)
             except (httpx.TimeoutException, httpx.RequestError) as exc:
                 last_err = f"NETWORK_TIMEOUT ({model_path}): {exc}"
                 break
@@ -1743,30 +1768,21 @@ def _call_model_with_fallback(headers: dict, payload: dict, prefer_pro: bool = F
             body_txt = r.text or ""
             last_err = f"API_HTTP_{r.status_code} ({model_path}): {body_txt[:300]}"
             if r.status_code == 402:
-                return None, (
-                    "יתרת הטעינה מראש (Prepayment credits) בפרויקט ב־Google AI Studio נגמרה (`HTTP 402`).\n\n"
-                    "**איך פותרים מיד:**\n"
-                    "• היכנס ל־Google AI Studio בכתובת `https://aistudio.google.com/projects` -> **Billing** והוסף יתרה/אמצעי חיוב לפרויקט (`BakAI-II-GLC`). מיד לאחר ההוספה כל המודלים חוזרים לפעול."
-                )
+                logger.warning("Gemini returned 402 Prepayment depleted: %s", last_err)
+                return None, _FRIENDLY_RETRY_MSG
             if r.status_code == 429:
                 saw_quota = True
                 is_daily_or_zero = ("PerDay" in body_txt) or ("free_tier" in body_txt) or ("limit: 0" in body_txt)
                 if is_daily_or_zero:
                     _EXHAUSTED_MODELS_UNTIL[model_path] = time.time() + 900
                     break
-                if attempt == 0:
+                if attempt == 0 and (deadline is None or (deadline - time.monotonic()) > 10.0):
                     time.sleep(0.8)
                     continue
             break
 
-    if saw_quota and "API_HTTP_429" in last_err:
-        return None, (
-            "מכסת הבקשות היומית של מפתח ה־Gemini Free Tier הסתיימה כרגע (מוגבלת ל־20 בקשות ביום למודלים הראשיים).\n\n"
-            "**איך פותרים מיד:**\n"
-            "• ב־Google AI Studio (`aistudio.google.com`): לחבר חשבון חיוב (Pay-as-you-go / Tier 1) לפרויקט של ה־`GEMINI_API_KEY` — ואז המכסה עולה לאלפי בקשות.\n"
-            "• לחלופין, המכסה החינמית מתאפסת מדי 24 שעות."
-        )
-    return None, last_err
+    logger.warning("Gemini fallback exhausted (saw_quota=%s): %s", saw_quota, last_err)
+    return None, _FRIENDLY_RETRY_MSG
 
 
 # === Persistent Multi-Turn Memory Helpers ===
@@ -2119,83 +2135,145 @@ def ask_bakai_chat(
     tools_used: list[str] = []
     created_report_ids: set[str] = set()
     answer_text = ""
+    recoverable = False
     prefer_pro = _is_complex_research_query(q_text)
     is_audit_req = any(k in q_text for k in ("בדוק", "וודא", "נשכח", "חסר", "לא מעודכן", "עדכן", "השלם", "מחקר", "דוח", "מסמך"))
     audit_nudged = False
+    deadline = time.monotonic() + 85.0
 
-    for _ in range(12):
-        payload = {
-            "systemInstruction": {"parts": [{"text": full_system}]},
-            "contents": contents,
-            "tools": TOOL_DECLARATIONS,
-            "generationConfig": {"temperature": 0.15 if prefer_pro else 0.2},
-        }
-        data, err = _call_model_with_fallback(headers, payload, prefer_pro=prefer_pro)
-        if err:
-            answer_text = err
-            break
-
-        cand = (data.get("candidates") or [{}])[0].get("content") or {}
-        if not cand or not cand.get("parts"):
-            answer_text = "מודל השפה החזיר תשובה ריקה בשלב הביניים. נסה לנסח את הבקשה בקיצור או למקד את טווח הפרות."
-            break
-        contents.append(cand)
-        parts = cand.get("parts", [])
-        fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
-        if not fn_calls:
-            candidate_text = "".join(p.get("text", "") for p in parts).strip()
-            has_read_tool = any(t in _READ_DATA_TOOLS for t in tools_used)
-            claims_check = any(w in candidate_text for w in ("בדקתי", "סקירה", "וידאתי", "הפקתי", "הוספתי", "הנתונים מראים"))
-            if (is_audit_req or claims_check) and not has_read_tool and not audit_nudged:
-                audit_nudged = True
-                contents.append({
-                    "role": "user",
-                    "parts": [{
-                        "text": (
-                            "עצירה מערכתית: טענת שבדקת/סקרת/הפקת או נשאלת שאלת אימות/מחקר, אך עדיין לא הפעלת אף כלי קריאה או אימות ב-DB! "
-                            "אסור לענות מזיכרון. הפעל כעת את get_latest_reports + get_report_details ואם צריך את analyze_disease_precursors / get_cow_details לפני מתן תשובה."
-                        )
-                    }],
-                })
-                continue
-            answer_text = candidate_text
-            break
-
-        fn_responses = []
-        for fc in fn_calls:
-            fn_name = fc["name"]
-            fn_args = dict(fc.get("args", {}) or {})
-            fn_args["farm_id"] = farm_id
-            has_read_tool = any(t in _READ_DATA_TOOLS for t in tools_used)
-            if fn_name == "create_report_document" and is_audit_req and not has_read_tool:
-                result = {
-                    "error": (
-                        "נחסמה יצירת דוח ללא בדיקת נתונים מקדימה! ביקשו ממך לבדוק/לעדכן/להשלים מחקר קיים. "
-                        "קרא תחילה ל-get_latest_reports ו-get_report_details (כדי לקרוא את הדוח הקיים במלואו) "
-                        "ול-analyze_disease_precursors (לנתוני אמת כולל early_T7_4), ורק לאחר מכן שמור דוח מלא."
+    try:
+        for _ in range(10):
+            if time.monotonic() >= deadline - 3.0:
+                if tools_used:
+                    synth_contents = list(contents) + [{
+                        "role": "user",
+                        "parts": [{"text": "סכם כעת בעברית ברורה ותמציתית את כל הממצאים שכבר נאספו מהכלים בלי לקרוא לכלים נוספים."}],
+                    }]
+                    s_data, _ = _call_model_with_fallback(
+                        headers,
+                        {
+                            "systemInstruction": {"parts": [{"text": full_system}]},
+                            "contents": synth_contents,
+                            "generationConfig": {"temperature": 0.2},
+                        },
+                        prefer_pro=False,
+                        deadline=time.monotonic() + 22.0,
                     )
-                }
-            else:
-                tools_used.append(fn_name)
+                    if s_data:
+                        s_parts = ((s_data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+                        answer_text = "".join(str(p.get("text") or "") for p in s_parts).strip()
+                if not answer_text:
+                    answer_text = _FRIENDLY_RETRY_MSG
+                    recoverable = True
+                break
+
+            payload = {
+                "systemInstruction": {"parts": [{"text": full_system}]},
+                "contents": contents,
+                "tools": TOOL_DECLARATIONS,
+                "generationConfig": {"temperature": 0.15 if prefer_pro else 0.2},
+            }
+            data, err = _call_model_with_fallback(headers, payload, prefer_pro=prefer_pro, deadline=deadline)
+            if err:
+                answer_text = err
+                recoverable = True
+                break
+
+            cand = (data.get("candidates") or [{}])[0].get("content") or {}
+            if not cand or not cand.get("parts"):
+                answer_text = _FRIENDLY_RETRY_MSG
+                recoverable = True
+                break
+            contents.append(cand)
+            parts = cand.get("parts", [])
+            fn_calls = [p["functionCall"] for p in parts if isinstance(p, dict) and "functionCall" in p]
+            if not fn_calls:
+                candidate_text = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict)).strip()
+                has_read_tool = any(t in _READ_DATA_TOOLS for t in tools_used)
+                claims_check = any(w in candidate_text for w in ("בדקתי", "סקירה", "וידאתי", "הפקתי", "הוספתי", "הנתונים מראים"))
+                if (is_audit_req or claims_check) and not has_read_tool and not audit_nudged:
+                    audit_nudged = True
+                    contents.append({
+                        "role": "user",
+                        "parts": [{
+                            "text": (
+                                "עצירה מערכתית: טענת שבדקת/סקרת/הפקת או נשאלת שאלת אימות/מחקר, אך עדיין לא הפעלת אף כלי קריאה או אימות ב-DB! "
+                                "אסור לענות מזיכרון. הפעל כעת את get_latest_reports + get_report_details ואם צריך את analyze_disease_precursors / get_cow_details לפני מתן תשובה."
+                            )
+                        }],
+                    })
+                    continue
+                if not candidate_text:
+                    answer_text = _FRIENDLY_RETRY_MSG
+                    recoverable = True
+                else:
+                    answer_text = candidate_text
+                break
+
+            fn_responses = []
+            for fc in fn_calls:
+                fn_name = str(fc.get("name") or "")
+                fn_args = dict(fc.get("args", {}) or {})
+                fn_args["farm_id"] = farm_id
+                has_read_tool = any(t in _READ_DATA_TOOLS for t in tools_used)
+                if fn_name == "create_report_document" and is_audit_req and not has_read_tool:
+                    result = {
+                        "error": (
+                            "נחסמה יצירת דוח ללא בדיקת נתונים מקדימה! ביקשו ממך לבדוק/לעדכן/להשלים מחקר קיים. "
+                            "קרא תחילה ל-get_latest_reports ו-get_report_details (כדי לקרוא את הדוח הקיים במלואו) "
+                            "ול-analyze_disease_precursors (לנתוני אמת כולל early_T7_4), ורק לאחר מכן שמור דוח מלא."
+                        )
+                    }
+                else:
+                    tools_used.append(fn_name)
+                    try:
+                        fn = TOOLS_MAP.get(fn_name)
+                        if fn is None:
+                            result = {"error": f"Unknown tool: {fn_name}"}
+                        else:
+                            result = fn(**fn_args)
+                    except Exception as exc:
+                        logger.warning("Tool %s failed on farm %s: %s", fn_name, farm_id, exc)
+                        result = {"error": str(exc)}
+                    if fn_name == "create_report_document" and isinstance(result, dict) and result.get("report_id"):
+                        created_report_ids.add(str(result["report_id"]))
                 try:
-                    fn = TOOLS_MAP.get(fn_name)
-                    if fn is None:
-                        result = {"error": f"Unknown tool: {fn_name}"}
-                    else:
-                        result = fn(**fn_args)
-                except Exception as exc:
-                    result = {"error": str(exc)}
-                if fn_name == "create_report_document" and isinstance(result, dict) and result.get("report_id"):
-                    created_report_ids.add(str(result["report_id"]))
-            fn_responses.append({
-                "functionResponse": {
-                    "name": fn_name,
-                    "response": {"result": result},
-                }
-            })
-        contents.append({"role": "user", "parts": fn_responses})
-    else:
-        answer_text = "לא הצלחתי להשלים את הבדיקה בתוך מספר השלבים המותר. נסה למקד את השאלה."
+                    safe_result = _json_safe(result)
+                except Exception:
+                    safe_result = {"result": str(result)}
+                fn_responses.append({
+                    "functionResponse": {
+                        "name": fn_name,
+                        "response": {"result": safe_result},
+                    }
+                })
+            contents.append({"role": "user", "parts": fn_responses})
+        else:
+            if tools_used:
+                synth_contents = list(contents) + [{
+                    "role": "user",
+                    "parts": [{"text": "סכם כעת בעברית ברורה ותמציתית את כל הממצאים שכבר נאספו מהכלים בלי לקרוא לכלים נוספים."}],
+                }]
+                s_data, _ = _call_model_with_fallback(
+                    headers,
+                    {
+                        "systemInstruction": {"parts": [{"text": full_system}]},
+                        "contents": synth_contents,
+                        "generationConfig": {"temperature": 0.2},
+                    },
+                    prefer_pro=False,
+                    deadline=time.monotonic() + 22.0,
+                )
+                if s_data:
+                    s_parts = ((s_data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+                    answer_text = "".join(str(p.get("text") or "") for p in s_parts).strip()
+            if not answer_text:
+                answer_text = _FRIENDLY_RETRY_MSG
+                recoverable = True
+    except Exception as exc:
+        logger.exception("ask_bakai_chat loop failed cleanly on farm %s: %s", farm_id, exc)
+        answer_text = _FRIENDLY_RETRY_MSG
+        recoverable = True
 
     # Guardrail 1: clean raw LaTeX $T_{-3..-1}$ artifacts that frontend renders literally
     if "$" in answer_text:
@@ -2315,6 +2393,8 @@ def ask_bakai_chat(
         "message_count": msg_count,
         "user_seq": user_seq,
         "seq": bot_seq,
+        "recoverable": recoverable,
+        "retry_question": q_text if recoverable else None,
     }
 
 

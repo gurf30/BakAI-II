@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>BakAI — שיחה בחלון נפרד</title>
+  <link rel="icon" type="image/png" href="/brand/logo-64.png" />
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #F4F7FC;
+      --surface: #ffffff;
+      --surface-soft: #EFF4FA;
+      --border: #D6DFEA;
+      --text: #1B2432;
+      --muted: #5A6B82;
+      --brand: #1B365D;
+      --brand-dark: #102442;
+      --accent-bg: #E7EEF6;
+      --accent-text: #1B365D;
+      --accent-border: #B6C7DE;
+      --mint-bg: #ECF7F0;
+      --mint-text: #1E5D38;
+      --mint-border: #BAE0C8;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; padding: 0; }
+    body {
+      font-family: 'Heebo', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+    .topbar {
+      background: linear-gradient(135deg, #EFF4FA 0%, #E7EEF6 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand img { width: 34px; height: 34px; border-radius: 10px; object-fit: cover; flex-shrink: 0; }
+    .brand h1 { margin: 0; font-size: 16px; font-weight: 800; color: var(--brand); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .brand .sub { font-size: 12px; color: var(--muted); }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .farm-select {
+      padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 8px;
+      background: #fff; font-size: 13px; font-weight: 700; color: var(--brand); font-family: inherit;
+    }
+    .btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      border-radius: 9px; padding: 6px 11px; font-size: 13px; font-weight: 700;
+      border: 1px solid var(--border); background: #fff; color: var(--text);
+      cursor: pointer; text-decoration: none; font-family: inherit;
+    }
+    .btn:hover { background: #f8fafc; }
+    .btn-primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .btn-primary:hover { background: var(--brand-dark); }
+    .btn-mint { background: var(--mint-bg); color: var(--mint-text); border-color: var(--mint-border); }
+
+    #aiDrawer {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      width: 100%;
+    }
+    .chat-toolbar {
+      padding: 10px 16px; border-bottom: 1px solid var(--border); background: #fcfdff;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .chat-toolbar select {
+      flex: 1; min-width: 180px; padding: 7px 10px; border: 1px solid #cbd5e1;
+      border-radius: 8px; font-size: 13px; direction: rtl; font-family: inherit;
+    }
+    .starter-chips {
+      padding: 8px 16px; border-bottom: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; gap: 6px; background: #f8fafc;
+    }
+    .starter-chip {
+      background: var(--surface); color: var(--accent-text); border: 1px solid var(--accent-border);
+      border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit;
+    }
+    .starter-chip:hover { background: var(--accent-bg); }
+    .drawer-body {
+      flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+    .msg { padding: 12px 15px; border-radius: 12px; max-width: min(860px, 92%); line-height: 1.6; font-size: 14.5px; }
+    .msg.user { background: #EFF4FA; color: #1B365D; border: 1px solid var(--accent-border); align-self: flex-start; font-weight: 600; }
+    .msg.bot { background: #fff; color: var(--text); border: 1px solid var(--border); align-self: flex-end; box-shadow: 0 2px 8px rgba(15, 27, 24, 0.04); }
+    .msg.bot table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13px; }
+    .msg.bot th, .msg.bot td { border: 1px solid var(--border); padding: 6px 8px; text-align: right; white-space: normal; }
+    .msg-num-badge { display: inline-block; font-size: 11px; font-weight: 800; color: var(--muted); background: #f8fafc; border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; margin-bottom: 5px; direction: ltr; }
+    .chat-report-link { display: inline-flex; align-items: center; gap: 5px; background: var(--accent-bg); color: var(--brand); border: 1px solid var(--accent-border); border-radius: 8px; padding: 4px 10px; margin: 3px 2px; font-size: 13px; font-weight: 700; text-decoration: none; }
+    .msg-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--mint-border); }
+    .msg-action-btn { background: #fff; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit; }
+    .chat-input-bar {
+      padding: 12px 16px; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      border-top: 1px solid var(--border); background: var(--surface-soft);
+      display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+    }
+    .chat-input-bar input {
+      flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #cbd5e1;
+      border-radius: 8px; font-size: 14px; direction: rtl; font-family: inherit;
+    }
+    .login-overlay {
+      position: fixed; inset: 0; z-index: 100; background: var(--bg);
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .login-overlay.hidden { display: none; }
+    .login-card {
+      width: min(380px, 100%); background: #fff; border: 1px solid var(--border);
+      border-radius: 20px; box-shadow: 0 12px 36px rgba(15, 27, 24, 0.08);
+      padding: 26px 22px; display: flex; flex-direction: column; gap: 12px; text-align: center;
+    }
+    .login-error { color: #b91c1c; background: #fee2e2; border: 1px solid #fecaca; border-radius: 8px; padding: 8px; font-size: 13px; display: none; }
+  </style>
+  <script src="/static/bakai_pin_gate.js?v=1"></script>
+  <script src="/static/bakai_chat_kit.js?v=3"></script>
+  <script src="/static/bakai_agent_voice.js?v=2"></script>
+</head>
+<body>
+  <div class="login-overlay hidden" id="loginOverlay">
+    <div class="login-card">
+      <img src="/brand/logo-192.png" alt="BakAI-II" style="width:78px;height:78px;border-radius:16px;margin:0 auto;" />
+      <h2 style="margin:0;font-size:19px;">כניסה לצ'אט BakAI</h2>
+      <div id="pinGateMount"></div>
+      <div class="login-error" id="loginError"></div>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <img src="/brand/logo-192.png" alt="BakAI-II" />
+      <div style="min-width:0;">
+        <h1 id="topbarTitle">BakAI — יועץ העדר האישי</h1>
+        <div class="sub" id="chatMemoryInfo">שיחה אינסופית בחלון נפרד · מסונכרנת בזמן אמת</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <select id="farmSwitcher" class="farm-select" style="display:none;" onchange="switchFarm(this.value)"></select>
+      <a class="btn" id="portalBackLink" href="/">🏠 פתח פורטל</a>
+    </div>
+  </header>
+
+  <main id="aiDrawer" data-standalone="1">
+    <div class="chat-toolbar">
+      <select id="chatSessionSelect" onchange="switchChatSession(this.value)">
+        <option value="">שיחה חדשה...</option>
+      </select>
+      <button class="btn btn-mint" onclick="startNewChatSession()">+ שיחה חדשה</button>
+    </div>
+    <div class="starter-chips">
+      <button class="starter-chip" onclick="askStarter('בוקר טוב, מה המצב בעדר היום ומה דורש תשומת לב?')">מה דורש תשומת לב היום?</button>
+      <button class="starter-chip" onclick="askStarter('תן לי סיכום קבוצות עם חמ&quot;מ שבועי')">סיכום קבוצות וחמ"מ</button>
+      <button class="starter-chip" onclick="askStarter('תן לי נתוני יציאות, תמותה והמלטות שנתיים החל מ-2021')">יציאות והמלטות מ-2021</button>
+      <button class="starter-chip" onclick="askStarter('אילו פרות טופלו השבוע או ממתינות לרופא?')">טיפולים וזימוני רופא</button>
+    </div>
+    <div class="drawer-body">
+      <div class="chat-messages" id="chatMessages">
+        <div class="msg bot">שלום! אני בקאי. שאל כל שאלה על העדר — החלון ניתן להזזה ולשינוי גודל בחופשיות ומסתנכרן עם הפורטל הראשי.</div>
+      </div>
+    </div>
+    <div class="chat-input-bar">
+      <input type="text" id="aiQuestion" placeholder="שאל כל שאלה בעברית..." onkeypress="if(event.key==='Enter') sendAiQuestion()">
+      <button class="btn btn-primary" id="aiSendBtn" onclick="sendAiQuestion()">שלח</button>
+    </div>
+  </main>
+
+<script>
+const _qs = new URLSearchParams(window.location.search);
+let _qFarm = (_qs.get('farm') || '').trim();
+if (_qFarm === '320013') _qFarm = '0320013';
+let FARM_ID = _qFarm || localStorage.getItem('bakai_active_farm') || '0320013';
+if (_qFarm) localStorage.setItem('bakai_active_farm', FARM_ID);
+let authState = { user: null, farms: [] };
+
+const TOKEN_STORAGE_KEY = 'bakai_session_token';
+const TOKEN_EXP_KEY = 'bakai_session_exp';
+function getStoredSessionToken() {
+  try {
+    const tok = localStorage.getItem(TOKEN_STORAGE_KEY) || '';
+    const exp = Number(localStorage.getItem(TOKEN_EXP_KEY) || '0');
+    if (!tok) return '';
+    if (exp && Date.now() > exp) {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+      localStorage.removeItem(TOKEN_EXP_KEY);
+      return '';
+    }
+    return tok;
+  } catch (_) { return ''; }
+}
+function saveStoredSessionToken(tok) {
+  if (!tok) return;
+  try {
+    localStorage.setItem(TOKEN_STORAGE_KEY, tok);
+    localStorage.setItem(TOKEN_EXP_KEY, String(Date.now() + 29 * 86400 * 1000));
+  } catch (_) {}
+}
+function getAuthHeaders(extra = {}) {
+  const tok = getStoredSessionToken();
+  return tok ? { ...extra, 'Authorization': `Bearer ${tok}` } : { ...extra };
+}
+let _loginPinCtrl = null;
+function showLoginOverlay(msg = '') {
+  document.getElementById('loginOverlay').classList.remove('hidden');
+  if (!_loginPinCtrl && window.BakaiPinGate) {
+    _loginPinCtrl = window.BakaiPinGate.mount('pinGateMount', { submitLabel: 'כניסה לצ\'אט', onSubmit: submitLogin });
+  } else if (_loginPinCtrl) {
+    _loginPinCtrl.reset(msg || '');
+  }
+}
+function hideLoginOverlay() {
+  document.getElementById('loginOverlay').classList.add('hidden');
+}
+async function fetchJson(url, opts = {}) {
+  const res = await fetch(url, { credentials: 'same-origin', ...opts, headers: getAuthHeaders(opts.headers || {}) });
+  if (res.status === 401) {
+    showLoginOverlay('נדרשת התחברות עם קוד גישה.');
+    throw Object.assign(new Error('Authentication required'), { status: 401 });
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw Object.assign(new Error(body.detail || `HTTP ${res.status}`), { status: res.status });
+  }
+  return res.json();
+}
+function esc(val) {
+  if (val === null || val === undefined) return '';
+  return String(val).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function formatInlineMarkdown(str) {
+  let html = esc(str);
+  html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/api\/[^\s)]+)\)/g,
+    (_, label, url) => `<a class="chat-report-link" href="${url}" target="_blank" rel="noopener">${label}</a>`);
+  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+  return html;
+}
+function renderChatMarkdown(text) {
+  if (!text) return '';
+  const lines = String(text).split('\n');
+  let html = '', inList = false, inTable = false;
+  for (const line of lines) {
+    const t = line.trim();
+    if (t.startsWith('|') && t.endsWith('|')) {
+      if (inList) { html += '</ul>'; inList = false; }
+      const cells = t.slice(1, -1).split('|').map(c => c.trim());
+      if (cells.every(c => /^[-:\s]+$/.test(c))) continue;
+      if (!inTable) { html += '<table><thead><tr>' + cells.map(c => `<th>${formatInlineMarkdown(c)}</th>`).join('') + '</tr></thead><tbody>'; inTable = true; }
+      else { html += '<tr>' + cells.map(c => `<td>${formatInlineMarkdown(c)}</td>`).join('') + '</tr>'; }
+    } else {
+      if (inTable) { html += '</tbody></table>'; inTable = false; }
+      if (/^[-*]\s+/.test(t)) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${formatInlineMarkdown(t.replace(/^[-*]\s+/, ''))}</li>`; }
+      else {
+        if (inList) { html += '</ul>'; inList = false; }
+        if (/^#{1,3}\s+/.test(t)) html += `<p style="font-weight:700; margin:8px 0 4px;">${formatInlineMarkdown(t.replace(/^#{1,3}\s+/, ''))}</p>`;
+        else if (t) html += `<p>${formatInlineMarkdown(t)}</p>`;
+      }
+    }
+  }
+  if (inList) html += '</ul>';
+  if (inTable) html += '</tbody></table>';
+  return html || `<p>${formatInlineMarkdown(text)}</p>`;
+}
+
+let _ctrl = null;
+function getChatCtrl() {
+  if (!_ctrl && window.BakaiChatKit) {
+    _ctrl = window.BakaiChatKit.createChatController({
+      getFarmId: () => FARM_ID,
+      getAuthHeaders: (extra) => getAuthHeaders(extra),
+      fetchJson: (url, opts) => fetchJson(url, opts),
+      showLoginOverlay: (msg) => showLoginOverlay(msg),
+      esc: (v) => esc(v),
+      renderBotMarkdown: (raw) => renderChatMarkdown(raw),
+      includeHtmlExport: true,
+      standaloneWindow: true,
+    });
+  }
+  return _ctrl;
+}
+function updateFarmTitle() {
+  const f = (authState.farms || []).find(x => x.farm_id === FARM_ID);
+  const name = f ? f.farm_name : `משק ${FARM_ID}`;
+  document.getElementById('topbarTitle').textContent = `BakAI — ${name} (${FARM_ID})`;
+  document.title = `BakAI Chat | ${name} (${FARM_ID})`;
+  document.getElementById('portalBackLink').href = `/?farm=${encodeURIComponent(FARM_ID)}`;
+}
+function applyAuthUi(data) {
+  authState = { user: data.user, farms: data.farms || [] };
+  const validFarmIds = authState.farms.map(f => f.farm_id);
+  if (_qFarm && validFarmIds.includes(_qFarm)) FARM_ID = _qFarm;
+  else if (!validFarmIds.includes(FARM_ID)) FARM_ID = data.default_farm_id || validFarmIds[0] || '0320013';
+  localStorage.setItem('bakai_active_farm', FARM_ID);
+
+  const qSess = (_qs.get('session') || '').trim();
+  if (qSess) localStorage.setItem(`bakai_chat_session_${FARM_ID}`, qSess);
+
+  const switcher = document.getElementById('farmSwitcher');
+  if (data.user.role === 'super_admin' && authState.farms.length >= 1) {
+    switcher.innerHTML = authState.farms.map(f =>
+      `<option value="${esc(f.farm_id)}">${esc(f.farm_name)} (${esc(f.farm_id)})</option>`
+    ).join('');
+    switcher.value = FARM_ID;
+    switcher.style.display = 'inline-block';
+  } else {
+    switcher.style.display = 'none';
+  }
+  updateFarmTitle();
+}
+async function submitLogin(code) {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: String(code || '').trim() }),
+  });
+  if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.detail || 'קוד שגוי'); }
+  const data = await res.json();
+  if (data.session_token) saveStoredSessionToken(data.session_token);
+  hideLoginOverlay();
+  applyAuthUi(data);
+  await startChatUi();
+}
+async function startChatUi() {
+  if (window.BakaiAgentVoice) {
+    window.BakaiAgentVoice.init({
+      getFarmId: () => FARM_ID,
+      getAuthHeaders: (extra) => getAuthHeaders(extra),
+      onSendQuestion: () => sendAiQuestion(),
+    });
+  }
+  const c = getChatCtrl();
+  if (c) await c.open();
+  document.getElementById('aiQuestion').focus();
+}
+async function switchFarm(newFarmId) {
+  if (!newFarmId || newFarmId === FARM_ID) return;
+  FARM_ID = newFarmId;
+  _qFarm = newFarmId;
+  localStorage.setItem('bakai_active_farm', FARM_ID);
+  updateFarmTitle();
+  const c = getChatCtrl();
+  if (c) {
+    await c.refreshSessions(true);
+    await c.loadSession(c.getSessionId());
+  }
+}
+function askStarter(text) { document.getElementById('aiQuestion').value = text; sendAiQuestion(); }
+async function sendAiQuestion() { const c = getChatCtrl(); if (c) await c.send(); }
+async function switchChatSession(id) { const c = getChatCtrl(); if (c) await c.switchSession(id); }
+async function startNewChatSession() { const c = getChatCtrl(); if (c) await c.startNewSession(); }
+
+(async function init() {
+  try {
+    const me = await fetchJson('/api/auth/me');
+    if (me.session_token) saveStoredSessionToken(me.session_token);
+    hideLoginOverlay();
+    applyAuthUi(me);
+    await startChatUi();
+  } catch (err) {
+    if (!getStoredSessionToken() || (err && err.status === 401)) showLoginOverlay();
+  }
+})();
+</script>
+</body>
+</html>

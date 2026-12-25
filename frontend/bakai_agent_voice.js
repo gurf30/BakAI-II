@@ -13,7 +13,7 @@
   const TTS_STORAGE_KEY = 'bakai_agent_auto_tts';
 
   let opts = {
-    getFarmId: () => '0320013',
+    getFarmId: () => localStorage.getItem('bakai_active_farm') || '0320013',
     getAuthHeaders: (extra) => extra || {},
     onSendQuestion: () => {},
   };

@@ -12,8 +12,8 @@
 <script src="/static/bakai_chart_kit.js?v=3"></script>
 <script src="/static/bakai_pwa.js" defer></script>
 <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
-<script src="/static/bakai_agent_voice.js" defer></script>
-<script src="/static/bakai_chat_kit.js?v=1" defer></script>
+<script src="/static/bakai_agent_voice.js?v=2" defer></script>
+<script src="/static/bakai_chat_kit.js?v=3" defer></script>
 <meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -1389,7 +1389,10 @@
 </aside>
 
 <script>
-let FARM_ID = localStorage.getItem('bakai_active_farm') || '0320013';
+let _urlFarmInit = (new URLSearchParams(window.location.search).get('farm') || '').trim();
+if (_urlFarmInit === '320013') _urlFarmInit = '0320013';
+let FARM_ID = _urlFarmInit || localStorage.getItem('bakai_active_farm') || '0320013';
+if (_urlFarmInit) localStorage.setItem('bakai_active_farm', FARM_ID);
 let authState = { user: null, farms: [] };
 function getChatStorageKey() { return `bakai_chat_session_${FARM_ID}`; }
 let currentChatSessionId = localStorage.getItem(getChatStorageKey()) || '';
@@ -1532,7 +1535,9 @@ function applyAuthUi(data) {
   if (secBtn) secBtn.style.display = (role === 'super_admin' || role === 'farm_admin') ? 'inline-block' : 'none';
 
   const validFarmIds = authState.farms.map(f => f.farm_id);
-  if (!validFarmIds.includes(FARM_ID)) {
+  if (_urlFarmInit && validFarmIds.includes(_urlFarmInit)) {
+    FARM_ID = _urlFarmInit;
+  } else if (!validFarmIds.includes(FARM_ID)) {
     FARM_ID = data.default_farm_id || validFarmIds[0] || '0320013';
   }
   localStorage.setItem('bakai_active_farm', FARM_ID);
@@ -1587,15 +1592,23 @@ async function logoutUser() {
   showLoginOverlay();
 }
 
+let _dashReqSeq = 0;
+
 async function switchFarm(newFarmId) {
   if (!newFarmId || newFarmId === FARM_ID) return;
   FARM_ID = newFarmId;
+  _urlFarmInit = newFarmId;
   localStorage.setItem('bakai_active_farm', FARM_ID);
   currentChatSessionId = localStorage.getItem(getChatStorageKey()) || '';
   state.group = null;
   state.filter = 'all';
   state.search = '';
   document.getElementById('animalSearch').value = '';
+  try {
+    const u = new URL(window.location.href);
+    u.searchParams.set('farm', FARM_ID);
+    window.history.replaceState({}, '', u.toString());
+  } catch (_) {}
   updateFarmTitle();
   await loadDashboard();
   if (document.getElementById('aiDrawer').classList.contains('open')) {
@@ -1605,10 +1618,12 @@ async function switchFarm(newFarmId) {
 }
 
 async function loadDashboard() {
-  const ck = `bakai_portal_${FARM_ID}`;
+  const reqSeq = ++_dashReqSeq;
+  const reqFarm = FARM_ID;
+  const ck = `bakai_portal_${reqFarm}`;
   try {
     const cached = JSON.parse(localStorage.getItem(ck) || 'null');
-    if (cached && cached.summaryData) {
+    if (cached && cached.summaryData && FARM_ID === reqFarm) {
       renderSummary(cached.summaryData);
       if (cached.tasksData) renderDailyTasks(cached.tasksData);
       if (cached.alertsData) renderAfimilkAlerts(cached.alertsData);
@@ -1616,21 +1631,24 @@ async function loadDashboard() {
   } catch {}
   try {
     const [summaryData, tasksData, alertsData] = await Promise.all([
-      fetchJson(`/api/farms/${FARM_ID}/herd/summary`),
-      fetchJson(`/api/farms/${FARM_ID}/daily-tasks?days=7`),
-      fetchJson(`/api/farms/${FARM_ID}/afimilk-alerts`).catch(() => null),
+      fetchJson(`/api/farms/${reqFarm}/herd/summary`),
+      fetchJson(`/api/farms/${reqFarm}/daily-tasks?days=7`),
+      fetchJson(`/api/farms/${reqFarm}/afimilk-alerts`).catch(() => null),
       loadAnimals().catch(() => null),
     ]);
+    if (reqSeq !== _dashReqSeq || FARM_ID !== reqFarm) return;
     try { localStorage.setItem(ck, JSON.stringify({ summaryData, tasksData, alertsData })); } catch {}
     renderSummary(summaryData);
     renderDailyTasks(tasksData);
-    if (alertsData) renderAfimilkAlerts(alertsData);
-    fetchJson(`/api/farms/${FARM_ID}/noa-outbox/queues`).then((qd) => {
+    renderAfimilkAlerts(alertsData || { feeds: {}, recent_distress_events: [] });
+    fetchJson(`/api/farms/${reqFarm}/noa-outbox/queues`).then((qd) => {
+      if (reqSeq !== _dashReqSeq || FARM_ID !== reqFarm) return;
       const n = Number(qd?.counts?.total_pending || 0);
       const b = document.getElementById('homeNoaOutboxBtn');
       if (b) b.textContent = n > 0 ? `📋 הזנה לנעה (${n})` : '📋 הזנה לנעה';
     }).catch(() => {});
   } catch (err) {
+    if (reqSeq !== _dashReqSeq || FARM_ID !== reqFarm) return;
     document.getElementById('dataFreshnessLine').textContent = 'שגיאה בטעינת נתונים: ' + err.message;
   }
 }

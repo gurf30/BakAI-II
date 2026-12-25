@@ -3197,13 +3197,15 @@ def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
         )
         return {"farm_id": farm_id, "question": req.question, **result}
     except Exception as exc:
-        logging.exception("Chat endpoint failed for farm %s", farm_id)
+        logging.exception("Chat endpoint failed for farm %s: %s", farm_id, exc)
         return {
             "farm_id": farm_id,
             "question": req.question,
             "session_id": req.session_id,
-            "answer": f"חלה שגיאה בעיבוד השאלה במנוע הצ'אט ({type(exc).__name__}). נסה לנסח בקצרה או לפצל את הבקשה לשני שלבים.",
+            "answer": "מצטער, העיבוד נקטע זמנית לפני שהושלם. נא לשלוח את השאלה שוב ואשמח להשיב מיד.",
             "tools_used": [],
+            "recoverable": True,
+            "retry_question": req.question,
         }
 
 
@@ -3857,7 +3859,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v26-vetbrief';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v27-chatwin';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -3922,6 +3924,12 @@ def serve_chat_ui():
 @app.get("/portal-advanced/")
 def serve_portal_advanced():
     return FileResponse("frontend/portal_advanced.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/app/chat")
+@app.get("/app/chat/")
+def serve_standalone_chat():
+    return FileResponse("frontend/chat.html", headers={"Cache-Control": "no-cache"})
 
 
 def _brand_png(filename: str) -> FileResponse:

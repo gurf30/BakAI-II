@@ -13,8 +13,8 @@
 <script src="/static/bakai_pwa.js" defer></script>
 <script src="/static/bakai_herd_table.js?v=2" defer></script>
 <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
-<script src="/static/bakai_agent_voice.js" defer></script>
-<script src="/static/bakai_chat_kit.js?v=1" defer></script>
+<script src="/static/bakai_agent_voice.js?v=2" defer></script>
+<script src="/static/bakai_chat_kit.js?v=3" defer></script>
 <meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -1265,7 +1265,10 @@
 </aside>
 
 <script>
-let FARM_ID = localStorage.getItem('bakai_active_farm') || '0320013';
+let _urlFarmInit = (new URLSearchParams(window.location.search).get('farm') || '').trim();
+if (_urlFarmInit === '320013') _urlFarmInit = '0320013';
+let FARM_ID = _urlFarmInit || localStorage.getItem('bakai_active_farm') || '0320013';
+if (_urlFarmInit) localStorage.setItem('bakai_active_farm', FARM_ID);
 let authState = { user: null, farms: [] };
 function getChatStorageKey() { return `bakai_chat_session_${FARM_ID}`; }
 let currentChatSessionId = localStorage.getItem(getChatStorageKey()) || '';
@@ -1609,7 +1612,9 @@ function applyAuthUi(data) {
   document.getElementById('tileManageLink').classList.toggle('hidden', !isAdmin);
 
   const validFarmIds = authState.farms.map(f => f.farm_id);
-  if (!validFarmIds.includes(FARM_ID)) {
+  if (_urlFarmInit && validFarmIds.includes(_urlFarmInit)) {
+    FARM_ID = _urlFarmInit;
+  } else if (!validFarmIds.includes(FARM_ID)) {
     FARM_ID = data.default_farm_id || validFarmIds[0] || '0320013';
   }
   localStorage.setItem('bakai_active_farm', FARM_ID);
@@ -1665,10 +1670,17 @@ async function logoutUser() {
 async function switchFarm(newFarmId) {
   if (!newFarmId || newFarmId === FARM_ID) return;
   FARM_ID = newFarmId;
+  _urlFarmInit = newFarmId;
   localStorage.setItem('bakai_active_farm', FARM_ID);
   currentChatSessionId = localStorage.getItem(getChatStorageKey()) || '';
   state.group = null; state.filter = 'all'; state.search = ''; state.animalsLoaded = false;
   document.getElementById('animalSearch').value = '';
+  try {
+    const u = new URL(window.location.href);
+    u.searchParams.set('farm', FARM_ID);
+    window.history.replaceState({}, '', u.toString());
+  } catch (_) {}
+  resetDashboardDomForFarm();
   updateFarmTitle();
   syncAppLinks();
   await loadDashboard(true);
@@ -1711,11 +1723,53 @@ function drillUrl(metric, extra = {}) {
   return `/api/farms/${FARM_ID}/reports/drilldown?${p.toString()}`;
 }
 
+let _dashReqSeq = 0;
+
+function resetDashboardDomForFarm() {
+  _mastitisTrafficState = { data: null, activeTier: 'red' };
+  window.__noaPendingCount = null;
+  ['tileNoaBadge', 'gridNoaBadge'].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) { b.textContent = ''; b.classList.add('hidden'); }
+  });
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setTxt('kpiActiveCows', '—'); setTxt('kpiActiveSub', 'טוען...');
+  setTxt('kpiDailyMilk', '—'); setTxt('kpiDailyMilkSub', 'טוען...');
+  setTxt('kpiWeeklyEcm', '—'); setTxt('kpiWeeklyEcmSub', 'טוען...');
+  setTxt('kpiLacMain', '—'); setTxt('kpiLacSub', 'טוען...');
+  setTxt('kpiPregnant', '—'); setTxt('kpiPregnantSub', 'טוען...');
+  setTxt('kpiMarkedExit', '—'); setTxt('kpiNeedsReviewSub', 'טוען...');
+  setTxt('dataFreshnessLine', 'טוען נתוני משק...');
+  setTxt('pulseVetTotal', '—'); setTxt('pulseVetSub', 'טוען...');
+  setTxt('pulseAfiTotal', '—'); setTxt('pulseAfiSub', 'טוען...');
+  setTxt('tlSummaryBadge', 'טוען...'); setTxt('tlFreshnessMeta', 'טוען...');
+  setTxt('tlRedCount', '—'); setTxt('tlRedPct', '—'); setTxt('tlRedStats', 'טוען...');
+  setTxt('tlYellowCount', '—'); setTxt('tlYellowPct', '—'); setTxt('tlYellowStats', 'טוען...');
+  setTxt('tlGreenCount', '—'); setTxt('tlGreenPct', '—'); setTxt('tlGreenStats', 'טוען...');
+  const grpBody = document.getElementById('groupsBody');
+  if (grpBody) grpBody.innerHTML = '<tr><td colspan="7" class="empty-state">טוען קבוצות...</td></tr>';
+  const anBody = document.getElementById('animalsBody');
+  if (anBody) anBody.innerHTML = '';
+  const sgChip = document.getElementById('selectedGroupChip');
+  if (sgChip) sgChip.innerHTML = '';
+  ['afiReadyBody', 'afiAnomBody', 'afiDistressBody'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = '<div class="empty-state">טוען...</div>';
+  });
+  const vv = document.getElementById('vetVisitsBody');
+  if (vv) vv.innerHTML = '<tr><td colspan="6" class="empty-state">טוען...</td></tr>';
+  const rt = document.getElementById('recentTreatmentsBody');
+  if (rt) rt.innerHTML = '<tr><td colspan="5" class="empty-state">טוען...</td></tr>';
+  closeMastitisTrafficModal();
+}
+
 async function loadDashboard(forceReloadAnimals = false) {
-  const ck = `bakai_portal_${FARM_ID}`;
+  const reqSeq = ++_dashReqSeq;
+  const reqFarm = FARM_ID;
+  const ck = `bakai_portal_${reqFarm}`;
   try {
     const cached = JSON.parse(localStorage.getItem(ck) || 'null');
-    if (cached && cached.summaryData) {
+    if (cached && cached.summaryData && FARM_ID === reqFarm) {
       renderSummary(cached.summaryData);
       if (cached.tasksData) renderDailyTasks(cached.tasksData);
       if (cached.alertsData) renderAfimilkAlerts(cached.alertsData);
@@ -1724,19 +1778,25 @@ async function loadDashboard(forceReloadAnimals = false) {
   } catch {}
   try {
     const [summaryData, tasksData, alertsData, mastitisData] = await Promise.all([
-      fetchJson(`/api/farms/${FARM_ID}/herd/summary`),
-      fetchJson(`/api/farms/${FARM_ID}/daily-tasks?days=7`),
-      fetchJson(`/api/farms/${FARM_ID}/afimilk-alerts`).catch(() => null),
-      fetchJson(`/api/farms/${FARM_ID}/mastitis-traffic-light`).catch(() => null),
+      fetchJson(`/api/farms/${reqFarm}/herd/summary`),
+      fetchJson(`/api/farms/${reqFarm}/daily-tasks?days=7`),
+      fetchJson(`/api/farms/${reqFarm}/afimilk-alerts`).catch(() => null),
+      fetchJson(`/api/farms/${reqFarm}/mastitis-traffic-light`).catch(() => null),
     ]);
+    if (reqSeq !== _dashReqSeq || FARM_ID !== reqFarm) return;
     try { localStorage.setItem(ck, JSON.stringify({ summaryData, tasksData, alertsData, mastitisData })); } catch {}
     renderSummary(summaryData);
     renderDailyTasks(tasksData);
-    if (alertsData) renderAfimilkAlerts(alertsData);
-    if (mastitisData) renderMastitisTrafficLight(mastitisData);
+    renderAfimilkAlerts(alertsData || { feeds: {}, recent_distress_events: [] });
+    if (mastitisData && mastitisData.tiers) renderMastitisTrafficLight(mastitisData);
+    else {
+      _mastitisTrafficState.data = null;
+      document.getElementById('tlSummaryBadge').textContent = 'אין נתוני לקטציה זמינים עדיין';
+    }
     if (state.tab === 'herd' || forceReloadAnimals) loadAnimals().catch(() => {});
 
-    fetchJson(`/api/farms/${FARM_ID}/noa-outbox/queues`).then((qd) => {
+    fetchJson(`/api/farms/${reqFarm}/noa-outbox/queues`).then((qd) => {
+      if (reqSeq !== _dashReqSeq || FARM_ID !== reqFarm) return;
       const n = Number(qd?.counts?.total_pending || 0);
       window.__noaPendingCount = n;
       ['tileNoaBadge', 'gridNoaBadge'].forEach(id => {
@@ -1750,6 +1810,7 @@ async function loadDashboard(forceReloadAnimals = false) {
       if (noaTxt) noaTxt.textContent = ` · לנעה: ${n}`;
     }).catch(() => {});
   } catch (err) {
+    if (reqSeq !== _dashReqSeq || FARM_ID !== reqFarm) return;
     document.getElementById('dataFreshnessLine').textContent = 'שגיאה בטעינת נתונים: ' + err.message;
   }
 }
@@ -2505,6 +2566,9 @@ function openDeepLinkedView() {
   const qFarm = qs.get('farm');
   if (qFarm && qFarm !== FARM_ID && (authState.farms || []).some(f => f.farm_id === qFarm)) {
     FARM_ID = qFarm; localStorage.setItem('bakai_active_farm', FARM_ID);
+    const sw = document.getElementById('farmSwitcher');
+    if (sw) sw.value = FARM_ID;
+    resetDashboardDomForFarm();
     updateFarmTitle(); syncAppLinks(); loadDashboard(true);
   }
   const qTab = qs.get('tab');

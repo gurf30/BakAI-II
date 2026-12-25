@@ -106,6 +106,46 @@
         display: none; max-width: 90vw; text-align: center;
       }
       .bck-toast.open { display: block; }
+      #aiDrawer.bck-resizable {
+        min-width: 340px; max-width: 96vw;
+      }
+      .bck-resize-edge {
+        position: absolute; top: 0; right: -4px; width: 10px; height: 100%;
+        cursor: ew-resize; z-index: 20; touch-action: none;
+        display: flex; align-items: center; justify-content: center;
+      }
+      .bck-resize-edge::after {
+        content: ''; width: 3px; height: 42px; border-radius: 99px;
+        background: rgba(27, 54, 93, 0.22); transition: background 0.15s;
+      }
+      .bck-resize-edge:hover::after { background: rgba(27, 54, 93, 0.58); }
+      .bck-resize-corner {
+        position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px;
+        cursor: nwse-resize; z-index: 22; touch-action: none; display: none;
+        background: linear-gradient(135deg, transparent 50%, rgba(27, 54, 93, 0.38) 50%);
+        border-radius: 0 0 12px 0;
+      }
+      #aiDrawer.bck-floating {
+        border: 1px solid #B6C7DE; border-radius: 16px;
+        box-shadow: 0 22px 60px rgba(15, 23, 42, 0.28);
+        min-width: 360px; min-height: 420px; max-width: 96vw; max-height: 94vh;
+        overflow: hidden; transition: none;
+      }
+      #aiDrawer.bck-floating.open { transform: none !important; }
+      #aiDrawer.bck-floating .bck-resize-corner { display: block; }
+      #aiDrawer.bck-floating .drawer-header { cursor: move; user-select: none; }
+      .bck-win-btn {
+        background: #fff; color: #1B365D; border: 1px solid #B6C7DE;
+        border-radius: 8px; padding: 5px 9px; font-size: 12px; font-weight: 700;
+        cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 4px;
+      }
+      .bck-win-btn:hover { background: #E7EEF6; }
+      .bck-retry-wrap { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+      .bck-retry-btn {
+        background: #1B365D; color: #fff; border: none; border-radius: 8px;
+        padding: 7px 14px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit;
+      }
+      .bck-retry-btn:hover { background: #102442; }
     `;
     document.head.appendChild(st);
   }
@@ -632,6 +672,7 @@
           if (act === 'copy') copyText(raw, btn, btn.dataset.raw === '1');
           else if (act === 'whatsapp') shareWhatsApp(raw);
           else if (act === 'export') exportMessage(raw, btn.dataset.mode);
+          else if (act === 'retry') send(btn.dataset.retryQ || '');
         });
       });
     }
@@ -914,7 +955,167 @@
       if (qEl) qEl.focus();
     }
 
+    let windowControlsWired = false;
+    function applyDrawerGeometry() {
+      const drawer = document.getElementById('aiDrawer');
+      if (!drawer || opts.standaloneWindow || drawer.dataset.standalone === '1') return;
+      const backdrop = document.getElementById('drawerBackdrop');
+      const isFloat = localStorage.getItem('bakai_chat_mode') === 'floating' && window.innerWidth >= 680;
+      drawer.classList.add('bck-resizable');
+      drawer.classList.toggle('bck-floating', isFloat);
+      const floatBtn = document.getElementById('bckFloatToggleBtn');
+      if (floatBtn) floatBtn.textContent = isFloat ? '📌 עגן בצד' : '🪟 חלון צף';
+      if (isFloat) {
+        let rect = null;
+        try { rect = JSON.parse(localStorage.getItem('bakai_chat_float_rect') || 'null'); } catch (_) {}
+        const w = Math.max(380, Math.min(window.innerWidth - 24, Number(rect && rect.w) || Math.min(720, Math.round(window.innerWidth * 0.62))));
+        const h = Math.max(440, Math.min(window.innerHeight - 24, Number(rect && rect.h) || Math.min(760, Math.round(window.innerHeight * 0.84))));
+        const l = Math.max(12, Math.min(window.innerWidth - w - 12, Number(rect && rect.l) || Math.round((window.innerWidth - w) / 2)));
+        const t = Math.max(12, Math.min(window.innerHeight - h - 12, Number(rect && rect.t) || Math.round((window.innerHeight - h) / 2)));
+        drawer.style.width = w + 'px';
+        drawer.style.height = h + 'px';
+        drawer.style.left = l + 'px';
+        drawer.style.top = t + 'px';
+        drawer.style.right = 'auto';
+        if (backdrop && drawer.classList.contains('open')) backdrop.classList.remove('open');
+      } else {
+        const savedW = Number(localStorage.getItem('bakai_chat_drawer_width') || 0);
+        drawer.style.top = '0';
+        drawer.style.left = '0';
+        drawer.style.right = 'auto';
+        drawer.style.height = '100vh';
+        drawer.style.width = savedW >= 360 ? Math.min(window.innerWidth * 0.96, savedW) + 'px' : '';
+      }
+    }
+
+    function ensureWindowControls() {
+      const drawer = document.getElementById('aiDrawer');
+      if (!drawer || opts.standaloneWindow || drawer.dataset.standalone === '1') return;
+      injectCssOnce();
+      if (!windowControlsWired) {
+        windowControlsWired = true;
+        const hdr = drawer.querySelector('.drawer-header');
+        const btnGroup = hdr && hdr.lastElementChild;
+        if (btnGroup) {
+          if (!document.getElementById('bckPopoutWinBtn')) {
+            const popBtn = document.createElement('button');
+            popBtn.type = 'button';
+            popBtn.id = 'bckPopoutWinBtn';
+            popBtn.className = 'bck-win-btn';
+            popBtn.title = 'פתח שיחה בחלון נפרד';
+            popBtn.textContent = '↗️ חלון נפרד';
+            popBtn.addEventListener('click', () => {
+              const sid = getSessionId();
+              const url = `/app/chat/?farm=${encodeURIComponent(opts.getFarmId())}${sid ? '&session=' + encodeURIComponent(sid) : ''}`;
+              const w = Math.min(840, Math.max(540, Math.round(window.screen.availWidth * 0.48)));
+              const h = Math.min(900, Math.max(620, Math.round(window.screen.availHeight * 0.86)));
+              const win = window.open(url, `bakai_chat_${opts.getFarmId()}`, `width=${w},height=${h},resizable=yes,scrollbars=yes`);
+              if (win) {
+                win.focus();
+                if (typeof global.closeDrawers === 'function') global.closeDrawers();
+              } else {
+                window.open(url, '_blank', 'noopener');
+              }
+            });
+            btnGroup.insertBefore(popBtn, btnGroup.firstChild);
+          }
+          if (!document.getElementById('bckFloatToggleBtn')) {
+            const flBtn = document.createElement('button');
+            flBtn.type = 'button';
+            flBtn.id = 'bckFloatToggleBtn';
+            flBtn.className = 'bck-win-btn';
+            flBtn.title = 'נתק לחלון צף ניתן להזזה ולשינוי גודל';
+            flBtn.textContent = '🪟 חלון צף';
+            flBtn.addEventListener('click', () => {
+              const next = localStorage.getItem('bakai_chat_mode') === 'floating' ? 'docked' : 'floating';
+              localStorage.setItem('bakai_chat_mode', next);
+              applyDrawerGeometry();
+            });
+            btnGroup.insertBefore(flBtn, btnGroup.firstChild);
+          }
+        }
+        if (!drawer.querySelector('.bck-resize-edge')) {
+          const edge = document.createElement('div');
+          edge.className = 'bck-resize-edge';
+          edge.title = 'גרור לשינוי רוחב';
+          drawer.appendChild(edge);
+          edge.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            const startX = e.clientX;
+            const startW = drawer.getBoundingClientRect().width;
+            const onMove = (mv) => {
+              const nw = Math.max(360, Math.min(window.innerWidth * 0.96, startW + (mv.clientX - startX)));
+              drawer.style.width = nw + 'px';
+            };
+            const onUp = () => {
+              window.removeEventListener('pointermove', onMove);
+              window.removeEventListener('pointerup', onUp);
+              const fw = Math.round(drawer.getBoundingClientRect().width);
+              if (drawer.classList.contains('bck-floating')) {
+                const r = drawer.getBoundingClientRect();
+                localStorage.setItem('bakai_chat_float_rect', JSON.stringify({ w: fw, h: Math.round(r.height), l: Math.round(r.left), t: Math.round(r.top) }));
+              } else {
+                localStorage.setItem('bakai_chat_drawer_width', String(fw));
+              }
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+          });
+        }
+        if (!drawer.querySelector('.bck-resize-corner')) {
+          const corner = document.createElement('div');
+          corner.className = 'bck-resize-corner';
+          corner.title = 'גרור לשינוי גודל';
+          drawer.appendChild(corner);
+          corner.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            const startX = e.clientX, startY = e.clientY;
+            const rect0 = drawer.getBoundingClientRect();
+            const onMove = (mv) => {
+              const nw = Math.max(360, Math.min(window.innerWidth - rect0.left - 8, rect0.width + (mv.clientX - startX)));
+              const nh = Math.max(420, Math.min(window.innerHeight - rect0.top - 8, rect0.height + (mv.clientY - startY)));
+              drawer.style.width = nw + 'px';
+              drawer.style.height = nh + 'px';
+            };
+            const onUp = () => {
+              window.removeEventListener('pointermove', onMove);
+              window.removeEventListener('pointerup', onUp);
+              const r = drawer.getBoundingClientRect();
+              localStorage.setItem('bakai_chat_float_rect', JSON.stringify({ w: Math.round(r.width), h: Math.round(r.height), l: Math.round(r.left), t: Math.round(r.top) }));
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+          });
+        }
+        if (hdr) {
+          hdr.addEventListener('pointerdown', (e) => {
+            if (!drawer.classList.contains('bck-floating')) return;
+            if (e.target && e.target.closest('button, a, select, input')) return;
+            e.preventDefault();
+            const startX = e.clientX, startY = e.clientY;
+            const r0 = drawer.getBoundingClientRect();
+            const onMove = (mv) => {
+              const nl = Math.max(6, Math.min(window.innerWidth - r0.width - 6, r0.left + (mv.clientX - startX)));
+              const nt = Math.max(6, Math.min(window.innerHeight - r0.height - 6, r0.top + (mv.clientY - startY)));
+              drawer.style.left = nl + 'px';
+              drawer.style.top = nt + 'px';
+            };
+            const onUp = () => {
+              window.removeEventListener('pointermove', onMove);
+              window.removeEventListener('pointerup', onUp);
+              const r = drawer.getBoundingClientRect();
+              localStorage.setItem('bakai_chat_float_rect', JSON.stringify({ w: Math.round(r.width), h: Math.round(r.height), l: Math.round(r.left), t: Math.round(r.top) }));
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+          });
+        }
+      }
+      applyDrawerGeometry();
+    }
+
     async function open() {
+      ensureWindowControls();
       ensureAttachMgr();
       await syncFromServer(true);
       ensureSyncCtrl().start();
@@ -924,22 +1125,35 @@
       if (syncCtrl) syncCtrl.stop();
     }
 
-    async function send() {
+    function renderRecoverableRetry(bDiv, bNum, messageText, retryQ) {
+      bDiv.className = 'msg bot';
+      const safeMsg = opts.esc(messageText || 'מצטער, העיבוד נקטע זמנית לפני שהושלם. נא לשלוח את השאלה שוב ואשמח להשיב מיד.');
+      bDiv.innerHTML =
+        `<div class="msg-num-badge">#${bNum}</div>` +
+        `<div>${safeMsg}</div>` +
+        (retryQ ? `<div class="bck-retry-wrap"><button type="button" class="bck-retry-btn" data-act="retry" data-retry-q="${opts.esc(retryQ)}">🔄 שלח את השאלה שוב</button></div>` : '');
+      wireActionButtons(bDiv);
+    }
+
+    async function send(overrideQuestion) {
       const input = document.getElementById('aiQuestion');
       const btn = document.getElementById('aiSendBtn');
       const box = document.getElementById('chatMessages');
       if (!input || !btn || !box || isSending) return;
       const mgr = ensureAttachMgr();
-      const atts = mgr ? mgr.getPending() : [];
-      const attsFull = mgr ? mgr.getPendingFull() : [];
-      let q = input.value.trim();
+      const hasOverride = typeof overrideQuestion === 'string' && overrideQuestion.trim().length > 0;
+      const atts = hasOverride ? [] : (mgr ? mgr.getPending() : []);
+      const attsFull = hasOverride ? [] : (mgr ? mgr.getPendingFull() : []);
+      let q = hasOverride ? overrideQuestion.trim() : input.value.trim();
       if (!q && !atts.length) return;
       if (!q && atts.length) q = 'נתח את התמונה / לכידת המסך המצורפת.';
 
       isSending = true;
       setManualPick(false);
-      input.value = '';
-      if (mgr) mgr.clear();
+      if (!hasOverride) {
+        input.value = '';
+        if (mgr) mgr.clear();
+      }
       btn.disabled = true;
 
       if (loadedMsgCount === 0 && box.querySelectorAll('.msg').length <= 1 && !box.querySelector('[data-seq]')) {
@@ -956,10 +1170,13 @@
       box.appendChild(bDiv);
       box.scrollTop = box.scrollHeight;
 
+      const abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const reqTimer = abortCtrl ? setTimeout(() => abortCtrl.abort(), 115000) : null;
       try {
         const res = await fetch(`/api/farms/${opts.getFarmId()}/ask`, {
           method: 'POST',
           credentials: 'same-origin',
+          signal: abortCtrl ? abortCtrl.signal : undefined,
           headers: opts.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             question: q,
@@ -972,7 +1189,10 @@
           return;
         }
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+        if (!res.ok) {
+          renderRecoverableRetry(bDiv, bNum, 'מצטער, השרת היה עמוס רגעית ולא הספקתי להשלים את התשובה. נא לשלוח את השאלה שוב.', q);
+          return;
+        }
         if (data.session_id) {
           setSessionId(data.session_id);
           loadedSessionId = data.session_id;
@@ -985,16 +1205,26 @@
         if (data.seq) {
           loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.seq));
         }
-        const ans = data.answer || 'לא התקבלה תשובה.';
+        if (data.recoverable) {
+          renderRecoverableRetry(bDiv, bNum, data.answer, data.retry_question || q);
+          return;
+        }
+        const ans = data.answer || 'מצטער, לא התקבלה תשובה. נא לשלוח את השאלה שוב.';
         setBotContent(bDiv, ans, bNum, data.seq);
         if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(ans, bDiv);
         loadedMsgCount += 2;
         totalMsgCount = Number(data.message_count || Math.max(totalMsgCount + 2, loadedMsgCount));
         updateMemoryInfo(totalMsgCount);
         refreshSessions(false);
-      } catch (err) {
-        bDiv.innerHTML = `<div class="msg-num-badge">#${bNum}</div><div>שגיאה: ${opts.esc(err.message)}</div>`;
+      } catch (_) {
+        renderRecoverableRetry(
+          bDiv,
+          bNum,
+          'מצטער, החיבור או עיבוד התשובה נקטעו לפני שהסתיימו. אפשר לשלוח את השאלה שוב בלחיצה אחת.',
+          q
+        );
       } finally {
+        if (reqTimer) clearTimeout(reqTimer);
         isSending = false;
         btn.disabled = false;
         box.scrollTop = box.scrollHeight;
