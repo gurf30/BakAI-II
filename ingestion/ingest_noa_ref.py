@@ -239,26 +239,23 @@ def parse_noa_ref_xlsx(path: Path) -> RefWorkbook:
     )
 
 
-def _connect():
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env.local")
-    load_dotenv(".env.local")
-    url = os.getenv("DATABASE_URL")
-    if not url:
-        raise RuntimeError("DATABASE_URL is not set")
-    return psycopg2.connect(url, connect_timeout=20)
+def _connect(farm_id: str | None = None):
+    from ingestion.db_conn import get_farm_ingestion_conn
+
+    return get_farm_ingestion_conn(farm_id, connect_timeout=20)
 
 
-_REF_SCHEMA_READY = False
+_REF_SCHEMA_READY_FARMS: set[str] = set()
 _REF_SCHEMA_LOCK = threading.Lock()
 _REF_ADVISORY_LOCK_KEY = 7287238
 
 
-def ensure_ref_schema(cur) -> None:
-    global _REF_SCHEMA_READY
-    if _REF_SCHEMA_READY:
+def ensure_ref_schema(cur, farm_id: str | None = None) -> None:
+    schema_key = (farm_id or "__default__").strip() or "__default__"
+    if schema_key in _REF_SCHEMA_READY_FARMS:
         return
     with _REF_SCHEMA_LOCK:
-        if _REF_SCHEMA_READY:
+        if schema_key in _REF_SCHEMA_READY_FARMS:
             return
         cur.execute(
             """
@@ -294,15 +291,22 @@ def ensure_ref_schema(cur) -> None:
                 ON farm_reference_rows (table_key, item_name);
             """
         )
-        _REF_SCHEMA_READY = True
+        _REF_SCHEMA_READY_FARMS.add(schema_key)
 
 
-def _ingest_workbook_once(path: Path, parsed: RefWorkbook, catalog_name: str, hebrew_name: str, command_id: int | None) -> dict:
-    conn = _connect()
+def _ingest_workbook_once(
+    path: Path,
+    parsed: RefWorkbook,
+    catalog_name: str,
+    hebrew_name: str,
+    command_id: int | None,
+    farm_id: str | None = None,
+) -> dict:
+    conn = _connect(farm_id)
     cur = conn.cursor()
     try:
         cur.execute("SELECT pg_advisory_xact_lock(%s)", (_REF_ADVISORY_LOCK_KEY,))
-        ensure_ref_schema(cur)
+        ensure_ref_schema(cur, farm_id=farm_id)
         exported_at = (
             datetime.combine(parsed.report_date, datetime.min.time(), timezone.utc)
             if parsed.report_date
@@ -425,7 +429,7 @@ def _ingest_workbook_once(path: Path, parsed: RefWorkbook, catalog_name: str, he
         conn.close()
 
 
-def ingest_workbook(path: Path) -> dict:
+def ingest_workbook(path: Path, farm_id: str | None = None) -> dict:
     parsed = parse_noa_ref_xlsx(path)
     catalog = load_catalog()
     meta = catalog.get(parsed.table_key, {})
@@ -435,7 +439,7 @@ def ingest_workbook(path: Path) -> dict:
 
     for attempt in range(4):
         try:
-            return _ingest_workbook_once(path, parsed, catalog_name, hebrew_name, command_id)
+            return _ingest_workbook_once(path, parsed, catalog_name, hebrew_name, command_id, farm_id=farm_id)
         except psycopg2.errors.DeadlockDetected:
             if attempt == 3:
                 raise

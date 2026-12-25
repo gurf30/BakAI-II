@@ -298,6 +298,13 @@ $lvDiag.Size = New-Object System.Drawing.Size(860, 320)
 $tp5.Controls.Add($lvDiag)
 
 # Helper functions
+function Invoke-Utf8JsonGet([string]$Uri, [hashtable]$Headers = @{}, [int]$TimeoutSec = 20) {
+    $resp = Invoke-WebRequest -Uri $Uri -Headers $Headers -Method Get -TimeoutSec $TimeoutSec -UseBasicParsing
+    $bytes = $resp.RawContentStream.ToArray()
+    $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+    return ($text | ConvertFrom-Json)
+}
+
 function Set-EnvKeyLocal([string]$Path, [string]$Key, [string]$Val) {
     $lines = New-Object System.Collections.Generic.List[string]
     if (Test-Path -LiteralPath $Path) { foreach ($l in (Get-Content -LiteralPath $Path -Encoding UTF8)) { $lines.Add($l) } }
@@ -415,7 +422,7 @@ $btnSaveAndTest.Add_Click({
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         $hdrs = @{}
         if ($akey) { $hdrs["X-API-Key"] = $akey }
-        $probe = Invoke-RestMethod -Uri "$burl/api/farms/$fid/onboarding-status" -Headers $hdrs -Method Get -TimeoutSec 15
+        $probe = Invoke-Utf8JsonGet "$burl/api/farms/$fid/onboarding-status" $hdrs 15
         $lblConnResult.Text = "✅ נשמר והחיבור לענן תקין! (farm=$fid, herd_all_bootstrap_done=$($probe.herd_all_bootstrap_done))"
         $lblConnResult.ForeColor = [System.Drawing.Color]::FromArgb(22, 101, 52)
         Write-GuiLog "Cloud connection verified OK."
@@ -466,7 +473,13 @@ $btnRunAfiHist.Add_Click({
 
 $btnCheckAll.Add_Click({
     $lvDiag.Items.Clear()
-    $addD = { param($n, $s, $det) $it = New-Object System.Windows.Forms.ListViewItem(@($n, $s, $det)); [void]$lvDiag.Items.Add($it) }
+    $addD = {
+        param($n, $s, $det)
+        $it = New-Object System.Windows.Forms.ListViewItem([string]$n)
+        [void]$it.SubItems.Add([string]$s)
+        [void]$it.SubItems.Add([string]$det)
+        [void]$lvDiag.Items.Add($it)
+    }
     foreach ($tn in @("BakAI2-DailyExports", "BakAI2-EdgeAgent", "BakAI2-HerdAllWeekly", "BakAI2-VetVisitWatch", "BakAI2-MilkReviewSync", "BakAI2-CattleEyeSync")) {
         $t = Get-ScheduledTask -TaskName $tn -ErrorAction SilentlyContinue
         if ($t) {
@@ -484,7 +497,7 @@ $btnCheckAll.Add_Click({
             [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
             $hdrs = @{}
             if ($akey) { $hdrs["X-API-Key"] = $akey }
-            $d = Invoke-RestMethod -Uri "$burl/api/admin/farms/$fid/install-diagnostics" -Headers $hdrs -Method Get -TimeoutSec 20
+            $d = Invoke-Utf8JsonGet "$burl/api/admin/farms/$fid/install-diagnostics" $hdrs 20
             foreach ($c in $d.checklist) {
                 $stLbl = switch ($c.status) { "ok" { "✅ תקין" } "warn" { "⚠️ חלקי" } default { "⏳ ממתין" } }
                 & $addD $c.title $stLbl $c.detail

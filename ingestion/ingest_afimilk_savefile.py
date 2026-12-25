@@ -72,13 +72,10 @@ class DistressAlert(BaseModel):
     recent_health_events: str = ""
 
 
-def _connect():
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env.local")
-    load_dotenv(".env.local")
-    url = os.getenv("DATABASE_URL")
-    if not url:
-        raise RuntimeError("DATABASE_URL is not set")
-    return psycopg2.connect(url, connect_timeout=30)
+def _connect(farm_id: str | None = None):
+    from ingestion.db_conn import get_farm_ingestion_conn
+
+    return get_farm_ingestion_conn(farm_id, connect_timeout=30)
 
 
 def ensure_savefile_schema(conn) -> None:
@@ -365,7 +362,7 @@ def _upsert_distress_alerts(cur, alerts_by_key: dict[tuple[str, datetime], Distr
     return len(tuples)
 
 
-def ingest_single_savefile(path: Path) -> dict:
+def ingest_single_savefile(path: Path, farm_id: str | None = None) -> dict:
     """Ingest a single AfiFarm SAVEFILE CSV (Ingestion_data, eat/rumin 2, or distress 2)."""
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     lower = path.name.lower()
@@ -378,7 +375,7 @@ def ingest_single_savefile(path: Path) -> dict:
     else:
         raise ValueError(f"Unsupported AfiFarm SAVEFILE format: {path.name}")
 
-    conn = _connect()
+    conn = _connect(farm_id)
     ensure_savefile_schema(conn)
     cur = conn.cursor()
     try:

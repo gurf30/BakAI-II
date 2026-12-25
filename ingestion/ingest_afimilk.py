@@ -259,13 +259,9 @@ def parse_afimilk_csv(path: Path) -> AfiMilkReport:
     )
 
 
-def _connect():
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env.local")
-    load_dotenv(".env.local")
-    url = os.getenv("DATABASE_URL")
-    if not url:
-        raise RuntimeError("DATABASE_URL is not set")
-    return psycopg2.connect(url, connect_timeout=20)
+def _connect(farm_id: str | None = None):
+    from ingestion.db_conn import get_farm_ingestion_conn
+    return get_farm_ingestion_conn(farm_id, connect_timeout=20)
 
 
 def ensure_afimilk_schema(cur) -> None:
@@ -315,12 +311,12 @@ def ensure_afimilk_schema(cur) -> None:
     )
 
 
-def ingest_afimilk_csv(path: Path) -> dict:
+def ingest_afimilk_csv(path: Path, farm_id: str | None = None) -> dict:
     parsed = parse_afimilk_csv(path)
     if not parsed.rows:
         raise RuntimeError(f"{path.name} produced no valid rows")
 
-    conn = _connect()
+    conn = _connect(farm_id)
     cur = conn.cursor()
     try:
         ensure_afimilk_schema(cur)

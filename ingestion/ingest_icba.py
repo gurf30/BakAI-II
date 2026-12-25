@@ -111,19 +111,15 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def ingest_icba_file(path: Path) -> dict:
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env.local")
-    load_dotenv(".env.local")
-    url = os.getenv("DATABASE_URL")
-    if not url:
-        raise RuntimeError("DATABASE_URL is not set")
+def ingest_icba_file(path: Path, farm_id: str | None = None) -> dict:
+    from ingestion.db_conn import get_farm_ingestion_conn
 
     digest = file_sha256(path)
     daily = parse_icba_dat(path)
     if not daily:
         return {"file": path.name, "status": "EMPTY", "sha256": digest, "rows": 0}
 
-    conn = psycopg2.connect(url, connect_timeout=20)
+    conn = get_farm_ingestion_conn(farm_id, connect_timeout=20)
     cur = conn.cursor()
     try:
         cur.execute(

@@ -224,13 +224,9 @@ class HealthAnomalyRow(BaseModel):
     alert_code: str | None = None
 
 
-def _connect():
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env.local")
-    load_dotenv(".env.local")
-    url = os.getenv("DATABASE_URL")
-    if not url:
-        raise RuntimeError("DATABASE_URL is not set")
-    return psycopg2.connect(url, connect_timeout=30)
+def _connect(farm_id: str | None = None):
+    from ingestion.db_conn import get_farm_ingestion_conn
+    return get_farm_ingestion_conn(farm_id, connect_timeout=30)
 
 
 def ensure_alerts_schema(conn) -> None:
@@ -377,8 +373,9 @@ def record_distress_snapshot(
     report_at: datetime,
     file_name: str,
     active_cows: list[dict],
+    farm_id: str | None = None,
 ) -> None:
-    conn = _connect()
+    conn = _connect(farm_id)
     ensure_alerts_schema(conn)
     cur = conn.cursor()
     try:
@@ -577,7 +574,7 @@ def sync_ready_insem_to_candidates(
     return total
 
 
-def ingest_single_alert_file(path: Path, farm_id: str = "0320013") -> dict:
+def ingest_single_alert_file(path: Path, farm_id: str | None = None) -> dict:
     """Ingest one READY_INSEM, HEALTH_ANOMALIES, or DISTRESS CSV into Neon cleanly."""
     name = path.name
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -599,8 +596,8 @@ def ingest_single_alert_file(path: Path, farm_id: str = "0320013") -> dict:
         ]
         res = {"status": "UPDATED_LIVE", "rows": len(alerts), "sha256": digest}
         if alerts:
-            res["distress_ingest"] = ingest_single_savefile(path)
-        record_distress_snapshot(rep_dt, name, live_cows)
+            res["distress_ingest"] = ingest_single_savefile(path, farm_id=farm_id)
+        record_distress_snapshot(rep_dt, name, live_cows, farm_id=farm_id)
         return res
 
     is_ready = "מוכנות להזרעה" in name
@@ -609,7 +606,7 @@ def ingest_single_alert_file(path: Path, farm_id: str = "0320013") -> dict:
         raise ValueError(f"Unrecognized AfiFarm alert CSV filename: {name}")
 
     ftype = "AFIMILK_READY_INSEM" if is_ready else "AFIMILK_HEALTH_ANOMALIES"
-    conn = _connect()
+    conn = _connect(farm_id)
     ensure_alerts_schema(conn)
     cur = conn.cursor()
     try:
@@ -796,6 +793,7 @@ def ingest_single_alert_file(path: Path, farm_id: str = "0320013") -> dict:
 def bulk_ingest_history(
     afishare_dir: Path = Path(r"C:\Users\SagiGurfinkel\OneDrive\AIShare\AFIShare"),
     savefile_dir: Path = Path(r"C:\AFIFARM\SAVEFILE"),
+    farm_id: str | None = None,
 ) -> dict:
     """Fast deduplicated backfill of all ready-for-insem, health-anomalies, and recent distress CSVs."""
     ready_files = sorted(afishare_dir.glob("מוכנות להזרעה 2 *.csv"), key=lambda p: parse_report_dt_from_name(p.name) or datetime.min.replace(tzinfo=timezone.utc))
@@ -849,13 +847,13 @@ def bulk_ingest_history(
     # Check newest non-empty and newest overall distress files
     nonempty_recent_dist = [f for f in dist_files[-300:] if f.stat().st_size > 180]
     for dfp in nonempty_recent_dist[-10:]:
-        ingest_single_savefile(dfp)
+        ingest_single_savefile(dfp, farm_id=farm_id)
 
     latest_dist_file = dist_files[-1] if dist_files else None
     latest_dist_dt = parse_report_dt_from_name(latest_dist_file.name) if latest_dist_file else None
     latest_dist_rows = parse_distress_file(latest_dist_file) if latest_dist_file else []
 
-    conn = _connect()
+    conn = _connect(farm_id)
     ensure_alerts_schema(conn)
     cur = conn.cursor()
     try:

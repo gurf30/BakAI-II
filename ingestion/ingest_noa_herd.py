@@ -226,13 +226,10 @@ def parse_noa_herd_xlsx(path: Path) -> HerdWorkbook:
     )
 
 
-def _connect():
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env.local")
-    load_dotenv(".env.local")
-    url = os.getenv("DATABASE_URL")
-    if not url:
-        raise RuntimeError("DATABASE_URL is not set")
-    return psycopg2.connect(url, connect_timeout=20)
+def _connect(farm_id: str | None = None):
+    from ingestion.db_conn import get_farm_ingestion_conn
+
+    return get_farm_ingestion_conn(farm_id, connect_timeout=20)
 
 
 def _gov_base(gov_id: str | None) -> str | None:
@@ -523,7 +520,7 @@ def _mark_bootstrap_done(file_name: str, rows_count: int) -> None:
         pass
 
 
-def ingest_workbook(path: Path) -> dict:
+def ingest_workbook(path: Path, farm_id: str | None = None) -> dict:
     orig_name = path.name.split("__", 2)[-1]
     if orig_name.lower() in IGNORED_HERD_FILES:
         return {"file": path.name, "status": "IGNORED_INCOMPLETE", "rows": 0}
@@ -537,7 +534,7 @@ def ingest_workbook(path: Path) -> dict:
     if not parsed.rows:
         raise RuntimeError(f"{path.name} produced no valid herd rows")
 
-    conn = _connect()
+    conn = _connect(farm_id)
     cur = conn.cursor()
     try:
         cur.execute("SELECT pg_advisory_xact_lock(hashtext('ingest_noa_herd'))")

@@ -61,7 +61,7 @@ def ensure_farm_core_schema(conn, farm_id: str | None = None, force: bool = Fals
             if fid in _FARM_SCHEMA_READY:
                 return {"initialized": True, "applied_sql": False}
     applied = False
-    with conn.cursor() as cur:
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
         needs_apply = bool(force)
         if not needs_apply:
             cur.execute("SELECT to_regclass('public.cattle_master_state') AS core_tbl, to_regclass('public.animals') AS animals_tbl")
@@ -678,8 +678,8 @@ def require_farm_access(
     return user
 
 
-def resolve_farm_db_conn(farm_id: str):
-    """Verify farm exists and return a pooled psycopg2 RealDictCursor connection for that farm."""
+def resolve_farm_db_dsn(farm_id: str) -> str:
+    """Resolve and validate the PostgreSQL DSN for an active farm."""
     farm = _get_farm_meta(farm_id)
     if not farm or not farm["is_active"]:
         raise HTTPException(status_code=403, detail="Unauthorized or unknown farm_id")
@@ -687,6 +687,12 @@ def resolve_farm_db_conn(farm_id: str):
     target_url = os.getenv(env_key, "").strip() if env_key else _default_db_url()
     if not target_url:
         raise HTTPException(status_code=500, detail=f"Database env '{env_key}' is not configured")
+    return target_url
+
+
+def resolve_farm_db_conn(farm_id: str):
+    """Verify farm exists and return a pooled psycopg2 RealDictCursor connection for that farm."""
+    target_url = resolve_farm_db_dsn(farm_id)
     conn = _borrow_conn(target_url)
     try:
         ensure_farm_core_schema(conn, farm_id=farm_id)

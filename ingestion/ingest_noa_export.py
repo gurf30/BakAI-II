@@ -55,15 +55,12 @@ def summarize(path: Path) -> dict:
     }
 
 
-def ingest_file(path: Path, report_type: str) -> str:
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env.local")
-    load_dotenv(".env.local")
-    url = os.getenv("DATABASE_URL")
-    if not url:
-        raise RuntimeError("DATABASE_URL is not set")
+def ingest_file(path: Path, report_type: str, farm_id: str | None = None) -> str:
+    from ingestion.db_conn import get_farm_ingestion_conn
+
     digest = file_sha256(path)
     summary = summarize(path)
-    conn = psycopg2.connect(url, connect_timeout=20)
+    conn = get_farm_ingestion_conn(farm_id, connect_timeout=20)
     cur = conn.cursor()
     try:
         cur.execute(

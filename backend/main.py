@@ -4493,131 +4493,134 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
         saved_path.name,
     )
     try:
-        with _BG_INGEST_LOCK:
-            if rtype in ("noa_herd_all", "noa_herd"):
-                result = ingest_noa_herd_workbook(saved_path)
-                logger.info("[INGEST_BG] Completed ingest_noa_herd (%s) file=%s result=%s", rtype, saved_path.name, result)
-                _reconcile_outboxes_after_ingest(farm_id)
-                bf_res = sync_farm_backfill_queue(farm_id)
-                if bf_res.get("queued_or_updated"):
-                    logger.info("[INGEST_BG] Queued history backfill farm_id=%s count=%s", farm_id, bf_res["queued_or_updated"])
-            elif rtype in NOA_EVENT_REPORT_TYPES:
-                result = ingest_noa_events_workbook(saved_path)
-                logger.info("[INGEST_BG] Completed ingest_noa_events file=%s result=%s", saved_path.name, result)
-                _maybe_sync_vet_visit_detail(farm_id, rtype, saved_path.name)
-                _reconcile_outboxes_after_ingest(farm_id)
-                bf_res = sync_farm_backfill_queue(farm_id)
-                if bf_res.get("queued_or_updated"):
-                    logger.info("[INGEST_BG] Queued history backfill farm_id=%s count=%s", farm_id, bf_res["queued_or_updated"])
-            elif rtype == "icba_milk":
-                result = ingest_icba_file(saved_path)
-                logger.info("[INGEST_BG] Completed ingest_icba file=%s result=%s", saved_path.name, result)
-            elif rtype == "afimilk_lactation":
-                result = ingest_afimilk_lactation_xlsx(saved_path, farm_id=farm_id)
-                logger.info("[INGEST_BG] Completed ingest_afimilk_lactation file=%s result=%s", saved_path.name, result)
-            elif rtype in ("afimilk_feed_efficiency", "afimilk_feed") or (
-                saved_path.suffix.lower() == ".csv" and "יעילות הזנה" in saved_path.name
-            ):
-                result = ingest_afimilk_csv(saved_path)
-                logger.info("[INGEST_BG] Completed ingest_afimilk file=%s result=%s", saved_path.name, result)
-            elif rtype in ("afimilk_ready_insem", "afimilk_health_anomalies") or (
-                saved_path.suffix.lower() == ".csv"
-                and ("מוכנות להזרעה" in saved_path.name or "בריאות-שתי חריגות" in saved_path.name)
-            ):
-                result = ingest_afimilk_alert_csv(saved_path, farm_id=farm_id)
-                logger.info("[INGEST_BG] Completed ingest_afimilk_alerts file=%s result=%s", saved_path.name, result)
-            elif rtype == "afimilk_distress" or (
-                saved_path.suffix.lower() == ".csv" and "במצוקה" in saved_path.name
-            ):
-                result = ingest_afimilk_alert_csv(saved_path, farm_id=farm_id)
-                logger.info("[INGEST_BG] Completed ingest_afimilk_distress file=%s result=%s", saved_path.name, result)
-            elif rtype in ("afimilk_eat_rumin", "afimilk_ingestion_data") or (
-                saved_path.suffix.lower() == ".csv"
-                and (
-                    "אכילה ורומינציה" in saved_path.name
-                    or saved_path.name.lower().startswith("ingestion_data")
-                )
-            ):
-                result = ingest_afimilk_savefile_csv(saved_path)
-                logger.info("[INGEST_BG] Completed ingest_afimilk_savefile file=%s result=%s", saved_path.name, result)
-            elif rtype == "noa_milkdaily":
-                result = ingest_noa_milkdaily_workbook(saved_path)
-                logger.info("[INGEST_BG] Completed ingest_noa_milkdaily file=%s result=%s", saved_path.name, result)
-            elif rtype == "noa_milkreview_detail":
-                try:
-                    result = ingest_noa_milkreview_detail_workbook(saved_path)
-                    logger.info("[INGEST_BG] Completed ingest_noa_milkreview_detail file=%s result=%s", saved_path.name, result)
-                except ValueError as ve:
-                    logger.warning("[INGEST_BG] Skipping non-W234 milkreview_detail file=%s: %s", saved_path.name, ve)
-            elif rtype == "cattleeye" or (
-                saved_path.suffix.lower() == ".csv"
-                and (saved_path.name.lower().startswith("cattleeye_") or saved_path.name.lower().startswith("score-history"))
-            ):
-                result = ingest_cattleeye_csv(saved_path)
-                logger.info("[INGEST_BG] Completed ingest_cattleeye file=%s result=%s", saved_path.name, result)
-            elif rtype == "noa_ref" or (saved_path.suffix.lower() == ".xlsx" and saved_path.name.lower().startswith("noa_ref_")):
-                result = ingest_noa_ref_workbook(saved_path)
-                logger.info("[INGEST_BG] Completed ingest_noa_ref file=%s result=%s", saved_path.name, result)
-            elif saved_path.suffix.lower() == ".xlsx":
-                lower_name = saved_path.name.lower()
-                if lower_name.startswith("noa_herd_all_"):
-                    result = ingest_noa_herd_workbook(saved_path)
-                    logger.info(
-                        "[INGEST_BG] Completed ingest_noa_herd (noa_herd_all filename match) file=%s result=%s",
-                        saved_path.name,
-                        result,
+        from ingestion.db_conn import farm_db_context
+
+        with farm_db_context(farm_id):
+            with _BG_INGEST_LOCK:
+                if rtype in ("noa_herd_all", "noa_herd"):
+                    result = ingest_noa_herd_workbook(saved_path, farm_id=farm_id)
+                    logger.info("[INGEST_BG] Completed ingest_noa_herd (%s) file=%s result=%s", rtype, saved_path.name, result)
+                    _reconcile_outboxes_after_ingest(farm_id)
+                    bf_res = sync_farm_backfill_queue(farm_id)
+                    if bf_res.get("queued_or_updated"):
+                        logger.info("[INGEST_BG] Queued history backfill farm_id=%s count=%s", farm_id, bf_res["queued_or_updated"])
+                elif rtype in NOA_EVENT_REPORT_TYPES:
+                    result = ingest_noa_events_workbook(saved_path, farm_id=farm_id)
+                    logger.info("[INGEST_BG] Completed ingest_noa_events file=%s result=%s", saved_path.name, result)
+                    _maybe_sync_vet_visit_detail(farm_id, rtype, saved_path.name)
+                    _reconcile_outboxes_after_ingest(farm_id)
+                    bf_res = sync_farm_backfill_queue(farm_id)
+                    if bf_res.get("queued_or_updated"):
+                        logger.info("[INGEST_BG] Queued history backfill farm_id=%s count=%s", farm_id, bf_res["queued_or_updated"])
+                elif rtype == "icba_milk":
+                    result = ingest_icba_file(saved_path, farm_id=farm_id)
+                    logger.info("[INGEST_BG] Completed ingest_icba file=%s result=%s", saved_path.name, result)
+                elif rtype == "afimilk_lactation":
+                    result = ingest_afimilk_lactation_xlsx(saved_path, farm_id=farm_id)
+                    logger.info("[INGEST_BG] Completed ingest_afimilk_lactation file=%s result=%s", saved_path.name, result)
+                elif rtype in ("afimilk_feed_efficiency", "afimilk_feed") or (
+                    saved_path.suffix.lower() == ".csv" and "יעילות הזנה" in saved_path.name
+                ):
+                    result = ingest_afimilk_csv(saved_path, farm_id=farm_id)
+                    logger.info("[INGEST_BG] Completed ingest_afimilk file=%s result=%s", saved_path.name, result)
+                elif rtype in ("afimilk_ready_insem", "afimilk_health_anomalies") or (
+                    saved_path.suffix.lower() == ".csv"
+                    and ("מוכנות להזרעה" in saved_path.name or "בריאות-שתי חריגות" in saved_path.name)
+                ):
+                    result = ingest_afimilk_alert_csv(saved_path, farm_id=farm_id)
+                    logger.info("[INGEST_BG] Completed ingest_afimilk_alerts file=%s result=%s", saved_path.name, result)
+                elif rtype == "afimilk_distress" or (
+                    saved_path.suffix.lower() == ".csv" and "במצוקה" in saved_path.name
+                ):
+                    result = ingest_afimilk_alert_csv(saved_path, farm_id=farm_id)
+                    logger.info("[INGEST_BG] Completed ingest_afimilk_distress file=%s result=%s", saved_path.name, result)
+                elif rtype in ("afimilk_eat_rumin", "afimilk_ingestion_data") or (
+                    saved_path.suffix.lower() == ".csv"
+                    and (
+                        "אכילה ורומינציה" in saved_path.name
+                        or saved_path.name.lower().startswith("ingestion_data")
                     )
-                    sync_farm_backfill_queue(farm_id)
-                elif lower_name.startswith("noa_herd_"):
-                    result = ingest_noa_herd_workbook(saved_path)
-                    logger.info(
-                        "[INGEST_BG] Completed ingest_noa_herd (filename match) file=%s result=%s",
-                        saved_path.name,
-                        result,
-                    )
-                    sync_farm_backfill_queue(farm_id)
-                elif lower_name.startswith("noa_milkdaily_"):
-                    result = ingest_noa_milkdaily_workbook(saved_path)
-                    logger.info(
-                        "[INGEST_BG] Completed ingest_noa_milkdaily (filename match) file=%s result=%s",
-                        saved_path.name,
-                        result,
-                    )
-                elif lower_name.startswith("noa_milkreview_detail_"):
+                ):
+                    result = ingest_afimilk_savefile_csv(saved_path, farm_id=farm_id)
+                    logger.info("[INGEST_BG] Completed ingest_afimilk_savefile file=%s result=%s", saved_path.name, result)
+                elif rtype == "noa_milkdaily":
+                    result = ingest_noa_milkdaily_workbook(saved_path, farm_id=farm_id)
+                    logger.info("[INGEST_BG] Completed ingest_noa_milkdaily file=%s result=%s", saved_path.name, result)
+                elif rtype == "noa_milkreview_detail":
                     try:
-                        result = ingest_noa_milkreview_detail_workbook(saved_path)
+                        result = ingest_noa_milkreview_detail_workbook(saved_path, farm_id=farm_id)
+                        logger.info("[INGEST_BG] Completed ingest_noa_milkreview_detail file=%s result=%s", saved_path.name, result)
+                    except ValueError as ve:
+                        logger.warning("[INGEST_BG] Skipping non-W234 milkreview_detail file=%s: %s", saved_path.name, ve)
+                elif rtype == "cattleeye" or (
+                    saved_path.suffix.lower() == ".csv"
+                    and (saved_path.name.lower().startswith("cattleeye_") or saved_path.name.lower().startswith("score-history"))
+                ):
+                    result = ingest_cattleeye_csv(saved_path, farm_id=farm_id)
+                    logger.info("[INGEST_BG] Completed ingest_cattleeye file=%s result=%s", saved_path.name, result)
+                elif rtype == "noa_ref" or (saved_path.suffix.lower() == ".xlsx" and saved_path.name.lower().startswith("noa_ref_")):
+                    result = ingest_noa_ref_workbook(saved_path, farm_id=farm_id)
+                    logger.info("[INGEST_BG] Completed ingest_noa_ref file=%s result=%s", saved_path.name, result)
+                elif saved_path.suffix.lower() == ".xlsx":
+                    lower_name = saved_path.name.lower()
+                    if lower_name.startswith("noa_herd_all_"):
+                        result = ingest_noa_herd_workbook(saved_path, farm_id=farm_id)
                         logger.info(
-                            "[INGEST_BG] Completed ingest_noa_milkreview_detail (filename match) file=%s result=%s",
+                            "[INGEST_BG] Completed ingest_noa_herd (noa_herd_all filename match) file=%s result=%s",
                             saved_path.name,
                             result,
                         )
-                    except ValueError as ve:
-                        logger.warning("[INGEST_BG] Skipping non-W234 file=%s: %s", saved_path.name, ve)
-                elif any(lower_name.startswith(layout.prefix) for layout in NOA_EVENT_LAYOUTS):
-                    result = ingest_noa_events_workbook(saved_path)
-                    logger.info(
-                        "[INGEST_BG] Completed ingest_noa_events (filename match) file=%s result=%s",
-                        saved_path.name,
-                        result,
-                    )
-                    _maybe_sync_vet_visit_detail(farm_id, rtype, saved_path.name)
-                    _reconcile_outboxes_after_ingest(farm_id)
-                    sync_farm_backfill_queue(farm_id)
+                        sync_farm_backfill_queue(farm_id)
+                    elif lower_name.startswith("noa_herd_"):
+                        result = ingest_noa_herd_workbook(saved_path, farm_id=farm_id)
+                        logger.info(
+                            "[INGEST_BG] Completed ingest_noa_herd (filename match) file=%s result=%s",
+                            saved_path.name,
+                            result,
+                        )
+                        sync_farm_backfill_queue(farm_id)
+                    elif lower_name.startswith("noa_milkdaily_"):
+                        result = ingest_noa_milkdaily_workbook(saved_path, farm_id=farm_id)
+                        logger.info(
+                            "[INGEST_BG] Completed ingest_noa_milkdaily (filename match) file=%s result=%s",
+                            saved_path.name,
+                            result,
+                        )
+                    elif lower_name.startswith("noa_milkreview_detail_"):
+                        try:
+                            result = ingest_noa_milkreview_detail_workbook(saved_path, farm_id=farm_id)
+                            logger.info(
+                                "[INGEST_BG] Completed ingest_noa_milkreview_detail (filename match) file=%s result=%s",
+                                saved_path.name,
+                                result,
+                            )
+                        except ValueError as ve:
+                            logger.warning("[INGEST_BG] Skipping non-W234 file=%s: %s", saved_path.name, ve)
+                    elif any(lower_name.startswith(layout.prefix) for layout in NOA_EVENT_LAYOUTS):
+                        result = ingest_noa_events_workbook(saved_path, farm_id=farm_id)
+                        logger.info(
+                            "[INGEST_BG] Completed ingest_noa_events (filename match) file=%s result=%s",
+                            saved_path.name,
+                            result,
+                        )
+                        _maybe_sync_vet_visit_detail(farm_id, rtype, saved_path.name)
+                        _reconcile_outboxes_after_ingest(farm_id)
+                        sync_farm_backfill_queue(farm_id)
+                    else:
+                        status = ingest_noa_export_file(saved_path, report_type, farm_id=farm_id)
+                        logger.info(
+                            "[INGEST_BG] Completed ingest_noa_export file=%s report_type=%s status=%s",
+                            saved_path.name,
+                            report_type,
+                            status,
+                        )
+                        _reconcile_outboxes_after_ingest(farm_id)
                 else:
-                    status = ingest_noa_export_file(saved_path, report_type)
                     logger.info(
-                        "[INGEST_BG] Completed ingest_noa_export file=%s report_type=%s status=%s",
-                        saved_path.name,
+                        "[INGEST_BG] Skipping automatic ingestion for report_type=%s file=%s",
                         report_type,
-                        status,
+                        saved_path.name,
                     )
-                    _reconcile_outboxes_after_ingest(farm_id)
-            else:
-                logger.info(
-                    "[INGEST_BG] Skipping automatic ingestion for report_type=%s file=%s",
-                    report_type,
-                    saved_path.name,
-                )
     except Exception:
         logger.exception(
             "[INGEST_BG] Failed background ingestion farm_id=%s report_type=%s file=%s",

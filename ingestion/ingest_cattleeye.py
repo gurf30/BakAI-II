@@ -104,13 +104,10 @@ class CattleEyeRow(BaseModel):
         return round(v, 2)
 
 
-def _connect():
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env.local")
-    load_dotenv(".env.local")
-    url = os.getenv("DATABASE_URL")
-    if not url:
-        raise RuntimeError("DATABASE_URL is not set")
-    return psycopg2.connect(url, connect_timeout=30)
+def _connect(farm_id: str | None = None):
+    from ingestion.db_conn import get_farm_ingestion_conn
+
+    return get_farm_ingestion_conn(farm_id, connect_timeout=30)
 
 
 def ensure_cattleeye_schema(conn) -> None:
@@ -237,10 +234,10 @@ def _resolve_animals(cur, rows: list[CattleEyeRow]) -> dict[tuple[str, date], tu
     return resolved
 
 
-def ingest_csv(path: Path) -> dict:
+def ingest_csv(path: Path, farm_id: str | None = None) -> dict:
     """Idempotently ingest a CattleEye score-history CSV into Neon cattleeye_observations."""
     digest, rows, rejected = parse_csv(path)
-    conn = _connect()
+    conn = _connect(farm_id)
     ensure_cattleeye_schema(conn)
     cur = conn.cursor()
     try:

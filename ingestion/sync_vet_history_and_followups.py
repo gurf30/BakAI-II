@@ -27,7 +27,9 @@ def sync_vet_history(
     """Sync NOA VET_VISIT_DETAIL visits/cows and VET_VISIT follow-up summons into vet tables."""
     own_conn = conn is None
     if own_conn:
-        conn = psycopg2.connect(os.getenv("DATABASE_URL"))
+        from ingestion.db_conn import get_farm_ingestion_conn
+
+        conn = get_farm_ingestion_conn(farm_id, connect_timeout=30)
     cur = conn.cursor(cursor_factory=psycopg2.extensions.cursor)
 
     if ensure_schema:
