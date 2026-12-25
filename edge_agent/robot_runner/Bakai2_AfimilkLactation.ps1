@@ -472,7 +472,8 @@ function Close-AllAfiWindows {
         Click-At $windowItem.X $windowItem.Y
         $popupDeadline = (Get-Date).AddSeconds(2)
         while ((Get-Date) -lt $popupDeadline -and -not $popup) {
-            Wait-BkGuard 200
+            Start-Sleep -Milliseconds 150
+            Test-BkHuman
             $popup = Find-AfiPopupMenu
         }
         if (-not $popup) {
@@ -480,7 +481,8 @@ function Close-AllAfiWindows {
             Click-At $windowItem.X $windowItem.Y
             $popupDeadline2 = (Get-Date).AddSeconds(2)
             while ((Get-Date) -lt $popupDeadline2 -and -not $popup) {
-                Wait-BkGuard 200
+                Start-Sleep -Milliseconds 150
+                Test-BkHuman
                 $popup = Find-AfiPopupMenu
             }
         }
