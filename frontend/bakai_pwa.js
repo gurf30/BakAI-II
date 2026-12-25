@@ -50,10 +50,19 @@
     const cfg = detectScope();
     const hadController = !!navigator.serviceWorker.controller;
     let reloaded = false;
+    function tryReloadForUpdate() {
+      if (reloaded) return;
+      const drawerOpen = !!document.getElementById('aiDrawer')?.classList.contains('open');
+      if (drawerOpen || window.__bakaiChatSending || window.__bakaiVoiceCallActive) {
+        setTimeout(tryReloadForUpdate, 5000);
+        return;
+      }
+      reloaded = true;
+      window.location.reload();
+    }
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (hadController && !reloaded) {
-        reloaded = true;
-        window.location.reload();
+        tryReloadForUpdate();
       }
     });
     navigator.serviceWorker.register(cfg.sw, { scope: cfg.scope, updateViaCache: 'none' }).then(function (reg) {

@@ -1136,6 +1136,10 @@
     }
 
     async function send(overrideQuestion) {
+      return sendWrapped(overrideQuestion);
+    }
+
+    async function _sendInner(overrideQuestion) {
       const input = document.getElementById('aiQuestion');
       const btn = document.getElementById('aiSendBtn');
       const box = document.getElementById('chatMessages');
@@ -1149,6 +1153,7 @@
       if (!q && atts.length) q = 'נתח את התמונה / לכידת המסך המצורפת.';
 
       isSending = true;
+      global.__bakaiChatSending = true;
       setManualPick(false);
       if (!hasOverride) {
         input.value = '';
@@ -1170,8 +1175,49 @@
       box.appendChild(bDiv);
       box.scrollTop = box.scrollHeight;
 
+      const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+      async function recoverSavedReply(sid, afterSeq) {
+        if (!sid) return null;
+        for (let attempt = 0; attempt < 12; attempt++) {
+          if (attempt > 0) await sleepMs(1800);
+          try {
+            const sd = await opts.fetchJson(
+              `/api/farms/${opts.getFarmId()}/chat/sessions/${encodeURIComponent(sid)}?days=0&limit=40&after_seq=${Number(afterSeq || 0)}`
+            );
+            const list = sd.messages || [];
+            const uHit = [...list].reverse().find(m => m.role === 'user' && String(m.content || '').trim() === q);
+            const uMinSeq = uHit ? Number(uHit.seq || 0) : Number(afterSeq || 0);
+            const bHit = [...list].reverse().find(m => m.role === 'assistant' && Number(m.seq || 0) > uMinSeq);
+            if (bHit && bHit.content) {
+              return { userMsg: uHit || null, botMsg: bHit, totalCount: Number(sd.total_count || 0) };
+            }
+          } catch (_) {}
+        }
+        return null;
+      }
+
+      // Ensure a session exists before /ask so even if mobile network drops mid-flight, recovery can fetch the saved reply
+      let activeSid = getSessionId();
+      if (!activeSid) {
+        try {
+          const created = await opts.fetchJson(`/api/farms/${opts.getFarmId()}/chat/sessions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title: q.slice(0, 60) || 'שיחה חדשה' }),
+          });
+          if (created && created.session && created.session.session_id) {
+            activeSid = created.session.session_id;
+            setSessionId(activeSid);
+            loadedSessionId = activeSid;
+            refreshSessions(false);
+          }
+        } catch (_) {}
+      }
+      const preSendMaxSeq = loadedMaxSeq;
+
       const abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const reqTimer = abortCtrl ? setTimeout(() => abortCtrl.abort(), 115000) : null;
+      let handled = false;
       try {
         const res = await fetch(`/api/farms/${opts.getFarmId()}/ask`, {
           method: 'POST',
@@ -1180,54 +1226,90 @@
           headers: opts.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             question: q,
-            session_id: getSessionId() || null,
+            session_id: activeSid || null,
             attachments: atts,
           }),
         });
         if (res.status === 401) {
           opts.showLoginOverlay('הסשן פג תוקף, נא להתחבר מחדש.');
+          handled = true;
           return;
         }
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          renderRecoverableRetry(bDiv, bNum, 'מצטער, השרת היה עמוס רגעית ולא הספקתי להשלים את התשובה. נא לשלוח את השאלה שוב.', q);
+        if (res.ok && !data.recoverable) {
+          if (data.session_id) {
+            setSessionId(data.session_id);
+            loadedSessionId = data.session_id;
+          }
+          if (data.user_seq) {
+            uDiv.dataset.seq = String(data.user_seq);
+            if (!loadedMinSeq) loadedMinSeq = Number(data.user_seq);
+            loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.user_seq));
+          }
+          if (data.seq) {
+            loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.seq));
+          }
+          const ans = data.answer || 'מצטער, לא התקבלה תשובה. נא לשלוח את השאלה שוב.';
+          setBotContent(bDiv, ans, bNum, data.seq);
+          if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(ans, bDiv);
+          loadedMsgCount += 2;
+          totalMsgCount = Number(data.message_count || Math.max(totalMsgCount + 2, loadedMsgCount));
+          updateMemoryInfo(totalMsgCount);
+          refreshSessions(false);
+          handled = true;
           return;
         }
-        if (data.session_id) {
-          setSessionId(data.session_id);
-          loadedSessionId = data.session_id;
-        }
-        if (data.user_seq) {
-          uDiv.dataset.seq = String(data.user_seq);
-          if (!loadedMinSeq) loadedMinSeq = Number(data.user_seq);
-          loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.user_seq));
-        }
-        if (data.seq) {
-          loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.seq));
-        }
-        if (data.recoverable) {
+        if (res.ok && data.recoverable) {
           renderRecoverableRetry(bDiv, bNum, data.answer, data.retry_question || q);
+          if (global.BakaiAgentVoice && global.BakaiAgentVoice.onBotError) global.BakaiAgentVoice.onBotError();
+          handled = true;
           return;
         }
-        const ans = data.answer || 'מצטער, לא התקבלה תשובה. נא לשלוח את השאלה שוב.';
-        setBotContent(bDiv, ans, bNum, data.seq);
-        if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(ans, bDiv);
-        loadedMsgCount += 2;
-        totalMsgCount = Number(data.message_count || Math.max(totalMsgCount + 2, loadedMsgCount));
-        updateMemoryInfo(totalMsgCount);
-        refreshSessions(false);
-      } catch (_) {
-        renderRecoverableRetry(
-          bDiv,
-          bNum,
-          'מצטער, החיבור או עיבוד התשובה נקטעו לפני שהסתיימו. אפשר לשלוח את השאלה שוב בלחיצה אחת.',
-          q
-        );
+      } catch (_) {}
+
+      if (!handled) {
+        const statusDiv = bDiv.querySelector('div:last-child');
+        if (statusDiv) statusDiv.textContent = 'בודק השלמת תשובה מהשרת...';
+        const rec = await recoverSavedReply(activeSid || getSessionId(), preSendMaxSeq);
+        if (rec && rec.botMsg) {
+          if (rec.userMsg && rec.userMsg.seq) {
+            uDiv.dataset.seq = String(rec.userMsg.seq);
+            if (!loadedMinSeq) loadedMinSeq = Number(rec.userMsg.seq);
+            loadedMaxSeq = Math.max(loadedMaxSeq, Number(rec.userMsg.seq));
+          }
+          const bSeq = Number(rec.botMsg.seq || 0);
+          if (bSeq) loadedMaxSeq = Math.max(loadedMaxSeq, bSeq);
+          const ans = String(rec.botMsg.content || '');
+          setBotContent(bDiv, ans, bNum, bSeq);
+          if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(ans, bDiv);
+          loadedMsgCount += 2;
+          totalMsgCount = Number(rec.totalCount || Math.max(totalMsgCount + 2, loadedMsgCount));
+          updateMemoryInfo(totalMsgCount);
+          refreshSessions(false);
+        } else {
+          renderRecoverableRetry(
+            bDiv,
+            bNum,
+            'מצטער, החיבור או עיבוד התשובה נקטעו לפני שהסתיימו. אפשר לשלוח את השאלה שוב בלחיצה אחת.',
+            q
+          );
+          if (global.BakaiAgentVoice && global.BakaiAgentVoice.onBotError) global.BakaiAgentVoice.onBotError();
+        }
+      }
+      if (reqTimer) clearTimeout(reqTimer);
+      isSending = false;
+      global.__bakaiChatSending = false;
+      btn.disabled = false;
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function sendWrapped(overrideQuestion) {
+      try {
+        await _sendInner(overrideQuestion);
       } finally {
-        if (reqTimer) clearTimeout(reqTimer);
         isSending = false;
-        btn.disabled = false;
-        box.scrollTop = box.scrollHeight;
+        global.__bakaiChatSending = false;
+        if (btn) btn.disabled = false;
       }
     }
 
@@ -1250,6 +1332,7 @@
       },
       exportMessage: (idx, mode) => exportMessage(cache[idx] || '', mode),
       getSessionId,
+      isSending: () => isSending,
     };
   }
 

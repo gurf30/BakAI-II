@@ -1,6 +1,7 @@
 import hashlib
 import logging
 import os
+import re
 import threading
 import time
 from datetime import date, timedelta
@@ -3187,9 +3188,20 @@ def transcribe_farm_chat_audio(farm_id: str, body: ChatTranscribeBody, request: 
             r = httpx.post(url, headers=headers, json=payload, timeout=22)
             if r.status_code == 200:
                 data = r.json()
-                txt = "".join(p.get("text", "") for p in data["candidates"][0]["content"].get("parts", [])).strip()
+                cands = data.get("candidates") or []
+                parts_out = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
+                txt = "".join(
+                    str(p.get("text") or "")
+                    for p in parts_out
+                    if isinstance(p, dict) and p.get("text") and not p.get("thought")
+                ).strip()
                 txt = re.sub(r"\[?\b\d{1,2}:\d{2}(?::\d{2})?\]?", "", txt).strip()
-                if txt.lower() in _SILENT_TRANSCRIPT_MARKERS or "[silent]" in txt.lower():
+                low = txt.lower()
+                if (
+                    low in _SILENT_TRANSCRIPT_MARKERS
+                    or "[silent]" in low
+                    or "the quick brown fox jumps over the lazy dog" in low
+                ):
                     txt = ""
                 return {"ok": True, "text": txt, "model": mpath}
             last_err = f"HTTP {r.status_code}: {r.text[:160]}"
@@ -3877,7 +3889,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v28-farmlock';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v29-voicefix';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
