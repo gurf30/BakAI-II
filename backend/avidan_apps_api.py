@@ -567,7 +567,7 @@ def _load_refs_and_links(conn) -> tuple[list[dict[str, Any]], list[dict[str, Any
         try:
             cur.execute(
                 """
-                SELECT farm_tag, gov_id, birth_date, dam_tag
+                SELECT farm_tag, gov_id, birth_date, dam_gov_id
                 FROM animals
                 WHERE birth_date IS NOT NULL
                 ORDER BY birth_date DESC
@@ -583,7 +583,7 @@ def _load_refs_and_links(conn) -> tuple[list[dict[str, Any]], list[dict[str, Any
                 refs.append(
                     {
                         "calf_number": ctag,
-                        "dam_number": str(a.get("dam_tag") or "").strip(),
+                        "dam_number": "",
                         "gov_last3": gov[-3:] if len(gov) >= 3 else gov,
                         "calving_date": bdt,
                         "calving_time": "",
@@ -2334,17 +2334,37 @@ async def avidan_generate_move_batch(request: Request, x_api_key: str | None = H
         with conn.cursor() as cur:
             cur.execute(
                 """
+                WITH latest_snap AS (
+                    SELECT DISTINCT ON (animal_uuid)
+                        animal_uuid,
+                        NULLIF(payload->>'lactation', '')::int AS lactation,
+                        NULLIF(payload->>'days_pregnant', '')::int AS days_pregnant,
+                        NULLIF(payload->>'days_since_insemination', '')::int AS days_since_insemination
+                    FROM events_ledger
+                    WHERE event_category = 'HERD_SNAPSHOT'
+                    ORDER BY animal_uuid, event_date DESC
+                ),
+                last_insem AS (
+                    SELECT DISTINCT ON (animal_uuid)
+                        animal_uuid,
+                        event_date::date AS last_insem_date
+                    FROM events_ledger
+                    WHERE event_category = 'INSEM'
+                    ORDER BY animal_uuid, event_date DESC
+                )
                 SELECT
                     a.farm_tag,
                     a.birth_date,
                     a.sex,
                     cms.current_group,
-                    cms.lactation_number,
-                    cms.repro_status,
-                    cms.last_insem_date,
-                    cms.expected_calving_date
+                    ls.lactation,
+                    ls.days_pregnant,
+                    ls.days_since_insemination,
+                    li.last_insem_date
                 FROM animals a
                 JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
+                LEFT JOIN latest_snap ls ON ls.animal_uuid = a.animal_uuid
+                LEFT JOIN last_insem li ON li.animal_uuid = a.animal_uuid
                 WHERE cms.herd_status = 'ACTIVE'
                 ORDER BY a.farm_tag ASC
                 """
@@ -2371,23 +2391,21 @@ async def avidan_generate_move_batch(request: Request, x_api_key: str | None = H
             age_d = (today_dt - bdt).days if isinstance(bdt, date) else None
             age_m = round(age_d / 30.4375, 1) if age_d is not None else None
 
+            snap_dp = _int_or_none(r.get("days_pregnant"))
             insem_dt = r.get("last_insem_date")
-            due_dt = r.get("expected_calving_date")
-            repro = str(r.get("repro_status") or "").strip()
-            is_preg = ("הרה" in repro) or ("PREG" in repro.upper()) or (due_dt is not None)
+            is_preg = bool(snap_dp is not None and snap_dp > 0)
             days_preg: int | None = None
             if is_preg and isinstance(insem_dt, date):
                 dp = (today_dt - insem_dt).days
-                if 20 <= dp <= 310:
-                    days_preg = dp
-            elif is_preg and isinstance(due_dt, date):
-                dp = 280 - (due_dt - today_dt).days
-                if 20 <= dp <= 310:
-                    days_preg = dp
-            due_str = due_dt.strftime("%d/%m/%Y") if isinstance(due_dt, date) else (
-                (insem_dt + timedelta(days=280)).strftime("%d/%m/%Y") if (is_preg and isinstance(insem_dt, date)) else ""
-            )
-            lac = _int_or_none(r.get("lactation_number")) or 0
+                days_preg = dp if 20 <= dp <= 310 else snap_dp
+            elif is_preg:
+                days_preg = snap_dp
+            due_str = ""
+            if is_preg and isinstance(insem_dt, date):
+                due_str = (insem_dt + timedelta(days=280)).strftime("%d/%m/%Y")
+            elif days_preg is not None:
+                due_str = (today_dt + timedelta(days=max(0, 280 - days_preg))).strftime("%d/%m/%Y")
+            lac = _int_or_none(r.get("lactation")) or 0
 
             def add_cand(fr: str, to: str, rule: str, d1: str, d2: str = "") -> None:
                 candidates.append({
