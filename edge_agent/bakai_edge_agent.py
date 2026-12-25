@@ -183,7 +183,7 @@ def stage_exports(cfg: dict, state: dict):
         state["savefile_watermark_ts"] = max_seen_ts
         save_state(state)
 
-    # 4. Stage ONLY newly created Ready-for-Insem & Health-Anomalies CSVs from OneDrive AFIShare (read-only copy)
+    # 4. Stage newly created AfiFarm live CSVs from AFIShare (OneDrive or C:\AIShare\AFIShare; read-only copy)
     od_default = Path.home() / "OneDrive" / "AIShare" / "AFIShare"
     od_dir = Path(cfg.get("afimilk_onedrive_afishare_dir", str(od_default)))
     if od_dir.exists():
@@ -193,7 +193,13 @@ def stage_exports(cfg: dict, state: dict):
         for entry in os.scandir(od_dir):
             if not entry.is_file() or not entry.name.lower().endswith(".csv"):
                 continue
-            if not ("מוכנות להזרעה" in entry.name or "בריאות-שתי חריגות" in entry.name):
+            if not (
+                "מוכנות להזרעה" in entry.name
+                or "בריאות-שתי חריגות" in entry.name
+                or "אכילה ורומינציה" in entry.name
+                or "במצוקה" in entry.name
+                or entry.name.lower().startswith("ingestion_data")
+            ):
                 continue
             st = entry.stat()
             if st.st_size == 0 or st.st_mtime <= od_wm:
