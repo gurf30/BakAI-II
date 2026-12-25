@@ -99,7 +99,7 @@
     <div class="topbar-actions">
       <button class="btn" id="syncBakai1Btn" onclick="syncFromBakai1()">⬇️ יבא מבקאי 1</button>
       <button class="btn" onclick="window.location.href='/app/noa-outbox/'">📋 הזנה ידנית לנעה</button>
-      <button class="btn" onclick="window.location.href='/app/treatments/'">📱 לאפליקציית השטח</button>
+      <button class="btn" onclick="window.location.href='/app/treatments/?farm=' + encodeURIComponent(FARM_ID)">📱 לאפליקציית השטח</button>
       <button class="btn" onclick="window.location.href='/?farm=' + encodeURIComponent(FARM_ID)">🏠 לפורטל בקאי-2</button>
       <button class="btn btn-primary" onclick="loadAll()">🔄 רענן</button>
     </div>
@@ -277,7 +277,11 @@
 
   <script>
     const qs = new URLSearchParams(window.location.search);
-    const FARM_ID = qs.get('farm') || localStorage.getItem('bakai_active_farm') || '0320013';
+    const URL_FARM = (() => {
+      const f = (qs.get('farm') || '').trim();
+      return f === '320013' ? '0320013' : f;
+    })();
+    const FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013';
     let DATA = null;
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

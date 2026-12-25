@@ -125,7 +125,7 @@
     }
     .login-error { color: #b91c1c; background: #fee2e2; border: 1px solid #fecaca; border-radius: 8px; padding: 8px; font-size: 13px; display: none; }
   </style>
-  <script src="/static/bakai_pin_gate.js?v=1"></script>
+  <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_chat_kit.js?v=3"></script>
   <script src="/static/bakai_agent_voice.js?v=2"></script>
 </head>
@@ -215,9 +215,12 @@ let _loginPinCtrl = null;
 function showLoginOverlay(msg = '') {
   document.getElementById('loginOverlay').classList.remove('hidden');
   if (!_loginPinCtrl && window.BakaiPinGate) {
-    _loginPinCtrl = window.BakaiPinGate.mount('pinGateMount', { submitLabel: 'כניסה לצ\'אט', onSubmit: submitLogin });
+    _loginPinCtrl = window.BakaiPinGate.mount('pinGateMount', { initialError: msg || '', submitLabel: 'כניסה לצ\'אט', onSubmit: submitLogin });
   } else if (_loginPinCtrl) {
     _loginPinCtrl.reset(msg || '');
+  }
+  if (_qFarm && window.BakaiFarmLock) {
+    window.BakaiFarmLock.showLockBadge('pinGateMount', _qFarm, '');
   }
 }
 function hideLoginOverlay() {
@@ -300,6 +303,14 @@ function updateFarmTitle() {
 function applyAuthUi(data) {
   authState = { user: data.user, farms: data.farms || [] };
   const validFarmIds = authState.farms.map(f => f.farm_id);
+  if (_qFarm && !validFarmIds.includes(_qFarm)) {
+    FARM_ID = _qFarm;
+    const msg = window.BakaiFarmLock
+      ? window.BakaiFarmLock.mismatchMessage(data, _qFarm)
+      : `קישור זה מוגבל לרפת ${_qFarm}. יש להזין קוד גישה מתאים.`;
+    showLoginOverlay(msg);
+    return false;
+  }
   if (_qFarm && validFarmIds.includes(_qFarm)) FARM_ID = _qFarm;
   else if (!validFarmIds.includes(FARM_ID)) FARM_ID = data.default_farm_id || validFarmIds[0] || '0320013';
   localStorage.setItem('bakai_active_farm', FARM_ID);
@@ -318,18 +329,21 @@ function applyAuthUi(data) {
     switcher.style.display = 'none';
   }
   updateFarmTitle();
+  return true;
 }
 async function submitLogin(code) {
+  const c = String(code || '').trim();
+  const payload = _qFarm ? { code: c, farm_id: _qFarm } : { code: c };
   const res = await fetch('/api/auth/login', {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code: String(code || '').trim() }),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.detail || 'קוד שגוי'); }
   const data = await res.json();
   if (data.session_token) saveStoredSessionToken(data.session_token);
+  if (applyAuthUi(data) === false) return;
   hideLoginOverlay();
-  applyAuthUi(data);
   await startChatUi();
 }
 async function startChatUi() {
@@ -365,8 +379,8 @@ async function startNewChatSession() { const c = getChatCtrl(); if (c) await c.s
   try {
     const me = await fetchJson('/api/auth/me');
     if (me.session_token) saveStoredSessionToken(me.session_token);
+    if (applyAuthUi(me) === false) return;
     hideLoginOverlay();
-    applyAuthUi(me);
     await startChatUi();
   } catch (err) {
     if (!getStoredSessionToken() || (err && err.status === 401)) showLoginOverlay();

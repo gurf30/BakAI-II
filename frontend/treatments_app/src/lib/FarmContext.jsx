@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { DEFAULT_FARM_ID, farmLabel, getFarmId } from "@/lib/farm";
+import { DEFAULT_FARM_ID, farmLabel, getFarmId, getUrlFarm } from "@/lib/farm";
 import {
   getDeviceFarm,
   getValidSession,
@@ -12,29 +12,12 @@ const FarmContext = createContext({
   farmLabel: farmLabel(DEFAULT_FARM_ID),
 });
 
-// Only admin mode may show another farm: a ?farm= selection is honoured there
-// and dropped otherwise, because the device stays bound to its own farm.
+// If the URL carries ?farm=XXXX, lock onto that farm strictly instead of falling back to Gorfinkel.
 function resolveFarm() {
-  let fromUrl = "";
-  try {
-    fromUrl = (new URLSearchParams(window.location.search).get("farm") || "").trim();
-  } catch {
-    fromUrl = "";
-  }
-
-  if (fromUrl && isAdminMode()) {
+  const fromUrl = getUrlFarm();
+  if (fromUrl) {
     setActiveFarm(fromUrl);
     return fromUrl;
-  }
-
-  if (fromUrl) {
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("farm");
-      window.history.replaceState({}, "", url.toString());
-    } catch {
-      /* ignore */
-    }
   }
 
   if (!isAdminMode()) {

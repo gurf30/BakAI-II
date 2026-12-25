@@ -9,7 +9,7 @@
   <link rel="manifest" href="/app/security/manifest.json" />
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_app_fabs.js?v=2"></script>
-  <script src="/static/bakai_pin_gate.js?v=1"></script>
+  <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
@@ -293,7 +293,11 @@
 
   <script>
     const QS = new URLSearchParams(window.location.search);
-    let FARM_ID = QS.get('farm') || localStorage.getItem('bakai_active_farm') || '0320013';
+    const URL_FARM = (() => {
+  const f = (QS.get('farm') || '').trim();
+  return f === '320013' ? '0320013' : f;
+})();
+let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013';
     let ME = null;
     let CODES = [];
     let FARMS = [];
@@ -350,11 +354,12 @@
     async function submitGateLogin(code) {
       const c = String(code || '').trim();
       if (!c) throw new Error('יש להזין קוד גישה');
+      const payload = URL_FARM ? { code: c, farm_id: URL_FARM } : { code: c };
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: c }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
         const b = await res.json().catch(() => ({}));
@@ -362,7 +367,8 @@
       }
       const data = await res.json();
       if (data.session_token) localStorage.setItem('bakai_session_token', data.session_token);
-      if (data.default_farm_id) localStorage.setItem('bakai_active_farm', data.default_farm_id);
+      if (URL_FARM) localStorage.setItem('bakai_active_farm', URL_FARM);
+      else if (data.default_farm_id) localStorage.setItem('bakai_active_farm', data.default_farm_id);
       await loadSecurityAll();
     }
 
@@ -394,7 +400,12 @@
           showGate('קוד זה אינו מורשה לניהול אבטחה. התחבר עם קוד מנהל רפת או מנהל-על.');
           return;
         }
-        FARM_ID = me.default_farm_id || FARM_ID;
+        if (URL_FARM && window.BakaiFarmLock && !window.BakaiFarmLock.isFarmAllowed(me, URL_FARM)) {
+          showGate(window.BakaiFarmLock.mismatchMessage(me, URL_FARM));
+          return;
+        }
+        FARM_ID = URL_FARM || me.default_farm_id || FARM_ID;
+        localStorage.setItem('bakai_active_farm', FARM_ID);
         document.getElementById('gateView').classList.add('hidden');
         document.getElementById('mainView').classList.remove('hidden');
         document.getElementById('secUserBadge').textContent = `${roleLabel(role)} · ${me.user.label || ''}`;

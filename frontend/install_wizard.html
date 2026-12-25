@@ -9,7 +9,7 @@
   <link rel="manifest" href="/app/install/manifest.json" />
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_app_fabs.js?v=2"></script>
-  <script src="/static/bakai_pin_gate.js?v=1"></script>
+  <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
     :root {
@@ -301,19 +301,25 @@
     }
 
     let _pinCtrl = null;
+    const URL_FARM = (() => {
+      const f = (new URLSearchParams(window.location.search).get('farm') || '').trim();
+      return f === '320013' ? '0320013' : f;
+    })();
     function showGate(msg = '') {
       document.getElementById('gateView').classList.remove('hidden');
       document.getElementById('mainView').classList.add('hidden');
       if (!_pinCtrl && window.BakaiPinGate) {
         _pinCtrl = window.BakaiPinGate.mount('pinGateMount', { initialError: msg || '', onSubmit: submitGate });
       } else if (_pinCtrl) _pinCtrl.reset(msg || '');
+      if (URL_FARM && window.BakaiFarmLock) window.BakaiFarmLock.showLockBadge('pinGateMount', URL_FARM, '');
     }
 
     async function submitGate(code) {
+      const payload = URL_FARM ? { code: String(code || '').trim(), farm_id: URL_FARM } : { code: String(code || '').trim() };
       const r = await fetch('/api/auth/login', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: String(code || '').trim() }),
+        body: JSON.stringify(payload),
       });
       if (!r.ok) { const b = await r.json().catch(() => ({})); showGate(b.detail || 'קוד שגוי'); return; }
       const data = await r.json();
@@ -358,6 +364,10 @@
       try {
         const me = await api('/api/auth/me');
         const u = me.user;
+        if (URL_FARM && window.BakaiFarmLock && !window.BakaiFarmLock.isFarmAllowed(me, URL_FARM)) {
+          showGate(window.BakaiFarmLock.mismatchMessage(me, URL_FARM));
+          return;
+        }
         if (u.role !== 'super_admin' && u.role !== 'farm_admin') {
           showGate('נדרשת הרשאת מנהל-על או מנהל רפת');
           return;

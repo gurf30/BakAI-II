@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { getUrlFarm, normalizeFarmId } from "@/lib/farm";
 import {
   getDeviceFarm,
   getValidSession,
@@ -24,17 +25,34 @@ const AccessGateContext = createContext({
   clearNotice: () => {},
 });
 
+function sessionMatchesUrlFarm(s, urlFarm) {
+  if (!s) return false;
+  if (!urlFarm) return true;
+  if (s.role === "super_admin") return true;
+  return normalizeFarmId(s.farm_id) === urlFarm;
+}
+
 export function AccessGateProvider({ children }) {
-  const [session, setSession] = useState(() => getValidSession());
+  const urlFarm = getUrlFarm();
+  const [session, setSession] = useState(() => {
+    const cur = getValidSession();
+    return sessionMatchesUrlFarm(cur, urlFarm) ? cur : null;
+  });
   const [checking, setChecking] = useState(true);
   const [adminMode, setAdminMode] = useState(() => isAdminMode());
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
     let alive = true;
-    restoreBakAISession()
+    restoreBakAISession(urlFarm)
       .then((fresh) => {
         if (!alive) return;
+        if (fresh && fresh.mismatch) {
+          setSession(null);
+          setAdminMode(false);
+          setNotice("farm_mismatch");
+          return;
+        }
         if (fresh) {
           setSession(fresh);
           setAdminMode(fresh.role === "super_admin");
@@ -46,11 +64,12 @@ export function AccessGateProvider({ children }) {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [urlFarm]);
 
   useEffect(() => {
-    if (session?.farm_id) setActiveFarm(session.farm_id);
-  }, [session]);
+    if (urlFarm) setActiveFarm(urlFarm);
+    else if (session?.farm_id) setActiveFarm(session.farm_id);
+  }, [session, urlFarm]);
 
   useEffect(() => {
     const onDenied = () => {

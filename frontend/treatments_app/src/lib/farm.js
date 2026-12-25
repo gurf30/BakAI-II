@@ -12,6 +12,15 @@ export function normalizeFarmId(id) {
   return s;
 }
 
+export function getUrlFarm() {
+  try {
+    const raw = (new URLSearchParams(window.location.search).get("farm") || "").trim();
+    return raw ? normalizeFarmId(raw) : "";
+  } catch {
+    return "";
+  }
+}
+
 export function getFarmId() {
   let fromUrl = "";
   try {

@@ -311,5 +311,54 @@
     };
   }
 
+  function getUrlFarm() {
+    try {
+      const f = (new URLSearchParams(global.location.search).get('farm') || '').trim();
+      return f === '320013' ? '0320013' : f;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function isFarmAllowed(me, targetFarm) {
+    if (!targetFarm) return true;
+    const u = me && me.user;
+    if (!u) return false;
+    if (u.role === 'super_admin') return true;
+    if (u.farm_id && String(u.farm_id) === String(targetFarm)) return true;
+    return Array.isArray(me.farms) && me.farms.some((f) => String(f.farm_id) === String(targetFarm));
+  }
+
+  function mismatchMessage(me, targetFarm) {
+    const u = (me && me.user) || {};
+    const curFarm = (u.farm_id ? `רפת ${u.farm_id}` : 'רפת אחרת');
+    const curLabel = u.label ? ` (${u.label})` : '';
+    return `המכשיר מחובר כרגע אל ${curFarm}${curLabel}. קישור זה מוגבל לרפת ${targetFarm} בלבד — יש להזין קוד גישה של רפת ${targetFarm} (או קוד מנהל-על).`;
+  }
+
+  function showLockBadge(mountId, targetFarm, noteText) {
+    if (!targetFarm) return;
+    const host = typeof mountId === 'string' ? document.getElementById(mountId) : mountId;
+    if (!host || !host.parentElement) return;
+    let el = host.parentElement.querySelector('[data-bfl-badge="1"]');
+    if (!el) {
+      el = document.createElement('div');
+      el.setAttribute('data-bfl-badge', '1');
+      el.style.cssText = 'margin:4px 0 6px;padding:7px 11px;border-radius:10px;background:#EFF4FA;border:1px solid #B6C7DE;color:#1B365D;font-size:12.5px;font-weight:800;line-height:1.45;text-align:center;';
+      host.parentElement.insertBefore(el, host);
+    }
+    el.innerHTML = '';
+    const line1 = document.createElement('div');
+    line1.textContent = `🔒 קישור מוגבל לרפת ${targetFarm}`;
+    el.appendChild(line1);
+    if (noteText) {
+      const line2 = document.createElement('div');
+      line2.style.cssText = 'font-weight:600;color:#92400e;font-size:11.5px;margin-top:3px;';
+      line2.textContent = noteText;
+      el.appendChild(line2);
+    }
+  }
+
   global.BakaiPinGate = { mount };
+  global.BakaiFarmLock = { getUrlFarm, isFarmAllowed, mismatchMessage, showLockBadge };
 })(window);

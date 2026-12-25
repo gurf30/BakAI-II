@@ -154,6 +154,7 @@ def _is_https_request(request: Request) -> bool:
 
 class LoginRequest(BaseModel):
     code: str
+    farm_id: str | None = None
 
 
 class CreateFarmRequest(BaseModel):
@@ -204,6 +205,19 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
     info = verify_plain_code(req.code)
     if not info:
         raise HTTPException(status_code=401, detail="קוד גישה שגוי או לא פעיל")
+    target_farm = (req.farm_id or "").strip()
+    if target_farm == "320013":
+        target_farm = "0320013"
+    farms = get_accessible_farms(info)
+    if target_farm:
+        if info["role"] != "super_admin" and info.get("farm_id") != target_farm:
+            cur_fid = info.get("farm_id") or "ללא שיוך"
+            raise HTTPException(
+                status_code=403,
+                detail=f"קוד גישה זה משויך למשק {cur_fid} ואינו מורשה למשק {target_farm}. יש להזין קוד של משק {target_farm} או קוד מנהל-על.",
+            )
+        if info["role"] == "super_admin" and not any(f.get("farm_id") == target_farm for f in farms):
+            raise HTTPException(status_code=404, detail=f"משק {target_farm} לא נמצא או אינו פעיל")
     token = sign_session_token(info)
     response.set_cookie(
         key=COOKIE_NAME,
@@ -214,8 +228,10 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
         secure=_is_https_request(request),
         path="/",
     )
-    farms = get_accessible_farms(info)
-    default_farm_id = info.get("farm_id") or (farms[0]["farm_id"] if farms else "0320013")
+    if target_farm and info["role"] == "super_admin" and any(f.get("farm_id") == target_farm for f in farms):
+        default_farm_id = target_farm
+    else:
+        default_farm_id = info.get("farm_id") or (farms[0]["farm_id"] if farms else "0320013")
     return {
         "user": {
             "code_id": info["code_id"],
@@ -3861,7 +3877,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v27-chatwin';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v28-farmlock';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(

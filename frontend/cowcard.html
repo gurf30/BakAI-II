@@ -10,7 +10,7 @@
   <link rel="manifest" href="/app/cowcard/manifest.json" />
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_app_fabs.js?v=2"></script>
-  <script src="/static/bakai_pin_gate.js?v=1"></script>
+  <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_chart_kit.js?v=3"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
@@ -164,12 +164,16 @@
 
   <script>
     const qs = new URLSearchParams(window.location.search);
-    let FARM_ID = qs.get('farm') || localStorage.getItem('bakai_active_farm') || '0320013';
+    const URL_FARM = (() => {
+      const f = (qs.get('farm') || '').trim();
+      return f === '320013' ? '0320013' : f;
+    })();
+    let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013';
     if (FARM_ID === '320013') FARM_ID = '0320013';
     const EMBED = qs.get('embed') === '1';
     const SHARE_TOKEN = (qs.get('share') || '').trim();
     let MODE = qs.get('mode') || 'full';
-    let CUR_COW = (qs.get('cow') || '').trim();
+    let CUR_COW = (qs.get('cow') || qs.get('tag') || '').trim();
     let VIEW_MODE = CUR_COW ? 'cow' : 'herd';
     let CUR_DATA = null;
     let HERD_ANIMALS_LIST = [];
@@ -228,7 +232,14 @@
 
     async function fetchJson(url, opts = {}) {
       const r = await fetch(url, { credentials: 'same-origin', ...opts, headers: { ...authHeaders(), ...(opts.headers || {}) } });
-      if (r.status === 401) { showLoginGate(); throw new Error('נדרש קוד גישה'); }
+      if (r.status === 401 || (!SHARE_TOKEN && r.status === 403)) {
+        const b = await r.json().catch(() => ({}));
+        const msg = r.status === 403 && URL_FARM
+          ? `אין הרשאה למשק ${URL_FARM} בקוד הנוכחי. הזן קוד של משק ${URL_FARM} או קוד מנהל-על.`
+          : (b.detail || '');
+        showLoginGate(msg);
+        throw new Error('נדרש קוד גישה');
+      }
       if (!r.ok) {
         const b = await r.json().catch(() => ({}));
         throw new Error(b.detail || 'HTTP ' + r.status);
@@ -249,19 +260,24 @@
           onSubmit: doGateLogin,
         });
       }
+      if (URL_FARM && window.BakaiFarmLock) {
+        window.BakaiFarmLock.showLockBadge('pinGateMount', URL_FARM, '');
+      }
     }
 
     async function doGateLogin(code) {
       const c = String(code || '').trim();
       if (!c) throw new Error('יש להזין קוד גישה');
-      const r = await fetch('/api/auth/login', { method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ code: c }) });
+      const payload = URL_FARM ? { code: c, farm_id: URL_FARM } : { code: c };
+      const r = await fetch('/api/auth/login', { method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
       if (!r.ok) {
         const b = await r.json().catch(() => ({}));
         throw new Error(b.detail || 'קוד גישה שגוי');
       }
       const d = await r.json();
       if (d.session_token) localStorage.setItem('bakai_session_token', d.session_token);
-      FARM_ID = d.default_farm_id || FARM_ID;
+      FARM_ID = URL_FARM || d.default_farm_id || FARM_ID;
+      localStorage.setItem('bakai_active_farm', FARM_ID);
       init();
     }
 
@@ -911,6 +927,19 @@
     async function init() {
       syncModeButtons();
       try {
+        if (!SHARE_TOKEN) {
+          const me = await fetchJson('/api/auth/me');
+          if (URL_FARM && window.BakaiFarmLock && !window.BakaiFarmLock.isFarmAllowed(me, URL_FARM)) {
+            FARM_ID = URL_FARM;
+            showLoginGate(window.BakaiFarmLock.mismatchMessage(me, URL_FARM));
+            return;
+          }
+          if (!URL_FARM && me.default_farm_id) {
+            const validIds = (me.farms || []).map(f => f.farm_id);
+            if (!validIds.includes(FARM_ID)) FARM_ID = me.default_farm_id;
+          }
+          localStorage.setItem('bakai_active_farm', FARM_ID);
+        }
         const activeLoad = SHARE_TOKEN ? Promise.resolve() : fetchJson(`/api/farms/${FARM_ID}/animals?herd_status=ACTIVE`).then(d => {
           const list = d.animals || [];
           HERD_ANIMALS_LIST = list;
@@ -923,7 +952,7 @@
         } else if (!SHARE_TOKEN) {
           openHerdListView();
         }
-        await Promise.allSettled([SHARE_TOKEN ? Promise.resolve() : fetchJson('/api/auth/me'), activeLoad]);
+        await activeLoad;
       } catch {}
     }
     if (window.initBakaiFabs) {

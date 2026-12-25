@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=David+Libre:wght@400;500;700&family=Gveret+Levin&display=swap" />
   <script src="/static/bakai_cowcard_modal.js" defer></script>
   <script src="/static/bakai_app_fabs.js?v=2"></script>
-  <script src="/static/bakai_pin_gate.js?v=1"></script>
+  <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
@@ -296,7 +296,11 @@
 
   <script>
     const QS = new URLSearchParams(window.location.search);
-    const FARM_ID = QS.get('farm') || localStorage.getItem('bakai_active_farm') || '0320013';
+    const URL_FARM = (() => {
+      const f = (QS.get('farm') || '').trim();
+      return f === '320013' ? '0320013' : f;
+    })();
+    let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013';
 
     let VIEW = 'home'; // 'home' | 'day' | 'scan' | 'summary' | 'settings'
     let SELECTED_DATE = QS.get('date') || '';
@@ -416,7 +420,14 @@
       const headers = new Headers((opts && opts.headers) || {});
       if (tok && !headers.has('Authorization')) headers.set('Authorization', 'Bearer ' + tok);
       const res = await fetch(url, { credentials: 'same-origin', ...(opts || {}), headers });
-      if (res.status === 401) { showGate(); throw new Error('נדרש קוד גישה'); }
+      if (res.status === 401 || res.status === 403) {
+        const dErr = await res.json().catch(() => ({}));
+        const msg = res.status === 403 && URL_FARM
+          ? `אין הרשאה למשק ${URL_FARM} בקוד הנוכחי. הזן קוד של משק ${URL_FARM} או קוד מנהל-על.`
+          : (dErr.detail || '');
+        showGate(msg);
+        throw new Error('נדרש קוד גישה');
+      }
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.detail || d.errorMsg || `Error ${res.status}`);
       return d;
@@ -429,25 +440,30 @@
       }
       return _PIN_GATE_CTRL;
     }
-    function showGate() {
+    function showGate(msg = '') {
       document.getElementById('gateView').style.display = 'block';
       document.getElementById('appBody').style.display = 'none';
       const ctrl = _ensurePinGate();
-      if (ctrl) setTimeout(() => ctrl.focus(), 40);
+      if (ctrl && msg) ctrl.reset(msg);
+      else if (ctrl) setTimeout(() => ctrl.focus(), 40);
+      if (URL_FARM && window.BakaiFarmLock) window.BakaiFarmLock.showLockBadge('pinGateMount', URL_FARM, '');
     }
     function showApp() { document.getElementById('gateView').style.display = 'none'; document.getElementById('appBody').style.display = 'block'; }
 
     async function submitCode(rawCode) {
       const code = String(rawCode || '').trim();
       if (!code) throw new Error('נא להזין קוד גישה');
+      const payload = URL_FARM ? { code, farm_id: URL_FARM } : { code };
       const res = await fetch('/api/auth/login', {
         method: 'POST', credentials: 'same-origin',
         headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ code, farm_id: FARM_ID }),
+        body: JSON.stringify(payload),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.detail || 'קוד גישה שגוי או פג תוקף');
       if (d && d.session_token) localStorage.setItem('bakai_session_token', d.session_token);
+      if (!URL_FARM && d && d.default_farm_id) FARM_ID = d.default_farm_id;
+      localStorage.setItem('bakai_active_farm', FARM_ID);
       await initApp();
     }
 
@@ -1762,6 +1778,16 @@
     }
 
     async function initApp() {
+      const mePre = await api('/api/auth/me');
+      if (URL_FARM && window.BakaiFarmLock && !window.BakaiFarmLock.isFarmAllowed(mePre, URL_FARM)) {
+        showGate(window.BakaiFarmLock.mismatchMessage(mePre, URL_FARM));
+        return;
+      }
+      if (!URL_FARM && mePre.default_farm_id && !(mePre.farms || []).some(f => f.farm_id === FARM_ID)) {
+        FARM_ID = mePre.default_farm_id;
+      }
+      localStorage.setItem('bakai_active_farm', FARM_ID);
+
       try {
         const sr = JSON.parse(sessionStorage.getItem(`bakai_milk_route_${FARM_ID}`) || 'null');
         if (sr && sr.view) { VIEW = sr.view; if (sr.date) SELECTED_DATE = sr.date; }
@@ -1772,7 +1798,7 @@
       } catch {}
 
       const [me, freshHome] = await Promise.all([
-        api('/api/auth/me'),
+        Promise.resolve(mePre),
         api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/home-overview`),
       ]);
       if (!me || !me.user) { showGate(); return; }

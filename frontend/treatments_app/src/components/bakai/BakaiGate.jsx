@@ -3,7 +3,7 @@ import { KeyRound, LogIn, Building2 } from "lucide-react";
 import { Image } from "@/components/ui/image";
 import { BAKAI_LOGO_192 } from "@/lib/brandLogo";
 import { gateErrorKey, getDeviceFarm, loginWithCode } from "@/lib/bakaiLogin";
-import { farmLabel } from "@/lib/farm";
+import { farmLabel, getUrlFarm } from "@/lib/farm";
 import { useAccessGate } from "@/lib/AccessGateContext";
 import { useLang } from "@/lib/LanguageContext";
 import { T, isRtlLang } from "@/lib/injectionTranslations";
@@ -18,7 +18,8 @@ import CodeBoxes from "./CodeBoxes";
 export default function BakaiGate() {
   const { unlock, notice, clearNotice } = useAccessGate();
   const { lang } = useLang();
-  const boundFarm = getDeviceFarm();
+  const urlFarm = getUrlFarm();
+  const boundFarm = urlFarm || getDeviceFarm();
   const setup = !boundFarm;
 
   const [farm, setFarm] = useState("");
@@ -43,10 +44,15 @@ export default function BakaiGate() {
     setError("");
     setBusy(true);
     try {
-      const session = await loginWithCode({ code: entered, farmId: setup ? farm : boundFarm });
+      const session = await loginWithCode({
+        code: entered,
+        farmId: setup ? farm : boundFarm,
+        enforceUrlFarm: urlFarm || "",
+      });
       unlock(session);
     } catch (e) {
-      setError(tx(gateErrorKey(e?.code)));
+      if (e?.code === "farmDenied" && e?.message) setError(e.message);
+      else setError(tx(gateErrorKey(e?.code)));
     } finally {
       setBusy(false);
     }
@@ -177,8 +183,10 @@ export default function BakaiGate() {
           </div>
 
           {(error || notice) && (
-            <div className="mt-2 text-center text-[0.8125rem] font-bold" style={{ color: "#dc2626" }}>
-              {error || tx("denied")}
+            <div className="mt-2 text-center text-[0.8125rem] font-bold" style={{ color: notice === "farm_mismatch" && !error ? "#92400e" : "#dc2626" }}>
+              {error || (notice === "farm_mismatch"
+                ? `קישור זה מוגבל לרפת ${boundFarm}. המכשיר מחובר לרפת אחרת — הזן קוד גישה של רפת ${boundFarm} (או מנהל-על).`
+                : tx("denied"))}
             </div>
           )}
 

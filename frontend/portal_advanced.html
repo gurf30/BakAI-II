@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" href="/logo-512.png?v=4">
 <link rel="apple-touch-icon" href="/logo-512.png?v=4">
 <script src="/static/bakai_app_fabs.js?v=3"></script>
-<script src="/static/bakai_pin_gate.js?v=1"></script>
+<script src="/static/bakai_pin_gate.js?v=2"></script>
 <script src="/static/bakai_chart_kit.js?v=3"></script>
 <script src="/static/bakai_pwa.js" defer></script>
 <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
@@ -1504,6 +1504,9 @@ function showLoginOverlay(msg = '') {
   } else if (_loginPinCtrl) {
     _loginPinCtrl.reset(msg || '');
   }
+  if (_urlFarmInit && window.BakaiFarmLock) {
+    window.BakaiFarmLock.showLockBadge('pinGateMount', _urlFarmInit, '');
+  }
 }
 
 function hideLoginOverlay() {
@@ -1522,10 +1525,19 @@ function roleLabel(role) {
 function applyAuthUi(data) {
   authState = { user: data.user, farms: data.farms || [] };
   const role = data.user.role;
+  const validFarmIds = authState.farms.map(f => f.farm_id);
+  if (_urlFarmInit && !validFarmIds.includes(_urlFarmInit)) {
+    FARM_ID = _urlFarmInit;
+    const msg = window.BakaiFarmLock
+      ? window.BakaiFarmLock.mismatchMessage(data, _urlFarmInit)
+      : `קישור זה מוגבל לרפת ${_urlFarmInit}. יש להזין קוד גישה מתאים.`;
+    showLoginOverlay(msg);
+    return false;
+  }
   if (role === 'farm_worker') {
-    const tf = data.default_farm_id || data.user.farm_id || '0320013';
+    const tf = _urlFarmInit || data.default_farm_id || data.user.farm_id || '0320013';
     window.location.replace(`/app/treatments/?farm=${encodeURIComponent(tf)}`);
-    return;
+    return false;
   }
   const badge = document.getElementById('roleBadge');
   badge.textContent = `${roleLabel(role)} · ${data.user.label || ''}`;
@@ -1534,7 +1546,6 @@ function applyAuthUi(data) {
   const secBtn = document.getElementById('securityBtn');
   if (secBtn) secBtn.style.display = (role === 'super_admin' || role === 'farm_admin') ? 'inline-block' : 'none';
 
-  const validFarmIds = authState.farms.map(f => f.farm_id);
   if (_urlFarmInit && validFarmIds.includes(_urlFarmInit)) {
     FARM_ID = _urlFarmInit;
   } else if (!validFarmIds.includes(FARM_ID)) {
@@ -1554,6 +1565,7 @@ function applyAuthUi(data) {
     switcher.style.display = 'none';
   }
   updateFarmTitle();
+  return true;
 }
 
 function updateFarmTitle() {
@@ -1566,11 +1578,12 @@ function updateFarmTitle() {
 async function submitLogin(code) {
   const c = String(code || '').trim();
   if (!c) throw new Error('יש להזין קוד גישה.');
+  const payload = _urlFarmInit ? { code: c, farm_id: _urlFarmInit } : { code: c };
   const data = await fetch('/api/auth/login', {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code: c }),
+    body: JSON.stringify(payload),
   }).then(async r => {
     if (!r.ok) {
       const b = await r.json().catch(() => ({}));
@@ -1579,8 +1592,8 @@ async function submitLogin(code) {
     return r.json();
   });
   if (data.session_token) saveStoredSessionToken(data.session_token);
+  if (applyAuthUi(data) === false) return;
   hideLoginOverlay();
-  applyAuthUi(data);
   await loadDashboard();
   openDeepLinkedView();
 }
@@ -3456,8 +3469,8 @@ async function initApp() {
   try {
     const me = await fetchJson('/api/auth/me');
     if (me.session_token) saveStoredSessionToken(me.session_token);
+    if (applyAuthUi(me) === false) return;
     hideLoginOverlay();
-    applyAuthUi(me);
     await loadDashboard();
     openDeepLinkedView();
   } catch (err) {

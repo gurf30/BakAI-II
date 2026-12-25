@@ -14,7 +14,7 @@
   <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
   <script src="/static/bakai_vet_cowcard.js?v=5" defer></script>
   <script src="/static/bakai_app_fabs.js?v=2"></script>
-  <script src="/static/bakai_pin_gate.js?v=1"></script>
+  <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
@@ -312,7 +312,11 @@
     const SHARE_TOKEN = (QS.get('share') || '').trim();
     const SHARE_MODE = Boolean(SHARE_TOKEN);
     const SHARE_DATE = (QS.get('date') || '').trim();
-    const FARM_ID = QS.get('farm') || localStorage.getItem('bakai_active_farm') || '0320013';
+    const URL_FARM = (() => {
+      const f = (QS.get('farm') || '').trim();
+      return f === '320013' ? '0320013' : f;
+    })();
+    let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013';
     const DEVICE_ID = localStorage.getItem('bakai_device_id') || (() => {
       const id = 'dev-' + Math.random().toString(36).slice(2, 10);
       localStorage.setItem('bakai_device_id', id);
@@ -422,7 +426,14 @@
       if (tok && !headers.has('Authorization')) headers.set('Authorization', 'Bearer ' + tok);
       if (SHARE_TOKEN && !headers.has('X-Vet-Share')) headers.set('X-Vet-Share', SHARE_TOKEN);
       const res = await fetch(url, { credentials: 'same-origin', ...(opts || {}), headers });
-      if (res.status === 401) { showGate(); throw new Error('נדרש קוד גישה'); }
+      if (res.status === 401 || (!SHARE_MODE && res.status === 403)) {
+        const dErr = await res.json().catch(() => ({}));
+        const msg = res.status === 403 && URL_FARM
+          ? `אין הרשאה למשק ${URL_FARM} בקוד הנוכחי. הזן קוד של משק ${URL_FARM} או קוד מנהל-על.`
+          : (dErr.detail || '');
+        showGate(msg);
+        throw new Error('נדרש קוד גישה');
+      }
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.detail || `שגיאה (${res.status})`);
       return d;
@@ -435,25 +446,30 @@
       }
       return _PIN_GATE_CTRL;
     }
-    function showGate() {
+    function showGate(msg = '') {
       document.getElementById('gateView').style.display = 'block';
       document.getElementById('appContent').style.display = 'none';
       const ctrl = _ensurePinGate();
-      if (ctrl) setTimeout(() => ctrl.focus(), 40);
+      if (ctrl && msg) ctrl.reset(msg);
+      else if (ctrl) setTimeout(() => ctrl.focus(), 40);
+      if (URL_FARM && window.BakaiFarmLock) window.BakaiFarmLock.showLockBadge('pinGateMount', URL_FARM, '');
     }
     function showApp() { document.getElementById('gateView').style.display = 'none'; document.getElementById('appContent').style.display = 'block'; }
 
     async function submitCode(rawCode) {
       const code = String(rawCode || '').trim();
       if (!code) throw new Error('נא להזין קוד גישה');
+      const payload = URL_FARM ? { code, farm_id: URL_FARM } : { code };
       const res = await fetch('/api/auth/login', {
         method: 'POST', credentials: 'same-origin',
         headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ code, farm_id: FARM_ID }),
+        body: JSON.stringify(payload),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.detail || 'קוד גישה שגוי או פג תוקף');
       if (d && d.session_token) localStorage.setItem('bakai_session_token', d.session_token);
+      if (!URL_FARM && d && d.default_farm_id) FARM_ID = d.default_farm_id;
+      localStorage.setItem('bakai_active_farm', FARM_ID);
       await initApp();
     }
 
@@ -3398,6 +3414,17 @@
         }
         showApp();
         render(); // Paint immediately from local cache (< 10ms) with zero refresh blanking!
+      }
+      if (!SHARE_MODE) {
+        const mePre = await api('/api/auth/me');
+        if (URL_FARM && window.BakaiFarmLock && !window.BakaiFarmLock.isFarmAllowed(mePre, URL_FARM)) {
+          showGate(window.BakaiFarmLock.mismatchMessage(mePre, URL_FARM));
+          return;
+        }
+        if (!URL_FARM && mePre.default_farm_id && !(mePre.farms || []).some(f => f.farm_id === FARM_ID)) {
+          FARM_ID = mePre.default_farm_id;
+        }
+        localStorage.setItem('bakai_active_farm', FARM_ID);
       }
       const [me, cats] = await Promise.all([
         SHARE_MODE ? Promise.resolve({ user: { role: 'vet_share', label: 'וטרינר (קישור זמני)' } }) : api('/api/auth/me'),

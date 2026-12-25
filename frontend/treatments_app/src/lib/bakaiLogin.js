@@ -64,10 +64,12 @@ export function getValidSession() {
   }
 }
 
-function saveSession(data) {
+function saveSession(data, targetUrlFarm = "") {
   const user = data?.user || {};
-  const farmId = normalizeFarmId(user.farm_id || data?.default_farm_id || DEFAULT_FARM_ID);
   const role = user.role || "farm_worker";
+  const farmId = targetUrlFarm && (role === "super_admin" || normalizeFarmId(user.farm_id) === targetUrlFarm)
+    ? normalizeFarmId(targetUrlFarm)
+    : normalizeFarmId(user.farm_id || data?.default_farm_id || DEFAULT_FARM_ID);
   const session = {
     code_id: user.code_id || "",
     label: user.label || "",
@@ -89,7 +91,7 @@ function saveSession(data) {
   return session;
 }
 
-export async function restoreBakAISession() {
+export async function restoreBakAISession(urlFarm = "") {
   try {
     const res = await fetch("/api/auth/me", {
       credentials: "same-origin",
@@ -97,30 +99,40 @@ export async function restoreBakAISession() {
     });
     if (!res.ok) return null;
     const data = await res.json();
-    return saveSession(data);
+    const u = data?.user || {};
+    const normTarget = urlFarm ? normalizeFarmId(urlFarm) : "";
+    if (normTarget && u.role !== "super_admin" && normalizeFarmId(u.farm_id) !== normTarget) {
+      const allowedFarms = Array.isArray(data?.farms) ? data.farms.map((f) => normalizeFarmId(f.farm_id)) : [];
+      if (!allowedFarms.includes(normTarget)) {
+        return { mismatch: true, currentFarm: u.farm_id || "", currentLabel: u.label || "" };
+      }
+    }
+    return saveSession(data, normTarget);
   } catch {
     return null;
   }
 }
 
-export async function loginWithCode({ code, farmId }) {
+export async function loginWithCode({ code, farmId, enforceUrlFarm }) {
+  const payload = { code: String(code || "").trim() };
+  if (enforceUrlFarm) payload.farm_id = normalizeFarmId(enforceUrlFarm);
   const res = await fetch("/api/auth/login", {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code: String(code || "").trim() }),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) {
     const b = await res.json().catch(() => ({}));
     const err = new Error(b.detail || "קוד שגוי");
-    err.code = res.status === 401 ? "wrong" : "network";
+    err.code = res.status === 403 ? "farmDenied" : (res.status === 401 ? "wrong" : "network");
     throw err;
   }
   const data = await res.json();
   if (farmId && data.user?.role === "super_admin") {
     data.default_farm_id = normalizeFarmId(farmId);
   }
-  return saveSession(data);
+  return saveSession(data, enforceUrlFarm || farmId || "");
 }
 
 export function isAdminMode() {
