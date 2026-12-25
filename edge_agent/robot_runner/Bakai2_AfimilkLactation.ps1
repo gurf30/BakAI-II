@@ -581,7 +581,8 @@ function Test-VisibleClass([string]$ClassName) {
 
 function Find-LactationComboArrow($Menu) {
     # The lactation selector is the white box on the toolbar under the cow menu.
-    $bmp = New-Object System.Drawing.Bitmap 420, 28
+    $scanW = [Math]::Min(420, [Math]::Max(120, ($Menu.W - 80)))
+    $bmp = New-Object System.Drawing.Bitmap $scanW, 28
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.CopyFromScreen(($Menu.L + 80), ($Menu.T + 16), 0, 0, $bmp.Size)
     $g.Dispose()
@@ -612,7 +613,7 @@ function Find-LactationComboArrow($Menu) {
     }
     if ($mergeL -ge 0 -and ($mergeR - $mergeL) -gt ($bestR - $bestL)) { $bestL = $mergeL; $bestR = $mergeR }
     if ($bestL -lt 0 -or ($bestR - $bestL) -lt 28) { throw "lactation selector was not found" }
-    return @{ X = ($Menu.L + 80 + $bestR - 6); Y = ($Menu.T + 28) }
+    return @{ X = ($Menu.L + 80 + $bestR - 6); Left = ($Menu.L + 80 + $bestL); Y = ($Menu.T + 28) }
 }
 
 function Open-Cow([string]$Cow) {
@@ -903,7 +904,7 @@ function Find-LactationCaption($Menu) {
         if ($t.ToString() -ne "Caption Bar") { return $true }
         $r = New-Object AfiLact+RECT
         [void][AfiLact]::GetWindowRect($h, [ref]$r)
-        if ($r.T -ge ($Menu.T + 20) -and $r.T -le ($Menu.T + 70) -and ($r.R - $r.L) -gt 400) {
+        if ($r.T -ge ($Menu.T + 15) -and $r.T -le ($Menu.T + 100) -and ($r.R - $r.L) -gt 350) {
             $script:CaptionRect = $r
             return $false
         }
@@ -930,44 +931,73 @@ function Read-CaptionOcr($Caption) {
         $null = [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics,ContentType=WindowsRuntime]
         $script:BkOcrReady = $true
     }
-    # The cow number stays near the left part of the caption even when the window is widened.
-    $left = $Caption.L + 880
-    $width = 400
-    if (($left + $width) -gt $Caption.R) { $width = $Caption.R - $left }
-    if ($width -lt 120) {
-        $width = [Math]::Min(400, ($Caption.R - $Caption.L))
-        $left = $Caption.R - $width
+    $totalW = [Math]::Max(120, ($Caption.R - $Caption.L))
+    if ($totalW -le 700) {
+        $left = $Caption.L
+        $width = $totalW
+    } else {
+        $left = $Caption.L + 880
+        $width = 400
+        if (($left + $width) -gt $Caption.R) { $width = $Caption.R - $left }
+        if ($width -lt 120) {
+            $width = [Math]::Min(550, $totalW)
+            $left = $Caption.R - $width
+        }
     }
-    $top = $Caption.T + 2
-    $src = New-Object System.Drawing.Bitmap $width, 28
+    $top = $Caption.T
+    $capH = [Math]::Min(34, [Math]::Max(22, ($Caption.B - $Caption.T)))
+    $src = New-Object System.Drawing.Bitmap $width, $capH
     $g = [System.Drawing.Graphics]::FromImage($src)
     $g.CopyFromScreen($left, $top, 0, 0, $src.Size)
     $g.Dispose()
-    $big = New-Object System.Drawing.Bitmap ($width * 3), 84
-    $g2 = [System.Drawing.Graphics]::FromImage($big)
-    $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
-    $g2.DrawImage($src, 0, 0, $big.Width, $big.Height)
-    $g2.Dispose()
-    $src.Dispose()
-    $path = Join-Path $logDir "lact_caption_ocr.png"
-    $big.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-    $big.Dispose()
-    $file = Wait-BkWinRt ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
-    $stream = Wait-BkWinRt ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
-    $decoder = Wait-BkWinRt ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-    $bitmap = Wait-BkWinRt ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
     $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language "en-US"))
     if (-not $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
     if (-not $engine) { throw "Windows OCR engine unavailable for caption verification" }
-    $result = Wait-BkWinRt ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-    try { $stream.Dispose() } catch {}
-    return [string]$result.Text
+
+    function Invoke-OcrOnBmp([System.Drawing.Bitmap]$Img, [string]$OutName) {
+        $big = New-Object System.Drawing.Bitmap ($Img.Width * 3), ($Img.Height * 3)
+        $g2 = [System.Drawing.Graphics]::FromImage($big)
+        $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+        $g2.DrawImage($Img, 0, 0, $big.Width, $big.Height)
+        $g2.Dispose()
+        $p = Join-Path $logDir $OutName
+        $big.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
+        $big.Dispose()
+        $file = Wait-BkWinRt ([Windows.Storage.StorageFile]::GetFileFromPathAsync($p)) ([Windows.Storage.StorageFile])
+        $stream = Wait-BkWinRt ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+        $decoder = Wait-BkWinRt ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+        $bitmap = Wait-BkWinRt ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+        $res = Wait-BkWinRt ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+        try { $stream.Dispose() } catch {}
+        return [string]$res.Text
+    }
+
+    $ocrText = Invoke-OcrOnBmp $src "lact_caption_ocr.png"
+    if ($ocrText -notmatch '\d') {
+        $bw = New-Object System.Drawing.Bitmap $src.Width, $src.Height
+        for ($x = 0; $x -lt $src.Width; $x++) {
+            for ($y = 0; $y -lt $src.Height; $y++) {
+                $px = $src.GetPixel($x, $y)
+                if (([int]$px.R + [int]$px.G + [int]$px.B) -gt 540) {
+                    $bw.SetPixel($x, $y, [System.Drawing.Color]::Black)
+                } else {
+                    $bw.SetPixel($x, $y, [System.Drawing.Color]::White)
+                }
+            }
+        }
+        $ocrBw = Invoke-OcrOnBmp $bw "lact_caption_ocr_bw.png"
+        $bw.Dispose()
+        if ($ocrBw) { $ocrText = $ocrBw }
+    }
+    $src.Dispose()
+    return $ocrText
 }
 
 function Assert-OpenCow([string]$Cow, $Menu) {
     $text = ""
     for ($i = 0; $i -lt 5; $i++) {
         $caption = Find-LactationCaption $Menu
+        if (-not $caption) { Write-LactLog "caption bar not found under menu.T=$($Menu.T)" }
         if ($caption) { $text = Read-CaptionOcr $caption }
         Write-LactLog ("caption ocr " + $text)
         if ($text -match ("(^|[^\d])" + [regex]::Escape($Cow) + "([^\d]|$)")) { return }
@@ -1094,13 +1124,22 @@ function Select-AllLactations($Menu) {
 }
 
 function Show-LactationReport($Menu) {
-    # On the graph the toolbar button says דוח. Clicking it shows the lactation table.
-    # Measured on the open window: the דוח label center is menu.L+73, menu.T+28.
+    # On the graph the toolbar button says דוח immediately left of the lactation combobox.
     for ($try = 0; $try -lt 2; $try++) {
         if (-not (Test-VisibleClass "PESGraphClass")) { break }
-        Click-At ($Menu.L + 73) ($Menu.T + 28)
+        $btnX = $Menu.L + 73
+        try {
+            $arr = Find-LactationComboArrow $Menu
+            if ($arr -and $arr.Left) { $btnX = [Math]::Max(($Menu.L + 20), ([int]$arr.Left - 22)) }
+        } catch {}
+        Click-At $btnX ($Menu.T + 28)
         $deadline = (Get-Date).AddSeconds(5)
         while ((Get-Date) -lt $deadline -and (Test-VisibleClass "PESGraphClass")) { Wait-BkGuard 200 }
+        if ((Test-VisibleClass "PESGraphClass") -and $btnX -ne ($Menu.L + 73)) {
+            Click-At ($Menu.L + 73) ($Menu.T + 28)
+            $deadline2 = (Get-Date).AddSeconds(4)
+            while ((Get-Date) -lt $deadline2 -and (Test-VisibleClass "PESGraphClass")) { Wait-BkGuard 200 }
+        }
     }
     if (Test-VisibleClass "PESGraphClass") { throw "lactation report table is not showing" }
     return $true
@@ -1110,7 +1149,7 @@ function Copy-LactationReport($Menu) {
     [System.Windows.Forms.Clipboard]::Clear()
     Close-LactationList $Menu
     # Click the report table above the centered warning banner.
-    $copyX = $Menu.L + 352
+    $copyX = $Menu.L + [Math]::Min(352, [Math]::Max(150, [int]($Menu.W * 0.65)))
     $copyY = $Menu.T + 253
     Write-LactLog ("right-click report at " + $copyX + "," + $copyY)
     Click-At $copyX $copyY -Right
