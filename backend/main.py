@@ -57,6 +57,7 @@ from backend.auth import (
     invalidate_auth_cache,
     invalidate_farm_cache,
     is_trusted_local_or_agent_request,
+    record_system_incident,
     require_farm_access,
     resolve_farm_db_conn,
     sign_session_token,
@@ -105,9 +106,37 @@ app = FastAPI(title="BakAI 2 Core API", version="0.1.0")
 app.add_middleware(GZipMiddleware, minimum_size=800)
 
 
+def _report_backend_5xx_async(path: str, status_code: int, message: str):
+    def _bg():
+        try:
+            m = re.match(r"^/api/farms/([^/]+)(/.*)$", path)
+            fid = m.group(1) if m else None
+            norm_ep = f"/api/farms/{{farm_id}}{m.group(2)}" if m else path
+            record_system_incident(
+                source="backend",
+                farm_id=fid,
+                endpoint=norm_ep,
+                error_code=str(status_code),
+                error_message=message,
+                retry_exhausted=False,
+            )
+        except Exception:
+            pass
+    threading.Thread(target=_bg, daemon=True).start()
+
+
 @app.middleware("http")
 async def _no_store_html_middleware(request: Request, call_next):
-    resp = await call_next(request)
+    path = request.url.path or ""
+    skip_log = path.startswith("/api/client-errors") or path.startswith("/api/admin/incidents")
+    try:
+        resp = await call_next(request)
+    except Exception as exc:
+        if path.startswith("/api/") and not skip_log:
+            _report_backend_5xx_async(f"{request.method} {path}", 500, f"{type(exc).__name__}: {exc}")
+        raise
+    if resp.status_code >= 500 and path.startswith("/api/") and not skip_log:
+        _report_backend_5xx_async(f"{request.method} {path}", resp.status_code, f"HTTP {resp.status_code}")
     ct = (resp.headers.get("content-type") or "").lower()
     if "text/html" in ct and "cache-control" not in resp.headers:
         resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
@@ -706,6 +735,151 @@ def admin_revoke_access_code(code_id: str, request: Request):
             raise HTTPException(status_code=404, detail="Access code not found or permission denied")
         invalidate_auth_cache(code_id)
         return {"status": "revoked", "code_id": code_id}
+    finally:
+        conn.close()
+
+
+class ClientErrorReportRequest(BaseModel):
+    source: str = "frontend"
+    farm_id: str | None = None
+    endpoint: str
+    error_code: str = ""
+    error_message: str = ""
+    page_url: str | None = None
+    occurrences: int = 1
+    retry_exhausted: bool = False
+    sample_details: dict | None = None
+
+
+class UpdateIncidentStatusRequest(BaseModel):
+    status: str
+    resolved_note: str | None = None
+
+
+@app.post("/api/client-errors")
+def report_client_error(req: ClientErrorReportRequest, request: Request, x_api_key: str | None = Header(default=None)):
+    """Escalate repeated or retry-exhausted errors from any farm app or edge agent to BakAI Main."""
+    user = get_current_user(request)
+    trusted_agent = is_trusted_local_or_agent_request(request, x_api_key, req.farm_id)
+    if not user and not trusted_agent:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    farm_id = req.farm_id or (user.get("farm_id") if user else None)
+    details = dict(req.sample_details or {})
+    if user:
+        details.setdefault("user_role", user.get("role"))
+        details.setdefault("user_label", user.get("label"))
+    inc = record_system_incident(
+        source=req.source,
+        farm_id=farm_id,
+        endpoint=req.endpoint,
+        error_code=req.error_code,
+        error_message=req.error_message,
+        page_url=req.page_url,
+        occurrences=req.occurrences,
+        retry_exhausted=req.retry_exhausted,
+        sample_details=details,
+    )
+    return {"ok": True, "incident": inc}
+
+
+@app.get("/api/admin/incidents")
+def admin_list_incidents(
+    request: Request,
+    status: str = "open",
+    limit: int = 100,
+):
+    """List escalated BakAI-II incidents for BakAI Main (super_admin sees all farms)."""
+    user = _require_security_admin(request)
+    lim = max(1, min(int(limit or 100), 300))
+    st = (status or "open").strip().lower()
+    if st not in ("open", "acknowledged", "resolved", "all"):
+        raise HTTPException(status_code=400, detail="Invalid incident status filter")
+
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            clauses = []
+            params: list = []
+            if user["role"] != "super_admin":
+                clauses.append("i.farm_id = %s")
+                params.append(user["farm_id"])
+            if st != "all":
+                clauses.append("i.status = %s")
+                params.append(st)
+            where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+            cur.execute(
+                f"""
+                SELECT i.incident_id::text AS incident_id, i.source, i.farm_id,
+                       COALESCE(f.farm_name, i.farm_id, 'גלובלי') AS farm_name,
+                       i.endpoint, i.error_code, i.error_message, i.page_url,
+                       i.occurrence_count, i.retry_exhausted_count,
+                       i.first_seen_at, i.last_seen_at, i.status,
+                       i.resolved_at, i.resolved_note, i.sample_details
+                FROM bakai_system_incidents i
+                LEFT JOIN farms f ON f.farm_id = i.farm_id
+                {where_sql}
+                ORDER BY
+                    CASE i.status WHEN 'open' THEN 0 WHEN 'acknowledged' THEN 1 ELSE 2 END,
+                    i.retry_exhausted_count DESC,
+                    i.occurrence_count DESC,
+                    i.last_seen_at DESC
+                LIMIT %s
+                """,
+                params + [lim],
+            )
+            rows = [dict(r) for r in cur.fetchall()]
+
+            cnt_where = "" if user["role"] == "super_admin" else "WHERE farm_id = %s"
+            cnt_params = [] if user["role"] == "super_admin" else [user["farm_id"]]
+            cur.execute(
+                f"""
+                SELECT
+                    COUNT(*) FILTER (WHERE status = 'open') AS open_count,
+                    COUNT(*) FILTER (WHERE status = 'acknowledged') AS ack_count,
+                    COUNT(*) FILTER (WHERE status = 'resolved') AS resolved_count,
+                    COALESCE(SUM(occurrence_count) FILTER (WHERE status = 'open'), 0) AS open_occurrences
+                FROM bakai_system_incidents
+                {cnt_where}
+                """,
+                cnt_params,
+            )
+            summary = dict(cur.fetchone() or {})
+        return {"incidents": rows, "summary": summary}
+    finally:
+        conn.close()
+
+
+@app.patch("/api/admin/incidents/{incident_id}")
+def admin_update_incident_status(incident_id: str, req: UpdateIncidentStatusRequest, request: Request):
+    user = _require_security_admin(request)
+    st = (req.status or "").strip().lower()
+    if st not in ("open", "acknowledged", "resolved"):
+        raise HTTPException(status_code=400, detail="Status must be open, acknowledged, or resolved")
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            extra_where = "" if user["role"] == "super_admin" else "AND farm_id = %s"
+            params: list = [st, st, req.resolved_note, incident_id]
+            if user["role"] != "super_admin":
+                params.append(user["farm_id"])
+            cur.execute(
+                f"""
+                UPDATE bakai_system_incidents
+                SET status = %s,
+                    resolved_at = CASE WHEN %s = 'resolved' THEN NOW() ELSE NULL END,
+                    resolved_note = COALESCE(%s, resolved_note)
+                WHERE incident_id = %s::uuid {extra_where}
+                RETURNING incident_id::text AS incident_id, status, resolved_at, resolved_note
+                """,
+                params,
+            )
+            row = cur.fetchone()
+        conn.commit()
+        if not row:
+            raise HTTPException(status_code=404, detail="Incident not found or permission denied")
+        return {"ok": True, "incident": dict(row)}
     finally:
         conn.close()
 
@@ -2780,13 +2954,47 @@ def get_mastitis_traffic_light(farm_id: str, request: Request):
         )
 
         cur.execute(f"""
-            WITH active_milking AS (
+            WITH latest_snap AS (
+                SELECT DISTINCT ON (animal_uuid) animal_uuid,
+                       event_date::date AS snap_dt,
+                       NULLIF(payload->>'days_in_milk', '')::int AS snap_dim
+                FROM events_ledger
+                WHERE event_category = 'HERD_SNAPSHOT'
+                  AND event_date >= CURRENT_DATE - 30
+                ORDER BY animal_uuid, event_date DESC
+            ),
+            recent_dry AS (
+                SELECT animal_uuid, MAX(event_date::date) AS last_dry_dt
+                FROM events_ledger
+                WHERE event_category = 'DRY_OFF'
+                  AND event_date >= CURRENT_DATE - 14
+                GROUP BY animal_uuid
+            ),
+            recent_calv AS (
+                SELECT animal_uuid, MAX(event_date::date) AS last_calv_dt
+                FROM events_ledger
+                WHERE event_category = 'CALVING'
+                  AND event_date >= CURRENT_DATE - 14
+                GROUP BY animal_uuid
+            ),
+            active_milking AS (
                 SELECT cms.animal_uuid, a.farm_tag, COALESCE(cms.current_group, 'ללא קבוצה') AS current_group,
-                       cms.last_daily_yield, cms.last_milk_date
+                       cms.last_daily_yield, cms.last_milk_date, ls.snap_dim
                 FROM cattle_master_state cms
                 JOIN animals a ON a.animal_uuid = cms.animal_uuid
+                LEFT JOIN latest_snap ls ON ls.animal_uuid = cms.animal_uuid
+                LEFT JOIN recent_dry rd ON rd.animal_uuid = cms.animal_uuid
+                LEFT JOIN recent_calv rc ON rc.animal_uuid = cms.animal_uuid
                 WHERE cms.herd_status = 'ACTIVE'
-                  AND (cms.last_daily_yield > 0 OR cms.last_milk_date >= CURRENT_DATE - 3)
+                  AND cms.last_daily_yield > 0
+                  AND cms.last_milk_date >= CURRENT_DATE - 2
+                  AND COALESCE(cms.current_group, '') !~* 'יבש|עגלות|עגל|יונק|פיטום|לול|הכנה|חנאל|פריה'
+                  AND (ls.animal_uuid IS NULL OR ls.snap_dim IS NOT NULL)
+                  AND (
+                      rd.last_dry_dt IS NULL
+                      OR (ls.snap_dt IS NOT NULL AND rd.last_dry_dt < ls.snap_dt)
+                      OR (rc.last_calv_dt IS NOT NULL AND rc.last_calv_dt >= rd.last_dry_dt)
+                  )
             ),
             ld_recent AS ({ld_cte}),
             dm_daily AS (
@@ -2863,9 +3071,9 @@ def get_mastitis_traffic_light(farm_id: str, request: Request):
                     am.current_group,
                     am.last_daily_yield,
                     am.last_milk_date,
-                    (SELECT report_date FROM combined_days c WHERE c.animal_uuid = am.animal_uuid ORDER BY c.report_date DESC LIMIT 1) AS latest_date,
-                    (SELECT days_in_milk FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.days_in_milk IS NOT NULL ORDER BY c.report_date DESC LIMIT 1) AS dim,
-                    (SELECT milk_kg FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.milk_kg > 0 AND c.report_date < CURRENT_DATE ORDER BY c.report_date DESC LIMIT 1) AS c_milk,
+                    (SELECT report_date FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.report_date >= CURRENT_DATE - 2 ORDER BY c.report_date DESC LIMIT 1) AS latest_date,
+                    COALESCE(am.snap_dim, (SELECT days_in_milk FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.days_in_milk IS NOT NULL AND c.report_date >= CURRENT_DATE - 2 ORDER BY c.report_date DESC LIMIT 1)) AS dim,
+                    (SELECT milk_kg FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.milk_kg > 0 AND c.report_date BETWEEN CURRENT_DATE - 2 AND CURRENT_DATE - 1 ORDER BY c.report_date DESC LIMIT 1) AS c_milk,
                     (SELECT fat_pct FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.fat_pct > 0 AND c.report_date >= CURRENT_DATE - 2 ORDER BY c.report_date DESC LIMIT 1) AS c_fat,
                     (SELECT protein_pct FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.protein_pct > 0 AND c.report_date >= CURRENT_DATE - 2 ORDER BY c.report_date DESC LIMIT 1) AS c_prot,
                     (SELECT lactose_pct FROM combined_days c WHERE c.animal_uuid = am.animal_uuid AND c.lactose_pct > 0 AND c.report_date >= CURRENT_DATE - 2 ORDER BY c.report_date DESC LIMIT 1) AS c_lac,
@@ -2879,6 +3087,7 @@ def get_mastitis_traffic_light(farm_id: str, request: Request):
                    b.b_lac, b.n_lac, b.b_fpr, b.n_fpr, b.b_cond, b.n_cond, b.b_eat, b.n_eat, b.b_rum, b.n_rum
             FROM latest l
             LEFT JOIN baseline b ON b.animal_uuid = l.animal_uuid
+            WHERE l.latest_date IS NOT NULL
         """)
         rows = [dict(r) for r in cur.fetchall()]
 
@@ -3896,7 +4105,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v31-tlretry';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v32-resilience';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(

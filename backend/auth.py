@@ -254,12 +254,93 @@ def ensure_auth_schema(conn=None) -> None:
 
                 CREATE INDEX IF NOT EXISTS idx_access_codes_farm_role
                     ON access_codes (farm_id, role, is_active);
+
+                CREATE TABLE IF NOT EXISTS bakai_system_incidents (
+                    incident_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    source VARCHAR(32) NOT NULL DEFAULT 'frontend',
+                    farm_id VARCHAR(20),
+                    endpoint TEXT NOT NULL,
+                    error_code VARCHAR(64) NOT NULL DEFAULT '',
+                    error_message TEXT NOT NULL DEFAULT '',
+                    page_url TEXT,
+                    occurrence_count INTEGER NOT NULL DEFAULT 1,
+                    retry_exhausted_count INTEGER NOT NULL DEFAULT 0,
+                    first_seen_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+                    last_seen_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+                    status VARCHAR(24) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'acknowledged', 'resolved')),
+                    resolved_at TIMESTAMP WITH TIME ZONE,
+                    resolved_note TEXT,
+                    sample_details JSONB
+                );
+
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_bakai_incidents_open_key
+                    ON bakai_system_incidents (source, COALESCE(farm_id, ''), endpoint, error_code)
+                    WHERE status = 'open';
+
+                CREATE INDEX IF NOT EXISTS idx_bakai_incidents_status_seen
+                    ON bakai_system_incidents (status, last_seen_at DESC);
             """)
         conn.commit()
         _AUTH_SCHEMA_READY = True
     finally:
         if own:
             conn.close()
+
+
+def record_system_incident(
+    *,
+    source: str,
+    endpoint: str,
+    error_code: str = "",
+    error_message: str = "",
+    farm_id: str | None = None,
+    page_url: str | None = None,
+    occurrences: int = 1,
+    retry_exhausted: bool = False,
+    sample_details: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Atomically record or increment an open system incident in central Neon DB."""
+    src = (source or "frontend").strip()[:32] or "frontend"
+    ep = (endpoint or "unknown").strip()[:300] or "unknown"
+    ec = str(error_code or "")[:64]
+    msg = str(error_message or "")[:800]
+    fid = (str(farm_id).strip()[:20] if farm_id else None) or None
+    if fid == "320013":
+        fid = "0320013"
+    pg = (str(page_url).strip()[:500] if page_url else None) or None
+    occ = max(1, min(int(occurrences or 1), 500))
+    exh = 1 if retry_exhausted else 0
+    details_json = json.dumps(sample_details, ensure_ascii=False, default=str) if sample_details else None
+
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO bakai_system_incidents (
+                    source, farm_id, endpoint, error_code, error_message, page_url,
+                    occurrence_count, retry_exhausted_count, sample_details
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                ON CONFLICT (source, COALESCE(farm_id, ''), endpoint, error_code) WHERE status = 'open'
+                DO UPDATE SET
+                    error_message = COALESCE(NULLIF(EXCLUDED.error_message, ''), bakai_system_incidents.error_message),
+                    page_url = COALESCE(EXCLUDED.page_url, bakai_system_incidents.page_url),
+                    occurrence_count = bakai_system_incidents.occurrence_count + EXCLUDED.occurrence_count,
+                    retry_exhausted_count = bakai_system_incidents.retry_exhausted_count + EXCLUDED.retry_exhausted_count,
+                    last_seen_at = NOW(),
+                    sample_details = COALESCE(EXCLUDED.sample_details, bakai_system_incidents.sample_details)
+                RETURNING incident_id::text AS incident_id, source, farm_id, endpoint, error_code,
+                          occurrence_count, retry_exhausted_count, status, first_seen_at, last_seen_at
+                """,
+                (src, fid, ep, ec, msg, pg, occ, exh, details_json),
+            )
+            row = cur.fetchone()
+        conn.commit()
+        return dict(row) if row else None
+    finally:
+        conn.close()
 
 
 def normalize_code(code: str) -> str:

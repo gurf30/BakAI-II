@@ -138,6 +138,7 @@
       <div class="tabs">
         <button class="tab-btn active" data-tab="codes" onclick="switchSecTab('codes')">🔑 קודי גישה ועובדים</button>
         <button class="tab-btn" data-tab="farms" onclick="switchSecTab('farms')">🏡 רפתות ומפתחות סוכן</button>
+        <button class="tab-btn" data-tab="incidents" onclick="switchSecTab('incidents')">🚨 תקלות מערכת <span id="incTabBadge" class="pill p-bad hidden">0</span></button>
         <button class="tab-btn" data-tab="policy" onclick="switchSecTab('policy')">🛡️ מדיניות ואבטחת מערכת</button>
       </div>
 
@@ -264,7 +265,48 @@
         </div>
       </div>
 
-      <!-- Tab 3: Future Security Controls & Posture -->
+      <!-- Tab 3: Central System Incidents (Escalated from all farms & services) -->
+      <div id="sec-tab-incidents" class="sec-pane hidden">
+        <div class="card">
+          <div class="toolbar">
+            <div>
+              <strong>🚨 מוקד תקלות חוזרות (בקאי ראשי)</strong>
+              <div style="font-size:12px;color:var(--muted);margin-top:2px;">
+                כל שגיאה עוברת 3 ניסיונות Retry אוטומטיים; כשלים עקביים או חוזרים מדווחים לכאן לטיפול מרכזי.
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <select id="incStatusFilter" style="width:170px;" onchange="loadIncidentsOnly()">
+                <option value="open">תקלות פתוחות</option>
+                <option value="acknowledged">בטיפול</option>
+                <option value="resolved">טופלו</option>
+                <option value="all">הכל</option>
+              </select>
+              <button class="btn btn-mint btn-sm" onclick="loadIncidentsOnly()">🔄 רענן תקלות</button>
+            </div>
+          </div>
+          <div id="incSummaryLine" style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">—</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>מקור</th>
+                  <th>רפת</th>
+                  <th>נתיב / נקודת קצה</th>
+                  <th>שגיאה</th>
+                  <th>מופעים (Retry מוצה)</th>
+                  <th>זמן אחרון</th>
+                  <th>סטטוס</th>
+                  <th>פעולה</th>
+                </tr>
+              </thead>
+              <tbody id="incidentsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 4: Future Security Controls & Posture -->
       <div id="sec-tab-policy" class="sec-pane hidden">
         <div class="card">
           <h3 style="margin:0 0 12px;font-size:15px;">מדיניות אבטחת מערכת (BakAI-II)</h3>
@@ -282,8 +324,8 @@
               <p>כל גישת <span dir="ltr">farm_admin / farm_worker / farm_viewer_ai</span> מוגבלת ל־<span dir="ltr">farm_id</span> המשויך לקוד, עם הפרדת סודות מלאה.</p>
             </div>
             <div class="policy-item">
-              <h4>🚀 בקרות עתידיות מוכנות להרחבה</h4>
-              <p>דף זה מרכז את הגדרות האבטחה הגלובליות (הרשאות פר-אפליקציה, הגבלת IP, יומני ביקורת, וביטול סשנים גלובלי).</p>
+              <h4>🛡️ חוסן מערכת, Retry ואסקלציה</h4>
+              <p>כל קריאת API בקריאה/סנכרון מבצעת עד 3 ניסיונות חוזרים עם השהייה מתארכת, ומעלה כשלים חוזרים או מוחלטים אוטומטית למוקד התקלות הראשי.</p>
             </div>
           </div>
         </div>
@@ -301,6 +343,8 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
     let ME = null;
     let CODES = [];
     let FARMS = [];
+    let INCIDENTS = [];
+    let INCIDENT_SUMMARY = {};
     let CURRENT_TAB = 'codes';
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -417,12 +461,15 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
         if (superOpt) superOpt.style.display = isSuper ? '' : 'none';
         if (!isSuper && roleSel.value === 'super_admin') roleSel.value = 'farm_worker';
 
-        const [codesRes, farmsRes] = await Promise.all([
+        const [codesRes, farmsRes, incRes] = await Promise.all([
           api('/api/admin/access-codes'),
           api('/api/admin/farms'),
+          api(`/api/admin/incidents?status=${encodeURIComponent(document.getElementById('incStatusFilter')?.value || 'open')}&limit=100`).catch(() => ({ incidents: [], summary: {} })),
         ]);
         CODES = codesRes.codes || [];
         FARMS = farmsRes.farms || [];
+        INCIDENTS = incRes.incidents || [];
+        INCIDENT_SUMMARY = incRes.summary || {};
 
         const farmSel = document.getElementById('cFarm');
         farmSel.innerHTML = FARMS.map(f =>
@@ -435,6 +482,9 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
         renderStats();
         renderCodes();
         renderFarms();
+        renderIncidents();
+        const urlTab = (QS.get('tab') || window.location.hash.replace('#', '') || '').trim();
+        if (['codes', 'farms', 'incidents', 'policy'].includes(urlTab)) switchSecTab(urlTab);
       } catch (e) {
         showGate(e.status === 401 || e.status === 403 ? '' : e.message);
       }
@@ -487,6 +537,77 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
           </tr>
         `;
       }).join('');
+    }
+
+    function renderIncidents() {
+      const openCnt = Number(INCIDENT_SUMMARY.open_count || 0);
+      const badge = document.getElementById('incTabBadge');
+      if (badge) {
+        badge.textContent = String(openCnt);
+        badge.classList.toggle('hidden', openCnt <= 0);
+      }
+      const sumLine = document.getElementById('incSummaryLine');
+      if (sumLine) {
+        sumLine.textContent = `פתוחות: ${openCnt} · בטיפול: ${Number(INCIDENT_SUMMARY.ack_count || 0)} · טופלו: ${Number(INCIDENT_SUMMARY.resolved_count || 0)} · סה״כ מופעים פתוחים: ${Number(INCIDENT_SUMMARY.open_occurrences || 0)}`;
+      }
+      const tbody = document.getElementById('incidentsBody');
+      if (!tbody) return;
+      if (!INCIDENTS.length) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:18px;">אין תקלות להצגה בסינון זה.</td></tr>';
+        return;
+      }
+      const stMeta = {
+        open: { cls: 'p-bad', lbl: 'פתוחה' },
+        acknowledged: { cls: 'p-warn', lbl: 'בטיפול' },
+        resolved: { cls: 'p-ok', lbl: 'טופל' },
+      };
+      tbody.innerHTML = INCIDENTS.map((inc) => {
+        const sm = stMeta[inc.status] || { cls: 'p-muted', lbl: inc.status };
+        const farmTxt = inc.farm_id ? `${esc(inc.farm_name)} (${esc(inc.farm_id)})` : 'גלובלי';
+        const seen = inc.last_seen_at ? esc(String(inc.last_seen_at).slice(0, 16).replace('T', ' ')) : '—';
+        const btnHtml = inc.status === 'resolved'
+          ? `<button class="btn btn-sm" onclick="updateIncidentStatus('${esc(inc.incident_id)}', 'open')">♻ פתח</button>`
+          : `
+            <button class="btn btn-sm btn-mint" onclick="updateIncidentStatus('${esc(inc.incident_id)}', 'resolved')">✓ טופל</button>
+            ${inc.status === 'open' ? `<button class="btn btn-sm" onclick="updateIncidentStatus('${esc(inc.incident_id)}', 'acknowledged')">👁 בטיפול</button>` : ''}
+          `;
+        return `
+          <tr>
+            <td dir="ltr"><span class="pill p-blue">${esc(inc.source)}</span></td>
+            <td>${farmTxt}</td>
+            <td dir="ltr" style="font-family:monospace;font-size:12px;">${esc(inc.endpoint)}${inc.page_url ? `<div style="color:var(--muted);font-size:11px;">${esc(inc.page_url)}</div>` : ''}</td>
+            <td><span class="pill p-bad" dir="ltr">${esc(inc.error_code || 'ERR')}</span> <span style="font-size:12px;">${esc(inc.error_message || '')}</span></td>
+            <td><strong>${Number(inc.occurrence_count || 1)}</strong> <span style="color:var(--muted);font-size:11.5px;">(Retry מוצה: ${Number(inc.retry_exhausted_count || 0)})</span></td>
+            <td dir="ltr" style="font-size:12px;">${seen}</td>
+            <td><span class="pill ${sm.cls}">${sm.lbl}</span></td>
+            <td style="display:flex;gap:5px;flex-wrap:wrap;">${btnHtml}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function loadIncidentsOnly() {
+      try {
+        const st = document.getElementById('incStatusFilter')?.value || 'open';
+        const res = await api(`/api/admin/incidents?status=${encodeURIComponent(st)}&limit=100`);
+        INCIDENTS = res.incidents || [];
+        INCIDENT_SUMMARY = res.summary || {};
+        renderIncidents();
+      } catch (e) {
+        alert('שגיאה בטעינת תקלות: ' + e.message);
+      }
+    }
+
+    async function updateIncidentStatus(incidentId, status) {
+      try {
+        await api(`/api/admin/incidents/${encodeURIComponent(incidentId)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status }),
+        });
+        await loadIncidentsOnly();
+      } catch (e) {
+        alert('שגיאה בעדכון סטטוס תקלה: ' + e.message);
+      }
     }
 
     function renderFarms() {

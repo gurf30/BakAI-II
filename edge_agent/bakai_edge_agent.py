@@ -225,9 +225,36 @@ def stage_exports(cfg: dict, state: dict):
         state["onedrive_afishare_watermark_ts"] = od_max_ts
         save_state(state)
 
+def _report_edge_incident(cfg: dict, state: dict, endpoint: str, error_code: str, error_message: str, occurrences: int = 1):
+    try:
+        inc_url = f"{cfg['backend_url'].rstrip('/')}/api/client-errors"
+        headers = {}
+        api_key = str(cfg.get("agent_api_key") or os.getenv("AGENT_API_KEY") or os.getenv("BAKAI_AGENT_API_KEY") or "").strip()
+        if api_key:
+            headers["X-API-Key"] = api_key
+        httpx.post(
+            inc_url,
+            headers=headers,
+            json={
+                "source": "edge_agent",
+                "farm_id": cfg.get("farm_id"),
+                "endpoint": endpoint,
+                "error_code": str(error_code)[:64],
+                "error_message": str(error_message)[:750],
+                "occurrences": max(1, int(occurrences)),
+                "retry_exhausted": True,
+                "sample_details": {"farm_name": cfg.get("farm_name")},
+            },
+            timeout=10.0,
+        )
+    except Exception:
+        pass
+
+
 def flush_pending_queue(cfg: dict, state: dict):
     farm_id = cfg["farm_id"]
     url = f"{cfg['backend_url'].rstrip('/')}/api/farms/{farm_id}/ingest"
+    fail_counts = state.setdefault("upload_fail_counts", {})
     for hb_key, feed_key in (("pending_distress_heartbeat", "DISTRESS"), ("pending_ready_heartbeat", "READY_INSEM")):
         hb = state.get(hb_key)
         if hb:
@@ -267,32 +294,60 @@ def flush_pending_queue(cfg: dict, state: dict):
         if api_key:
             headers["X-API-Key"] = api_key
 
-        try:
-            with open(pfile, "rb") as f:
-                resp = httpx.post(
-                    url,
-                    headers=headers,
-                    data={"report_type": report_type, "expected_sha256": digest},
-                    files={"file": (orig_name, f, "application/octet-stream")},
-                    timeout=30.0,
-                )
-            if resp.status_code == 200:
-                ack = resp.json()
-                if ack.get("status") == "VERIFIED_RECEIVED" and ack.get("sha256") == digest:
-                    shutil.move(str(pfile), str(VERIFIED_DIR / pfile.name))
-                    state["sent_hashes"][digest] = {
-                        "file": orig_name,
-                        "report_type": report_type,
-                        "verified_at": datetime.now(timezone.utc).isoformat(),
-                    }
-                    save_state(state)
-                    print(f"[VERIFIED ACK] {orig_name} ({ack.get('bytes')} bytes) -> moved to verified archive")
+        uploaded = False
+        last_err_code = ""
+        last_err_msg = ""
+        for attempt in range(3):
+            try:
+                with open(pfile, "rb") as f:
+                    resp = httpx.post(
+                        url,
+                        headers=headers,
+                        data={"report_type": report_type, "expected_sha256": digest},
+                        files={"file": (orig_name, f, "application/octet-stream")},
+                        timeout=30.0,
+                    )
+                if resp.status_code == 200:
+                    ack = resp.json()
+                    if ack.get("status") == "VERIFIED_RECEIVED" and ack.get("sha256") == digest:
+                        shutil.move(str(pfile), str(VERIFIED_DIR / pfile.name))
+                        state["sent_hashes"][digest] = {
+                            "file": orig_name,
+                            "report_type": report_type,
+                            "verified_at": datetime.now(timezone.utc).isoformat(),
+                        }
+                        fail_counts.pop(pfile.name, None)
+                        save_state(state)
+                        print(f"[VERIFIED ACK] {orig_name} ({ack.get('bytes')} bytes) -> moved to verified archive")
+                        uploaded = True
+                        break
+                    last_err_code = "BAD_ACK"
+                    last_err_msg = f"Unexpected server receipt: {ack}"
                 else:
-                    print(f"[WARN] Unexpected server receipt for {orig_name}: {ack}")
-            else:
-                print(f"[RETRY LATER] Server HTTP {resp.status_code} for {orig_name}: {resp.text[:120]}")
-        except Exception as e:
-            print(f"[RETRY LATER] Network error for {orig_name}: {e}")
+                    last_err_code = f"HTTP_{resp.status_code}"
+                    last_err_msg = f"{orig_name}: {resp.text[:200]}"
+                    if resp.status_code in (400, 401, 403, 422):
+                        break
+            except Exception as e:
+                last_err_code = type(e).__name__
+                last_err_msg = f"{orig_name}: {e}"
+            if attempt < 2:
+                time.sleep(1.0 * (attempt + 1))
+
+        if not uploaded:
+            cnt = int(fail_counts.get(pfile.name, 0)) + 1
+            fail_counts[pfile.name] = cnt
+            save_state(state)
+            print(f"[RETRY LATER #{cnt}] {last_err_code} for {last_err_msg}")
+            if cnt >= 2:
+                _report_edge_incident(
+                    cfg,
+                    state,
+                    endpoint=f"POST /api/farms/{{farm_id}}/ingest ({report_type})",
+                    error_code=last_err_code or "UPLOAD_FAIL",
+                    error_message=last_err_msg,
+                    occurrences=cnt,
+                )
 
 def run_cycle():
     cfg = load_config()

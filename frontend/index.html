@@ -350,23 +350,104 @@
     display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
     font-size: 12px; color: var(--muted);
   }
-  .tl-tier-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .tl-tier-tabs { display: flex; gap: 5px; flex-wrap: wrap; margin: 0; }
   .tl-tier-pill {
     border: 1px solid var(--border); background: #fff; color: var(--text);
-    border-radius: 999px; padding: 6px 12px; font-family: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer;
-    display: inline-flex; align-items: center; gap: 6px;
+    border-radius: 999px; padding: 3px 10px; font-family: inherit; font-size: 12px; font-weight: 800; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; line-height: 1.25;
   }
   .tl-tier-pill.active.red { background: #fef2f2; border-color: #dc2626; color: #991b1b; }
   .tl-tier-pill.active.yellow { background: #fffbeb; border-color: #d97706; color: #92400e; }
   .tl-tier-pill.active.green { background: #f0fdf4; border-color: #16a34a; color: #166534; }
   .tl-modal-stats {
-    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px;
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 0;
   }
   .tl-mstat {
-    background: #F8FAFD; border: 1px solid var(--border); border-radius: 10px; padding: 7px 9px;
+    background: #F8FAFD; border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px;
   }
-  .tl-mstat .lbl { font-size: 10.5px; color: var(--muted); font-weight: 700; }
-  .tl-mstat .val { font-size: 14px; font-weight: 800; color: var(--brand); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tl-mstat .lbl { font-size: 10px; color: var(--muted); font-weight: 700; line-height: 1.2; }
+  .tl-mstat .val { font-size: 12.5px; font-weight: 800; color: var(--brand); margin-top: 1px; font-variant-numeric: tabular-nums; }
+  .tl-floating-card {
+    position: relative;
+    width: min(1140px, 96vw);
+    height: min(86vh, 780px);
+    min-width: min(340px, 94vw);
+    min-height: 300px;
+    max-width: 98vw;
+    max-height: 96vh;
+    resize: both;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .tl-floating-card.tl-maximized {
+    position: fixed !important;
+    inset: 10px !important;
+    width: auto !important;
+    height: auto !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    resize: none !important;
+  }
+  .tl-modal-hdr-drag {
+    padding: 8px 13px !important;
+    cursor: move;
+    user-select: none;
+    touch-action: none;
+    flex-shrink: 0;
+  }
+  .tl-modal-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 9px 12px 10px;
+    overflow: hidden;
+  }
+  .tl-table-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #fff;
+  }
+  .tl-table {
+    width: max-content;
+    min-width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  .tl-table th, .tl-table td {
+    padding: 4px 7px;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+  .tl-table th { font-size: 11.5px; }
+  .tl-table .tag-link { padding: 1px 7px; font-size: 11.5px; border-radius: 6px; }
+  .tl-table .badge { padding: 1px 6px; font-size: 10.5px; line-height: 1.2; }
+  .tl-resize-grip {
+    position: absolute;
+    left: 2px;
+    bottom: 2px;
+    width: 18px;
+    height: 18px;
+    cursor: nesw-resize;
+    touch-action: none;
+    z-index: 5;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-start;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1;
+    opacity: 0.7;
+    user-select: none;
+  }
+  .tl-resize-grip:hover { opacity: 1; color: var(--brand); }
   .delta-bad { color: #b91c1c; font-weight: 700; }
   .delta-warn { color: #b45309; font-weight: 700; }
   .delta-ok { color: #15803d; font-weight: 700; }
@@ -767,6 +848,7 @@
 
   <div class="topbar-actions">
     <select id="farmSwitcher" class="farm-select" style="display:none;" onchange="switchFarm(this.value)"></select>
+    <a class="btn hidden" id="superIncidentsBtn" href="/app/security/?tab=incidents" style="background:#fee2e2;color:#991b1b;border-color:#fca5a5;">🚨 <span id="superIncidentsCnt">0</span> תקלות</a>
     <button class="btn btn-primary" onclick="openAiDrawer()">✨ BakAI</button>
     <button class="btn btn-mint" id="openInstallerBtn" onclick="openInstallerModal()">📲 אפליקציות</button>
     <a class="btn desktop-only" id="advancedPortalBtn" href="/portal-advanced/" title="פתח את דף הפורטל המפורט המלא">📊 פורטל מתקדם</a>
@@ -781,6 +863,7 @@
       <button class="more-item" onclick="openInstallerModal(); toggleMoreMenu(false);"><span>📲 התקנת אפליקציות לטלפון</span></button>
       <button class="more-item" onclick="loadDashboard(true); toggleMoreMenu(false);"><span>🔄 רענן נתונים</span></button>
       <a class="more-item" id="moreSecurityBtn" href="/app/security/" style="display:none;"><span>🔐 אבטחה וקודי גישה</span></a>
+      <a class="more-item" id="moreIncidentsBtn" href="/app/security/?tab=incidents" style="display:none;color:var(--danger-text);"><span>🚨 תקלות מערכת (בקאי ראשי)</span></a>
       <a class="more-item" id="moreInstallBtn" href="/app/install/" style="display:none;"><span>🚀 אשף התקנת רפת</span></a>
       <a class="more-item" id="moreManageBtn" href="/app/treatments/manage" style="display:none;"><span>🗂️ ניהול טיפולים ותרופות</span></a>
       <a class="more-item" id="moreAdvancedBtn" href="/portal-advanced/"><span>📊 פורטל מתקדם (מפורט)</span></a>
@@ -1171,34 +1254,37 @@
   </div>
 </div>
 
-<!-- Mastitis Traffic Light Drill-Down Modal -->
-<div class="ev-modal-backdrop" id="mastitisTrafficModal" onclick="if(event.target===this) closeMastitisTrafficModal()">
-  <div class="ev-modal-card" role="dialog" aria-modal="true" style="max-width:980px;">
-    <div class="ev-modal-hdr" id="tlModalHdr">
-      <div>
-        <h3 id="tlModalTitle" style="margin:0; font-size:17px; color:var(--brand);">🚦 רמזור דלקות עטין</h3>
-        <div id="tlModalSub" style="font-size:12px; color:var(--muted); margin-top:2px;"></div>
+<!-- Mastitis Traffic Light Drill-Down Modal (Movable, Resizable, Compact & Horizontal-Scrollable) -->
+<div class="ev-modal-backdrop" id="mastitisTrafficModal" onclick="if(event.target===this && !window._tlSkipBackdropClick) closeMastitisTrafficModal()">
+  <div class="ev-modal-card tl-floating-card" id="mastitisTrafficCardBox" role="dialog" aria-modal="true" style="max-width:none;">
+    <div class="ev-modal-hdr tl-modal-hdr-drag" id="tlModalHdr" title="גרור להזזת החלון (לחיצה כפולה להגדלה)">
+      <div style="min-width:0;">
+        <h3 id="tlModalTitle" style="margin:0; font-size:15px; color:var(--brand); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">🚦 רמזור דלקות עטין</h3>
+        <div id="tlModalSub" style="font-size:11.5px; color:var(--muted); margin-top:1px;"></div>
       </div>
-      <button class="btn" style="padding:5px 11px;" onclick="closeMastitisTrafficModal()">סגור ✕</button>
+      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+        <button type="button" class="btn" id="tlModalMaxBtn" style="padding:3px 9px;font-size:11.5px;" onclick="toggleMastitisModalMaximize()" title="הגדל / שחזר גודל">⤢ הגדל</button>
+        <button type="button" class="btn" style="padding:3px 9px;font-size:11.5px;" onclick="closeMastitisTrafficModal()">סגור ✕</button>
+      </div>
     </div>
-    <div class="ev-modal-body">
+    <div class="tl-modal-body">
       <div class="tl-tier-tabs" id="tlModalTierTabs"></div>
       <div class="tl-modal-stats" id="tlModalStats"></div>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-        <input type="search" id="tlModalSearch" placeholder="סינון לפי מספר פרה, קבוצה או סיבה..." oninput="renderMastitisModalTable()" style="flex:1;min-width:200px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-family:inherit;font-size:13px;">
-        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:var(--text);cursor:pointer;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;flex-shrink:0;">
+        <input type="search" id="tlModalSearch" placeholder="סינון לפי מספר פרה, קבוצה או מקור..." oninput="renderMastitisModalTable()" style="flex:1;min-width:180px;padding:5px 9px;border:1px solid #cbd5e1;border-radius:8px;font-family:inherit;font-size:12.5px;">
+        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:var(--text);cursor:pointer;white-space:nowrap;">
           <input type="checkbox" id="tlOnlyUntreated" onchange="renderMastitisModalTable()">
-          הצג רק פרות שטרם נרשם להן טיפול (7 ימים)
+          רק שטרם נרשם טיפול (7 ימים)
         </label>
       </div>
-      <div style="overflow-x:auto;border:1px solid var(--border);border-radius:12px;">
-        <table>
+      <div class="tl-table-scroll" id="tlTableScroll">
+        <table class="tl-table">
           <thead>
             <tr>
               <th>פרה</th>
               <th>קב.</th>
               <th>ימ״ח</th>
-              <th>מדדים חשודים / סיבה</th>
+              <th>מקור / טיפול</th>
               <th>חלב (מול בסיס)</th>
               <th>אכילה</th>
               <th>הע״ג</th>
@@ -1211,6 +1297,7 @@
         </table>
       </div>
     </div>
+    <div class="tl-resize-grip" id="tlModalResizeGrip" title="גרור לשינוי גודל">◣</div>
   </div>
 </div>
 
@@ -1632,6 +1719,20 @@ function applyAuthUi(data) {
   document.getElementById('securityBtn').style.display = isAdmin ? 'inline-flex' : 'none';
   const mSec = document.getElementById('moreSecurityBtn');
   if (mSec) mSec.style.display = isAdmin ? 'flex' : 'none';
+  const incBtn = document.getElementById('superIncidentsBtn');
+  const mInc = document.getElementById('moreIncidentsBtn');
+  if (role === 'super_admin') {
+    if (mInc) mInc.style.display = 'flex';
+    fetchJson('/api/admin/incidents?status=open&limit=5').then((incRes) => {
+      const cnt = Number(incRes?.summary?.open_count || 0);
+      const cntEl = document.getElementById('superIncidentsCnt');
+      if (cntEl) cntEl.textContent = String(cnt);
+      if (incBtn) incBtn.classList.toggle('hidden', cnt <= 0);
+    }).catch(() => {});
+  } else {
+    if (incBtn) incBtn.classList.add('hidden');
+    if (mInc) mInc.style.display = 'none';
+  }
   const mInst = document.getElementById('moreInstallBtn');
   if (mInst) mInst.style.display = isAdmin ? 'flex' : 'none';
   document.getElementById('moreManageBtn').style.display = isAdmin ? 'flex' : 'none';
@@ -1791,18 +1892,14 @@ function resetDashboardDomForFarm() {
 }
 
 async function fetchMastitisTrafficLightSafe(reqFarm) {
-  let lastErr = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const data = await fetchJson(`/api/farms/${reqFarm}/mastitis-traffic-light`);
-      return { ok: true, data };
-    } catch (err) {
-      lastErr = err;
-      if (err && err.status === 401) throw err;
-      if (attempt === 0) await new Promise(r => setTimeout(r, 900));
-    }
+  try {
+    // BakaiResilience handles 3 automatic backoff retries before throwing
+    const data = await fetchJson(`/api/farms/${reqFarm}/mastitis-traffic-light`);
+    return { ok: true, data };
+  } catch (err) {
+    if (err && err.status === 401) throw err;
+    return { ok: false, error: err ? err.message : 'שגיאה בטעינת רמזור' };
   }
-  return { ok: false, error: lastErr ? lastErr.message : 'שגיאה בטעינת רמזור' };
 }
 
 async function retryMastitisTrafficLight() {
@@ -2745,13 +2842,111 @@ function openMastitisTrafficModal(tierKey = 'red') {
   _mastitisTrafficState.activeTier = ['red', 'yellow', 'green'].includes(tierKey) ? tierKey : 'red';
   document.getElementById('tlModalSearch').value = '';
   document.getElementById('tlOnlyUntreated').checked = false;
+  const card = document.getElementById('mastitisTrafficCardBox');
+  if (card) {
+    card.classList.remove('tl-maximized');
+    card.style.position = '';
+    card.style.left = '';
+    card.style.top = '';
+    card.style.margin = '';
+  }
+  const mb = document.getElementById('tlModalMaxBtn');
+  if (mb) mb.textContent = '⤢ הגדל';
   document.getElementById('mastitisTrafficModal').classList.add('open');
+  initMastitisModalDragAndResize();
   renderMastitisModalBody();
 }
 
 function closeMastitisTrafficModal() {
   const m = document.getElementById('mastitisTrafficModal');
   if (m) m.classList.remove('open');
+}
+
+function toggleMastitisModalMaximize() {
+  const card = document.getElementById('mastitisTrafficCardBox');
+  const btn = document.getElementById('tlModalMaxBtn');
+  if (!card) return;
+  const isMax = card.classList.toggle('tl-maximized');
+  if (btn) btn.textContent = isMax ? '🗗 שחזר' : '⤢ הגדל';
+}
+
+function initMastitisModalDragAndResize() {
+  const card = document.getElementById('mastitisTrafficCardBox');
+  const hdr = document.getElementById('tlModalHdr');
+  const grip = document.getElementById('tlModalResizeGrip');
+  if (!card || !hdr || card.dataset.dragReady === '1') return;
+  card.dataset.dragReady = '1';
+
+  hdr.addEventListener('dblclick', (e) => {
+    if (e.target && e.target.closest('button')) return;
+    toggleMastitisModalMaximize();
+  });
+
+  hdr.addEventListener('pointerdown', (e) => {
+    if (e.target && e.target.closest('button')) return;
+    if (card.classList.contains('tl-maximized')) return;
+    e.preventDefault();
+    const rect = card.getBoundingClientRect();
+    card.style.position = 'fixed';
+    card.style.left = rect.left + 'px';
+    card.style.top = rect.top + 'px';
+    card.style.width = rect.width + 'px';
+    card.style.height = rect.height + 'px';
+    card.style.margin = '0';
+    const startX = e.clientX, startY = e.clientY;
+    const origLeft = rect.left, origTop = rect.top;
+    const onMove = (ev) => {
+      const nl = Math.max(8 - rect.width + 140, Math.min(window.innerWidth - 140, origLeft + (ev.clientX - startX)));
+      const nt = Math.max(4, Math.min(window.innerHeight - 54, origTop + (ev.clientY - startY)));
+      card.style.left = nl + 'px';
+      card.style.top = nt + 'px';
+    };
+    const onUp = () => {
+      window._tlSkipBackdropClick = true;
+      setTimeout(() => { window._tlSkipBackdropClick = false; }, 120);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+
+  if (grip) {
+    grip.addEventListener('pointerdown', (e) => {
+      if (card.classList.contains('tl-maximized')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = card.getBoundingClientRect();
+      card.style.position = 'fixed';
+      card.style.left = rect.left + 'px';
+      card.style.top = rect.top + 'px';
+      card.style.width = rect.width + 'px';
+      card.style.height = rect.height + 'px';
+      card.style.margin = '0';
+      const startX = e.clientX, startY = e.clientY;
+      const origLeft = rect.left, origWidth = rect.width, origHeight = rect.height;
+      const rightEdge = origLeft + origWidth;
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        // Handle sits on bottom-left (RTL corner): dragging left widens leftward while anchoring right edge
+        const nw = Math.max(340, Math.min(window.innerWidth - 16, origWidth - dx));
+        const nl = Math.max(8, rightEdge - nw);
+        const nh = Math.max(260, Math.min(window.innerHeight - rect.top - 8, origHeight + dy));
+        card.style.left = nl + 'px';
+        card.style.width = nw + 'px';
+        card.style.height = nh + 'px';
+      };
+      const onUp = () => {
+        window._tlSkipBackdropClick = true;
+        setTimeout(() => { window._tlSkipBackdropClick = false; }, 120);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+  }
 }
 
 function renderMastitisModalBody() {
@@ -2818,17 +3013,23 @@ function renderMastitisModalTable() {
 
   tbody.innerHTML = filtered.map(c => {
     const grp = window.BakaiHerdTable ? window.BakaiHerdTable.formatShortGroup(c.current_group) : (c.current_group || '—');
-    const rBadges = (c.reasons || []).length
-      ? c.reasons.map(r => {
-          const cls = r.includes('בטיפול') ? 'badge-blue' : (tierKey === 'red' ? 'badge-danger' : 'badge-warn');
-          return `<span class="badge ${cls}" style="margin:1px;">${esc(r)}</span>`;
-        }).join(' ')
-      : '<span class="badge badge-ok">ללא חריגות</span>';
+    const txReason = (c.reasons || []).find(r => r.includes('בטיפול'));
+    const statusParts = [];
+    if (c.has_afifarm_anom) statusParts.push('<span class="badge badge-danger" title="חריגת AfiFarm">Afi</span>');
+    if (txReason) statusParts.push(`<span class="badge badge-blue" title="${esc(txReason)}">${esc(txReason.replace('בטיפול ', 'טיפול ').replace(/[()]/g, ''))}</span>`);
+    if (!statusParts.length) {
+      const sigCount = (c.reasons || []).length;
+      statusParts.push(sigCount > 0
+        ? `<span class="badge ${tierKey === 'red' ? 'badge-danger' : 'badge-warn'}">${sigCount} מדדים</span>`
+        : '<span class="badge badge-mint">תקין</span>');
+    }
+    const statusHtml = statusParts.join(' ');
     const milkHtml = fmtCell(c.milk_kg, c.d_milk_pct, ' ק״ג', 1, 0, d => d <= -15);
     const eatHtml = fmtCell(c.eat_min, c.d_eat_pct, ' דק׳', 0, 0, d => d <= -15);
     const rumHtml = fmtCell(c.rum_min, c.d_rum_pct, ' דק׳', 0, 0, d => d <= -15);
+    const fatWarn = (c.d_fat || 0) >= 0.25 || (c.d_fpr || 0) >= 0.10;
     const fatFprHtml = (c.fat_pct != null || c.fpr != null)
-      ? `${c.fat_pct != null ? fmtNum(c.fat_pct, 2) + '%' : '—'} <span class="${(c.d_fat || 0) >= 0.25 ? 'delta-warn' : ''}">(${_fmtSigned(c.d_fat, 2, '%')})</span> · FPR ${c.fpr != null ? fmtNum(c.fpr, 2) : '—'}`
+      ? `${c.fat_pct != null ? fmtNum(c.fat_pct, 2) + '%' : '—'} <span class="${fatWarn ? 'delta-bad' : ''}">(${_fmtSigned(c.d_fat, 2, '%')})</span> · FPR ${c.fpr != null ? fmtNum(c.fpr, 2) : '—'}`
       : '—';
     const lacHtml = fmtCell(c.lactose_pct, c.d_lac, '%', 2, 2, d => d <= -0.15);
     const condHtml = c.conductivity != null || c.d_cond_pct != null
@@ -2837,9 +3038,9 @@ function renderMastitisModalTable() {
     return `
       <tr>
         <td data-sort="${esc(c.farm_tag)}"><button class="tag-link" onclick="closeMastitisTrafficModal(); openCowCard('${esc(c.farm_tag)}')">${esc(c.farm_tag)}</button></td>
-        <td style="white-space:nowrap;" title="${esc(c.current_group)}">${esc(grp)}</td>
+        <td title="${esc(c.current_group)}">${esc(grp)}</td>
         <td data-sort="${c.dim ?? ''}">${c.dim ?? '—'}</td>
-        <td class="wrap">${rBadges}</td>
+        <td data-sort="${esc((c.reasons || []).join(' '))}">${statusHtml}</td>
         <td data-sort="${c.d_milk_pct ?? ''}">${milkHtml}</td>
         <td data-sort="${c.d_eat_pct ?? ''}">${eatHtml}</td>
         <td data-sort="${c.d_rum_pct ?? ''}">${rumHtml}</td>

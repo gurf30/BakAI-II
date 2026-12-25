@@ -1640,12 +1640,13 @@ async function loadDashboard() {
   const reqSeq = ++_dashReqSeq;
   const reqFarm = FARM_ID;
   const ck = `bakai_portal_${reqFarm}`;
+  let prevCached = null;
   try {
-    const cached = JSON.parse(localStorage.getItem(ck) || 'null');
-    if (cached && cached.summaryData && FARM_ID === reqFarm) {
-      renderSummary(cached.summaryData);
-      if (cached.tasksData) renderDailyTasks(cached.tasksData);
-      if (cached.alertsData) renderAfimilkAlerts(cached.alertsData);
+    prevCached = JSON.parse(localStorage.getItem(ck) || 'null');
+    if (prevCached && prevCached.summaryData && FARM_ID === reqFarm) {
+      renderSummary(prevCached.summaryData);
+      if (prevCached.tasksData) renderDailyTasks(prevCached.tasksData);
+      if (prevCached.alertsData) renderAfimilkAlerts(prevCached.alertsData);
     }
   } catch {}
   try {
@@ -1656,10 +1657,15 @@ async function loadDashboard() {
       loadAnimals().catch(() => null),
     ]);
     if (reqSeq !== _dashReqSeq || FARM_ID !== reqFarm) return;
-    try { localStorage.setItem(ck, JSON.stringify({ summaryData, tasksData, alertsData })); } catch {}
+    const nextCache = {
+      summaryData,
+      tasksData,
+      alertsData: alertsData || (prevCached ? prevCached.alertsData : null),
+    };
+    try { localStorage.setItem(ck, JSON.stringify(nextCache)); } catch {}
     renderSummary(summaryData);
     renderDailyTasks(tasksData);
-    renderAfimilkAlerts(alertsData || { feeds: {}, recent_distress_events: [] });
+    renderAfimilkAlerts(nextCache.alertsData || { feeds: {}, recent_distress_events: [] });
     fetchJson(`/api/farms/${reqFarm}/noa-outbox/queues`).then((qd) => {
       if (reqSeq !== _dashReqSeq || FARM_ID !== reqFarm) return;
       const n = Number(qd?.counts?.total_pending || 0);

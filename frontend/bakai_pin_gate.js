@@ -359,6 +359,255 @@
     }
   }
 
+  function installResilienceLayer() {
+    if (global.__bakaiResilienceInstalled || typeof global.fetch !== 'function') return;
+    global.__bakaiResilienceInstalled = true;
+
+    const origFetch = global.fetch.bind(global);
+    const STORAGE_KEY = 'bakai_resilience_stats_v1';
+    const RETRY_DELAYS = [450, 1100, 2300];
+    const RETRY_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+    const WINDOW_MS = 30 * 60 * 1000;
+    const ESCALATE_THRESHOLD = 3;
+    const REPORT_COOLDOWN_MS = 180 * 1000;
+
+    function loadStats() {
+      try {
+        const raw = JSON.parse(global.localStorage.getItem(STORAGE_KEY) || '{}');
+        return (raw && typeof raw === 'object') ? raw : {};
+      } catch (_) { return {}; }
+    }
+
+    function saveStats(map) {
+      try {
+        const keys = Object.keys(map);
+        if (keys.length > 60) {
+          keys.sort((a, b) => (map[a].lastTs || 0) - (map[b].lastTs || 0))
+            .slice(0, keys.length - 60)
+            .forEach((k) => { delete map[k]; });
+        }
+        global.localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
+      } catch (_) {}
+    }
+
+    function extractUrlString(input) {
+      if (typeof input === 'string') return input;
+      if (input && typeof input.url === 'string') return input.url;
+      return String(input || '');
+    }
+
+    function extractMethod(input, init) {
+      if (init && init.method) return String(init.method).toUpperCase();
+      if (input && typeof input === 'object' && input.method) return String(input.method).toUpperCase();
+      return 'GET';
+    }
+
+    function hasHeader(input, init, name) {
+      const target = name.toLowerCase();
+      if (init && init.headers) {
+        if (typeof init.headers.get === 'function' && init.headers.get(target)) return true;
+        if (typeof init.headers === 'object') {
+          for (const k of Object.keys(init.headers)) {
+            if (k.toLowerCase() === target && init.headers[k]) return true;
+          }
+        }
+      }
+      if (input && input.headers && typeof input.headers.get === 'function') {
+        return !!input.headers.get(target);
+      }
+      return false;
+    }
+
+    function normalizeEndpoint(pathname, method) {
+      let clean = String(pathname || '/');
+      let farmId = null;
+      const fm = clean.match(/^\/api\/farms\/([^/]+)(\/.*)?$/);
+      if (fm) {
+        farmId = decodeURIComponent(fm[1]);
+        clean = `/api/farms/{farm_id}${fm[2] || ''}`;
+      }
+      clean = clean
+        .replace(/\/animals\/[^/]+/, '/animals/{tag}')
+        .replace(/\/sessions\/[^/]+/, '/sessions/{id}')
+        .replace(/\/reports\/[0-9a-f-]{8,}/i, '/reports/{id}');
+      return { endpointKey: `${method} ${clean}`, farmId };
+    }
+
+    function escalateToMain({ endpointKey, farmId, errorCode, errorMessage, occurrences, retryExhausted, attempts }) {
+      const headers = { 'Content-Type': 'application/json' };
+      try {
+        const tok = global.localStorage.getItem('bakai_session_token') || '';
+        if (tok) headers.Authorization = `Bearer ${tok}`;
+      } catch (_) {}
+      const body = JSON.stringify({
+        source: 'frontend',
+        farm_id: farmId || (global.localStorage && global.localStorage.getItem('bakai_active_farm')) || null,
+        endpoint: endpointKey,
+        error_code: String(errorCode || ''),
+        error_message: String(errorMessage || '').slice(0, 750),
+        page_url: String(global.location ? (global.location.pathname + global.location.search) : ''),
+        occurrences: Math.max(1, Number(occurrences || 1)),
+        retry_exhausted: !!retryExhausted,
+        sample_details: {
+          attempts: Number(attempts || 1),
+          user_agent: (global.navigator && global.navigator.userAgent) ? global.navigator.userAgent.slice(0, 180) : '',
+        },
+      });
+      origFetch('/api/client-errors', {
+        method: 'POST',
+        credentials: 'same-origin',
+        keepalive: true,
+        headers,
+        body,
+      }).catch(() => {});
+    }
+
+    function recordFailure(meta) {
+      const now = Date.now();
+      const map = loadStats();
+      const cur = map[meta.endpointKey] || {
+        timestamps: [],
+        exhaustedCount: 0,
+        lastSentAt: 0,
+        lastSentExhausted: false,
+        pendingOcc: 0,
+        lastError: '',
+      };
+      cur.timestamps = (Array.isArray(cur.timestamps) ? cur.timestamps : []).filter((t) => (now - t) < WINDOW_MS);
+      cur.timestamps.push(now);
+      cur.pendingOcc = (cur.pendingOcc || 0) + 1;
+      cur.lastTs = now;
+      cur.lastError = `${meta.errorCode}: ${meta.errorMessage}`;
+      if (meta.retryExhausted) cur.exhaustedCount = (cur.exhaustedCount || 0) + 1;
+
+      const burstReached = cur.timestamps.length >= ESCALATE_THRESHOLD;
+      const cooldownOk = (now - (cur.lastSentAt || 0)) >= REPORT_COOLDOWN_MS;
+      const upgradedToExhausted = meta.retryExhausted && !cur.lastSentExhausted;
+      const shouldEscalate = meta.retryExhausted ? (cooldownOk || !cur.lastSentAt || upgradedToExhausted) : (burstReached && cooldownOk);
+      if (shouldEscalate) {
+        const sendOcc = Math.max(1, cur.pendingOcc || cur.timestamps.length);
+        cur.lastSentAt = now;
+        cur.lastSentExhausted = !!meta.retryExhausted;
+        cur.pendingOcc = 0;
+        escalateToMain({ ...meta, occurrences: sendOcc });
+      }
+      map[meta.endpointKey] = cur;
+      saveStats(map);
+    }
+
+    async function shouldRetryResponse(res) {
+      if (!res) return false;
+      if (RETRY_STATUSES.has(res.status)) return true;
+      if (res.status === 404) {
+        try {
+          const b = await res.clone().json();
+          if (b && b.detail === 'Not Found') return true;
+        } catch (_) {}
+      }
+      return false;
+    }
+
+    async function fetchWithRetry(input, init) {
+      let urlObj = null;
+      try {
+        urlObj = new URL(extractUrlString(input), global.location.origin);
+      } catch (_) {
+        return origFetch(input, init);
+      }
+      const sameOrigin = urlObj.origin === global.location.origin;
+      const path = urlObj.pathname || '';
+      const method = extractMethod(input, init);
+      const isExcluded = !sameOrigin
+        || !path.startsWith('/api/')
+        || path.startsWith('/api/client-errors')
+        || path.startsWith('/api/auth/')
+        || path === '/api/health'
+        || path.includes('/ingest')
+        || path.includes('/chat/transcribe')
+        || hasHeader(input, init, 'X-Bakai-No-Retry')
+        || (init && init.body && typeof FormData !== 'undefined' && init.body instanceof FormData);
+
+      const allowRetry = !isExcluded && (method === 'GET' || method === 'HEAD' || hasHeader(input, init, 'X-Bakai-Retry'));
+      if (!allowRetry) {
+        return origFetch(input, init);
+      }
+
+      const { endpointKey, farmId } = normalizeEndpoint(path, method);
+      const maxRetries = RETRY_DELAYS.length;
+      let lastErr = null;
+      let lastRes = null;
+
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        if (init && init.signal && init.signal.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        try {
+          const reqArg = (typeof Request !== 'undefined' && input instanceof Request) ? input.clone() : input;
+          const res = await origFetch(reqArg, init);
+          if (res.ok || res.status === 401 || res.status === 403 || res.status === 400 || res.status === 422) {
+            return res;
+          }
+          const retryable = await shouldRetryResponse(res);
+          lastRes = res;
+          let detail = res.statusText || `HTTP ${res.status}`;
+          try {
+            const b = await res.clone().json();
+            if (b && b.detail) detail = b.detail;
+          } catch (_) {}
+
+          if (!retryable) {
+            return res;
+          }
+          const isFinal = attempt >= maxRetries;
+          recordFailure({
+            endpointKey,
+            farmId,
+            errorCode: `HTTP_${res.status}`,
+            errorMessage: detail,
+            retryExhausted: isFinal,
+            attempts: attempt + 1,
+          });
+          if (isFinal) return res;
+        } catch (err) {
+          if (err && err.name === 'AbortError') throw err;
+          lastErr = err;
+          const isFinal = attempt >= maxRetries;
+          recordFailure({
+            endpointKey,
+            farmId,
+            errorCode: (err && err.name) || 'NETWORK_ERR',
+            errorMessage: (err && err.message) || 'Network error',
+            retryExhausted: isFinal,
+            attempts: attempt + 1,
+          });
+          if (isFinal) throw err;
+        }
+        const waitMs = RETRY_DELAYS[attempt] + Math.floor(Math.random() * 180);
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+      }
+      if (lastRes) return lastRes;
+      throw lastErr || new Error('Request failed');
+    }
+
+    global.fetch = fetchWithRetry;
+    global.BakaiResilience = {
+      fetchWithRetry,
+      getStats: loadStats,
+      reportFailure: (endpoint, code, message, farmId = null) => {
+        recordFailure({
+          endpointKey: String(endpoint || 'CUSTOM'),
+          farmId,
+          errorCode: String(code || 'CLIENT_ERR'),
+          errorMessage: String(message || 'Failure'),
+          retryExhausted: true,
+          attempts: 1,
+        });
+      },
+    };
+  }
+
+  installResilienceLayer();
+
   global.BakaiPinGate = { mount };
   global.BakaiFarmLock = { getUrlFarm, isFarmAllowed, mismatchMessage, showLockBadge };
 })(window);
