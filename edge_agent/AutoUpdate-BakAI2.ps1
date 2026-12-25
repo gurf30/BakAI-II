@@ -137,4 +137,16 @@ if ($changedFiles -contains "edge_agent/Edge_JobRunner.ps1") {
     }
 }
 
+# If backend or ingestion Python files changed and BakAI2-Backend task exists, restart it cleanly
+$pyChanged = @($changedFiles | Where-Object { $_ -like "backend/*" -or $_ -like "ingestion/*" })
+if ($pyChanged.Count -gt 0) {
+    $beTask = Get-ScheduledTask -TaskName "BakAI2-Backend" -ErrorAction SilentlyContinue
+    if ($beTask) {
+        Log-Upd "Restarting BakAI2-Backend to load updated Python modules ($($pyChanged.Count) files)..."
+        Stop-ScheduledTask -TaskName "BakAI2-Backend" -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+        Start-ScheduledTask -TaskName "BakAI2-Backend" -ErrorAction SilentlyContinue
+    }
+}
+
 exit 0
