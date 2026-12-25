@@ -56,6 +56,7 @@ $TxtClose = Join-BkChars 1505,1490,1493,1512
 $TxtMenuBar = "Menu Bar"
 $TxtByGroup = Join-BkChars 1500,1508,1497,32,1511,1489,1493,1510,1493,1514
 $TxtFarmRoot = Join-BkChars 1502,1513,1511
+$TxtAfiFarmHeb = Join-BkChars 1488,1508,1497,1508,1488,1512,1501
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -192,7 +193,8 @@ function Get-AfiHwnd {
         if ($procId -ne $script:AfiWantPid) { return $true }
         $t = New-Object System.Text.StringBuilder 160
         [void][AfiLact]::GetWindowText($h, $t, 160)
-        if ($t.ToString() -notlike "*AfiFarm*") { return $true }
+        $titleStr = $t.ToString()
+        if ($titleStr -notlike "*AfiFarm*" -and $titleStr -notlike "*$TxtAfiFarmHeb*") { return $true }
         $r = New-Object AfiLact+RECT
         [void][AfiLact]::GetWindowRect($h, [ref]$r)
         $area = ($r.R - $r.L) * ($r.B - $r.T)
@@ -1172,15 +1174,19 @@ try {
     }
 
     Close-AllAfiWindows
-    $seed = "1522"
-    if ($wanted.Count -gt 0) { $seed = [string]$wanted[0] }
-    if (-not (Open-Cow $seed)) { throw "could not open herd view with cow $seed" }
-
     if ($wanted.Count -eq 0) {
+        if ((Find-HerdTree) -eq [IntPtr]::Zero) {
+            $seed = Get-AnimalFieldText
+            if ($seed -notmatch '^\d+$') { $seed = "1522" }
+            if (-not (Open-Cow $seed)) { throw "could not open herd view with cow $seed" }
+        }
         Ensure-GroupTree
         $herd = Get-HerdCows
         $wanted = @($herd | ForEach-Object { $_.Cow } | Select-Object -Unique)
         Write-LactLog ("herd cows " + $wanted.Count)
+    } else {
+        $seed = [string]$wanted[0]
+        if (-not (Open-Cow $seed)) { throw "could not open herd view with cow $seed" }
     }
     if ($Limit -gt 0 -and $wanted.Count -gt $Limit) { $wanted = $wanted[0..($Limit - 1)] }
     Write-LactLog ("cows to export " + $wanted.Count)
