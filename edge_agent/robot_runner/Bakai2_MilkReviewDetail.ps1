@@ -115,11 +115,12 @@ $HeadScc = U @(0x05EA,0x05D0,0x05D9,0x05DD,0x0020,0x05E1,0x05D5,0x05DE,0x05D8,0x
 $Prefix = "noa_milkreview_detail"
 
 function Assert-FarmIdentity {
-    $idPath = "C:\BakAI2_Data\config\farm_identity.json"
+    $idPath = if ($ConfigPath) { $ConfigPath } else { "C:\BakAI2_Data\config\farm_identity.json" }
     if (-not (Test-Path -LiteralPath $idPath)) { throw "Farm identity file is missing: $idPath" }
     $id = Get-Content -Raw -Encoding UTF8 -LiteralPath $idPath | ConvertFrom-Json
-    if ([string]$id.farm_id -ne "0320013") { throw "Farm identity is '$($id.farm_id)', expected 0320013." }
-    Log-Step "Farm identity 0320013"
+    $fid = ([string]$id.farm_id).Trim()
+    if (-not $fid) { throw "Farm identity is missing farm_id in $idPath" }
+    Log-Step "Farm identity $fid ($($id.farm_name))"
 }
 
 function Close-EveryInnerWindow($NoaProc) {

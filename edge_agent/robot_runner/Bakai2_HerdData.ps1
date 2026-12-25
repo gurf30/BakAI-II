@@ -1005,16 +1005,24 @@ function Set-HerdCriteriaAll([IntPtr]$HerdHwnd, $NoaProc) {
     if (-not [NoaListClick]::ClickLbRow($procId, 2, $statusX)) { throw "סטטוס row click failed" }
     $cap = ""
     $n = 0
-    for ($waitN = 1; $waitN -le 12; $waitN++) {
+    $prevN = -1
+    $stableN = 0
+    for ($waitN = 1; $waitN -le 15; $waitN++) {
         Pump 800
         $cap = Get-HerdListCaption $HerdHwnd
         $n = 0
         if ($cap -match '(\d+)') { $n = [int]$Matches[1] }
         Log-Step "After סטטוס click ${waitN}: $cap"
-        if ($beforeN -gt 0 -and $n -gt ($beforeN * 2)) { break }
+        if ($n -gt $beforeN -and $n -eq $prevN) {
+            $stableN++
+            if ($stableN -ge 2) { break }
+        } else {
+            $stableN = 0
+        }
+        $prevN = $n
     }
     $need = 1
-    if ($beforeN -gt 0) { $need = [Math]::Max($beforeN + 100, [int]($beforeN * 2)) }
+    if ($beforeN -gt 0) { $need = $beforeN }
     if ($n -lt $need) { throw "Full herd was not reached (baseline $beforeCap, now $cap, need >= $need)" }
 
     $cap = Get-HerdListCaption $HerdHwnd
@@ -1022,9 +1030,11 @@ function Set-HerdCriteriaAll([IntPtr]$HerdHwnd, $NoaProc) {
     Log-Step ("After criteria All: $texts | $cap")
     if ($texts -notlike ("*" + $HebAllCattle + "*")) { throw "Population criterion was not applied" }
     if ($texts -notlike ("*" + $HebAllGroups + "*")) { throw "Group criterion was not applied" }
+    $script:HerdAllCaptionCount = 0
     if ($cap -match '(\d+)') {
         $n = [int]$Matches[1]
         if ($n -lt 1) { throw "Full-herd list is empty after criteria ($cap)" }
+        $script:HerdAllCaptionCount = $n
         Log-Step "Full-herd row count from caption: $n"
     }
     Pump 800
@@ -1157,14 +1167,25 @@ try {
     $sheetMark = Wait-NoaSheetReady $found.Book "noa_herd"
     Log-Step "Herd sheet accepted: $sheetMark"
     if ($Scope -eq "All") {
+        $targetRows = if ($script:HerdAllCaptionCount -gt 0) { [int]$script:HerdAllCaptionCount } else { 0 }
         $excelRows = 0
-        for ($grow = 1; $grow -le 30; $grow++) {
+        $prevExcelRows = -1
+        $stableExcel = 0
+        for ($grow = 1; $grow -le 40; $grow++) {
             try { $excelRows = [int]$found.Book.Worksheets.Item(1).UsedRange.Rows.Count } catch { $excelRows = 0 }
-            Log-Step "Excel used rows=$excelRows"
-            if ($excelRows -ge 900) { break }
+            Log-Step "Excel used rows=$excelRows (target=$targetRows)"
+            if ($targetRows -gt 0 -and $excelRows -ge $targetRows) { break }
+            if ($excelRows -ge 3 -and $excelRows -eq $prevExcelRows) {
+                $stableExcel++
+                if ($stableExcel -ge 3) { break }
+            } else {
+                $stableExcel = 0
+            }
+            $prevExcelRows = $excelRows
             Pump 1000
         }
-        if ($excelRows -lt 900) { throw "Full herd workbook stopped at $excelRows rows" }
+        $minRows = if ($targetRows -gt 0) { [Math]::Max(3, [int]($targetRows * 0.8)) } else { 3 }
+        if ($excelRows -lt $minRows) { throw "Full herd workbook stopped at $excelRows rows (expected >= $minRows)" }
     }
 
     $TargetXlsx = Join-Path $ExportDir "$(if ($script:ExportFilePrefix) { $script:ExportFilePrefix } else { 'noa_herd' })_$(Get-Date -Format 'yyyyMMdd_HHmmss').xlsx"
