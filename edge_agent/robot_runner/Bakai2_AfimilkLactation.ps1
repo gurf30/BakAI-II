@@ -70,6 +70,32 @@ using System.Runtime.InteropServices;
 public class AfiLact {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  public static void BringToFront(IntPtr h) {
+    if (IsIconic(h)) ShowWindow(h, 9);
+    IntPtr fg = GetForegroundWindow();
+    uint fgPid, hPid;
+    uint fgTid = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out fgPid) : 0;
+    uint hTid = GetWindowThreadProcessId(h, out hPid);
+    uint curTid = GetCurrentThreadId();
+    if (fgTid != 0 && fgTid != curTid) AttachThreadInput(curTid, fgTid, true);
+    if (hTid != 0 && hTid != curTid) AttachThreadInput(curTid, hTid, true);
+    BringWindowToTop(h);
+    SetForegroundWindow(h);
+    if (GetForegroundWindow() != h) {
+      SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x0003);
+      SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x0003);
+      BringWindowToTop(h);
+      SetForegroundWindow(h);
+    }
+    if (hTid != 0 && hTid != curTid) AttachThreadInput(curTid, hTid, false);
+    if (fgTid != 0 && fgTid != curTid) AttachThreadInput(curTid, fgTid, false);
+  }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, EnumProc cb, IntPtr l);
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
@@ -223,9 +249,8 @@ function Get-AfiHwnd {
 
 function Focus-Afi {
     $hwnd = Get-AfiHwnd
-    [void][AfiLact]::ShowWindow($hwnd, 9)
-    [void][AfiLact]::SetForegroundWindow($hwnd)
-    Wait-BkGuard 200
+    [AfiLact]::BringToFront($hwnd)
+    Wait-BkGuard 300
     return $hwnd
 }
 
