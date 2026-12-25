@@ -20,7 +20,8 @@ param(
     [string]$IcbaPath = "C:\Afimilk\ICBA\ICBA.DAT",
     [string]$SavefileDir = "C:\AFIFARM\SAVEFILE",
     [string]$AfishareDir = "C:\AIShare\AFIShare",
-    [switch]$RegisterTasks
+    [switch]$RegisterTasks,
+    [switch]$DryRun
 )
 
 $ErrorActionPreference = "Stop"
@@ -71,6 +72,7 @@ function Find-RealPython {
 }
 
 $log = [ordered]@{
+    dry_run = [bool]$DryRun
     started_at = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
     computer = $env:COMPUTERNAME
     farm_id = $FarmId
@@ -92,7 +94,10 @@ $log = [ordered]@{
 
 # 1. Install Git if missing
 $gitExe = Find-RealGit
-if (-not $gitExe) {
+if (-not $gitExe -and $DryRun) {
+    $log.git_action = "dry_run_would_install"
+}
+if (-not $gitExe -and -not $DryRun) {
     $winget = Get-Command winget -ErrorAction SilentlyContinue
     if ($winget) {
         try {
@@ -102,7 +107,7 @@ if (-not $gitExe) {
         } catch {}
     }
 }
-if (-not $gitExe) {
+if (-not $gitExe -and -not $DryRun) {
     try {
         $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/git-for-windows/git/releases/latest" -TimeoutSec 20
         $asset = $rel.assets | Where-Object { $_.name -match '^Git-.*-64-bit\.exe$' } | Select-Object -First 1
@@ -127,7 +132,10 @@ if ($gitExe) {
 
 # 2. Install real Python 3.12 if missing (never touch WindowsApps stub)
 $pyExe = Find-RealPython
-if (-not $pyExe) {
+if (-not $pyExe -and $DryRun) {
+    $log.python_action = "dry_run_would_install"
+}
+if (-not $pyExe -and -not $DryRun) {
     $winget = Get-Command winget -ErrorAction SilentlyContinue
     if ($winget) {
         try {
@@ -137,7 +145,7 @@ if (-not $pyExe) {
         } catch {}
     }
 }
-if (-not $pyExe) {
+if (-not $pyExe -and -not $DryRun) {
     try {
         $pyUrl = "https://www.python.org/ftp/python/3.12.9/python-3.12.9-amd64.exe"
         $tmpPy = Join-Path $env:TEMP "python-3.12.9-amd64.exe"
@@ -154,14 +162,16 @@ if ($pyExe) {
     $log.python_exe = $pyExe
     $log.python_version = (& $pyExe --version 2>&1 | Out-String).Trim()
     try {
-        & $pyExe -m pip install --upgrade pip --quiet 2>&1 | Out-Null
-        & $pyExe -m pip install httpx python-dotenv openpyxl --quiet 2>&1 | Out-Null
+        if (-not $DryRun) {
+            & $pyExe -m pip install --upgrade pip --quiet 2>&1 | Out-Null
+            & $pyExe -m pip install httpx python-dotenv openpyxl --quiet 2>&1 | Out-Null
+        }
         foreach ($mod in @("httpx", "dotenv", "openpyxl")) {
             & $pyExe -c "import $mod" 2>$null
             $log.pip_packages[$mod] = ($LASTEXITCODE -eq 0)
         }
     } catch {
-        $log.errors += "pip install error: $($_.Exception.Message)"
+        $log.errors += "pip check/install error: $($_.Exception.Message)"
     }
 } else {
     $log.errors += "Real Python 3.11+ still not found after install attempt."
@@ -170,22 +180,37 @@ if ($pyExe) {
 # 3. Clone or update BakAI-II repo
 if ($gitExe) {
     try {
-        if (Test-Path -LiteralPath (Join-Path $RepoDir ".git")) {
-            & $gitExe -C $RepoDir pull --ff-only origin main 2>&1 | Out-Null
-            $log.repo_action = "pulled_origin_main"
+        if ($DryRun) {
+            if (Test-Path -LiteralPath (Join-Path $RepoDir ".git")) {
+                $log.repo_action = "dry_run_exists_would_pull"
+                $log.repo_commit = (& $gitExe -C $RepoDir rev-parse --short HEAD 2>&1 | Out-String).Trim()
+            } else {
+                $log.repo_action = "dry_run_would_clone"
+            }
         } else {
-            $parent = Split-Path -Parent $RepoDir
-            if ($parent -and -not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
-            & $gitExe clone https://github.com/gurf30/BakAI-II.git $RepoDir 2>&1 | Out-Null
-            $log.repo_action = "cloned_fresh"
+            if (Test-Path -LiteralPath (Join-Path $RepoDir ".git")) {
+                & $gitExe -C $RepoDir pull --ff-only origin main 2>&1 | Out-Null
+                $log.repo_action = "pulled_origin_main"
+            } else {
+                $parent = Split-Path -Parent $RepoDir
+                if ($parent -and -not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+                & $gitExe clone https://github.com/gurf30/BakAI-II.git $RepoDir 2>&1 | Out-Null
+                $log.repo_action = "cloned_fresh"
+            }
+            $log.repo_commit = (& $gitExe -C $RepoDir rev-parse --short HEAD 2>&1 | Out-String).Trim()
         }
-        $log.repo_commit = (& $gitExe -C $RepoDir rev-parse --short HEAD 2>&1 | Out-String).Trim()
     } catch {
         $log.errors += "Git clone/pull error: $($_.Exception.Message)"
     }
 }
 
 # 4. Initialize DataRoot, farm_identity.json & .env.local (preserve existing agent_api_key if not passed)
+if ($DryRun) {
+    $log.config_saved = $false
+    $log.shortcut_created = $false
+    $log.tasks_registered = $false
+    $log.dry_run_note = "DryRun enabled: no folders, config files, shortcuts, or scheduled tasks were created or modified."
+} else {
 try {
     foreach ($sub in @("config", "logs", "exports\noa", "exports\afimilk", "exports\icba", "exports\cattleeye", "queue\pending", "queue\verified", "queue\failed")) {
         New-Item -ItemType Directory -Path (Join-Path $DataRoot $sub) -Force | Out-Null
@@ -266,6 +291,7 @@ try {
     }
 } catch {
     $log.errors += "Config/Init error: $($_.Exception.Message)"
+}
 }
 
 $log.finished_at = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
