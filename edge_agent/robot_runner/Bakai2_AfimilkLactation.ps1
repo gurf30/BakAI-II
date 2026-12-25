@@ -63,39 +63,13 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
-Add-Type -TypeDefinition @"
+$afiLactDef = @"
 using System;
 using System.Text;
 using System.Runtime.InteropServices;
 public class AfiLact {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
-  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
-  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
-  public static void BringToFront(IntPtr h) {
-    if (IsIconic(h)) ShowWindow(h, 9);
-    IntPtr fg = GetForegroundWindow();
-    uint fgPid, hPid;
-    uint fgTid = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out fgPid) : 0;
-    uint hTid = GetWindowThreadProcessId(h, out hPid);
-    uint curTid = GetCurrentThreadId();
-    if (fgTid != 0 && fgTid != curTid) AttachThreadInput(curTid, fgTid, true);
-    if (hTid != 0 && hTid != curTid) AttachThreadInput(curTid, hTid, true);
-    BringWindowToTop(h);
-    SetForegroundWindow(h);
-    if (GetForegroundWindow() != h) {
-      SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x0003);
-      SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x0003);
-      BringWindowToTop(h);
-      SetForegroundWindow(h);
-    }
-    if (hTid != 0 && hTid != curTid) AttachThreadInput(curTid, hTid, false);
-    if (fgTid != 0 && fgTid != curTid) AttachThreadInput(curTid, fgTid, false);
-  }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, EnumProc cb, IntPtr l);
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
@@ -138,6 +112,14 @@ public class AfiLact {
   }
 }
 "@
+if (-not ('AfiLact' -as [type])) {
+  try {
+    Add-Type -TypeDefinition $afiLactDef
+  } catch {
+    Start-Sleep -Milliseconds 900
+    Add-Type -TypeDefinition $afiLactDef
+  }
+}
 
 $logDir = Join-Path $script:BakaiLogDir "_robot_test"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
@@ -249,8 +231,11 @@ function Get-AfiHwnd {
 
 function Focus-Afi {
     $hwnd = Get-AfiHwnd
-    [AfiLact]::BringToFront($hwnd)
-    Wait-BkGuard 300
+    [void][AfiLact]::ShowWindow($hwnd, 9)
+    [void][AfiLact]::SetForegroundWindow($hwnd)
+    try { [void](New-Object -ComObject WScript.Shell).AppActivate([int](Get-AfiProcess).Id) } catch {}
+    try { [System.Windows.Automation.AutomationElement]::FromHandle($hwnd).SetFocus() } catch {}
+    Wait-BkGuard 250
     return $hwnd
 }
 
@@ -471,6 +456,15 @@ function Close-AllAfiWindows {
         $menu = Find-MainMenuBar
         if (-not $menu) { throw "main menu bar was not found" }
         $labels = @(Get-MainMenuLabels $menu)
+        if ($labels.Count -lt 6) {
+            foreach ($tp in @(Get-Process -Name WindowsTerminal, powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })) {
+                [void][AfiLact]::ShowWindow($tp.MainWindowHandle, 6)
+            }
+            Wait-BkGuard 350
+            [void](Focus-Afi)
+            $menu = Find-MainMenuBar
+            if ($menu) { $labels = @(Get-MainMenuLabels $menu) }
+        }
         if ($labels.Count -lt 6) { throw "main menu labels were not found" }
         # Measured left to right on this AfiFarm menu: File, Edit, View, Tools, Window, Help.
         $windowItem = $labels[4]
