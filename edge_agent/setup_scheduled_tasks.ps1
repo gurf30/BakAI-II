@@ -197,7 +197,7 @@ $VetWatchAction = New-ScheduledTaskAction `
     -WorkingDirectory (Split-Path -Parent $VetSyncScript)
 
 $vetAnchor = (Get-Date).Date.AddHours(8).AddMinutes(30)
-if ($vetAnchor -lt (Get-Date)) { $vetAnchor = (Get-Date).AddMinutes(15) }
+while ($vetAnchor -lt (Get-Date).AddMinutes(2)) { $vetAnchor = $vetAnchor.AddHours($VetWatchIntervalHours) }
 $VetWatchTrigger = New-ScheduledTaskTrigger `
     -Once `
     -At $vetAnchor `
