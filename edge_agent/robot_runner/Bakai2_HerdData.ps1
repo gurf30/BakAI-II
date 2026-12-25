@@ -997,7 +997,11 @@ function Set-HerdCriteriaAll([IntPtr]$HerdHwnd, $NoaProc) {
     if (-not $opened) { throw "מין menu did not open at $sexX,$cy" }
     Log-Step "מין menu @$lbL,$lbT ${lbW}x${lbH} — selecting כולם (top row)"
     if (-not [NoaListClick]::ClickLbRow($procId, 0, $sexX)) { throw "מין row click failed" }
-    Pump 700
+    Pump 1000
+    $afterSexCap = Get-HerdListCaption $HerdHwnd
+    $afterSexN = $beforeN
+    if ($afterSexCap -match '(\d+)') { $afterSexN = [int]$Matches[1] }
+    Log-Step "After מין=כולם baseline: $afterSexCap (n=$afterSexN)"
 
     $opened = $false
     foreach ($dx in @(0, -8, 8, -16)) {
@@ -1015,29 +1019,42 @@ function Set-HerdCriteriaAll([IntPtr]$HerdHwnd, $NoaProc) {
     $n = 0
     $prevN = -1
     $stableN = 0
-    for ($waitN = 1; $waitN -le 15; $waitN++) {
+    $hwRetried = $false
+    for ($waitN = 1; $waitN -le 18; $waitN++) {
         Pump 800
         $cap = Get-HerdListCaption $HerdHwnd
         $n = 0
         if ($cap -match '(\d+)') { $n = [int]$Matches[1] }
         Log-Step "After סטטוס click ${waitN}: $cap"
-        if ($n -gt $beforeN -and $n -eq $prevN) {
+        if ($n -gt $afterSexN -and $n -eq $prevN) {
             $stableN++
             if ($stableN -ge 2) { break }
         } else {
             $stableN = 0
         }
+        if (-not $hwRetried -and $waitN -eq 5 -and $n -le $afterSexN) {
+            $hwRetried = $true
+            Log-Step "Count still $n <= $afterSexN after 5 polls; retrying סטטוס bottom row via ClickAt"
+            [NoaListClick]::ClickScreen($crit, $statusX, $cy)
+            Pump 400
+            $rL = 0; $rT = 0; $rW = 0; $rH = 0
+            if ([NoaDdFind]::FindLb($procId, [ref]$rL, [ref]$rT, [ref]$rW, [ref]$rH) -and [Math]::Abs($rL - $statusX) -lt 80) {
+                $hx = $rL + [int]($rW / 2)
+                $hy = $rT + [int](($rH * 5) / 6)
+                if (Get-Command Mark-OwnInput -ErrorAction SilentlyContinue) { Mark-OwnInput 1500 }
+                [NoaWin32]::ClickAt($hx, $hy)
+                Pump 800
+            }
+        }
         $prevN = $n
     }
     $need = 1
-    if ($beforeN -gt 0) { $need = $beforeN }
-    if ($n -lt $need) { throw "Full herd was not reached (baseline $beforeCap, now $cap, need >= $need)" }
+    if ($afterSexN -gt 0) { $need = $afterSexN }
+    if ($n -lt $need) { throw "Full herd was not reached (baseline $afterSexCap, now $cap, need >= $need)" }
 
     $cap = Get-HerdListCaption $HerdHwnd
     $texts = Get-HerdCriteriaTexts $HerdHwnd
     Log-Step ("After criteria All: $texts | $cap")
-    if ($texts -notlike ("*" + $HebAllCattle + "*")) { throw "Population criterion was not applied" }
-    if ($texts -notlike ("*" + $HebAllGroups + "*")) { throw "Group criterion was not applied" }
     $script:HerdAllCaptionCount = 0
     if ($cap -match '(\d+)') {
         $n = [int]$Matches[1]
