@@ -799,6 +799,10 @@
     <img src="/brand/app-icons/final_portal_v6_1024.png?v=4" alt="פורטל">
     <span data-i18n="tab_portal">פורטל המשק</span>
   </a>
+  <a class="app-tab hidden" id="tileAvidanLink" data-app-link="avidan-apps" href="/app/avidan/">
+    <img src="/brand/app-icons/final_portal_v6_1024.png?v=4" alt="דוחות ואפליקציות אבידן">
+    <span>דוחות אבידן</span>
+  </a>
   <a class="app-tab" data-app-link="vet" href="/app/vet/">
     <img src="/app/vet/icon-192.png?v=4" alt="ביקור וטרינר">
     <span data-i18n="tab_vet">ביקור וטרינר</span>
@@ -1381,6 +1385,7 @@ function roleLabel(role) {
 }
 
 const BAKAI_APPS_CATALOG = [
+  { key: 'avidan-apps', name: 'דוחות ואפליקציות אבידן', desc: 'שקילת עגלות, קולוסטרום והעברות', icon: '/brand/app-icons/final_portal_v6_1024.png?v=4', path: '/app/avidan/', installable: true, farmOnly: '155100' },
   { key: 'vet', i18n: 'tab_vet', name: 'ביקור וטרינר', desc: 'בדיקות רופא והקלטה', icon: '/app/vet/icon-192.png?v=4', path: '/app/vet/', installable: true },
   { key: 'treatments', i18n: 'tab_injections', name: 'טיפולים והזרקות', desc: 'הזרקות יומיות ברפת', icon: '/app/treatments/icon-192.png?v=4', path: '/app/treatments/', installable: true },
   { key: 'insem', i18n: 'tab_insem', name: 'מזריע (שטח)', desc: 'הזרעות והמלצות ביקור', icon: '/app/insem/icon-192.png?v=4', path: '/app/insem/', installable: true },
@@ -1413,7 +1418,7 @@ function renderHomeAppsGrid() {
   const lang = localStorage.getItem('bakai_ui_lang') || 'he';
   const dict = UI_I18N[lang] || UI_I18N.he;
   const noaN = Number(window.__noaPendingCount || 0);
-  const visible = BAKAI_APPS_CATALOG.filter(a => !a.adminOnly || isAdmin);
+  const visible = BAKAI_APPS_CATALOG.filter(a => (!a.adminOnly || isAdmin) && (!a.farmOnly || a.farmOnly === FARM_ID));
   grid.innerHTML = visible.map(a => {
     const label = (a.i18n && dict[a.i18n]) ? dict[a.i18n] : a.name;
     const href = appUrlForFarm(a, false);
@@ -1473,6 +1478,7 @@ function renderInstallerModalList() {
   for (const a of BAKAI_APPS_CATALOG) {
     if (!a.installable) continue;
     if (a.adminOnly && !isAdmin) continue;
+    if (a.farmOnly && a.farmOnly !== FARM_ID) continue;
     const openHref = appUrlForFarm(a, false);
     const installHref = appUrlForFarm(a, true);
     rows.push(`<div class="installer-row">
@@ -1554,6 +1560,7 @@ window.addEventListener('bakai:pwa-state', () => {
 function syncAppLinks() {
   const f = encodeURIComponent(FARM_ID);
   const map = {
+    'avidan-apps': `/app/avidan/`,
     'vet': `/app/vet/?farm=${f}`,
     'treatments': `/app/treatments/?farm=${f}`,
     'insem': `/app/insem/?farm=${f}`,
@@ -1582,6 +1589,8 @@ function syncAppLinks() {
   if (mInst) mInst.href = `/app/install/?farm=${f}`;
   const mng = document.getElementById('moreManageBtn');
   if (mng) mng.href = `/app/treatments/manage?farm=${f}`;
+  const avidanTab = document.getElementById('tileAvidanLink');
+  if (avidanTab) avidanTab.classList.toggle('hidden', FARM_ID !== '155100');
   renderHomeAppsGrid();
   if (document.getElementById('appInstallerModal')?.classList.contains('open')) renderInstallerModalList();
 }
@@ -2807,6 +2816,8 @@ document.addEventListener('click', function(evt) {
 
 async function initApp() {
   setUiLang(localStorage.getItem('bakai_ui_lang') || 'he');
+  const avidanTab = document.getElementById('tileAvidanLink');
+  if (avidanTab) avidanTab.classList.toggle('hidden', FARM_ID !== '155100');
   renderHomeAppsGrid();
   refreshMainInstallBanner();
   try {

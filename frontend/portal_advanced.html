@@ -1013,6 +1013,10 @@
     <img src="/brand/app-icons/final_portal_v6_1024.png?v=4" alt="פורטל המשק">
     <span data-i18n="tab_portal">פורטל המשק</span>
   </button>
+  <button class="app-tab" id="tabAvidanApps" style="display:none;" data-app="avidan-apps" onclick="selectAppTab('avidan-apps')">
+    <img src="/brand/app-icons/final_portal_v6_1024.png?v=4" alt="דוחות ואפליקציות אבידן">
+    <span>דוחות אבידן</span>
+  </button>
   <button class="app-tab" data-app="milk" onclick="selectAppTab('milk')">
     <img src="/brand/app-icons/final_milk_v2_1024.png?v=4" alt="בדיקות חלב">
     <span data-i18n="tab_milk">תנובה ובדיקות חלב</span>
@@ -1573,6 +1577,8 @@ function updateFarmTitle() {
   const name = f ? f.farm_name : `משק ${FARM_ID}`;
   document.getElementById('topbarTitle').textContent = `בקאי — ניהול עדר חכם | ${name} (${FARM_ID})`;
   document.title = `BakAI-II | ${name} (${FARM_ID})`;
+  const avidanBtn = document.getElementById('tabAvidanApps');
+  if (avidanBtn) avidanBtn.style.display = (FARM_ID === '155100') ? '' : 'none';
 }
 
 async function submitLogin(code) {
@@ -3353,6 +3359,8 @@ function selectAppTab(tab) {
     clearGroupFilter();
     setQuickFilter('all');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  } else if (tab === 'avidan-apps') {
+    window.location.href = '/app/avidan/';
   } else if (tab === 'milk') {
     setQuickFilter('milking');
     document.getElementById('animalsSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
