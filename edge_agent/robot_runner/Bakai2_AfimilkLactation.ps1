@@ -233,9 +233,7 @@ function Focus-Afi {
     $hwnd = Get-AfiHwnd
     [void][AfiLact]::ShowWindow($hwnd, 9)
     [void][AfiLact]::SetForegroundWindow($hwnd)
-    try { [void](New-Object -ComObject WScript.Shell).AppActivate([int](Get-AfiProcess).Id) } catch {}
-    try { [System.Windows.Automation.AutomationElement]::FromHandle($hwnd).SetFocus() } catch {}
-    Wait-BkGuard 250
+    Wait-BkGuard 200
     return $hwnd
 }
 
@@ -651,16 +649,16 @@ function Open-Cow([string]$Cow) {
     [void](Focus-Afi)
     $pt = Get-AnimalFieldPoint
     Click-At $pt.X $pt.Y
-    Wait-BkGuard 120
-    1..12 | ForEach-Object { Send-RobotKeys "{BACKSPACE}" }
-    Send-RobotKeys $Cow
+    Start-Sleep -Milliseconds 150
+    Test-BkHuman
+    Send-RobotKeys ("{END}" + ("{BACKSPACE}" * 10) + $Cow)
     Wait-BkGuard 200
     $typed = Get-AnimalFieldText
     if ($typed -ne $Cow) {
         Click-At $pt.X $pt.Y
-        Wait-BkGuard 120
-        1..12 | ForEach-Object { Send-RobotKeys "{BACKSPACE}" }
-        Send-RobotKeys $Cow
+        Start-Sleep -Milliseconds 150
+        Test-BkHuman
+        Send-RobotKeys ("^a{BACKSPACE}" + $Cow)
         Wait-BkGuard 200
         $typed = Get-AnimalFieldText
     }
