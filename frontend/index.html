@@ -776,6 +776,7 @@
       <button class="more-item" onclick="openInstallerModal(); toggleMoreMenu(false);"><span>📲 התקנת אפליקציות לטלפון</span></button>
       <button class="more-item" onclick="loadDashboard(true); toggleMoreMenu(false);"><span>🔄 רענן נתונים</span></button>
       <a class="more-item" id="moreSecurityBtn" href="/app/security/" style="display:none;"><span>🔐 אבטחה וקודי גישה</span></a>
+      <a class="more-item" id="moreInstallBtn" href="/app/install/" style="display:none;"><span>🚀 אשף התקנת רפת</span></a>
       <a class="more-item" id="moreManageBtn" href="/app/treatments/manage" style="display:none;"><span>🗂️ ניהול טיפולים ותרופות</span></a>
       <a class="more-item" id="moreAdvancedBtn" href="/portal-advanced/"><span>📊 פורטל מתקדם (מפורט)</span></a>
       <div class="more-item" style="cursor:default;">
@@ -1571,6 +1572,8 @@ function syncAppLinks() {
   if (sec) sec.href = `/app/security/?farm=${f}`;
   const mSec = document.getElementById('moreSecurityBtn');
   if (mSec) mSec.href = `/app/security/?farm=${f}`;
+  const mInst = document.getElementById('moreInstallBtn');
+  if (mInst) mInst.href = `/app/install/?farm=${f}`;
   const mng = document.getElementById('moreManageBtn');
   if (mng) mng.href = `/app/treatments/manage?farm=${f}`;
   renderHomeAppsGrid();
@@ -1600,6 +1603,8 @@ function applyAuthUi(data) {
   document.getElementById('securityBtn').style.display = isAdmin ? 'inline-flex' : 'none';
   const mSec = document.getElementById('moreSecurityBtn');
   if (mSec) mSec.style.display = isAdmin ? 'flex' : 'none';
+  const mInst = document.getElementById('moreInstallBtn');
+  if (mInst) mInst.style.display = isAdmin ? 'flex' : 'none';
   document.getElementById('moreManageBtn').style.display = isAdmin ? 'flex' : 'none';
   document.getElementById('tileManageLink').classList.toggle('hidden', !isAdmin);
 

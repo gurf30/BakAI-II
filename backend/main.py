@@ -430,6 +430,153 @@ def admin_rotate_farm_agent_key(farm_id: str, request: Request):
         conn.close()
 
 
+@app.get("/api/admin/farms/{farm_id}/install-diagnostics")
+def admin_farm_install_diagnostics(farm_id: str, request: Request, x_api_key: str | None = Header(default=None)):
+    """Comprehensive read-only verification of cloud, DB, ingestion, and sensor readiness for a farm."""
+    if not is_trusted_local_or_agent_request(request, x_api_key, farm_id):
+        user = _require_security_admin(request)
+        if user["role"] == "farm_admin" and user.get("farm_id") != farm_id:
+            raise HTTPException(status_code=403, detail="Access denied for this farm")
+
+    core_conn = get_core_conn()
+    try:
+        ensure_auth_schema(core_conn)
+        with core_conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT farm_id, farm_name, db_env_var, is_active, created_at,
+                       (agent_api_key_hash IS NOT NULL) AS has_agent_key
+                FROM farms WHERE farm_id = %s
+                """,
+                (farm_id,),
+            )
+            farm_row = cur.fetchone()
+            if not farm_row:
+                raise HTTPException(status_code=404, detail=f"Farm '{farm_id}' is not registered")
+            farm = dict(farm_row)
+            cur.execute(
+                "SELECT COUNT(*) AS cnt, COUNT(*) FILTER (WHERE is_active) AS active_cnt FROM access_codes WHERE farm_id = %s",
+                (farm_id,),
+            )
+            ac_row = dict(cur.fetchone() or {})
+    finally:
+        core_conn.close()
+
+    env_key = (farm.get("db_env_var") or "").strip()
+    db_env_configured = bool(os.getenv(env_key, "").strip()) if env_key else bool(os.getenv("DATABASE_URL") or os.getenv("NEON_DATABASE_URL"))
+
+    diag: dict = {
+        "farm": farm,
+        "access_codes_count": int(ac_row.get("active_cnt") or 0),
+        "db_env_configured": db_env_configured,
+        "db_connected": False,
+        "db_error": None,
+        "tables_count": 0,
+        "herd": {},
+        "ref_tables_count": 0,
+        "sensors": {},
+        "live_feeds": [],
+        "ingestions": [],
+        "checklist": [],
+        "overall_ready": False,
+    }
+
+    try:
+        fconn = resolve_farm_db_conn(farm_id)
+        try:
+            diag["db_connected"] = True
+            with fconn.cursor() as cur:
+                cur.execute("SELECT COUNT(*) AS cnt FROM information_schema.tables WHERE table_schema = 'public'")
+                diag["tables_count"] = int((cur.fetchone() or {}).get("cnt") or 0)
+
+                cur.execute(
+                    """
+                    SELECT
+                        COUNT(*) FILTER (WHERE herd_status = 'ACTIVE') AS active_cows,
+                        COUNT(*) FILTER (WHERE herd_status = 'EXITED') AS exited_cows,
+                        COUNT(*) FILTER (WHERE herd_status = 'ACTIVE' AND last_daily_yield > 0) AS milking_cows,
+                        MAX(last_milk_date) AS latest_milk_date
+                    FROM cattle_master_state
+                    """
+                )
+                diag["herd"] = dict(cur.fetchone() or {})
+
+                cur.execute("SELECT MAX(event_date::date) AS dt FROM events_ledger WHERE event_category = 'HERD_SNAPSHOT'")
+                diag["herd"]["latest_snapshot_date"] = (cur.fetchone() or {}).get("dt")
+
+                cur.execute("SELECT COUNT(*) AS cnt FROM farm_reference_tables")
+                diag["ref_tables_count"] = int((cur.fetchone() or {}).get("cnt") or 0)
+
+                for tbl, dcol, extra in (
+                    ("afimilk_daily_metrics", "report_date", ""),
+                    ("afimilk_rumination_history", "report_date", ""),
+                    ("afimilk_lactation_daily", "report_date", ", COUNT(DISTINCT farm_tag) AS cows, MIN(report_date) AS min_d"),
+                    ("noa_daily_milk", "milk_date", ""),
+                    ("cattleeye_observations", "observed_date_il", ""),
+                ):
+                    try:
+                        cur.execute(f"SELECT COUNT(*) AS cnt, MAX({dcol}) AS max_d{extra} FROM {tbl}")
+                        diag["sensors"][tbl] = dict(cur.fetchone() or {})
+                    except Exception:
+                        fconn.rollback()
+                        diag["sensors"][tbl] = {"cnt": 0, "max_d": None}
+
+                try:
+                    cur.execute("SELECT feed_key, last_report_at, active_count FROM afimilk_live_feed_status ORDER BY feed_key")
+                    diag["live_feeds"] = [dict(r) for r in cur.fetchall()]
+                except Exception:
+                    fconn.rollback()
+
+                cur.execute(
+                    """
+                    SELECT file_type,
+                           COUNT(*) AS cnt,
+                           MAX(ingested_at) AS last_at,
+                           MAX(file_name) FILTER (WHERE ingested_at IS NOT NULL) AS last_file,
+                           COALESCE(SUM(records_processed), 0) AS total_records
+                    FROM ingestions_log
+                    WHERE status = 'VERIFIED'
+                    GROUP BY file_type
+                    ORDER BY MAX(ingested_at) DESC
+                    """
+                )
+                diag["ingestions"] = [dict(r) for r in cur.fetchall()]
+        finally:
+            fconn.close()
+    except Exception as e:
+        diag["db_error"] = getattr(e, "detail", None) or str(e)
+
+    ing_map = {r["file_type"]: r for r in diag["ingestions"]}
+    herd_all_ok = ("NOA_HERD_ALL" in ing_map) or int(diag["herd"].get("active_cows") or 0) > 0
+    ref_ok = diag["ref_tables_count"] > 0
+    milk_ok = (
+        int((diag["sensors"].get("afimilk_daily_metrics") or {}).get("cnt") or 0) > 0
+        or int((diag["sensors"].get("noa_daily_milk") or {}).get("cnt") or 0) > 0
+        or "ICBA_MILK" in ing_map
+    )
+    lact_ok = int((diag["sensors"].get("afimilk_lactation_daily") or {}).get("cnt") or 0) > 0
+
+    has_global_key = bool(os.getenv("API_KEY") or os.getenv("AGENT_API_KEY") or os.getenv("BAKAI_API_KEY"))
+    core_ok = bool(farm.get("has_agent_key") or has_global_key)
+    checklist = [
+        {"key": "core_registered", "title": "רישום הרפת ומפתח סוכן", "status": "ok" if farm.get("has_agent_key") else ("ok" if has_global_key else "warn"),
+         "detail": f"משק {farm_id} פעיל · מפתח סוכן: {'ייעודי מוגדר' if farm.get('has_agent_key') else ('גישה גלובלית פעילה' if has_global_key else 'חסר')} · קודי גישה: {diag['access_codes_count']}"},
+        {"key": "db_schema", "title": "חיבור מסד נתונים (Neon) וסכמה", "status": "ok" if (diag["db_connected"] and diag["tables_count"] >= 20) else "pending",
+         "detail": f"{diag['tables_count']} טבלאות פעילות" if diag["db_connected"] else (diag["db_error"] or "ממתין להגדרת DB")},
+        {"key": "herd_all", "title": "קליטת מצבת עדר מלאה (NOA_HERD_ALL)", "status": "ok" if herd_all_ok else "pending",
+         "detail": f"פעילות: {diag['herd'].get('active_cows', 0)} · יציאות: {diag['herd'].get('exited_cows', 0)}" if herd_all_ok else "טרם נקלט ייצוא עדר מלא"},
+        {"key": "ref_tables", "title": "טבלאות ייחוס מנעה (מזריעים/תרופות/קבוצות)", "status": "ok" if ref_ok else "warn",
+         "detail": f"{diag['ref_tables_count']} טבלאות טעונות" if ref_ok else "מומלץ להריץ Bakai2_GenericExport.ps1 -All"},
+        {"key": "daily_milk", "title": "נתוני חליבה והתנהגות יומיים (AfiFarm / ICBA / NOA)", "status": "ok" if milk_ok else "pending",
+         "detail": f"חולבות: {diag['herd'].get('milking_cows', 0)} · תאריך אחרון: {diag['herd'].get('latest_milk_date') or '—'}" if milk_ok else "ממתין לסנכרון חליבה ראשון"},
+        {"key": "lactation_hist", "title": "היסטוריית תחלובה ומרכיבים (AfiFarm Lactation)", "status": "ok" if lact_ok else "warn",
+         "detail": f"{(diag['sensors'].get('afimilk_lactation_daily') or {}).get('cows', 0)} פרות ({(diag['sensors'].get('afimilk_lactation_daily') or {}).get('cnt', 0)} ימים)" if lact_ok else "לא חובה — הרץ Run-AfimilkLactation.ps1 -AllHerd"},
+    ]
+    diag["checklist"] = checklist
+    diag["overall_ready"] = bool(core_ok and diag["db_connected"] and diag["tables_count"] >= 20 and herd_all_ok and milk_ok)
+    return diag
+
+
 @app.get("/api/admin/access-codes")
 def admin_list_access_codes(request: Request, farm_id: str | None = None):
     user = _require_security_admin(request)
@@ -4186,6 +4333,37 @@ def milk_tests_pwa_manifest():
 @app.get("/app/security/")
 def serve_security_app():
     return FileResponse("frontend/security.html")
+
+
+@app.get("/app/install")
+@app.get("/app/install/")
+def serve_install_wizard_app():
+    return FileResponse("frontend/install_wizard.html")
+
+
+@app.get("/app/install/sw.js")
+def sw_install():
+    return _sw_response("/app/install/")
+
+
+@app.get("/app/install/manifest.json")
+def install_pwa_manifest():
+    return _manifest_json({
+        "id": "/app/install/",
+        "name": "BakAI-II | אשף התקנת רפת חדשה",
+        "short_name": "התקנת רפת BakAI",
+        "start_url": "/app/install/",
+        "scope": "/app/install/",
+        "display": "standalone",
+        "background_color": "#F7F5EF",
+        "theme_color": "#1B365D",
+        "dir": "rtl",
+        "lang": "he",
+        "icons": [
+            {"src": "/logo-192.png?v=4", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/logo-512.png?v=4", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        ],
+    })
 
 
 @app.get("/app/security/sw.js")

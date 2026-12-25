@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>אשף התקנה ובדיקת רפת חדשה | BakAI-II</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="/logo-192.png?v=4" />
+  <link rel="apple-touch-icon" href="/logo-512.png?v=4" />
+  <link rel="manifest" href="/app/install/manifest.json" />
+  <meta name="theme-color" content="#1B365D" />
+  <script src="/static/bakai_app_fabs.js?v=2"></script>
+  <script src="/static/bakai_pin_gate.js?v=1"></script>
+  <script src="/static/bakai_pwa.js" defer></script>
+  <style>
+    :root {
+      --bg: #F7F5EF; --surface: #fff; --brand: #1B365D; --brand2: #2B4C7E; --accent: #2563EB;
+      --border: #D6DFEA; --text: #111C2D; --muted: #52627A;
+      --ok-bg: #f0fdf4; --ok-bd: #bbf7d0; --ok-tx: #166534;
+      --warn-bg: #fffbeb; --warn-bd: #fde68a; --warn-tx: #92400e;
+      --bad-bg: #fef2f2; --bad-bd: #fecaca; --bad-tx: #991b1b;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); color: var(--text); }
+    .topbar {
+      background: linear-gradient(135deg, #1B365D, #2B4C7E); color: #fff; padding: 10px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 30; flex-wrap: wrap;
+    }
+    .brand-row { display: flex; align-items: center; gap: 10px; }
+    .brand-row img { width: 34px; height: 34px; border-radius: 50%; background: #fff; padding: 2px; }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      border: 1px solid #cbd5e1; background: #fff; color: var(--text);
+      padding: 7px 12px; border-radius: 9px; font-weight: 700; font-size: 12.5px; font-family: inherit;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
+    }
+    .btn-primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .btn-accent { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn-ok { background: #16a34a; color: #fff; border-color: #16a34a; }
+    .btn-ghost { background: rgba(255,255,255,0.16); color: #fff; border-color: rgba(255,255,255,0.35); }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    .switch-select {
+      background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.35);
+      border-radius: 8px; padding: 6px 10px; font-weight: 700; font-size: 12.5px; font-family: inherit;
+    }
+    .switch-select option { color: var(--text); background: #fff; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 16px 16px 90px; }
+    .gate-box {
+      max-width: 380px; margin: 48px auto; background: #fff; border: 1px solid var(--border);
+      border-radius: 16px; padding: 24px; text-align: center; box-shadow: 0 8px 24px rgba(15,27,24,0.06);
+    }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 8px rgba(15,27,24,0.04);
+    }
+    .stepper {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px;
+    }
+    .step-btn {
+      border: 1.5px solid var(--border); background: #fff; color: var(--muted);
+      border-radius: 12px; padding: 10px 8px; text-align: center; font-family: inherit;
+      font-size: 12.5px; font-weight: 800; cursor: pointer; transition: all 0.14s;
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+    }
+    .step-btn.active { background: var(--brand); color: #fff; border-color: var(--brand); box-shadow: 0 4px 12px rgba(27,54,93,0.2); }
+    .step-btn.done { background: var(--ok-bg); color: var(--ok-tx); border-color: var(--ok-bd); }
+    .step-num { font-size: 11px; opacity: 0.85; }
+    .grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; align-items: end; }
+    label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+    input, select, textarea {
+      width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 9px;
+      font-size: 13px; font-family: inherit; background: #fff; color: var(--text);
+    }
+    textarea { font-family: Consolas, monospace; direction: ltr; text-align: left; font-size: 12px; }
+    pre.codebox {
+      background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 12px;
+      font-family: Consolas, monospace; font-size: 12px; direction: ltr; text-align: left;
+      overflow-x: auto; white-space: pre-wrap; word-break: break-word; margin: 8px 0;
+    }
+    .banner {
+      border-radius: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.5; margin-bottom: 12px;
+      border: 1px solid var(--border); background: #EFF4FA; color: var(--brand);
+    }
+    .banner.ok { background: var(--ok-bg); border-color: var(--ok-bd); color: var(--ok-tx); }
+    .banner.warn { background: var(--warn-bg); border-color: var(--warn-bd); color: var(--warn-tx); }
+    .banner.bad { background: var(--bad-bg); border-color: var(--bad-bd); color: var(--bad-tx); }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .kpi-box { background: #F8FAFD; border: 1px solid var(--border); border-radius: 11px; padding: 10px 12px; }
+    .kpi-box .lbl { font-size: 11.5px; color: var(--muted); font-weight: 700; }
+    .kpi-box .val { font-size: 20px; font-weight: 800; color: var(--brand); margin-top: 2px; }
+    .chk-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; }
+    .chk-item {
+      border: 1px solid var(--border); border-radius: 11px; padding: 11px 13px;
+      display: flex; align-items: flex-start; gap: 10px; background: #fff;
+    }
+    .chk-item.ok { border-color: var(--ok-bd); background: var(--ok-bg); }
+    .chk-item.warn { border-color: var(--warn-bd); background: var(--warn-bg); }
+    .chk-item.pending { border-color: #e2e8f0; background: #f8fafc; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+    .p-ok { background: var(--ok-bg); color: var(--ok-tx); border: 1px solid var(--ok-bd); }
+    .p-warn { background: var(--warn-bg); color: var(--warn-tx); border: 1px solid var(--warn-bd); }
+    .p-bad { background: var(--bad-bg); color: var(--bad-tx); border: 1px solid var(--bad-bd); }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { padding: 8px 9px; border-bottom: 1px solid #e2e8f0; text-align: right; }
+    th { background: #f8fafc; color: var(--brand); font-weight: 800; }
+    .nav-footer { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+    .hidden { display: none !important; }
+    @media (max-width: 720px) {
+      .stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand-row">
+      <img src="/logo-192.png?v=4" alt="BakAI" />
+      <div>
+        <div style="font-weight:800;font-size:15.5px;">🚀 אשף התקנה ובדיקת רפת חדשה</div>
+        <div id="wizUserBadge" style="font-size:11px;color:#E7EEF6;">טוען הרשאות...</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <select id="activeFarmSelect" class="switch-select" onchange="selectActiveFarm(this.value)">
+        <option value="">בחר רפת קיימת לבדיקה...</option>
+      </select>
+      <a class="btn btn-ghost" href="/app/security/">🔐 אבטחה</a>
+      <a class="btn btn-ghost" href="/">🏠 פורטל ראשי</a>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <div id="gateView" class="gate-box hidden">
+      <img src="/logo-192.png?v=4" alt="BakAI" style="width:64px;height:64px;margin-bottom:10px;" />
+      <h3 style="margin:0 0 8px;">כניסה לאשף ההתקנה</h3>
+      <div style="font-size:12.5px;color:var(--muted);margin-bottom:12px;">נדרש קוד מנהל-על או מנהל רפת</div>
+      <div id="pinGateMount"></div>
+    </div>
+
+    <div id="mainView" class="hidden">
+      <div class="stepper" id="wizStepper">
+        <button type="button" class="step-btn active" data-step="1" onclick="goStep(1)"><span class="step-num">שלב 1</span><span>רישום רפת ו־DB</span></button>
+        <button type="button" class="step-btn" data-step="2" onclick="goStep(2)"><span class="step-num">שלב 2</span><span>סריקת מחשב ורישיונות</span></button>
+        <button type="button" class="step-btn" data-step="3" onclick="goStep(3)"><span class="step-num">שלב 3</span><span>הגדרות והתקנה במשק</span></button>
+        <button type="button" class="step-btn" data-step="4" onclick="goStep(4)"><span class="step-num">שלב 4</span><span>טעינת היסטוריה</span></button>
+        <button type="button" class="step-btn" data-step="5" onclick="goStep(5)"><span class="step-num">שלב 5</span><span>בדיקת מצב חי ✅</span></button>
+      </div>
+
+      <!-- STEP 1: Register Farm + DB Schema -->
+      <section class="wiz-pane" id="step-1">
+        <div class="card">
+          <h3 style="margin:0 0 10px;font-size:16px;color:var(--brand);">שלב 1: רישום הרפת בענן ואתחול מסד הנתונים (Neon + Render)</h3>
+          <div class="banner">
+            <b>סדר הפעולה בענן:</b> (1) פתח מסד נתונים ב־Neon עבור הרפת החדשה · (2) הוסף ב־Render את משתנה הסביבה (למשל <code dir="ltr">DATABASE_URL_AVIDAN</code>) · (3) רשום את הרפת כאן ולחץ על <b>בדוק ואתחל סכמה</b>.
+          </div>
+          <div class="grid-form">
+            <div><label>מזהה משק (למשל 0450012)</label><input id="wFarmId" placeholder="0450012" dir="ltr" oninput="autoFillEnvVar()" /></div>
+            <div><label>שם הרפת (עברית / אנגלית)</label><input id="wFarmName" placeholder="רפת אבידן" /></div>
+            <div><label>משתנה DB ב־Render</label><input id="wDbEnv" placeholder="DATABASE_URL_0450012" dir="ltr" /></div>
+            <div>
+              <label>הפקת קודים</label>
+              <div style="display:flex;gap:10px;font-size:12px;padding:6px 0;">
+                <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="wMkAdmin" checked style="width:auto;" /> מנהל רפת</label>
+                <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="wMkViewer" checked style="width:auto;" /> צפייה</label>
+              </div>
+            </div>
+            <div><button type="button" class="btn btn-primary" style="width:100%;justify-content:center;" onclick="registerWizardFarm()">🚀 רשום רפת + הפק מפתחות</button></div>
+          </div>
+
+          <div id="wCredsBox" class="banner ok hidden" style="margin-top:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+              <strong>פרטי גישה שהופקו לרפת (שמור עכשיו):</strong>
+              <button type="button" class="btn btn-sm" onclick="copyElemText('wCredsTxt')">📋 העתק הכל</button>
+            </div>
+            <pre class="codebox" id="wCredsTxt" style="margin-top:8px;"></pre>
+          </div>
+
+          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="btn btn-accent" onclick="runSchemaInit()">🗄️ בדוק חיבור ואתחל סכמת DB לרפת הפעילה</button>
+            <button type="button" class="btn" onclick="refreshDiagnostics()">🔄 רענן סטטוס</button>
+            <span id="wSchemaMsg" style="font-size:12.5px;color:var(--muted);"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 2: PC Prerequisites & License Audit -->
+      <section class="wiz-pane hidden" id="step-2">
+        <div class="card">
+          <h3 style="margin:0 0 10px;font-size:16px;color:var(--brand);">שלב 2: בדיקת גרסאות, רישוי ונתיבים במחשב הרפת</h3>
+          <p style="font-size:13px;color:var(--muted);margin-top:0;">הרץ את הפקודה הבאה ב־PowerShell במחשב הרפת (או דרך הראנר הקיים של בקאי־1), ולאחר מכן הדבק כאן את פלט ה־JSON לפענוח מיידי:</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <button type="button" class="btn btn-primary" onclick="copyPrereqsCommand()">📋 העתק פקודת סריקה מהירה (GitHub / מקומי)</button>
+            <button type="button" class="btn" onclick="copyBase44Prompt()">🤖 העתק פרומפט ל־Base44 (בקאי־1)</button>
+          </div>
+          <pre class="codebox" id="wPrereqCmdBox"></pre>
+          <label style="margin-top:10px;">הדבק כאן את פלט ה־JSON שהתקבל ממחשב הרפת:</label>
+          <textarea id="wPrereqJsonInput" rows="5" placeholder='{"computer_name": "...", "excel_office": ...}'></textarea>
+          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-accent" onclick="parsePrereqsJson()">🔍 פענח פלט ומלא נתיבים אוטומטית</button>
+          </div>
+          <div id="wPrereqReport" style="margin-top:12px;"></div>
+        </div>
+      </section>
+
+      <!-- STEP 3: Local PC Setup Seed & GUI Launcher -->
+      <section class="wiz-pane hidden" id="step-3">
+        <div class="card">
+          <h3 style="margin:0 0 10px;font-size:16px;color:var(--brand);">שלב 3: חבילת התקנה ואשף גרפי במחשב הרפת</h3>
+          <div class="grid-form">
+            <div><label>מזהה משק</label><input id="sFarmId" dir="ltr" oninput="rebuildSeed()" /></div>
+            <div><label>שם משק (אנגלית)</label><input id="sFarmName" dir="ltr" oninput="rebuildSeed()" /></div>
+            <div><label>כתובת שרת הענן</label><input id="sBackendUrl" dir="ltr" oninput="rebuildSeed()" /></div>
+            <div><label>מפתח סוכן (agent_api_key)</label><input id="sAgentKey" dir="ltr" placeholder="הזן או הפק בשלב 1" oninput="rebuildSeed()" /></div>
+            <div><label>נתיב noa.exe</label><input id="sNoaExe" dir="ltr" value="C:\Program Files\NOA\hlv\application\noa.exe" oninput="rebuildSeed()" /></div>
+            <div><label>נתיב ICBA.DAT</label><input id="sIcba" dir="ltr" value="C:\Afimilk\ICBA\ICBA.DAT" oninput="rebuildSeed()" /></div>
+            <div><label>תיקיית SAVEFILE (אפיפארם)</label><input id="sSavefile" dir="ltr" value="C:\AFIFARM\SAVEFILE" oninput="rebuildSeed()" /></div>
+            <div><label>תיקיית AFIShare (התראות חיות)</label><input id="sAfishare" dir="ltr" value="" placeholder="...\OneDrive\AIShare\AFIShare" oninput="rebuildSeed()" /></div>
+          </div>
+
+          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" onclick="copyElemText('wSeedJsonBox')">📋 העתק חבילת הגדרות לאשף המקומי</button>
+            <button type="button" class="btn btn-ok" onclick="downloadSeedFile()">⬇️ הורד קובץ הגדרות (bakai_seed.json)</button>
+            <button type="button" class="btn" onclick="copyElemText('wInstallOneLiner')">📋 העתק פקודת התקנה מלאה (Git + GUI)</button>
+          </div>
+          <label style="margin-top:10px;">חבילת הגדרות מוכנה להדבקה לתוך האשף הגרפי במחשב הרפת (Install-BakAI2Farm-GUI.ps1):</label>
+          <pre class="codebox" id="wSeedJsonBox"></pre>
+          <label>פקודת PowerShell להורדה והפעלת האשף הגרפי במחשב הרפת:</label>
+          <pre class="codebox" id="wInstallOneLiner"></pre>
+        </div>
+      </section>
+
+      <!-- STEP 4: Initial Onboarding & History -->
+      <section class="wiz-pane hidden" id="step-4">
+        <div class="card">
+          <h3 style="margin:0 0 10px;font-size:16px;color:var(--brand);">שלב 4: הרצת טעינת עדר, טבלאות ייחוס והיסטוריה מלאה</h3>
+          <div class="banner warn">
+            <b>לפני ההרצה במחשב הרפת:</b> ודא שתוכנות <b>נעה</b> ו־<b>אפיפארם</b> פתוחות על שולחן העבודה ואין חלונות קופצים פתוחים. בזמן ריצת הרובוטים אין לגעת במקלדת/עכבר.
+          </div>
+          <p style="font-size:13px;color:var(--muted);">האשף הגרפי המקומי (<b>Install-BakAI2Farm-GUI.ps1</b>) מריץ את השלבים הבאים בלחיצת כפתור, או שניתן להריצם ישירות:</p>
+          <pre class="codebox" id="wOnboardCmds"></pre>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+            <button type="button" class="btn btn-accent" onclick="goStep(5); refreshDiagnostics();">🔄 המשך לבדיקת מצב חי (שלב 5)</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 5: Live Verification & Health Dashboard -->
+      <section class="wiz-pane hidden" id="step-5">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+            <div>
+              <h3 style="margin:0;font-size:16px;color:var(--brand);" id="dTitle">בדיקת מצב חי לרפת</h3>
+              <div id="dSub" style="font-size:12px;color:var(--muted);">בחר רפת למעלה או בצע רענון</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary" onclick="refreshDiagnostics()">🔄 בדוק מצב עכשיו</button>
+              <a class="btn btn-ok" id="dOpenPortalBtn" href="/" target="_blank" rel="noopener">↗ פתח דאשבורד הרפת</a>
+            </div>
+          </div>
+          <div id="dOverallBanner" class="banner">טוען בדיקת מוכנות...</div>
+          <div class="kpi-grid" id="dKpis"></div>
+          <h4 style="margin:12px 0 8px;color:var(--brand);">צ׳ק־ליסט מוכנות הרפת</h4>
+          <div class="chk-list" id="dChecklist"></div>
+          <h4 style="margin:14px 0 8px;color:var(--brand);">קליטות מאומתות אחרונות (ingestions_log) & חיישנים</h4>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>מקור / סוג קובץ</th><th>כמות קבצים / רשומות</th><th>עדכון אחרון</th><th>קובץ אחרון</th></tr></thead>
+              <tbody id="dIngestBody"><tr><td colspan="4" style="text-align:center;color:var(--muted);">אין נתונים להצגה עדיין.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <div class="nav-footer">
+        <button type="button" class="btn" id="btnPrevStep" onclick="goStep(Math.max(1, WIZ.step - 1))">→ הקודם</button>
+        <span style="font-size:12px;color:var(--muted);" id="stepHint">שלב 1 מתוך 5</span>
+        <button type="button" class="btn btn-primary" id="btnNextStep" onclick="goStep(Math.min(5, WIZ.step + 1))">הבא ←</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const WIZ = { step: 1, farmId: '', farmName: '', agentKey: '', farms: [] };
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+    async function api(url, opts = {}) {
+      const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+      const tok = localStorage.getItem('bakai_session_token') || '';
+      if (tok && !headers.Authorization) headers.Authorization = 'Bearer ' + tok;
+      const r = await fetch(url, { credentials: 'same-origin', ...opts, headers });
+      if (r.status === 401 || r.status === 403) {
+        const b = await r.json().catch(() => ({}));
+        const err = new Error(b.detail || 'נדרשת הרשאת מנהל');
+        err.status = r.status;
+        throw err;
+      }
+      if (!r.ok) {
+        const b = await r.json().catch(() => ({}));
+        throw new Error(b.detail || 'HTTP ' + r.status);
+      }
+      return r.json();
+    }
+
+    let _pinCtrl = null;
+    function showGate(msg = '') {
+      document.getElementById('gateView').classList.remove('hidden');
+      document.getElementById('mainView').classList.add('hidden');
+      if (!_pinCtrl && window.BakaiPinGate) {
+        _pinCtrl = window.BakaiPinGate.mount('pinGateMount', { initialError: msg || '', onSubmit: submitGate });
+      } else if (_pinCtrl) _pinCtrl.reset(msg || '');
+    }
+
+    async function submitGate(code) {
+      const r = await fetch('/api/auth/login', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: String(code || '').trim() }),
+      });
+      if (!r.ok) { const b = await r.json().catch(() => ({})); showGate(b.detail || 'קוד שגוי'); return; }
+      const data = await r.json();
+      if (data.session_token) localStorage.setItem('bakai_session_token', data.session_token);
+      await initWizard();
+    }
+
+    function goStep(n) {
+      WIZ.step = n;
+      document.querySelectorAll('.wiz-pane').forEach((el, idx) => el.classList.toggle('hidden', idx + 1 !== n));
+      document.querySelectorAll('#wizStepper .step-btn').forEach(b => {
+        const s = Number(b.dataset.step);
+        b.classList.toggle('active', s === n);
+      });
+      document.getElementById('btnPrevStep').disabled = (n <= 1);
+      document.getElementById('btnNextStep').disabled = (n >= 5);
+      document.getElementById('stepHint').textContent = `שלב ${n} מתוך 5`;
+      if (n === 3) rebuildSeed();
+      if (n === 5 && WIZ.farmId) refreshDiagnostics();
+    }
+
+    function autoFillEnvVar() {
+      const fid = document.getElementById('wFarmId').value.trim();
+      const envInp = document.getElementById('wDbEnv');
+      if (!envInp.dataset.edited && fid) envInp.value = `DATABASE_URL_${fid}`;
+    }
+    document.getElementById('wDbEnv')?.addEventListener('input', (e) => { e.target.dataset.edited = '1'; });
+
+    function selectActiveFarm(fid) {
+      if (!fid) return;
+      WIZ.farmId = fid;
+      const found = WIZ.farms.find(f => f.farm_id === fid);
+      WIZ.farmName = found ? found.farm_name : fid;
+      document.getElementById('sFarmId').value = fid;
+      if (found) document.getElementById('sFarmName').value = found.farm_name;
+      document.getElementById('dOpenPortalBtn').href = `/?farm=${encodeURIComponent(fid)}`;
+      rebuildSeed();
+      refreshDiagnostics();
+    }
+
+    async function initWizard() {
+      try {
+        const me = await api('/api/auth/me');
+        const u = me.user;
+        if (u.role !== 'super_admin' && u.role !== 'farm_admin') {
+          showGate('נדרשת הרשאת מנהל-על או מנהל רפת');
+          return;
+        }
+        document.getElementById('gateView').classList.add('hidden');
+        document.getElementById('mainView').classList.remove('hidden');
+        document.getElementById('wizUserBadge').textContent = `מחובר: ${u.label} (${u.role})`;
+
+        const fr = await api('/api/admin/farms');
+        WIZ.farms = fr.farms || [];
+        const sel = document.getElementById('activeFarmSelect');
+        sel.innerHTML = '<option value="">בחר רפת לבדיקה / הגדרה...</option>' +
+          WIZ.farms.map(f => `<option value="${esc(f.farm_id)}">${esc(f.farm_id)} — ${esc(f.farm_name)}</option>`).join('');
+
+        document.getElementById('sBackendUrl').value = window.location.origin;
+        if (!WIZ.farmId && WIZ.farms.length) {
+          const def = new URLSearchParams(window.location.search).get('farm') || WIZ.farms[0].farm_id;
+          sel.value = def;
+          selectActiveFarm(def);
+        }
+        renderStep2Commands();
+        rebuildSeed();
+      } catch (e) {
+        showGate(e.message || '');
+      }
+    }
+
+    async function registerWizardFarm() {
+      const farm_id = document.getElementById('wFarmId').value.trim();
+      const farm_name = document.getElementById('wFarmName').value.trim();
+      const db_env_var = document.getElementById('wDbEnv').value.trim();
+      const create_admin_code = document.getElementById('wMkAdmin').checked;
+      const create_viewer_code = document.getElementById('wMkViewer').checked;
+      if (!farm_id || !farm_name) return alert('יש להזין מזהה משק ושם רפת');
+      try {
+        const res = await api('/api/admin/farms', {
+          method: 'POST',
+          body: JSON.stringify({ farm_id, farm_name, db_env_var: db_env_var || null, create_admin_code, create_viewer_code, create_agent_key: true, init_schema: true }),
+        });
+        WIZ.farmId = farm_id;
+        WIZ.farmName = farm_name;
+        WIZ.agentKey = res.agent_api_key || '';
+        document.getElementById('sFarmId').value = farm_id;
+        document.getElementById('sFarmName').value = farm_name;
+        document.getElementById('sAgentKey').value = WIZ.agentKey;
+        const lines = [
+          `farm_id: ${farm_id}`,
+          `farm_name: ${farm_name}`,
+          `db_env_var: ${res.farm.db_env_var || 'default'}`,
+          `agent_api_key: ${res.agent_api_key || '—'}`,
+          `admin_code: ${res.admin_code ? res.admin_code.plain_code : '—'}`,
+          `viewer_code: ${res.viewer_code ? res.viewer_code.plain_code : '—'}`,
+          `schema_status: ${res.schema_detail || '—'}`,
+        ];
+        document.getElementById('wCredsTxt').textContent = lines.join('\n');
+        document.getElementById('wCredsBox').classList.remove('hidden');
+        document.getElementById('wSchemaMsg').textContent = res.schema_detail || '';
+        const fr = await api('/api/admin/farms');
+        WIZ.farms = fr.farms || [];
+        const sel = document.getElementById('activeFarmSelect');
+        sel.innerHTML = '<option value="">בחר רפת לבדיקה / הגדרה...</option>' +
+          WIZ.farms.map(f => `<option value="${esc(f.farm_id)}">${esc(f.farm_id)} — ${esc(f.farm_name)}</option>`).join('');
+        sel.value = farm_id;
+        rebuildSeed();
+      } catch (e) {
+        alert('שגיאה ברישום הרפת: ' + e.message);
+      }
+    }
+
+    async function runSchemaInit() {
+      const fid = WIZ.farmId || document.getElementById('wFarmId').value.trim();
+      if (!fid) return alert('בחר או הזן מזהה משק');
+      document.getElementById('wSchemaMsg').textContent = 'מאתחל סכמה...';
+      try {
+        const res = await api(`/api/admin/farms/${encodeURIComponent(fid)}/init-schema`, { method: 'POST' });
+        document.getElementById('wSchemaMsg').textContent = `✅ סכמה פעילה (${res.tables_count} טבלאות)`;
+        refreshDiagnostics();
+      } catch (e) {
+        document.getElementById('wSchemaMsg').textContent = '❌ ' + e.message;
+      }
+    }
+
+    function renderStep2Commands() {
+      document.getElementById('wPrereqCmdBox').textContent =
+        `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm 'https://raw.githubusercontent.com/gurf30/BakAI-II/main/edge_agent/Check-BakAI2Prereqs.ps1' | iex"`;
+    }
+
+    function copyPrereqsCommand() { copyText(document.getElementById('wPrereqCmdBox').textContent); }
+
+    function copyBase44Prompt() {
+      const cmd = document.getElementById('wPrereqCmdBox').textContent;
+      const p = `הפק דוח של רפת זו עבור התקנת בקאי-2 (בלי לשנות כלום): מספר משק, שם רפת, נתיבי noa.exe, ICBA.DAT, SAVEFILE ו-AFIShare, האם קיים CattleEye ומועצת החלב, רשימת מזריעים/תרופות/קבוצות, והמשימות שבקאי-1 מריץ היום.\nבנוסף הרץ דרך הראנר (קריאה בלבד) את הפקודה והדבק את ה-JSON:\n${cmd}`;
+      copyText(p);
+    }
+
+    function parsePrereqsJson() {
+      const raw = document.getElementById('wPrereqJsonInput').value.trim();
+      if (!raw) return alert('הדבק את פלט ה-JSON תחילה');
+      let d;
+      try { d = JSON.parse(raw); } catch (e) { return alert('JSON לא תקין: ' + e.message); }
+      const rows = [];
+      const badge = (ok, txt) => `<span class="pill ${ok ? 'p-ok' : 'p-warn'}">${esc(txt)}</span>`;
+      rows.push(['מחשב ומשתמש', `${d.computer_name || '—'} · ${d.user_name || '—'}`, badge(true, `${d.os?.caption || ''} (פנוי ${d.disk_c_free_gb ?? '?'} GB)`)]);
+      rows.push(['PowerShell', d.powershell?.version || '—', badge(true, `Policy: ${d.powershell?.execution_policy_machine || '—'}`)]);
+      rows.push(['Git', d.git?.path || 'לא מותקן', badge(!!d.git?.installed, d.git?.version || 'חסר — יש להתקין Git')]);
+      const py = (d.python?.candidates || []).find(x => x.cmd === 'python') || (d.python?.candidates || [])[0];
+      rows.push(['Python', py ? `${py.version} (${py.path})` : 'לא נמצא', badge(!!py && py.modules?.httpx, py ? `httpx=${!!py.modules?.httpx} · pythonw=${!!py.has_pythonw}` : 'חסר Python 3.11+')]);
+      const lic = (d.excel_office?.office_licenses || []).map(l => `${l.name}: ${l.status}`).join(' | ');
+      const xlOk = !!d.excel_office?.excel_installed && (d.excel_office?.office_licenses || []).some(l => l.status === 'Licensed');
+      rows.push(['Excel ורישוי Office', d.excel_office?.excel_path || 'לא נמצא', badge(xlOk, lic || (d.excel_office?.excel_installed ? 'מותקן' : 'חסר Excel'))]);
+      const noa = (d.noa?.executables || [])[0];
+      rows.push(['תוכנת נעה (noa.exe)', noa ? noa.path : 'לא אותר', badge(!!noa, noa ? `גרסה ${noa.product_version}` : 'אמת נתיב ידנית')]);
+      const icba = (d.afifarm?.icba_candidates || [])[0];
+      rows.push(['קובץ ICBA.DAT', icba ? `${icba.path} (${icba.last_write})` : 'לא אותר', badge(!!icba, icba ? `${icba.size_kb} KB` : 'בדוק מיקום אפיפארם')]);
+      rows.push(['SAVEFILE / AFIShare', `${d.afifarm?.savefile_dir || '—'} | ${(d.afifarm?.afishare_candidates || [])[0]?.path || '—'}`, badge(!!d.afifarm?.savefile_dir, d.afifarm?.savefile_latest_csv?.name || 'אמת תיקיות')]);
+      const netOk = !!d.network?.bakai2_cloud?.ok && !!d.network?.github?.ok;
+      rows.push(['גישה לענן (Render + GitHub)', `Render=${d.network?.bakai2_cloud?.status_code || 'err'} · GitHub=${d.network?.github?.status_code || 'err'}`, badge(netOk, netOk ? 'פתוח תקין' : 'בדוק חומת אש/אינטרנט')]);
+
+      document.getElementById('wPrereqReport').innerHTML =
+        `<div class="table-wrap"><table><thead><tr><th>רכיב</th><th>ממצא</th><th>סטטוס</th></tr></thead><tbody>` +
+        rows.map(r => `<tr><td><b>${esc(r[0])}</b></td><td dir="ltr" style="font-size:12px;">${esc(r[1])}</td><td>${r[2]}</td></tr>`).join('') +
+        `</tbody></table></div>`;
+
+      // Auto-populate Step 3 paths
+      if (noa?.path) document.getElementById('sNoaExe').value = noa.path;
+      if (icba?.path) document.getElementById('sIcba').value = icba.path;
+      if (d.afifarm?.savefile_dir) document.getElementById('sSavefile').value = d.afifarm.savefile_dir;
+      if ((d.afifarm?.afishare_candidates || [])[0]?.path) document.getElementById('sAfishare').value = d.afifarm.afishare_candidates[0].path;
+      rebuildSeed();
+    }
+
+    function getSeedObj() {
+      return {
+        farm_id: document.getElementById('sFarmId').value.trim() || WIZ.farmId || '',
+        farm_name: document.getElementById('sFarmName').value.trim() || WIZ.farmName || '',
+        backend_url: document.getElementById('sBackendUrl').value.trim() || window.location.origin,
+        agent_api_key: document.getElementById('sAgentKey').value.trim() || WIZ.agentKey || '',
+        noa_exe: document.getElementById('sNoaExe').value.trim(),
+        icba_source_path: document.getElementById('sIcba').value.trim(),
+        afimilk_savefile_dir: document.getElementById('sSavefile').value.trim(),
+        afimilk_onedrive_afishare_dir: document.getElementById('sAfishare').value.trim(),
+      };
+    }
+
+    function rebuildSeed() {
+      const s = getSeedObj();
+      document.getElementById('wSeedJsonBox').textContent = JSON.stringify(s, null, 2);
+      document.getElementById('wInstallOneLiner').textContent =
+`git clone https://github.com/gurf30/BakAI-II.git C:\\BakAI-II; cd C:\\BakAI-II
+python -m pip install httpx
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\\edge_agent\\Install-BakAI2Farm-GUI.ps1`;
+      document.getElementById('wOnboardCmds').textContent =
+`# מתוך C:\\BakAI-II (כאשר נעה ואפיפארם פתוחות):
+powershell -NoProfile -ExecutionPolicy Bypass -File .\\edge_agent\\robot_runner\\Run-FarmOnboarding.ps1 -IncludeReferenceTables -IncludeAfimilkHistory`;
+    }
+
+    function downloadSeedFile() {
+      const s = getSeedObj();
+      const blob = new Blob([JSON.stringify(s, null, 2)], { type: 'application/json;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `bakai_seed_${s.farm_id || 'farm'}.json`;
+      a.click();
+    }
+
+    async function refreshDiagnostics() {
+      const fid = WIZ.farmId || document.getElementById('activeFarmSelect').value;
+      if (!fid) return;
+      document.getElementById('dTitle').textContent = `בדיקת מצב חי — משק ${fid}`;
+      document.getElementById('dOpenPortalBtn').href = `/?farm=${encodeURIComponent(fid)}`;
+      try {
+        const d = await api(`/api/admin/farms/${encodeURIComponent(fid)}/install-diagnostics`);
+        const b = document.getElementById('dOverallBanner');
+        b.className = `banner ${d.overall_ready ? 'ok' : 'warn'}`;
+        b.innerHTML = d.overall_ready
+          ? `✅ <b>משק ${esc(d.farm.farm_id)} (${esc(d.farm.farm_name)}) מוכן ופעיל!</b> החיבור ל־Neon, טבלאות העדר ונתוני החליבה תקינים.`
+          : `⏳ <b>משק ${esc(d.farm.farm_id)} (${esc(d.farm.farm_name)}) בתהליך הקמה:</b> השלם את הסעיפים המסומנים בצהוב/אפור למטה ולאחר מכן לחץ שוב על "בדוק מצב עכשיו".`;
+
+        const h = d.herd || {};
+        const lac = d.sensors?.afimilk_lactation_daily || {};
+        document.getElementById('dKpis').innerHTML = `
+          <div class="kpi-box"><div class="lbl">טבלאות DB</div><div class="val">${d.tables_count}</div></div>
+          <div class="kpi-box"><div class="lbl">פרות פעילות / חולבות</div><div class="val">${h.active_cows ?? 0} / ${h.milking_cows ?? 0}</div></div>
+          <div class="kpi-box"><div class="lbl">טבלאות ייחוס (נעה)</div><div class="val">${d.ref_tables_count ?? 0}</div></div>
+          <div class="kpi-box"><div class="lbl">חליבה אחרונה</div><div class="val" style="font-size:16px;">${esc(h.latest_milk_date || '—')}</div></div>
+          <div class="kpi-box"><div class="lbl">היסטוריית תחלובה (פרות)</div><div class="val">${lac.cows ?? 0}</div></div>
+          <div class="kpi-box"><div class="lbl">קודי גישה פעילים</div><div class="val">${d.access_codes_count ?? 0}</div></div>
+        `;
+
+        document.getElementById('dChecklist').innerHTML = (d.checklist || []).map(c => {
+          const ico = c.status === 'ok' ? '✅' : (c.status === 'warn' ? '⚠️' : '⏳');
+          return `<div class="chk-item ${esc(c.status)}"><div style="font-size:18px;">${ico}</div><div><b>${esc(c.title)}</b><div style="font-size:12px;color:var(--muted);margin-top:2px;">${esc(c.detail)}</div></div></div>`;
+        }).join('');
+
+        const rows = d.ingestions || [];
+        document.getElementById('dIngestBody').innerHTML = !rows.length
+          ? '<tr><td colspan="4" style="text-align:center;color:var(--muted);">טרם נקלטו קבצים למשק זה.</td></tr>'
+          : rows.map(r => `<tr><td><b>${esc(r.file_type)}</b></td><td>${r.cnt} קבצים (${r.total_records} רשומות)</td><td>${esc(String(r.last_at || '').slice(0, 16).replace('T', ' '))}</td><td dir="ltr">${esc(r.last_file || '—')}</td></tr>`).join('');
+
+        // Reflect completion on step 1 & step 5 buttons
+        document.querySelector('#wizStepper [data-step="1"]')?.classList.toggle('done', !!d.db_connected && d.tables_count >= 20);
+        document.querySelector('#wizStepper [data-step="5"]')?.classList.toggle('done', !!d.overall_ready);
+      } catch (e) {
+        document.getElementById('dOverallBanner').className = 'banner bad';
+        document.getElementById('dOverallBanner').textContent = 'שגיאה בבדיקה: ' + e.message;
+      }
+    }
+
+    function copyText(txt) {
+      navigator.clipboard?.writeText(txt).then(() => alert('הועתק ללוח')).catch(() => prompt('העתק:', txt));
+    }
+    function copyElemText(id) { copyText(document.getElementById(id).textContent); }
+
+    initWizard();
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.initBakaiFabs) {
+        window.initBakaiFabs({ isHome: false, homeTitle: 'חזרה לדף הראשי', addTitle: 'לשלב בדיקת מצב חי', onHome: () => { window.location.href = '/'; }, onAdd: () => goStep(5) });
+      }
+    });
+  </script>
+</body>
+</html>
