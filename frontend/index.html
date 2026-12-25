@@ -1790,35 +1790,99 @@ function resetDashboardDomForFarm() {
   closeMastitisTrafficModal();
 }
 
+async function fetchMastitisTrafficLightSafe(reqFarm) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const data = await fetchJson(`/api/farms/${reqFarm}/mastitis-traffic-light`);
+      return { ok: true, data };
+    } catch (err) {
+      lastErr = err;
+      if (err && err.status === 401) throw err;
+      if (attempt === 0) await new Promise(r => setTimeout(r, 900));
+    }
+  }
+  return { ok: false, error: lastErr ? lastErr.message : 'שגיאה בטעינת רמזור' };
+}
+
+async function retryMastitisTrafficLight() {
+  const reqFarm = FARM_ID;
+  const reqSeq = _dashReqSeq;
+  const badge = document.getElementById('tlSummaryBadge');
+  if (badge) badge.textContent = 'טוען מחדש...';
+  try {
+    const res = await fetchMastitisTrafficLightSafe(reqFarm);
+    if (reqSeq !== _dashReqSeq || FARM_ID !== reqFarm) return;
+    if (res.ok && res.data && res.data.tiers) {
+      renderMastitisTrafficLight(res.data);
+      const ck = `bakai_portal_${reqFarm}`;
+      try {
+        const prev = JSON.parse(localStorage.getItem(ck) || 'null') || {};
+        prev.mastitisData = res.data;
+        localStorage.setItem(ck, JSON.stringify(prev));
+      } catch {}
+    } else if (badge) {
+      badge.innerHTML = `שגיאה בטעינה <button type="button" class="btn" style="padding:2px 8px;font-size:11px;margin-right:6px;" onclick="retryMastitisTrafficLight()">🔄 נסה שוב</button>`;
+    }
+  } catch (_) {}
+}
+
 async function loadDashboard(forceReloadAnimals = false) {
   const reqSeq = ++_dashReqSeq;
   const reqFarm = FARM_ID;
   const ck = `bakai_portal_${reqFarm}`;
+  let prevCached = null;
   try {
-    const cached = JSON.parse(localStorage.getItem(ck) || 'null');
-    if (cached && cached.summaryData && FARM_ID === reqFarm) {
-      renderSummary(cached.summaryData);
-      if (cached.tasksData) renderDailyTasks(cached.tasksData);
-      if (cached.alertsData) renderAfimilkAlerts(cached.alertsData);
-      if (cached.mastitisData) renderMastitisTrafficLight(cached.mastitisData);
+    prevCached = JSON.parse(localStorage.getItem(ck) || 'null');
+    if (prevCached && prevCached.summaryData && FARM_ID === reqFarm) {
+      renderSummary(prevCached.summaryData);
+      if (prevCached.tasksData) renderDailyTasks(prevCached.tasksData);
+      if (prevCached.alertsData) renderAfimilkAlerts(prevCached.alertsData);
+      if (prevCached.mastitisData && prevCached.mastitisData.tiers) renderMastitisTrafficLight(prevCached.mastitisData);
     }
   } catch {}
   try {
-    const [summaryData, tasksData, alertsData, mastitisData] = await Promise.all([
+    const [summaryData, tasksData, alertsData, mastitisRes] = await Promise.all([
       fetchJson(`/api/farms/${reqFarm}/herd/summary`),
       fetchJson(`/api/farms/${reqFarm}/daily-tasks?days=7`),
       fetchJson(`/api/farms/${reqFarm}/afimilk-alerts`).catch(() => null),
-      fetchJson(`/api/farms/${reqFarm}/mastitis-traffic-light`).catch(() => null),
+      fetchMastitisTrafficLightSafe(reqFarm),
     ]);
     if (reqSeq !== _dashReqSeq || FARM_ID !== reqFarm) return;
-    try { localStorage.setItem(ck, JSON.stringify({ summaryData, tasksData, alertsData, mastitisData })); } catch {}
+    const mastitisData = mastitisRes && mastitisRes.ok ? mastitisRes.data : null;
+    const nextCache = {
+      summaryData,
+      tasksData,
+      alertsData: alertsData || (prevCached ? prevCached.alertsData : null),
+      mastitisData: (mastitisData && mastitisData.tiers)
+        ? mastitisData
+        : (prevCached && prevCached.mastitisData && prevCached.mastitisData.tiers ? prevCached.mastitisData : null),
+    };
+    try { localStorage.setItem(ck, JSON.stringify(nextCache)); } catch {}
     renderSummary(summaryData);
     renderDailyTasks(tasksData);
     renderAfimilkAlerts(alertsData || { feeds: {}, recent_distress_events: [] });
-    if (mastitisData && mastitisData.tiers) renderMastitisTrafficLight(mastitisData);
-    else {
+    if (mastitisData && mastitisData.tiers) {
+      if (Number(mastitisData.total_milking || 0) > 0) {
+        renderMastitisTrafficLight(mastitisData);
+      } else {
+        renderMastitisTrafficLight(mastitisData);
+        document.getElementById('tlSummaryBadge').textContent = 'אין פרות חולבות פעילות להערכה עדיין';
+      }
+    } else if (nextCache.mastitisData && nextCache.mastitisData.tiers) {
+      renderMastitisTrafficLight(nextCache.mastitisData);
+      const fm = document.getElementById('tlFreshnessMeta');
+      if (fm) fm.textContent += ' · מוצג מטמון שמור (שגיאה בעדכון חי)';
+    } else {
       _mastitisTrafficState.data = null;
-      document.getElementById('tlSummaryBadge').textContent = 'אין נתוני לקטציה זמינים עדיין';
+      const errTxt = (mastitisRes && !mastitisRes.ok && mastitisRes.error) ? esc(mastitisRes.error) : 'לא התקבלו נתונים';
+      document.getElementById('tlSummaryBadge').innerHTML =
+        `תקלה בטעינת הרמזור <button type="button" class="btn" style="padding:2px 8px;font-size:11px;margin-right:6px;" onclick="retryMastitisTrafficLight()">🔄 נסה שוב</button>`;
+      document.getElementById('tlFreshnessMeta').textContent = `סיבה: ${errTxt}`;
+      ['tlRedStats', 'tlYellowStats', 'tlGreenStats'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = 'לא נטען — לחץ נסה שוב למעלה';
+      });
     }
     if (state.tab === 'herd' || forceReloadAnimals) loadAnimals().catch(() => {});
 

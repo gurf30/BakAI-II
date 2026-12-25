@@ -2793,6 +2793,7 @@ def get_mastitis_traffic_light(farm_id: str, request: Request):
                 SELECT animal_uuid, report_date,
                        MAX(days_in_milk) AS days_in_milk,
                        SUM(daily_yield) FILTER (WHERE daily_yield IS NOT NULL) AS dm_milk_sum,
+                       COUNT(daily_yield) FILTER (WHERE daily_yield IS NOT NULL) AS dm_slots,
                        AVG(CASE WHEN daily_protein > 0.05 AND daily_fat > 0.05 THEN daily_fat / daily_protein END) AS dm_fpr,
                        MAX(eating_minutes) AS eating_minutes,
                        MAX(rumination_minutes) AS rumination_minutes
@@ -2805,7 +2806,13 @@ def get_mastitis_traffic_light(farm_id: str, request: Request):
                     am.animal_uuid,
                     d.report_date,
                     COALESCE(dm.days_in_milk, l.days_in_milk) AS days_in_milk,
-                    COALESCE(l.milk_kg, dm.dm_milk_sum) AS milk_kg,
+                    CASE
+                        WHEN dm.dm_milk_sum IS NOT NULL AND (
+                            l.milk_kg IS NULL
+                            OR (dm.dm_slots >= 2 AND dm.dm_milk_sum > l.milk_kg * 1.25)
+                        ) THEN dm.dm_milk_sum
+                        ELSE COALESCE(l.milk_kg, dm.dm_milk_sum)
+                    END AS milk_kg,
                     l.fat_pct,
                     l.protein_pct,
                     l.lactose_pct,
@@ -3889,7 +3896,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v30-instmodal';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v31-tlretry';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
