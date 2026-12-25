@@ -167,7 +167,7 @@ if ($pyExe) {
             & $pyExe -m pip install httpx python-dotenv openpyxl --quiet 2>&1 | Out-Null
         }
         foreach ($mod in @("httpx", "dotenv", "openpyxl")) {
-            & $pyExe -c "import $mod" 2>$null
+            & $pyExe -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('$mod') else 1)"
             $log.pip_packages[$mod] = ($LASTEXITCODE -eq 0)
         }
     } catch {
