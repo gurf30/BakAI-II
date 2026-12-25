@@ -1,25 +1,26 @@
-<#
+﻿<#
 .SYNOPSIS
-    Unattended bootstrap for a BakAI-II farm PC (e.g. AVIDAN-AFI / farm 155100):
-    - Installs real Git for Windows (if missing)
-    - Installs real Python 3.12 64-bit for all users (ignoring WindowsApps store stub) + httpx, python-dotenv, openpyxl
-    - Clones or updates C:\BakAI-II from GitHub
-    - Creates C:\BakAI2_Data folders & writes farm_identity.json + .env.local
-    - Creates Desktop shortcut for Install-BakAI2Farm-GUI.ps1
-    - Optionally verifies cloud auth & registers Cloud-only scheduled tasks when -AgentApiKey is supplied
-    - NEVER touches Excel/Office or BakAI-1 tasks.
+    Secret-free bootstrap & setup for a BakAI-II farm PC (e.g. AVIDAN-AFI / farm 155100):
+    - Verifies real Git and real Python 3.11+ (ignores WindowsApps store stubs).
+      If missing (or if optional -AllowWinget fails), stops cleanly with JSON output without running any fallback EXE installer.
+    - Installs missing pip packages (httpx, python-dotenv, openpyxl) if needed.
+    - Clones or updates C:\BakAI-II cleanly (handles PowerShell 5.1 stderr safely).
+    - Reads any agent_api_key ONLY from local machine sources ($env:BAKAI_AGENT_API_KEY,
+      <DataRoot>\config\agent_key.secret, existing farm_identity.json, or .env.local) — NEVER from CLI args.
+    - Writes farm_identity.json, creates Desktop GUI shortcut, and optionally registers Cloud-only scheduled tasks (-RegisterTasks).
+    - Never touches Excel/Office or BakAI-1 tasks.
 #>
 param(
     [string]$FarmId = "155100",
     [string]$FarmName = "Avidan Dairy Farm",
     [string]$BackendUrl = "https://bakai-ii-cloud.onrender.com",
-    [string]$AgentApiKey = "",
     [string]$RepoDir = "C:\BakAI-II",
     [string]$DataRoot = "C:\BakAI2_Data",
     [string]$NoaExe = "C:\Program Files\NOA\hlv\application\noa.exe",
     [string]$IcbaPath = "C:\Afimilk\ICBA\ICBA.DAT",
     [string]$SavefileDir = "C:\AFIFARM\SAVEFILE",
     [string]$AfishareDir = "C:\AIShare\AFIShare",
+    [switch]$AllowWinget,
     [switch]$RegisterTasks,
     [switch]$DryRun
 )
@@ -48,10 +49,14 @@ function Find-RealPython {
     foreach ($cand in @("python", "py")) {
         $cmd = Get-Command $cand -ErrorAction SilentlyContinue
         if ($cmd -and $cmd.Source -and ($cmd.Source -notlike "*\WindowsApps\*") -and (Test-Path -LiteralPath $cmd.Source)) {
+            $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
             $ver = (& $cmd.Source --version 2>&1 | Out-String).Trim()
+            $ErrorActionPreference = $prev
             if ($ver -match "Python 3\.1[1-9]|Python 3\.[2-9]") {
                 if ($cand -eq "py") {
+                    $prev2 = $ErrorActionPreference; $ErrorActionPreference = "Continue"
                     $realExe = (& $cmd.Source -3 -c "import sys; print(sys.executable)" 2>$null | Out-String).Trim()
+                    $ErrorActionPreference = $prev2
                     if ($realExe -and (Test-Path -LiteralPath $realExe)) { return $realExe }
                 }
                 return $cmd.Source
@@ -86,81 +91,76 @@ $log = [ordered]@{
     repo_action = "none"
     repo_commit = $null
     config_saved = $false
+    agent_key_source = "none"
     shortcut_created = $false
     tasks_registered = $false
     cloud_probe = $null
     errors = @()
 }
 
-# 1. Install Git via winget only (never run fallback installer that could close/restart open apps)
+# 1. Check Git (optional winget only if -AllowWinget; never run any fallback EXE installer)
 $gitExe = Find-RealGit
-if (-not $gitExe -and $DryRun) {
-    $log.git_action = "dry_run_would_install_via_winget"
-}
-if (-not $gitExe -and -not $DryRun) {
-    $winget = Get-Command winget -ErrorAction SilentlyContinue
-    if (-not $winget) {
-        $log.git_action = "winget_not_found"
-        $log.errors += "Git missing and winget not found; skipped fallback installer to protect open farm apps."
-    } else {
-        $prevEap = $ErrorActionPreference
-        try {
-            $ErrorActionPreference = "Continue"
-            $wgOut = (& $winget.Source install --id Git.Git -e --silent --accept-package-agreements --accept-source-agreements --scope machine 2>&1 | Out-String).Trim()
-            $wgExit = $LASTEXITCODE
-            $gitExe = Find-RealGit
-            if ($gitExe) {
-                $log.git_action = "installed_via_winget"
-            } else {
-                $log.git_action = "winget_failed (exit=$wgExit)"
-                $log.errors += "Git winget install failed (exit=$wgExit): $wgOut"
-            }
-        } catch {
-            $log.git_action = "winget_exception"
-            $log.errors += "Git winget exception: $($_.Exception.Message)"
-        } finally {
-            $ErrorActionPreference = $prevEap
+if (-not $gitExe) {
+    if ($DryRun) {
+        $log.git_action = "dry_run_missing"
+    } elseif ($AllowWinget) {
+        $winget = Get-Command winget -ErrorAction SilentlyContinue
+        if ($winget) {
+            $prevEap = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = "Continue"
+                $wgOut = (& $winget.Source install --id Git.Git -e --silent --accept-package-agreements --accept-source-agreements --scope machine 2>&1 | Out-String).Trim()
+                $wgExit = $LASTEXITCODE
+                $gitExe = Find-RealGit
+                if ($gitExe) { $log.git_action = "installed_via_winget" }
+                else {
+                    $log.git_action = "winget_failed (exit=$wgExit)"
+                    $log.errors += "Git missing and winget failed (exit=$wgExit): $wgOut"
+                }
+            } finally { $ErrorActionPreference = $prevEap }
+        } else {
+            $log.git_action = "missing_no_winget"
+            $log.errors += "Git is not installed and winget is unavailable."
         }
+    } else {
+        $log.git_action = "missing"
+        $log.errors += "Git is not installed on this station."
     }
 }
 if ($gitExe) {
     $log.git_exe = $gitExe
-    $prevEap = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
+    $prevEap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
     $log.git_version = (& $gitExe --version 2>&1 | Out-String).Trim()
     $ErrorActionPreference = $prevEap
 }
 
-# 2. Install real Python 3.12 if missing (never touch WindowsApps stub)
+# 2. Check real Python 3.11+ (never run any fallback EXE installer)
 $pyExe = Find-RealPython
-if (-not $pyExe -and $DryRun) {
-    $log.python_action = "dry_run_would_install"
-}
-if (-not $pyExe -and -not $DryRun) {
-    $winget = Get-Command winget -ErrorAction SilentlyContinue
-    if ($winget) {
-        $prevEap = $ErrorActionPreference
-        try {
-            $ErrorActionPreference = "Continue"
-            & $winget.Source install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements --scope machine 2>&1 | Out-Null
-            $pyExe = Find-RealPython
-            if ($pyExe) { $log.python_action = "installed_via_winget" }
-        } catch {} finally {
-            $ErrorActionPreference = $prevEap
+if (-not $pyExe) {
+    if ($DryRun) {
+        $log.python_action = "dry_run_missing"
+    } elseif ($AllowWinget) {
+        $winget = Get-Command winget -ErrorAction SilentlyContinue
+        if ($winget) {
+            $prevEap = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = "Continue"
+                $wgPyOut = (& $winget.Source install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements --scope machine 2>&1 | Out-String).Trim()
+                $wgPyExit = $LASTEXITCODE
+                $pyExe = Find-RealPython
+                if ($pyExe) { $log.python_action = "installed_via_winget" }
+                else {
+                    $log.python_action = "winget_failed (exit=$wgPyExit)"
+                    $log.errors += "Python missing and winget failed (exit=$wgPyExit): $wgPyOut"
+                }
+            } finally { $ErrorActionPreference = $prevEap }
+        } else {
+            $log.python_action = "missing_no_winget"
+            $log.errors += "Python 3.11+ is not installed and winget is unavailable."
         }
-    }
-}
-if (-not $pyExe -and -not $DryRun) {
-    try {
-        $pyUrl = "https://www.python.org/ftp/python/3.12.9/python-3.12.9-amd64.exe"
-        $tmpPy = Join-Path $env:TEMP "python-3.12.9-amd64.exe"
-        Invoke-WebRequest -Uri $pyUrl -OutFile $tmpPy -UseBasicParsing -TimeoutSec 180
-        $p = Start-Process -FilePath $tmpPy -ArgumentList "/quiet /norestart InstallAllUsers=1 PrependPath=1 Include_test=0 Shortcuts=0" -Wait -PassThru
-        Remove-Item -LiteralPath $tmpPy -Force -ErrorAction SilentlyContinue
-        $pyExe = Find-RealPython
-        if ($pyExe) { $log.python_action = "installed_via_python_org_3.12.9 (exit=$($p.ExitCode))" }
-    } catch {
-        $log.errors += "Python install error: $($_.Exception.Message)"
+    } else {
+        $log.python_action = "missing"
+        $log.errors += "Real Python 3.11+ is not installed on this station."
     }
 }
 if ($pyExe) {
@@ -169,24 +169,31 @@ if ($pyExe) {
     try {
         $ErrorActionPreference = "Continue"
         $log.python_version = (& $pyExe --version 2>&1 | Out-String).Trim()
-        if (-not $DryRun) {
-            & $pyExe -m pip install --upgrade pip --quiet 2>&1 | Out-Null
-            & $pyExe -m pip install httpx python-dotenv openpyxl --quiet 2>&1 | Out-Null
-        }
         foreach ($mod in @("httpx", "dotenv", "openpyxl")) {
             & $pyExe -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('$mod') else 1)"
             $log.pip_packages[$mod] = ($LASTEXITCODE -eq 0)
         }
+        $missingMods = @($log.pip_packages.Keys | Where-Object { -not $log.pip_packages[$_] })
+        if ($missingMods.Count -gt 0 -and -not $DryRun) {
+            & $pyExe -m pip install httpx python-dotenv openpyxl --quiet 2>&1 | Out-Null
+            foreach ($mod in @("httpx", "dotenv", "openpyxl")) {
+                & $pyExe -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('$mod') else 1)"
+                $log.pip_packages[$mod] = ($LASTEXITCODE -eq 0)
+            }
+        }
     } catch {
         $log.errors += "pip check/install error: $($_.Exception.Message)"
-    } finally {
-        $ErrorActionPreference = $prevEap
-    }
-} else {
-    $log.errors += "Real Python 3.11+ still not found after install attempt."
+    } finally { $ErrorActionPreference = $prevEap }
 }
 
-# 3. Clone or update BakAI-II repo (avoid PowerShell 5.1 stderr NativeCommandError trap on git progress output)
+# Stop immediately with clean JSON if Git or Python is missing (unless DryRun)
+if ((-not $gitExe -or -not $pyExe) -and -not $DryRun) {
+    $log.finished_at = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
+    $log | ConvertTo-Json -Depth 5
+    exit 1
+}
+
+# 3. Clone or update BakAI-II repo
 if ($gitExe) {
     $prevEap = $ErrorActionPreference
     try {
@@ -200,8 +207,7 @@ if ($gitExe) {
             }
         } else {
             if ((Test-Path -LiteralPath $RepoDir) -and -not (Test-Path -LiteralPath (Join-Path $RepoDir ".git"))) {
-                $hasMainPy = Test-Path -LiteralPath (Join-Path $RepoDir "backend\main.py")
-                if (-not $hasMainPy) {
+                if (-not (Test-Path -LiteralPath (Join-Path $RepoDir "backend\main.py"))) {
                     Remove-Item -LiteralPath $RepoDir -Recurse -Force -ErrorAction SilentlyContinue
                 }
             }
@@ -242,95 +248,114 @@ if ($gitExe) {
     }
 }
 
-# 4. Initialize DataRoot, farm_identity.json & .env.local (preserve existing agent_api_key if not passed)
+# 4. Initialize DataRoot, farm_identity.json & .env.local (reads key ONLY from local secure sources)
 if ($DryRun) {
-    $log.config_saved = $false
-    $log.shortcut_created = $false
-    $log.tasks_registered = $false
     $log.dry_run_note = "DryRun enabled: no folders, config files, shortcuts, or scheduled tasks were created or modified."
 } else {
-try {
-    foreach ($sub in @("config", "logs", "exports\noa", "exports\afimilk", "exports\icba", "exports\cattleeye", "queue\pending", "queue\verified", "queue\failed")) {
-        New-Item -ItemType Directory -Path (Join-Path $DataRoot $sub) -Force | Out-Null
-    }
-    $cfgFile = Join-Path $DataRoot "config\farm_identity.json"
-    $existingCfg = $null
-    if (Test-Path -LiteralPath $cfgFile) {
-        try { $existingCfg = Get-Content -LiteralPath $cfgFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
-    }
-    $effKey = if ($AgentApiKey) { $AgentApiKey.Trim() } elseif ($existingCfg.agent_api_key) { [string]$existingCfg.agent_api_key } else { "" }
-
-    $identObj = [ordered]@{
-        farm_id = $FarmId
-        farm_name = $FarmName
-        machine_name = $env:COMPUTERNAME
-        noa_exe = $NoaExe
-        icba_source_path = $IcbaPath
-        afimilk_savefile_dir = $SavefileDir
-        afimilk_onedrive_afishare_dir = $AfishareDir
-        noa_export_dir = (Join-Path $DataRoot "exports\noa")
-        afimilk_export_dir = (Join-Path $DataRoot "exports\afimilk")
-        icba_export_dir = (Join-Path $DataRoot "exports\icba")
-        cattleeye_export_dir = (Join-Path $DataRoot "exports\cattleeye")
-        backend_url = $BackendUrl.TrimEnd("/")
-        farm_guard = (Join-Path $RepoDir "edge_agent\robot_runner\Bakai_FarmGuard.ps1")
-    }
-    if ($effKey) { $identObj["agent_api_key"] = $effKey }
-    [System.IO.File]::WriteAllText($cfgFile, ($identObj | ConvertTo-Json -Depth 4) + "`n", [System.Text.UTF8Encoding]::new($false))
-    $log.config_saved = $true
-
-    if (Test-Path -LiteralPath $RepoDir) {
+    try {
+        foreach ($sub in @("config", "logs", "exports\noa", "exports\afimilk", "exports\icba", "exports\cattleeye", "queue\pending", "queue\verified", "queue\failed")) {
+            New-Item -ItemType Directory -Path (Join-Path $DataRoot $sub) -Force | Out-Null
+        }
+        $cfgFile = Join-Path $DataRoot "config\farm_identity.json"
+        $secretKeyFile = Join-Path $DataRoot "config\agent_key.secret"
         $envFile = Join-Path $RepoDir ".env.local"
-        $envLines = New-Object System.Collections.Generic.List[string]
-        if (Test-Path -LiteralPath $envFile) { foreach ($l in (Get-Content -LiteralPath $envFile -Encoding UTF8)) { $envLines.Add($l) } }
-        $pairs = [ordered]@{ CORE_API_URL = $BackendUrl.TrimEnd("/"); BAKAI_DATA_ROOT = $DataRoot }
-        if ($effKey) { $pairs["AGENT_API_KEY"] = $effKey }
-        foreach ($kv in $pairs.GetEnumerator()) {
-            $newLine = "$($kv.Key)='$($kv.Value)'"
-            $pat = "^" + [regex]::Escape($kv.Key) + "="
-            $rep = $false
-            for ($i = 0; $i -lt $envLines.Count; $i++) { if ($envLines[$i] -match $pat) { $envLines[$i] = $newLine; $rep = $true } }
-            if (-not $rep) { $envLines.Add($newLine) }
-        }
-        [System.IO.File]::WriteAllLines($envFile, $envLines, [System.Text.UTF8Encoding]::new($false))
-    }
 
-    # Desktop shortcut to GUI installer
-    $guiPath = Join-Path $RepoDir "edge_agent\Install-BakAI2Farm-GUI.ps1"
-    if (Test-Path -LiteralPath $guiPath) {
-        $desk = [Environment]::GetFolderPath("Desktop")
-        if ($desk) {
-            $lnkPath = Join-Path $desk "BakAI-II Installer ($FarmId).lnk"
-            $ws = New-Object -ComObject WScript.Shell
-            $sc = $ws.CreateShortcut($lnkPath)
-            $sc.TargetPath = "powershell.exe"
-            $sc.Arguments = "-NoProfile -STA -ExecutionPolicy Bypass -File `"$guiPath`" -ConfigPath `"$cfgFile`""
-            $sc.WorkingDirectory = $RepoDir
-            $sc.Save()
-            $log.shortcut_created = $true
+        $existingCfg = $null
+        if (Test-Path -LiteralPath $cfgFile) {
+            try { $existingCfg = Get-Content -LiteralPath $cfgFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
         }
-    }
 
-    # Optional: probe cloud & register scheduled tasks if AgentApiKey was supplied
-    if ($effKey) {
-        try {
-            $probe = Invoke-RestMethod -Uri "$($BackendUrl.TrimEnd('/'))/api/farms/$FarmId/onboarding-status" -Headers @{ "X-API-Key" = $effKey } -Method Get -TimeoutSec 15
-            $log.cloud_probe = @{ ok = $true; herd_all_bootstrap_done = $probe.herd_all_bootstrap_done }
-        } catch {
-            $log.cloud_probe = @{ ok = $false; error = $_.Exception.Message }
+        $effKey = ""
+        if ($env:BAKAI_AGENT_API_KEY) {
+            $effKey = $env:BAKAI_AGENT_API_KEY.Trim()
+            $log.agent_key_source = "env:BAKAI_AGENT_API_KEY"
+        } elseif (Test-Path -LiteralPath $secretKeyFile) {
+            $effKey = (Get-Content -LiteralPath $secretKeyFile -Raw -Encoding UTF8).Trim()
+            if ($effKey) {
+                Remove-Item -LiteralPath $secretKeyFile -Force -ErrorAction SilentlyContinue
+                $log.agent_key_source = "local_secret_file_imported"
+            }
+        } elseif ($existingCfg -and $existingCfg.agent_api_key) {
+            $effKey = [string]$existingCfg.agent_api_key
+            $log.agent_key_source = "existing_farm_identity"
+        } elseif (Test-Path -LiteralPath $envFile) {
+            foreach ($l in (Get-Content -LiteralPath $envFile -Encoding UTF8)) {
+                if ($l -match '^\s*(?:AGENT_API_KEY|BAKAI_API_KEY)\s*=\s*(.+?)\s*$') {
+                    $effKey = $matches[1].Trim().Trim('"').Trim("'")
+                    if ($effKey) { $log.agent_key_source = "existing_env_local"; break }
+                }
+            }
         }
-    }
-    if ($RegisterTasks -and $pyExe) {
-        $tsScript = Join-Path $RepoDir "edge_agent\setup_scheduled_tasks.ps1"
-        if (Test-Path -LiteralPath $tsScript) {
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tsScript -RepoRoot $RepoDir -ConfigPath $cfgFile -LogDir (Join-Path $DataRoot "logs") -PythonExe $pyExe -SkipBackend | Out-Null
-            if ($LASTEXITCODE -eq 0) { $log.tasks_registered = $true }
+
+        $identObj = [ordered]@{
+            farm_id = $FarmId
+            farm_name = $FarmName
+            machine_name = $env:COMPUTERNAME
+            noa_exe = $NoaExe
+            icba_source_path = $IcbaPath
+            afimilk_savefile_dir = $SavefileDir
+            afimilk_onedrive_afishare_dir = $AfishareDir
+            noa_export_dir = (Join-Path $DataRoot "exports\noa")
+            afimilk_export_dir = (Join-Path $DataRoot "exports\afimilk")
+            icba_export_dir = (Join-Path $DataRoot "exports\icba")
+            cattleeye_export_dir = (Join-Path $DataRoot "exports\cattleeye")
+            backend_url = $BackendUrl.TrimEnd("/")
+            farm_guard = (Join-Path $RepoDir "edge_agent\robot_runner\Bakai_FarmGuard.ps1")
         }
+        if ($effKey) { $identObj["agent_api_key"] = $effKey }
+        [System.IO.File]::WriteAllText($cfgFile, ($identObj | ConvertTo-Json -Depth 4) + "`n", [System.Text.UTF8Encoding]::new($false))
+        $log.config_saved = $true
+
+        if (Test-Path -LiteralPath $RepoDir) {
+            $envLines = New-Object System.Collections.Generic.List[string]
+            if (Test-Path -LiteralPath $envFile) { foreach ($l in (Get-Content -LiteralPath $envFile -Encoding UTF8)) { $envLines.Add($l) } }
+            $pairs = [ordered]@{ CORE_API_URL = $BackendUrl.TrimEnd("/"); BAKAI_DATA_ROOT = $DataRoot }
+            if ($effKey) { $pairs["AGENT_API_KEY"] = $effKey }
+            foreach ($kv in $pairs.GetEnumerator()) {
+                $newLine = "$($kv.Key)='$($kv.Value)'"
+                $pat = "^" + [regex]::Escape($kv.Key) + "="
+                $rep = $false
+                for ($i = 0; $i -lt $envLines.Count; $i++) { if ($envLines[$i] -match $pat) { $envLines[$i] = $newLine; $rep = $true } }
+                if (-not $rep) { $envLines.Add($newLine) }
+            }
+            [System.IO.File]::WriteAllLines($envFile, $envLines, [System.Text.UTF8Encoding]::new($false))
+        }
+
+        $guiPath = Join-Path $RepoDir "edge_agent\Install-BakAI2Farm-GUI.ps1"
+        if (Test-Path -LiteralPath $guiPath) {
+            $desk = [Environment]::GetFolderPath("Desktop")
+            if ($desk) {
+                $lnkPath = Join-Path $desk "BakAI-II Installer ($FarmId).lnk"
+                $ws = New-Object -ComObject WScript.Shell
+                $sc = $ws.CreateShortcut($lnkPath)
+                $sc.TargetPath = "powershell.exe"
+                $sc.Arguments = "-NoProfile -STA -ExecutionPolicy Bypass -File `"$guiPath`" -ConfigPath `"$cfgFile`""
+                $sc.WorkingDirectory = $RepoDir
+                $sc.Save()
+                $log.shortcut_created = $true
+            }
+        }
+
+        if ($effKey) {
+            try {
+                $probe = Invoke-RestMethod -Uri "$($BackendUrl.TrimEnd('/'))/api/farms/$FarmId/onboarding-status" -Headers @{ "X-API-Key" = $effKey } -Method Get -TimeoutSec 15
+                $log.cloud_probe = @{ ok = $true; herd_all_bootstrap_done = $probe.herd_all_bootstrap_done }
+            } catch {
+                $log.cloud_probe = @{ ok = $false; error = $_.Exception.Message }
+            }
+        }
+        if ($RegisterTasks -and $pyExe) {
+            $tsScript = Join-Path $RepoDir "edge_agent\setup_scheduled_tasks.ps1"
+            if (Test-Path -LiteralPath $tsScript) {
+                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tsScript -RepoRoot $RepoDir -ConfigPath $cfgFile -LogDir (Join-Path $DataRoot "logs") -PythonExe $pyExe -SkipBackend | Out-Null
+                if ($LASTEXITCODE -eq 0) { $log.tasks_registered = $true }
+            }
+        }
+    } catch {
+        $log.errors += "Config/Init error: $($_.Exception.Message)"
     }
-} catch {
-    $log.errors += "Config/Init error: $($_.Exception.Message)"
-}
 }
 
 $log.finished_at = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
 $log | ConvertTo-Json -Depth 5
+if ($log.errors.Count -gt 0) { exit 1 }
