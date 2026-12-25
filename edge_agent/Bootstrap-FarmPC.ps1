@@ -92,42 +92,36 @@ $log = [ordered]@{
     errors = @()
 }
 
-# 1. Install Git if missing
+# 1. Install Git via winget only (never run fallback installer that could close/restart open apps)
 $gitExe = Find-RealGit
 if (-not $gitExe -and $DryRun) {
-    $log.git_action = "dry_run_would_install"
+    $log.git_action = "dry_run_would_install_via_winget"
 }
 if (-not $gitExe -and -not $DryRun) {
     $winget = Get-Command winget -ErrorAction SilentlyContinue
-    if ($winget) {
+    if (-not $winget) {
+        $log.git_action = "winget_not_found"
+        $log.errors += "Git missing and winget not found; skipped fallback installer to protect open farm apps."
+    } else {
         try {
-            & $winget.Source install --id Git.Git -e --silent --accept-package-agreements --accept-source-agreements --scope machine | Out-Null
+            $wgOut = (& $winget.Source install --id Git.Git -e --silent --accept-package-agreements --accept-source-agreements --scope machine 2>&1 | Out-String).Trim()
+            $wgExit = $LASTEXITCODE
             $gitExe = Find-RealGit
-            if ($gitExe) { $log.git_action = "installed_via_winget" }
-        } catch {}
-    }
-}
-if (-not $gitExe -and -not $DryRun) {
-    try {
-        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/git-for-windows/git/releases/latest" -TimeoutSec 20
-        $asset = $rel.assets | Where-Object { $_.name -match '^Git-.*-64-bit\.exe$' } | Select-Object -First 1
-        if ($asset) {
-            $tmpGit = Join-Path $env:TEMP "Git-Installer-64bit.exe"
-            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tmpGit -UseBasicParsing -TimeoutSec 180
-            $p = Start-Process -FilePath $tmpGit -ArgumentList "/VERYSILENT /NORESTART /NOCANCEL /SP- /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS" -Wait -PassThru
-            Remove-Item -LiteralPath $tmpGit -Force -ErrorAction SilentlyContinue
-            $gitExe = Find-RealGit
-            if ($gitExe) { $log.git_action = "installed_via_github_release (exit=$($p.ExitCode))" }
+            if ($gitExe) {
+                $log.git_action = "installed_via_winget"
+            } else {
+                $log.git_action = "winget_failed (exit=$wgExit)"
+                $log.errors += "Git winget install failed (exit=$wgExit): $wgOut"
+            }
+        } catch {
+            $log.git_action = "winget_exception"
+            $log.errors += "Git winget exception: $($_.Exception.Message)"
         }
-    } catch {
-        $log.errors += "Git install error: $($_.Exception.Message)"
     }
 }
 if ($gitExe) {
     $log.git_exe = $gitExe
     $log.git_version = (& $gitExe --version 2>&1 | Out-String).Trim()
-} else {
-    $log.errors += "Git still not found after install attempt."
 }
 
 # 2. Install real Python 3.12 if missing (never touch WindowsApps stub)
@@ -150,7 +144,7 @@ if (-not $pyExe -and -not $DryRun) {
         $pyUrl = "https://www.python.org/ftp/python/3.12.9/python-3.12.9-amd64.exe"
         $tmpPy = Join-Path $env:TEMP "python-3.12.9-amd64.exe"
         Invoke-WebRequest -Uri $pyUrl -OutFile $tmpPy -UseBasicParsing -TimeoutSec 180
-        $p = Start-Process -FilePath $tmpPy -ArgumentList "/quiet InstallAllUsers=1 PrependPath=1 Include_test=0 Shortcuts=0" -Wait -PassThru
+        $p = Start-Process -FilePath $tmpPy -ArgumentList "/quiet /norestart InstallAllUsers=1 PrependPath=1 Include_test=0 Shortcuts=0" -Wait -PassThru
         Remove-Item -LiteralPath $tmpPy -Force -ErrorAction SilentlyContinue
         $pyExe = Find-RealPython
         if ($pyExe) { $log.python_action = "installed_via_python_org_3.12.9 (exit=$($p.ExitCode))" }
