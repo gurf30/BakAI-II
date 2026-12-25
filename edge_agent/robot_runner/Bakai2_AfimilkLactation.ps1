@@ -129,9 +129,19 @@ New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
 $lockPath = Join-Path $script:BakaiDataRoot "config\afimilk_lactation.lock"
 if (Test-Path -LiteralPath $lockPath) {
-    $old = Get-Content -LiteralPath $lockPath -ErrorAction SilentlyContinue
-    Write-LactLog ("lock exists: " + $old)
-    exit 10
+    $old = (Get-Content -LiteralPath $lockPath -ErrorAction SilentlyContinue | Select-Object -First 1)
+    $oldPid = 0
+    if ([string]$old -match '^(\d+)\b') { $oldPid = [int]$Matches[1] }
+    $alive = $false
+    if ($oldPid -gt 0 -and $oldPid -ne $PID) {
+        if (Get-Process -Id $oldPid -ErrorAction SilentlyContinue) { $alive = $true }
+    }
+    if ($alive) {
+        Write-LactLog ("lock exists (alive PID $oldPid): " + $old)
+        exit 10
+    }
+    Write-LactLog ("removing stale lock: " + $old)
+    Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
 }
 Set-Content -LiteralPath $lockPath -Value ($PID.ToString() + " " + $stamp) -Encoding ASCII
 
@@ -866,6 +876,8 @@ function Read-CaptionOcr($Caption) {
     $decoder = Wait-BkWinRt ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
     $bitmap = Wait-BkWinRt ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
     $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language "en-US"))
+    if (-not $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
+    if (-not $engine) { throw "Windows OCR engine unavailable for caption verification" }
     $result = Wait-BkWinRt ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
     try { $stream.Dispose() } catch {}
     return [string]$result.Text
