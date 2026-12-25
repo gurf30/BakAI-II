@@ -19,9 +19,10 @@ $BackendTaskName = "BakAI2-Backend"
 $VetWatchTaskName = "BakAI2-VetVisitWatch"
 $MilkReviewTaskName = "BakAI2-MilkReviewSync"
 $CattleEyeTaskName = "BakAI2-CattleEyeSync"
+$JobRunnerTaskName = "BakAI2-JobRunner"
 
 if ($Unregister) {
-    foreach ($name in @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName)) {
+    foreach ($name in @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName, $JobRunnerTaskName)) {
         $existing = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
         if ($existing) {
             Unregister-ScheduledTask -TaskName $name -Confirm:$false
@@ -45,6 +46,7 @@ $MilkReviewSyncScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-MilkRev
 $EdgeScript = Join-Path $RepoRoot "edge_agent\bakai_edge_agent.py"
 $CattleEyeScript = Join-Path $RepoRoot "edge_agent\cattleeye_fetcher.py"
 $BackendScript = Join-Path $RepoRoot "backend\run_backend_silent.py"
+$JobRunnerScript = Join-Path $RepoRoot "edge_agent\Edge_JobRunner.ps1"
 
 if (-not (Test-Path -LiteralPath $DailyScript)) {
     throw "Missing daily export script: $DailyScript"
@@ -289,6 +291,35 @@ Register-ScheduledTask `
     -Description "BakAI-II automated CattleEye mobility/BCS sync (08:15 & 19:15, skips cleanly if unconfigured)" `
     -Force | Out-Null
 
+# 8. Interactive Remote JobRunner (hidden desktop session polling /api/robot/jobs/next every 10s)
+if (Test-Path -LiteralPath $JobRunnerScript) {
+    $JobRunnerAction = New-ScheduledTaskAction `
+        -Execute "powershell.exe" `
+        -Argument "-NoProfile -WindowStyle Hidden -STA -ExecutionPolicy Bypass -File `"$JobRunnerScript`" -ConfigPath `"$ConfigPath`"" `
+        -WorkingDirectory $RepoRoot
+
+    $JobRunnerTrigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+    $JobRunnerSettings = New-ScheduledTaskSettingsSet `
+        -AllowStartIfOnBatteries `
+        -DontStopIfGoingOnBatteries `
+        -StartWhenAvailable `
+        -ExecutionTimeLimit ([TimeSpan]::Zero) `
+        -RestartCount 5 `
+        -RestartInterval (New-TimeSpan -Minutes 1) `
+        -MultipleInstances IgnoreNew
+
+    Register-ScheduledTask `
+        -TaskName $JobRunnerTaskName `
+        -Action $JobRunnerAction `
+        -Trigger $JobRunnerTrigger `
+        -Principal $Principal `
+        -Settings $JobRunnerSettings `
+        -Description "BakAI-II interactive remote robot job runner (Edge_JobRunner.ps1)" `
+        -Force | Out-Null
+
+    Start-ScheduledTask -TaskName $JobRunnerTaskName -ErrorAction SilentlyContinue
+}
+
 # Ensure persistent backend task is running when enabled
 if (-not $SkipBackend) {
     Start-ScheduledTask -TaskName $BackendTaskName -ErrorAction SilentlyContinue
@@ -296,6 +327,7 @@ if (-not $SkipBackend) {
 
 Write-Host "=== BakAI-II Scheduled Tasks Configured ==="
 $allTasks = @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName)
+$allTasks += $JobRunnerTaskName
 if (-not $SkipBackend) { $allTasks += $BackendTaskName }
 Get-ScheduledTask -TaskName $allTasks | ForEach-Object {
     $info = Get-ScheduledTaskInfo -TaskName $_.TaskName

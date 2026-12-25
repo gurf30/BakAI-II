@@ -480,7 +480,7 @@ $btnCheckAll.Add_Click({
         [void]$it.SubItems.Add([string]$det)
         [void]$lvDiag.Items.Add($it)
     }
-    foreach ($tn in @("BakAI2-DailyExports", "BakAI2-EdgeAgent", "BakAI2-HerdAllWeekly", "BakAI2-VetVisitWatch", "BakAI2-MilkReviewSync", "BakAI2-CattleEyeSync")) {
+    foreach ($tn in @("BakAI2-DailyExports", "BakAI2-EdgeAgent", "BakAI2-HerdAllWeekly", "BakAI2-VetVisitWatch", "BakAI2-MilkReviewSync", "BakAI2-CattleEyeSync", "BakAI2-JobRunner")) {
         $t = Get-ScheduledTask -TaskName $tn -ErrorAction SilentlyContinue
         if ($t) {
             $inf = Get-ScheduledTaskInfo -TaskName $tn -ErrorAction SilentlyContinue

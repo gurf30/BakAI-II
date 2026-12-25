@@ -1,64 +1,109 @@
 ﻿# Edge_JobRunner.ps1
-# Pulls robot jobs for the farm installed on THIS machine. No farm id, repo path, or API key is hardcoded.
+# Interactive desktop remote job runner for BakAI-II.
+# Polls /api/robot/jobs/next for this machine's farm_id, executes scripts in C:\BakAI2_Data\jobs
+# (never overwriting git-tracked robot files), and posts full logs + exit codes back to the server.
+
+param(
+    [string]$ConfigPath = ""
+)
 
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
+$RepoRoot = Split-Path -Parent $here
 $paths = Join-Path $here "robot_runner\Bakai2_Paths.ps1"
 if (-not (Test-Path -LiteralPath $paths)) { throw "Bakai2_Paths.ps1 not found next to the job runner" }
 . $paths
-$null = Resolve-BakaiPaths
+$null = Resolve-BakaiPaths -ConfigPath $ConfigPath
 
 $FarmId = [string]$script:BakaiFarmId
 $ApiBaseUrl = [string]$script:BakaiApiUrl
 $ApiKey = [string]$script:BakaiApiKey
-$RunnerDir = Join-Path $here "robot_runner"
+$DataRoot = if ($script:BakaiDataRoot) { [string]$script:BakaiDataRoot } else { "C:\BakAI2_Data" }
+$JobsDir = Join-Path $DataRoot "jobs"
+$LogDir = Join-Path $DataRoot "logs"
+$RunnerLog = Join-Path $LogDir "job_runner.log"
 
 if ([string]::IsNullOrWhiteSpace($FarmId)) {
     Write-Error "farm_identity.json has no farm_id. Run Install-BakAI2Farm.ps1 on this machine."
     exit 8
 }
 
+New-Item -ItemType Directory -Path $JobsDir -Force | Out-Null
+New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
+
+# Single-instance mutex per farm so scheduled/manual launches never collide
+$createdNew = $false
+$mutex = New-Object System.Threading.Mutex($true, "Global\BakAI2_EdgeJobRunner_$FarmId", [ref]$createdNew)
+if (-not $createdNew) {
+    Write-Output "BakAI2 Edge JobRunner is already running for farm $FarmId. Exiting duplicate instance."
+    exit 0
+}
+
+function Write-RunnerLog([string]$Msg) {
+    $line = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $Msg"
+    Write-Output $line
+    try { Add-Content -LiteralPath $RunnerLog -Value $line -Encoding UTF8 } catch {}
+}
+
 $Headers = @{}
 if ($ApiKey) { $Headers["X-API-Key"] = $ApiKey }
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-Write-Output ("=== BakAI-II Edge Job Runner farm=" + $FarmId + " api=" + $ApiBaseUrl + " ===")
+Write-RunnerLog "=== BakAI-II Edge Job Runner started farm=$FarmId api=$ApiBaseUrl session=$([System.Diagnostics.Process]::GetCurrentProcess().SessionId) ==="
 
-while ($true) {
-    try {
-        $resp = Invoke-RestMethod -Uri "$ApiBaseUrl/api/robot/jobs/next?farm_id=$FarmId" -Headers $Headers -Method Get -ErrorAction Stop
-        $job = $resp.job
+try {
+    while ($true) {
+        try {
+            $resp = Invoke-RestMethod -Uri "$ApiBaseUrl/api/robot/jobs/next?farm_id=$FarmId" -Headers $Headers -Method Get -TimeoutSec 20 -ErrorAction Stop
+            $job = $resp.job
 
-        if ($null -ne $job -and $job.id) {
-            $ts = Get-Date -Format "HH:mm:ss"
-            Write-Output "[$ts] job $($job.id): $($job.script_name)"
-            $safeName = [IO.Path]::GetFileName([string]$job.script_name)
-            if (-not $safeName -or $safeName -ne [string]$job.script_name) {
-                throw "job script_name is not a plain file name"
+            if ($null -ne $job -and $job.id) {
+                $safeName = [IO.Path]::GetFileName([string]$job.script_name)
+                if (-not $safeName -or $safeName -ne [string]$job.script_name) {
+                    throw "job script_name is not a plain file name"
+                }
+                if (-not $safeName.ToLower().EndsWith(".ps1")) { $safeName = "$safeName.ps1" }
+
+                Write-RunnerLog "Starting job $($job.id): $safeName"
+                $targetPath = Join-Path -Path $JobsDir -ChildPath ("job_" + $job.id + "_" + $safeName)
+                [System.IO.File]::WriteAllText($targetPath, [string]$job.script_content, [System.Text.UTF8Encoding]::new($true))
+
+                $jobExit = 1
+                $output = ""
+                try {
+                    $output = (& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $targetPath 2>&1 | Out-String)
+                    $jobExit = $LASTEXITCODE
+                } catch {
+                    $output = "RUNNER_EXEC_ERROR: $($_.Exception.Message)`n$output"
+                    $jobExit = 1
+                }
+
+                $status = switch ($jobExit) {
+                    0 { "completed" }
+                    2 { "completed_partial" }
+                    9 { "human_aborted" }
+                    default { "failed" }
+                }
+
+                $fullLog = "[EXITCODE=$jobExit]`n[STATION=$env:COMPUTERNAME SESSION=$([System.Diagnostics.Process]::GetCurrentProcess().SessionId) REPO=$RepoRoot]`n" + $output
+                if ($fullLog.Length -gt 65000) {
+                    $fullLog = "...[TRUNCATED HEADER]...`n" + $fullLog.Substring($fullLog.Length - 64000)
+                }
+
+                $bodyObj = @{ status = $status; log_output = $fullLog }
+                $bodyJson = $bodyObj | ConvertTo-Json -Depth 3 -Compress
+                $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($bodyJson)
+
+                Invoke-RestMethod -Uri "$ApiBaseUrl/api/robot/jobs/$($job.id)/result" -Headers $Headers -Method Post -Body $bodyBytes -ContentType "application/json; charset=utf-8" -TimeoutSec 30 | Out-Null
+                Write-RunnerLog "Finished job $($job.id): status=$status exit=$jobExit"
             }
-            $targetPath = Join-Path -Path $RunnerDir -ChildPath $safeName
-            [System.IO.File]::WriteAllText($targetPath, $job.script_content, [System.Text.UTF8Encoding]::new($true))
-            $output = powershell -ExecutionPolicy Bypass -File $targetPath 2>&1 | Out-String
-            $jobExit = $LASTEXITCODE
-            $status = if ($jobExit -eq 0) { "completed" } else { "failed" }
-            $resumeTask = "BakAI2-Resume-Job-$($job.id)"
-            if ($jobExit -eq 0) {
-                Unregister-BakaiResumeTask -TaskName $resumeTask
-            } elseif ($jobExit -eq 9) {
-                [void](Register-BakaiResumeTask -TaskName $resumeTask -ScriptPath $targetPath -DelayMinutes 15 -UseSTA)
-                $output = "[HUMAN_ABORT_EXIT_9] Auto-scheduled completion task '$resumeTask' in +15m`n" + $output
-            }
-            $fullLog = "[EXITCODE=$jobExit]`n" + $output
-
-            $bodyObj = @{ status = $status; log_output = $fullLog }
-            $bodyJson = $bodyObj | ConvertTo-Json -Depth 3 -Compress
-            $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($bodyJson)
-
-            Invoke-RestMethod -Uri "$ApiBaseUrl/api/robot/jobs/$($job.id)/result" -Headers $Headers -Method Post -Body $bodyBytes -ContentType "application/json; charset=utf-8" | Out-Null
-            Write-Output "[$ts] job $($job.id) finished as $status"
+        } catch {
+            Write-RunnerLog "WARN polling/reporting ($ApiBaseUrl): $($_.Exception.Message)"
         }
-    } catch {
-        Write-Warning ("waiting for server ($ApiBaseUrl): " + $_.Exception.Message)
-    }
 
-    Start-Sleep -Seconds 10
+        Start-Sleep -Seconds 10
+    }
+} finally {
+    try { $mutex.ReleaseMutex() } catch {}
+    try { $mutex.Dispose() } catch {}
 }

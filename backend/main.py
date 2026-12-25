@@ -4762,18 +4762,20 @@ def get_next_robot_job(request: Request, farm_id: str = "0320013", x_api_key: st
 
 @app.post("/api/robot/jobs/{job_id}/result")
 def submit_robot_job_result(job_id: int, res: RobotJobResult, request: Request, x_api_key: str = Header(default=None)):
-    _verify_robot_or_admin(request, None, x_api_key)
     conn = _get_robot_db()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT farm_id FROM robot_jobs WHERE id = %s;", (job_id,))
+            existing = cur.fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Job not found")
+            _verify_robot_or_admin(request, existing["farm_id"], x_api_key)
             cur.execute(
-                "UPDATE robot_jobs SET status = %s, log_output = %s, completed_at = NOW() WHERE id = %s RETURNING id, status, completed_at;",
+                "UPDATE robot_jobs SET status = %s, log_output = %s, completed_at = NOW() WHERE id = %s RETURNING id, farm_id, status, completed_at;",
                 (res.status, res.log_output, job_id),
             )
             row = cur.fetchone()
         conn.commit()
-        if not row:
-            raise HTTPException(status_code=404, detail="Job not found")
         return dict(row)
     finally:
         conn.close()
@@ -4786,10 +4788,45 @@ def get_latest_robot_log(request: Request, farm_id: str = "0320013", x_api_key: 
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute(
-                "SELECT id, script_name, status, log_output, created_at, completed_at FROM robot_jobs WHERE farm_id = %s ORDER BY id DESC LIMIT 1;",
+                "SELECT id, farm_id, script_name, status, log_output, created_at, completed_at FROM robot_jobs WHERE farm_id = %s ORDER BY id DESC LIMIT 1;",
                 (farm_id,),
             )
             row = cur.fetchone()
         return dict(row) if row else {"message": "No jobs found"}
+    finally:
+        conn.close()
+
+
+@app.get("/api/robot/jobs/{job_id}")
+def get_robot_job_by_id(job_id: int, request: Request, x_api_key: str = Header(default=None)):
+    conn = _get_robot_db()
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                "SELECT id, farm_id, script_name, status, log_output, created_at, completed_at FROM robot_jobs WHERE id = %s;",
+                (job_id,),
+            )
+            row = cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Job not found")
+        _verify_robot_or_admin(request, row["farm_id"], x_api_key)
+        return dict(row)
+    finally:
+        conn.close()
+
+
+@app.get("/api/robot/jobs")
+def list_robot_jobs(request: Request, farm_id: str = "0320013", limit: int = 20, x_api_key: str = Header(default=None)):
+    _verify_robot_or_admin(request, farm_id, x_api_key)
+    lim = max(1, min(int(limit), 100))
+    conn = _get_robot_db()
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                "SELECT id, farm_id, script_name, status, LEFT(COALESCE(log_output, ''), 500) AS log_preview, created_at, completed_at FROM robot_jobs WHERE farm_id = %s ORDER BY id DESC LIMIT %s;",
+                (farm_id, lim),
+            )
+            rows = [dict(r) for r in cur.fetchall()]
+        return {"farm_id": farm_id, "jobs": rows}
     finally:
         conn.close()
