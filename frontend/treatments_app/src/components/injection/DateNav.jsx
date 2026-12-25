@@ -23,7 +23,7 @@ export default function DateNav({ date, onChange, maxDate }) {
         onClick={() => shift(-1)}
         aria-label="יום קודם"
         className="flex items-center justify-center rounded-lg border-2 active:scale-95 transition"
-        style={{ width: 40, height: 40, borderColor: "#cbd5e1", backgroundColor: "#f8fafc", color: "#064e3b" }}
+        style={{ width: 40, height: 40, borderColor: "#cbd5e1", backgroundColor: "#f8fafc", color: "#1B365D" }}
       >
         <ChevronRight className="w-5 h-5" strokeWidth={2.5} />
       </button>
@@ -53,7 +53,7 @@ export default function DateNav({ date, onChange, maxDate }) {
           height: 40,
           borderColor: "#cbd5e1",
           backgroundColor: "#f8fafc",
-          color: "#064e3b",
+          color: "#1B365D",
           cursor: isMax ? "not-allowed" : "pointer",
         }}
       >

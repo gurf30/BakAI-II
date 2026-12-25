@@ -71,7 +71,7 @@ export default function DateStrip({ selectedDate, onChange }) {
     height: 34,
     backgroundColor: "#ffffff",
     borderColor: "#cbd5e1",
-    color: "#004d40",
+    color: "#1B365D",
   };
 
   return (
@@ -113,15 +113,15 @@ export default function DateStrip({ selectedDate, onChange }) {
               className="flex flex-col items-center justify-center rounded-lg border-2 py-1 px-2 active:scale-95 transition shrink-0"
               style={{
                 minWidth: 48,
-                borderColor: active ? "#064e3b" : "#cbd5e1",
-                backgroundColor: active ? "#064e3b" : "#f8fafc",
+                borderColor: active ? "#1B365D" : "#cbd5e1",
+                backgroundColor: active ? "#1B365D" : "#f8fafc",
                 opacity: d.isPast && !active ? 0.55 : 1,
               }}
             >
               <span
                 className="text-sm font-bold leading-none"
                 style={{
-                  color: active ? "#ffffff" : d.isPast ? "#94a3b8" : "#064e3b",
+                  color: active ? "#ffffff" : d.isPast ? "#94a3b8" : "#1B365D",
                   fontFamily: "var(--font-heading)",
                 }}
               >

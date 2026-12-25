@@ -16,7 +16,7 @@ export default function LanguageBar() {
 
   return (
     <div className="shrink-0 flex items-center gap-0.5">
-      <Globe className="w-3.5 h-3.5 mx-0.5" style={{ color: "#a7f3d0" }} />
+      <Globe className="w-3.5 h-3.5 mx-0.5" style={{ color: "#93C5FD" }} />
       {LANGS.map((o) => (
         <button
           key={o.code}
@@ -26,7 +26,7 @@ export default function LanguageBar() {
           className="rounded-md px-1.5 py-1 text-[0.6875rem] font-bold leading-none transition active:scale-95"
           style={
             lang === o.code
-              ? { backgroundColor: "#e0f2f1", color: "#004d40" }
+              ? { backgroundColor: "#EFF4FA", color: "#1B365D" }
               : { backgroundColor: "rgba(255,255,255,0.12)", color: "#ffffff" }
           }
         >

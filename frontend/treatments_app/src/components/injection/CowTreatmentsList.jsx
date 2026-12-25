@@ -24,7 +24,7 @@ export default function CowTreatmentsList({ tasks, currentTaskId }) {
         </span>
         <span
           className="shrink-0 rounded-full px-2 py-0.5 text-[0.6875rem] font-bold"
-          style={{ backgroundColor: "#e0f2f1", color: "#004d40" }}
+          style={{ backgroundColor: "#EFF4FA", color: "#1B365D" }}
         >
           {groups.length}
         </span>
@@ -41,7 +41,7 @@ export default function CowTreatmentsList({ tasks, currentTaskId }) {
               key={g.key}
               className="rounded-lg border-2 px-2 py-1.5"
               style={{
-                borderColor: g.isCurrent ? "#10b981" : "#e2e8f0",
+                borderColor: g.isCurrent ? "#2563EB" : "#e2e8f0",
                 backgroundColor: g.isCurrent ? "#f0fdf4" : "#f8fafc",
               }}
             >
@@ -65,14 +65,14 @@ export default function CowTreatmentsList({ tasks, currentTaskId }) {
                 {g.isCurrent && (
                   <span
                     className="rounded-full px-2 py-0.5 text-[0.625rem] font-bold"
-                    style={{ backgroundColor: "#10b981", color: "#ffffff" }}
+                    style={{ backgroundColor: "#2563EB", color: "#ffffff" }}
                   >
                     <TrilingualText t={T.currentTreatment} />
                   </span>
                 )}
                 <span
                   className="rounded-full px-2 py-0.5 text-[0.625rem] font-bold"
-                  style={{ backgroundColor: "#e0f2f1", color: "#004d40" }}
+                  style={{ backgroundColor: "#EFF4FA", color: "#1B365D" }}
                 >
                   {translateTreatmentType(g.treatment_type, lang)}
                 </span>

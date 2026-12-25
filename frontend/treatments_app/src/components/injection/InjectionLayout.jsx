@@ -21,7 +21,7 @@ export default function InjectionLayout() {
       <div
         dir={isRtlLang(lang) ? "rtl" : "ltr"}
         className="min-h-screen flex flex-col"
-        style={{ backgroundColor: "#f8fafc", fontFamily: "var(--font-body)" }}
+        style={{ backgroundColor: "#F7F5EF", fontFamily: "var(--font-body)" }}
       >
         <AppHeader />
         <NavTabs />

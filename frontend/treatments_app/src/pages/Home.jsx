@@ -211,7 +211,7 @@ export default function Home() {
 
         {loading ? (
           <div className="flex justify-center py-8">
-            <div className="w-8 h-8 border-4 border-slate-200 border-t-emerald-600 rounded-full animate-spin" />
+            <div className="w-8 h-8 border-4 border-slate-200 border-t-[#2563EB] rounded-full animate-spin" />
           </div>
         ) : total === 0 && discardList.length === 0 ? (
           <div

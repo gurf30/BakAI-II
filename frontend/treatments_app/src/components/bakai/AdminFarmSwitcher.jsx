@@ -58,7 +58,7 @@ export default function AdminFarmSwitcher({ farmLabel }) {
         type="button"
         onClick={() => setOpen(true)}
         className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-bold leading-none whitespace-nowrap transition active:scale-95"
-        style={{ backgroundColor: "#10b981", color: "#000000" }}
+        style={{ backgroundColor: "#2563EB", color: "#ffffff" }}
       >
         <ArrowLeftRight className="w-3 h-3 shrink-0" strokeWidth={2.5} />
         {tx("switchFarm")}
@@ -115,7 +115,7 @@ export default function AdminFarmSwitcher({ farmLabel }) {
                 onClick={() => go(farm)}
                 disabled={!/^\d{5,7}$/.test(farm)}
                 className="flex-1 h-12 rounded-lg font-bold text-[0.9375rem] transition active:scale-[0.98] disabled:opacity-60"
-                style={{ backgroundColor: "#10b981", color: "#000000", fontFamily: "var(--font-heading)" }}
+                style={{ backgroundColor: "#2563EB", color: "#ffffff", fontFamily: "var(--font-heading)" }}
               >
                 {tx("goToFarm")}
               </button>

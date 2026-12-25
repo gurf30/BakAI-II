@@ -26,7 +26,7 @@ export default function HomeFab() {
         right: 16,
         width: 52,
         height: 52,
-        backgroundColor: isHome ? "#cbd5e1" : "#10b981",
+        backgroundColor: isHome ? "#cbd5e1" : "#2563EB",
         color: "#ffffff",
         cursor: isHome ? "default" : "pointer",
       }}

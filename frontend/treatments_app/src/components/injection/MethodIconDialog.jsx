@@ -29,7 +29,7 @@ export default function MethodIconDialog({ open, onOpenChange, iconUrl, treatmen
         {/* enlarged icon */}
         <div
           className="flex items-center justify-center rounded-xl border-2 p-3"
-          style={{ backgroundColor: "#f0fdfa", borderColor: "#99f6e4" }}
+          style={{ backgroundColor: "#EFF4FA", borderColor: "#B6C7DE" }}
         >
           <Image src={iconUrl} fittingType="fit" className="w-44 h-44" />
         </div>
@@ -40,7 +40,7 @@ export default function MethodIconDialog({ open, onOpenChange, iconUrl, treatmen
             dir={isRtl ? "rtl" : "ltr"}
             className="text-lg font-bold leading-snug"
             style={{
-              color: isRtl ? "#064e3b" : "#334155",
+              color: isRtl ? "#1B365D" : "#334155",
               fontFamily: "var(--font-heading)",
             }}
           >

@@ -19,7 +19,7 @@ export default function AddTreatmentFab({ onClick }) {
         left: 16,
         width: 52,
         height: 52,
-        backgroundColor: "#10b981",
+        backgroundColor: "#2563EB",
         color: "#ffffff",
       }}
     >

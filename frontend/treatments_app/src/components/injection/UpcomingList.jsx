@@ -21,10 +21,10 @@ export default function UpcomingList({ tasks = [], onPick }) {
   return (
     <section dir={isRtlLang(lang) ? "rtl" : "ltr"}>
       <div className="flex items-center gap-1.5 px-1">
-        <CalendarClock className="w-4 h-4 shrink-0" style={{ color: "#064e3b" }} />
+        <CalendarClock className="w-4 h-4 shrink-0" style={{ color: "#1B365D" }} />
         <h2
           className="font-bold text-sm leading-tight"
-          style={{ color: "#064e3b", fontFamily: "var(--font-heading)" }}
+          style={{ color: "#1B365D", fontFamily: "var(--font-heading)" }}
         >
           {T.upcomingTitle[lang] || T.upcomingTitle.he}
         </h2>
@@ -60,7 +60,7 @@ export default function UpcomingList({ tasks = [], onPick }) {
             <ul className="px-2 pb-1.5 space-y-1">
               {group.items.map((task) => (
                 <li key={task.id} className="flex items-center gap-2 text-[0.8125rem]">
-                  <span className="font-bold shrink-0" style={{ color: "#065f46" }}>
+                  <span className="font-bold shrink-0" style={{ color: "#2B4C7E" }}>
                     {task.cow_number}
                   </span>
                   <span className="truncate" style={{ color: "#334155" }}>

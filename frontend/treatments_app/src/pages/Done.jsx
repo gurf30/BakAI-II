@@ -41,14 +41,14 @@ export default function Done() {
     <div dir={rtl ? "rtl" : "ltr"} className="p-2 space-y-2">
       <h2
         className="font-bold text-sm px-1"
-        style={{ color: "#064e3b", fontFamily: "var(--font-heading)" }}
+        style={{ color: "#1B365D", fontFamily: "var(--font-heading)" }}
       >
         {T.doneHistoryTitle[lang] || T.doneHistoryTitle.he}
       </h2>
 
       {loading ? (
         <div className="flex justify-center py-8">
-          <div className="w-8 h-8 border-4 border-slate-200 border-t-emerald-600 rounded-full animate-spin" />
+          <div className="w-8 h-8 border-4 border-slate-200 border-t-[#2563EB] rounded-full animate-spin" />
         </div>
       ) : rows.length === 0 ? (
         <div className="text-center py-10 text-sm font-medium" style={{ color: "#475569" }}>
@@ -64,7 +64,7 @@ export default function Done() {
             style={{ borderColor: "#cbd5e1", backgroundColor: "#ffffff" }}
           >
             <span className="flex items-center gap-2 min-w-0">
-              <CalendarCheck className="w-4 h-4 shrink-0" style={{ color: "#10b981" }} />
+              <CalendarCheck className="w-4 h-4 shrink-0" style={{ color: "#2563EB" }} />
               <span
                 className="text-[0.9375rem] font-bold"
                 style={{ color: "#0f172a", fontFamily: "var(--font-heading)" }}
@@ -75,11 +75,11 @@ export default function Done() {
             <span className="flex items-center gap-1.5 shrink-0">
               <span
                 className="rounded-md px-1.5 py-0.5 text-[0.6875rem] font-bold"
-                style={{ backgroundColor: "#e0f2f1", color: "#004d40" }}
+                style={{ backgroundColor: "#EFF4FA", color: "#1B365D" }}
               >
                 {r.count} {T.injectionsUnit[lang] || T.injectionsUnit.he}
               </span>
-              <Arrow className="w-4 h-4" style={{ color: "#047857" }} />
+              <Arrow className="w-4 h-4" style={{ color: "#2B4C7E" }} />
             </span>
           </button>
         ))

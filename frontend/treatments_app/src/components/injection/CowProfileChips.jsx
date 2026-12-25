@@ -22,7 +22,7 @@ export default function CowProfileChips({ profile }) {
         <span
           key={c}
           className="rounded-full px-2 py-0.5 text-[0.6875rem] font-bold"
-          style={{ backgroundColor: "#e0f2f1", color: "#004d40" }}
+          style={{ backgroundColor: "#EFF4FA", color: "#1B365D" }}
         >
           {c}
         </span>

@@ -37,14 +37,14 @@ export default function DoneDay() {
     <div dir={isRtlLang(lang) ? "rtl" : "ltr"} className="p-2 space-y-2">
       <h2
         className="font-bold text-sm px-1"
-        style={{ color: "#064e3b", fontFamily: "var(--font-heading)" }}
+        style={{ color: "#1B365D", fontFamily: "var(--font-heading)" }}
       >
         {moment(date).format("DD/MM/YYYY")}
       </h2>
 
       {loading ? (
         <div className="flex justify-center py-8">
-          <div className="w-8 h-8 border-4 border-slate-200 border-t-emerald-600 rounded-full animate-spin" />
+          <div className="w-8 h-8 border-4 border-slate-200 border-t-[#2563EB] rounded-full animate-spin" />
         </div>
       ) : tasks.length === 0 ? (
         <div className="text-center py-10 text-sm font-medium" style={{ color: "#475569" }}>

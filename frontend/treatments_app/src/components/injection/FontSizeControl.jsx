@@ -60,13 +60,13 @@ export default function FontSizeControl() {
             title={LABELS[i]}
             tabIndex={active ? 0 : -1}
             onClick={() => setIdx(i)}
-            className={`flex-1 min-w-0 flex items-center justify-center font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0f766e] ${
+            className={`flex-1 min-w-0 flex items-center justify-center font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2B4C7E] ${
               active ? "text-white" : "text-[#374151] hover:bg-[#f3f4f6]"
             }`}
             style={{
               fontSize: LETTER_SIZES[i],
               borderLeft: i > 0 ? "1px solid #d4d4d4" : undefined,
-              backgroundColor: active ? "#0f766e" : "#ffffff",
+              backgroundColor: active ? "#2B4C7E" : "#ffffff",
               color: active ? "#ffffff" : "#374151",
               lineHeight: 1,
             }}

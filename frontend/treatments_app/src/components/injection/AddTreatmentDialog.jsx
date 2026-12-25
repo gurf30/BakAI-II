@@ -320,8 +320,8 @@ export default function AddTreatmentDialog({ open, onOpenChange, onSaved }) {
                     }}
                     className="rounded-full border-2 px-3 py-1.5 text-[0.75rem] font-bold leading-none transition active:scale-95"
                     style={{
-                      backgroundColor: active ? "#0f766e" : "#ffffff",
-                      borderColor: active ? "#0f766e" : "#cbd5e1",
+                      backgroundColor: active ? "#2B4C7E" : "#ffffff",
+                      borderColor: active ? "#2B4C7E" : "#cbd5e1",
                       color: active ? "#ffffff" : "#334155",
                       fontFamily: "var(--font-body)",
                     }}
@@ -348,8 +348,8 @@ export default function AddTreatmentDialog({ open, onOpenChange, onSaved }) {
                         onClick={() => setLeg(l.id)}
                         className="rounded-lg border-2 px-2.5 py-1.5 text-[0.75rem] font-bold leading-none transition active:scale-95"
                         style={{
-                          backgroundColor: active ? "#0f766e" : "#ffffff",
-                          borderColor: active ? "#0f766e" : "#cbd5e1",
+                          backgroundColor: active ? "#2B4C7E" : "#ffffff",
+                          borderColor: active ? "#2B4C7E" : "#cbd5e1",
                           color: active ? "#ffffff" : "#334155",
                           fontFamily: "var(--font-body)",
                         }}
@@ -450,7 +450,7 @@ export default function AddTreatmentDialog({ open, onOpenChange, onSaved }) {
           {selectedDrug && (
             <div
               className="rounded-lg border px-3 py-2 text-xs leading-relaxed"
-              style={{ backgroundColor: "#f0fdfa", borderColor: "#99f6e4", color: "#134e4a" }}
+              style={{ backgroundColor: "#EFF4FA", borderColor: "#B6C7DE", color: "#1B365D" }}
             >
               <div className="font-bold" style={{ fontFamily: "var(--font-heading)" }}>
                 {drugLabelFor(selectedDrug, method, dose)} · {dose || selectedDrug.dose}
@@ -492,7 +492,7 @@ export default function AddTreatmentDialog({ open, onOpenChange, onSaved }) {
             onClick={save}
             disabled={saving || (cow !== "" && !cowValid)}
             className="w-full h-12 rounded-lg font-bold text-white text-sm transition active:scale-[0.98] disabled:opacity-60"
-            style={{ backgroundColor: "#0f766e", fontFamily: "var(--font-heading)" }}
+            style={{ backgroundColor: "#2B4C7E", fontFamily: "var(--font-heading)" }}
           >
             {saving ? <TrilingualText stack t={AT.saving} /> : <TrilingualText stack t={AT.save} />}
           </button>

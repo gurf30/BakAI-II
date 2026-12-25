@@ -134,7 +134,7 @@ export default function DrugPicker({ drugs = [], value, onSelect, rtl }) {
                     }
                   }}
                   className="w-full flex items-center gap-2 px-2 py-1.5 cursor-pointer active:bg-slate-50"
-                  style={active ? { backgroundColor: "#ecfdf5" } : undefined}
+                  style={active ? { backgroundColor: "#EFF4FA" } : undefined}
                 >
                   <DrugThumb drug={d} size={40} onZoom={setZoom} />
                   <div className="min-w-0 flex-1">
@@ -164,7 +164,7 @@ export default function DrugPicker({ drugs = [], value, onSelect, rtl }) {
                     )}
                   </div>
                   {active && (
-                    <Check className="w-4 h-4 shrink-0" style={{ color: "#0f766e" }} strokeWidth={3} />
+                    <Check className="w-4 h-4 shrink-0" style={{ color: "#2B4C7E" }} strokeWidth={3} />
                   )}
                 </div>
               );
@@ -209,7 +209,7 @@ export default function DrugPicker({ drugs = [], value, onSelect, rtl }) {
             className="w-full rounded-lg font-bold text-[0.9375rem] transition active:scale-[0.98]"
             style={{
               minHeight: 44,
-              backgroundColor: "#10b981",
+              backgroundColor: "#2563EB",
               color: "#000000",
               fontFamily: "var(--font-heading)",
             }}

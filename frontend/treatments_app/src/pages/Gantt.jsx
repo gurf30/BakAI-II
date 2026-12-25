@@ -111,7 +111,7 @@ export default function Gantt() {
         <GanttSheet
           title={GT.treatmentTitle[lang] || GT.treatmentTitle.he}
           empty={GT.empty[lang] || GT.empty.he}
-          color="#059669"
+          color="#0284c7"
           from={from}
           to={to}
           days={dayList}

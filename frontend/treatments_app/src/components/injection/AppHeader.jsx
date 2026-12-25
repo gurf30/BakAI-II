@@ -28,7 +28,7 @@ export default function AppHeader() {
   };
 
   return (
-    <header dir="ltr" className="no-print shrink-0 text-white" style={{ backgroundColor: "#064e3b" }}>
+    <header dir="ltr" className="no-print shrink-0 text-white" style={{ backgroundColor: "#1B365D" }}>
       <div className="flex flex-wrap items-center gap-1 px-2 py-1.5">
         <FontSizeControl />
         {!isHome && (
@@ -62,7 +62,7 @@ export default function AppHeader() {
           <span
             dir="ltr"
             className="shrink-0 text-[0.5625rem] font-bold leading-none rounded px-1.5 py-0.5"
-            style={{ color: "#d1fae5", backgroundColor: "rgba(255,255,255,0.18)" }}
+            style={{ color: "#E7EEF6", backgroundColor: "rgba(255,255,255,0.18)" }}
           >
             BakAI-II
           </span>

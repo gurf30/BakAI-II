@@ -70,8 +70,8 @@ export default function NavTabs() {
             className="shrink-0 flex items-center gap-1.5 rounded-lg px-3 text-[0.8125rem] font-bold transition active:scale-95"
             style={{
               height: 44,
-              backgroundColor: active ? "#10b981" : "#eceff1",
-              color: active ? "#ffffff" : "#047857",
+              backgroundColor: active ? "#2563EB" : "#eceff1",
+              color: active ? "#ffffff" : "#2B4C7E",
             }}
           >
             <Icon className="w-4 h-4 shrink-0" />
@@ -81,8 +81,8 @@ export default function NavTabs() {
                 dir="ltr"
                 className="rounded-md px-1.5 py-0.5 text-[0.6875rem] font-bold leading-none"
                 style={{
-                  backgroundColor: active ? "rgba(255,255,255,0.3)" : "#d1fae5",
-                  color: active ? "#ffffff" : "#047857",
+                  backgroundColor: active ? "rgba(255,255,255,0.3)" : "#E7EEF6",
+                  color: active ? "#ffffff" : "#2B4C7E",
                 }}
               >
                 {stats.done}/{stats.total}

@@ -176,7 +176,7 @@ export default function TreatmentDetailsDialog({ task, open, onOpenChange, onDel
         <div className={rtl ? "text-right pr-12" : "text-left pl-12"}>
           <div
             className="text-3xl font-bold leading-none"
-            style={{ color: "#064e3b", fontFamily: "var(--font-heading)" }}
+            style={{ color: "#1B365D", fontFamily: "var(--font-heading)" }}
           >
             {task.cow_number}
           </div>
@@ -224,7 +224,7 @@ export default function TreatmentDetailsDialog({ task, open, onOpenChange, onDel
         <div className="mt-2 mb-1">
           <span
             className="inline-block rounded-full border px-3 py-1 text-sm font-bold"
-            style={{ backgroundColor: "#ecfdf5", color: "#0f766e", borderColor: "#99f6e4" }}
+            style={{ backgroundColor: "#EFF4FA", color: "#2B4C7E", borderColor: "#B6C7DE" }}
           >
             {translateTreatmentType(task.treatment_type, lang)}
           </span>
@@ -235,7 +235,7 @@ export default function TreatmentDetailsDialog({ task, open, onOpenChange, onDel
           <div className="mb-1.5">
             <span
               className="inline-block rounded-full border px-3 py-1 text-sm font-bold"
-              style={{ backgroundColor: "#ccfbf1", color: "#0f766e", borderColor: "#5eead4" }}
+              style={{ backgroundColor: "#E7EEF6", color: "#2B4C7E", borderColor: "#B6C7DE" }}
             >
               <TrilingualText t={T.protocol} />: {task.protocol_name}
             </span>

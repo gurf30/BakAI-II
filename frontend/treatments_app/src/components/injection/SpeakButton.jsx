@@ -40,9 +40,9 @@ export default function SpeakButton({ text }) {
       style={{
         width: 40,
         height: 40,
-        borderColor: "#004d40",
-        color: speaking ? "#ffffff" : "#004d40",
-        backgroundColor: speaking ? "#004d40" : "#ffffff",
+        borderColor: "#1B365D",
+        color: speaking ? "#ffffff" : "#1B365D",
+        backgroundColor: speaking ? "#1B365D" : "#ffffff",
       }}
     >
       {speaking ? <Square className="w-4 h-4" fill="currentColor" /> : <Volume2 className="w-5 h-5" strokeWidth={2.5} />}

@@ -6,7 +6,7 @@ export default function SectionHeader({ t, count }) {
     <div className="flex items-center justify-between gap-2">
       <h2
         className="font-bold text-sm leading-tight"
-        style={{ color: "#064e3b", fontFamily: "var(--font-heading)" }}
+        style={{ color: "#1B365D", fontFamily: "var(--font-heading)" }}
       >
         <TrilingualText stack t={t} />
       </h2>

@@ -108,7 +108,7 @@ export default function NoaDiagnosisPicker({
                           close();
                         }}
                         className="text-sm font-semibold"
-                        style={selected ? { backgroundColor: "#f0fdfa", color: "#0f766e" } : undefined}
+                        style={selected ? { backgroundColor: "#EFF4FA", color: "#2B4C7E" } : undefined}
                       >
                         <span className="flex-1 min-w-0 truncate">{d.name}</span>
                         <span className="shrink-0 text-[0.6875rem] font-bold" style={{ color: "#64748b" }}>

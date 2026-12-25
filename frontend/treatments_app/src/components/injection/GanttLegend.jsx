@@ -26,7 +26,7 @@ export default function GanttLegend({ variant = "treatment" }) {
           { key: "legendInsemination", diamond: true },
         ]
       : [
-          { key: "legendTreatment", style: { backgroundColor: "#059669" } },
+          { key: "legendTreatment", style: { backgroundColor: "#0284c7" } },
           { key: "legendMilk", style: milkStyle, glyph: true },
           { key: "legendDryOff", style: { backgroundColor: "#4338ca" } },
           { key: "legendDone", dot: true },
@@ -45,7 +45,7 @@ export default function GanttLegend({ variant = "treatment" }) {
           {item.dot ? (
             <span
               className="inline-block rounded"
-              style={{ width: 20, height: 11, backgroundColor: "#059669" }}
+              style={{ width: 20, height: 11, backgroundColor: "#0284c7" }}
             >
               <span
                 className="block rounded-full bg-white"

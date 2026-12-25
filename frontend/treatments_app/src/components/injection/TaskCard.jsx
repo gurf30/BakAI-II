@@ -120,7 +120,7 @@ export default function TaskCard({ task, onToggle, onDeleted, hideToggle = false
       dir={isRtlLang(lang) ? "rtl" : "ltr"}
       className="relative overflow-hidden p-1 pr-2.5 rounded-lg border-2 transition-colors"
       style={{
-        borderColor: isPregnant ? "#7f0000" : done ? "#10b981" : "#cbd5e1",
+        borderColor: isPregnant ? "#7f0000" : done ? "#2563EB" : "#cbd5e1",
         backgroundColor: isPregnant ? "#C80000" : done ? "#dcfce7" : "#ffffff",
         borderWidth: isPregnant ? 3 : undefined,
       }}
@@ -141,7 +141,7 @@ export default function TaskCard({ task, onToggle, onDeleted, hideToggle = false
       <span
         aria-hidden="true"
         className="absolute inset-y-0 right-0 w-1.5"
-        style={{ backgroundColor: problematic ? "#c62828" : "#10b981" }}
+        style={{ backgroundColor: problematic ? "#c62828" : "#2563EB" }}
       />
       {/* title row — cow number + drug name (both prominent) + checkbox */}
       <div className="flex items-start justify-between gap-1.5">
@@ -152,7 +152,7 @@ export default function TaskCard({ task, onToggle, onDeleted, hideToggle = false
             onClick={() => setCowOpen(true)}
             aria-label={task.cow_number}
             className="shrink-0 text-[1.1875rem] font-bold leading-none underline decoration-dotted underline-offset-2 active:scale-95 transition"
-            style={{ color: isPregnant ? "#ffffff" : "#004d40", fontFamily: "var(--font-heading)" }}
+            style={{ color: isPregnant ? "#ffffff" : "#1B365D", fontFamily: "var(--font-heading)" }}
           >
             {task.cow_number}
           </button>
@@ -171,8 +171,8 @@ export default function TaskCard({ task, onToggle, onDeleted, hideToggle = false
               <span
                 className="inline-flex items-center rounded-md px-1.5 py-0.5 text-[0.8125rem] font-bold leading-tight break-words"
                 style={{
-                  backgroundColor: isPregnant ? "rgba(255,255,255,0.18)" : "#e0f2f1",
-                  color: isPregnant ? "#ffffff" : "#004d40",
+                  backgroundColor: isPregnant ? "rgba(255,255,255,0.18)" : "#EFF4FA",
+                  color: isPregnant ? "#ffffff" : "#1B365D",
                   fontFamily: "var(--font-heading)",
                 }}
               >
@@ -245,8 +245,8 @@ export default function TaskCard({ task, onToggle, onDeleted, hideToggle = false
               style={{
                 width: 26,
                 height: 26,
-                backgroundColor: done ? "#10b981" : "#ffffff",
-                borderColor: done ? "#10b981" : "#cbd5e1",
+                backgroundColor: done ? "#2563EB" : "#ffffff",
+                borderColor: done ? "#2563EB" : "#cbd5e1",
               }}
             >
               {done && <Check className="w-4 h-4 text-white" strokeWidth={3} />}
@@ -294,7 +294,7 @@ export default function TaskCard({ task, onToggle, onDeleted, hideToggle = false
           <span className="min-w-0 flex items-center gap-1.5 flex-wrap">
             <span
               className="inline-block rounded-md px-1.5 py-0.5 text-[0.6875rem] font-bold truncate"
-              style={{ backgroundColor: isPregnant ? "rgba(255,255,255,0.18)" : "#e0f2f1", color: isPregnant ? "#ffffff" : "#004d40" }}
+              style={{ backgroundColor: isPregnant ? "rgba(255,255,255,0.18)" : "#EFF4FA", color: isPregnant ? "#ffffff" : "#1B365D" }}
             >
               {translateTreatmentType(task.treatment_type, lang)}
             </span>
@@ -315,7 +315,7 @@ export default function TaskCard({ task, onToggle, onDeleted, hideToggle = false
           onClick={() => setDetailsOpen(true)}
           aria-label={T.details[lang] || T.details.he}
           className="shrink-0 rounded-full border-2 flex items-center justify-center active:scale-95 transition-colors"
-          style={{ width: 26, height: 26, borderColor: isPregnant ? "#ffffff" : "#004d40", color: isPregnant ? "#ffffff" : "#004d40", backgroundColor: isPregnant ? "rgba(255,255,255,0.18)" : "#ffffff" }}
+          style={{ width: 26, height: 26, borderColor: isPregnant ? "#ffffff" : "#1B365D", color: isPregnant ? "#ffffff" : "#1B365D", backgroundColor: isPregnant ? "rgba(255,255,255,0.18)" : "#ffffff" }}
         >
           <Info className="w-4 h-4" strokeWidth={2.5} />
         </button>
@@ -328,7 +328,7 @@ export default function TaskCard({ task, onToggle, onDeleted, hideToggle = false
               onClick={() => setEditOpen(true)}
               aria-label={ET.edit[lang] || ET.edit.he}
               className="shrink-0 rounded-full border-2 flex items-center justify-center active:scale-95 transition-colors"
-              style={{ width: 26, height: 26, borderColor: "#0f766e", color: "#0f766e", backgroundColor: "#ffffff" }}
+              style={{ width: 26, height: 26, borderColor: "#2B4C7E", color: "#2B4C7E", backgroundColor: "#ffffff" }}
             >
               <Pencil className="w-3.5 h-3.5" strokeWidth={2.5} />
             </button>

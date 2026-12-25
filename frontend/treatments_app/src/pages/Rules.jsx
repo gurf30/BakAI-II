@@ -17,8 +17,8 @@ export default function Rules() {
       <button
         type="button"
         onClick={() => navigate("/")}
-        className="flex items-center gap-1.5 text-sm font-semibold px-3 py-2 rounded-lg active:bg-emerald-50 transition-colors"
-        style={{ color: "#065f46" }}
+        className="flex items-center gap-1.5 text-sm font-semibold px-3 py-2 rounded-lg active:bg-[#EFF4FA] transition-colors"
+        style={{ color: "#2B4C7E" }}
       >
         <BackIcon className="w-4 h-4" />
         <TrilingualText t={T.back} />
@@ -27,12 +27,12 @@ export default function Rules() {
       <div className="flex gap-3 bg-white rounded-xl shadow-sm border border-slate-100 px-3 py-4">
         <span
           className="w-1.5 self-stretch rounded-full shrink-0"
-          style={{ background: "#10b981" }}
+          style={{ background: "#2563EB" }}
         />
         <div className="flex flex-col gap-1 min-w-0">
           <h2
             className="text-base font-bold leading-tight"
-            style={{ color: "#065f46" }}
+            style={{ color: "#2B4C7E" }}
           >
             <TrilingualText t={T.rulesPageTitle} />
           </h2>
@@ -42,13 +42,13 @@ export default function Rules() {
         </div>
       </div>
 
-      <div className="rounded-xl px-4 py-3" style={{ background: "#d1fae5" }}>
-        <div className="text-xs mb-0.5" style={{ color: "#047857" }}>
+      <div className="rounded-xl px-4 py-3" style={{ background: "#E7EEF6" }}>
+        <div className="text-xs mb-0.5" style={{ color: "#2B4C7E" }}>
           <TrilingualText t={T.rulesSummaryTitle} />
         </div>
         <div
           className="text-sm font-bold"
-          style={{ color: "#065f46" }}
+          style={{ color: "#2B4C7E" }}
         >
           <TrilingualText t={T.rulesSummaryEmpty} />
         </div>

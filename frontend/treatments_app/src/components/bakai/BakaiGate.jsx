@@ -75,13 +75,13 @@ export default function BakaiGate() {
     <div
       dir={isRtlLang(lang) ? "rtl" : "ltr"}
       className="min-h-screen flex flex-col"
-      style={{ backgroundColor: "#f8fafc", fontFamily: "var(--font-body)" }}
+      style={{ backgroundColor: "#F7F5EF", fontFamily: "var(--font-body)" }}
     >
-      <header dir="ltr" className="shrink-0 text-white" style={{ backgroundColor: "#004d40" }}>
+      <header dir="ltr" className="shrink-0 text-white" style={{ backgroundColor: "#1B365D" }}>
         <div className="flex flex-wrap items-center gap-2 px-3 py-2">
           <FontSizeControl />
           <div className="flex items-center gap-2 min-w-0 grow basis-[120px]">
-            <KeyRound className="w-5 h-5 shrink-0" style={{ color: "#6ee7b7" }} />
+            <KeyRound className="w-5 h-5 shrink-0" style={{ color: "#93C5FD" }} />
             <h1
               dir={isRtlLang(lang) ? "rtl" : "ltr"}
               className="flex-1 min-w-0 truncate font-bold text-[1.0625rem] leading-tight"
@@ -104,7 +104,7 @@ export default function BakaiGate() {
         {!setup && (
           <div
             className="flex items-center gap-1.5 px-3 py-1 text-[0.6875rem] font-bold"
-            style={{ borderTop: "1px solid rgba(255,255,255,0.18)", color: "#d1fae5" }}
+            style={{ borderTop: "1px solid rgba(255,255,255,0.18)", color: "#E7EEF6" }}
           >
             <Building2 className="w-3 h-3 shrink-0" strokeWidth={2.5} />
             <span dir="ltr">{farmLabel(boundFarm)}</span>
@@ -124,7 +124,7 @@ export default function BakaiGate() {
           <span
             aria-hidden="true"
             className="absolute inset-y-0 left-0 w-1.5"
-            style={{ backgroundColor: "#10b981" }}
+            style={{ backgroundColor: "#2563EB" }}
           />
 
           <div className="flex justify-center">
@@ -196,7 +196,7 @@ export default function BakaiGate() {
             className="mt-4 w-full flex items-center justify-center gap-2 rounded-lg font-bold text-[0.9375rem] transition active:scale-[0.98] disabled:opacity-60"
             style={{
               height: 48,
-              backgroundColor: "#10b981",
+              backgroundColor: "#2563EB",
               color: "#000000",
               fontFamily: "var(--font-heading)",
             }}

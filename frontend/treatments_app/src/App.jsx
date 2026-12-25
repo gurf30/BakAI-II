@@ -19,7 +19,7 @@ function GatedApp() {
   if (status === "checking") {
     return (
       <div className="fixed inset-0 flex items-center justify-center bg-slate-50">
-        <div className="w-8 h-8 border-4 border-slate-200 border-t-emerald-700 rounded-full animate-spin" />
+        <div className="w-8 h-8 border-4 border-slate-200 border-t-[#2563EB] rounded-full animate-spin" />
       </div>
     );
   }

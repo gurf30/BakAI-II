@@ -58,7 +58,7 @@ export default function GanttSheet({
 
       {loading ? (
         <div className="flex justify-center py-10">
-          <div className="w-8 h-8 border-4 border-slate-200 border-t-emerald-600 rounded-full animate-spin" />
+          <div className="w-8 h-8 border-4 border-slate-200 border-t-[#2563EB] rounded-full animate-spin" />
         </div>
       ) : rows.length === 0 ? (
         <div className="py-8 text-center text-[0.9375rem] font-bold" style={{ color: "#64748b" }}>

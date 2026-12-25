@@ -26,7 +26,7 @@ export default function CowStatTiles({ stats }) {
             className="rounded-lg border px-1 py-1.5 text-center"
             style={{ borderColor: "#e2e8f0", backgroundColor: "#f8fafc" }}
           >
-            <div className="text-[1rem] font-bold leading-none" style={{ color: "#004d40", fontFamily: "var(--font-heading)" }}>
+            <div className="text-[1rem] font-bold leading-none" style={{ color: "#1B365D", fontFamily: "var(--font-heading)" }}>
               {show(t.value)}
             </div>
             <div className="text-[0.5625rem] font-semibold leading-tight mt-1" style={{ color: "#475569" }}>

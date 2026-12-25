@@ -26,7 +26,7 @@ export default function CowInfoDialog({ cowNumber, open, onOpenChange }) {
       >
         <div
           className="flex items-center justify-between px-3 py-2 border-b shrink-0"
-          style={{ background: "linear-gradient(135deg, #064e3b, #0f766e)", color: "#ffffff", borderColor: "#065f46" }}
+          style={{ background: "linear-gradient(135deg, #1B365D, #2B4C7E)", color: "#ffffff", borderColor: "#2B4C7E" }}
         >
           <div className="flex items-center gap-2">
             <img src="/app/cowcard/icon.png" alt="BakAI-II" className="w-7 h-7 rounded-md bg-white p-0.5 object-cover" />

@@ -13,7 +13,7 @@ const LANE_H = 46;
 const BAR_TOP = 2;
 const BAR_H = 40;
 const MILK_H = 22;
-const COLORS = { treatment: "#059669", sync: "#2563eb", dryOff: "#4338ca" };
+const COLORS = { treatment: "#0284c7", sync: "#2563eb", dryOff: "#4338ca" };
 // sync injections are told apart by the hormone used
 const SYNC_COLORS = { PG: "#db2777", GB: "#0e7490", DOCTOR: "#a21caf" };
 
@@ -246,7 +246,7 @@ export default function GanttChart({ from, to, days, rows, lang }) {
               dir="ltr"
               onClick={() => setOpenCow(row.cow)}
               className="text-[0.875rem] font-extrabold underline decoration-dotted underline-offset-2"
-              style={{ color: "#0f766e", fontFamily: "var(--font-heading)" }}
+              style={{ color: "#2B4C7E", fontFamily: "var(--font-heading)" }}
             >
               {row.cow}
             </button>

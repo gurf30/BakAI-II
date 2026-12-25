@@ -4105,7 +4105,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v32-resilience';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v33-treats';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(

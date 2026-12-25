@@ -322,7 +322,7 @@ export default function EditTreatmentDialog({ task, open, onOpenChange, onSaved 
 
         {loading || !form ? (
           <div className="flex justify-center py-8">
-            <div className="w-7 h-7 border-4 border-slate-200 border-t-emerald-600 rounded-full animate-spin" />
+            <div className="w-7 h-7 border-4 border-slate-200 border-t-[#2563EB] rounded-full animate-spin" />
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -461,8 +461,8 @@ export default function EditTreatmentDialog({ task, open, onOpenChange, onSaved 
                       onClick={() => set("reason", r.he)}
                       className="rounded-full border-2 px-3 py-1.5 text-[0.75rem] font-bold leading-none transition active:scale-95"
                       style={{
-                        backgroundColor: active ? "#0f766e" : "#ffffff",
-                        borderColor: active ? "#0f766e" : "#cbd5e1",
+                        backgroundColor: active ? "#2B4C7E" : "#ffffff",
+                        borderColor: active ? "#2B4C7E" : "#cbd5e1",
                         color: active ? "#ffffff" : "#334155",
                         fontFamily: "var(--font-body)",
                       }}
@@ -484,8 +484,8 @@ export default function EditTreatmentDialog({ task, open, onOpenChange, onSaved 
                         onClick={() => set("leg", l.id)}
                         className="rounded-lg border-2 px-2.5 py-1.5 text-[0.75rem] font-bold leading-none transition active:scale-95"
                         style={{
-                          backgroundColor: active ? "#0f766e" : "#ffffff",
-                          borderColor: active ? "#0f766e" : "#cbd5e1",
+                          backgroundColor: active ? "#2B4C7E" : "#ffffff",
+                          borderColor: active ? "#2B4C7E" : "#cbd5e1",
                           color: active ? "#ffffff" : "#334155",
                           fontFamily: "var(--font-body)",
                         }}
@@ -557,7 +557,7 @@ export default function EditTreatmentDialog({ task, open, onOpenChange, onSaved 
                 type="checkbox"
                 checked={form.done}
                 onChange={(e) => set("done", e.target.checked)}
-                className="h-5 w-5 shrink-0 accent-emerald-600"
+                className="h-5 w-5 shrink-0 accent-[#2563EB]"
               />
               <span className="text-[0.6875rem] font-bold" style={{ color: "#475569" }}>
                 <TrilingualText stack t={T.done} />
@@ -568,15 +568,15 @@ export default function EditTreatmentDialog({ task, open, onOpenChange, onSaved 
             {course.length > 1 && (
               <label
                 className="flex items-center gap-2 rounded-lg border px-2.5 py-2"
-                style={{ backgroundColor: "#f0fdfa", borderColor: "#99f6e4" }}
+                style={{ backgroundColor: "#EFF4FA", borderColor: "#B6C7DE" }}
               >
                 <input
                   type="checkbox"
                   checked={updateAll}
                   onChange={(e) => setUpdateAll(e.target.checked)}
-                  className="h-5 w-5 shrink-0 accent-teal-700"
+                  className="h-5 w-5 shrink-0 accent-[#1B365D]"
                 />
-                <span className="text-[0.6875rem] font-bold" style={{ color: "#134e4a" }}>
+                <span className="text-[0.6875rem] font-bold" style={{ color: "#1B365D" }}>
                   <TrilingualText stack t={ET.updateAllDays} />
                 </span>
               </label>
@@ -593,7 +593,7 @@ export default function EditTreatmentDialog({ task, open, onOpenChange, onSaved 
               onClick={save}
               disabled={saving}
               className="w-full h-12 rounded-lg font-bold text-white text-sm transition active:scale-[0.98] disabled:opacity-60"
-              style={{ backgroundColor: "#0f766e", fontFamily: "var(--font-heading)" }}
+              style={{ backgroundColor: "#2B4C7E", fontFamily: "var(--font-heading)" }}
             >
               {saving ? <TrilingualText stack t={AT.saving} /> : <TrilingualText stack t={AT.save} />}
             </button>
