@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Secret-free bootstrap & setup for a BakAI-II farm PC (e.g. AVIDAN-AFI / farm 155100):
     - Verifies real Git and real Python 3.11+ (ignores WindowsApps store stubs).
@@ -6,7 +6,7 @@
     - Installs missing pip packages (httpx, python-dotenv, openpyxl) if needed.
     - Clones or updates C:\BakAI-II cleanly (handles PowerShell 5.1 stderr safely).
     - Reads any agent_api_key ONLY from local machine sources ($env:BAKAI_AGENT_API_KEY,
-      <DataRoot>\config\agent_key.secret, existing farm_identity.json, or .env.local) — NEVER from CLI args.
+      <DataRoot>\config\agent_key.secret, existing farm_identity.json, or .env.local) -- NEVER from CLI args.
     - Writes farm_identity.json, creates Desktop GUI shortcut, and optionally registers Cloud-only scheduled tasks (-RegisterTasks).
     - Never touches Excel/Office or BakAI-1 tasks.
 #>
