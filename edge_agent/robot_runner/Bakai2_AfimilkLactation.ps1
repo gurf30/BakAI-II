@@ -896,6 +896,7 @@ function Save-LactationWorkbook([string]$Path, $Rows, [string]$Cow) {
 function Find-LactationCaption($Menu) {
     $p = Get-AfiProcess
     $script:CaptionRect = $null
+    $script:CaptionHwnd = [IntPtr]::Zero
     $cb = [AfiLact+EnumProc]{
         param($h, $l)
         if (-not [AfiLact]::IsWindowVisible($h)) { return $true }
@@ -906,12 +907,22 @@ function Find-LactationCaption($Menu) {
         [void][AfiLact]::GetWindowRect($h, [ref]$r)
         if ($r.T -ge ($Menu.T + 15) -and $r.T -le ($Menu.T + 100) -and ($r.R - $r.L) -gt 350) {
             $script:CaptionRect = $r
+            $script:CaptionHwnd = $h
             return $false
         }
         return $true
     }
     [void][AfiLact]::EnumChildWindows((Get-AfiHwnd), $cb, [IntPtr]::Zero)
-    return $script:CaptionRect
+    if ($script:CaptionRect) {
+        return [pscustomobject]@{
+            Hwnd = $script:CaptionHwnd
+            L = $script:CaptionRect.L
+            T = $script:CaptionRect.T
+            R = $script:CaptionRect.R
+            B = $script:CaptionRect.B
+        }
+    }
+    return $null
 }
 
 function Wait-BkWinRt($WinRtTask, $ResultType) {
@@ -922,6 +933,24 @@ function Wait-BkWinRt($WinRtTask, $ResultType) {
 }
 
 function Read-CaptionOcr($Caption) {
+    if ($Caption.Hwnd -and $Caption.Hwnd -ne [IntPtr]::Zero) {
+        try {
+            $el = [System.Windows.Automation.AutomationElement]::FromHandle($Caption.Hwnd)
+            if ($el) {
+                $n = [string]$el.Current.Name
+                if ($n -and $n -ne "Caption Bar" -and $n -match '\d') { return $n }
+                $sub = $el.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+                $parts = @()
+                foreach ($s in $sub) {
+                    $sn = [string]$s.Current.Name
+                    if ($sn -and $sn -ne "Caption Bar") { $parts += $sn }
+                }
+                $joined = ($parts -join " ").Trim()
+                if ($joined -match '\d') { return $joined }
+            }
+        } catch {}
+    }
+
     if (-not $script:BkOcrReady) {
         Add-Type -AssemblyName System.Runtime.WindowsRuntime
         $null = [Windows.Globalization.Language,Windows.Globalization,ContentType=WindowsRuntime]
@@ -945,19 +974,29 @@ function Read-CaptionOcr($Caption) {
         }
     }
     $top = $Caption.T
-    $capH = [Math]::Min(34, [Math]::Max(22, ($Caption.B - $Caption.T)))
+    $capH = [Math]::Min(36, [Math]::Max(24, ($Caption.B - $Caption.T)))
     $src = New-Object System.Drawing.Bitmap $width, $capH
     $g = [System.Drawing.Graphics]::FromImage($src)
     $g.CopyFromScreen($left, $top, 0, 0, $src.Size)
     $g.Dispose()
-    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language "en-US"))
-    if (-not $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
-    if (-not $engine) { throw "Windows OCR engine unavailable for caption verification" }
+
+    $engines = New-Object System.Collections.Generic.List[object]
+    foreach ($tag in @("he", "en-US")) {
+        try {
+            $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language $tag))
+            if ($eng) { [void]$engines.Add($eng) }
+        } catch {}
+    }
+    try {
+        $up = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+        if ($up) { [void]$engines.Add($up) }
+    } catch {}
+    if ($engines.Count -eq 0) { throw "Windows OCR engine unavailable for caption verification" }
 
     function Invoke-OcrOnBmp([System.Drawing.Bitmap]$Img, [string]$OutName) {
         $big = New-Object System.Drawing.Bitmap ($Img.Width * 3), ($Img.Height * 3)
         $g2 = [System.Drawing.Graphics]::FromImage($big)
-        $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+        $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
         $g2.DrawImage($Img, 0, 0, $big.Width, $big.Height)
         $g2.Dispose()
         $p = Join-Path $logDir $OutName
@@ -967,29 +1006,39 @@ function Read-CaptionOcr($Caption) {
         $stream = Wait-BkWinRt ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
         $decoder = Wait-BkWinRt ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
         $bitmap = Wait-BkWinRt ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-        $res = Wait-BkWinRt ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+        $bestTxt = ""
+        foreach ($eng in $engines) {
+            $res = Wait-BkWinRt ($eng.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+            $t = [string]$res.Text
+            if ($t -match '\d') { $bestTxt = $t; break }
+            if ($t -and -not $bestTxt) { $bestTxt = $t }
+        }
         try { $stream.Dispose() } catch {}
-        return [string]$res.Text
+        return $bestTxt
     }
 
-    $ocrText = Invoke-OcrOnBmp $src "lact_caption_ocr.png"
-    if ($ocrText -notmatch '\d') {
-        $bw = New-Object System.Drawing.Bitmap $src.Width, $src.Height
-        for ($x = 0; $x -lt $src.Width; $x++) {
-            for ($y = 0; $y -lt $src.Height; $y++) {
-                $px = $src.GetPixel($x, $y)
-                if (([int]$px.R + [int]$px.G + [int]$px.B) -gt 540) {
-                    $bw.SetPixel($x, $y, [System.Drawing.Color]::Black)
-                } else {
-                    $bw.SetPixel($x, $y, [System.Drawing.Color]::White)
-                }
+    # White text on blue caption bar has high Red channel; blue background has low Red.
+    $bw = New-Object System.Drawing.Bitmap $src.Width, $src.Height
+    for ($x = 0; $x -lt $src.Width; $x++) {
+        for ($y = 0; $y -lt $src.Height; $y++) {
+            $px = $src.GetPixel($x, $y)
+            if ($px.R -gt 145) {
+                $bw.SetPixel($x, $y, [System.Drawing.Color]::Black)
+            } else {
+                $bw.SetPixel($x, $y, [System.Drawing.Color]::White)
             }
         }
-        $ocrBw = Invoke-OcrOnBmp $bw "lact_caption_ocr_bw.png"
-        $bw.Dispose()
-        if ($ocrBw) { $ocrText = $ocrBw }
+    }
+    $ocrText = Invoke-OcrOnBmp $bw "lact_caption_ocr_bw.png"
+    $bw.Dispose()
+    if ($ocrText -notmatch '\d') {
+        $ocrOrig = Invoke-OcrOnBmp $src "lact_caption_ocr.png"
+        if ($ocrOrig) { $ocrText = $ocrOrig }
     }
     $src.Dispose()
+    if (-not $ocrText) {
+        Write-LactLog ("caption ocr empty rect=" + $Caption.L + "," + $Caption.T + ".." + $Caption.R + "," + $Caption.B)
+    }
     return $ocrText
 }
 
