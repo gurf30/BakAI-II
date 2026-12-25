@@ -270,20 +270,34 @@ try {
     $dwW = $dwBox.R - $dwBox.L
     $dwH = $dwBox.B - $dwBox.T
     Log-Step "Parameter grid $($dwBox.L),$($dwBox.T) ${dwW}x${dwH}"
-    if ($dwW -lt 300 -or $dwW -gt 380 -or $dwH -lt 120 -or $dwH -gt 190) {
+    if ($dwW -lt 260 -or $dwW -gt 420 -or $dwH -lt 110 -or $dwH -gt 210) {
         throw "Parameter grid size ${dwW}x${dwH} does not match the measured form"
+    }
+    $effRadioDx = $RadioDx; $effRadioDy = $RadioDy
+    $effFromDx = $FromDx;   $effFromDy = $FromDy
+    $effToDx = $ToDx;       $effToDy = $ToDy
+    if ($dwW -lt 330 -or $dwW -gt 355 -or $dwH -lt 142 -or $dwH -gt 158) {
+        $sx = $dwW / 342.0
+        $sy = $dwH / 150.0
+        $effRadioDx = [int][math]::Round($RadioDx * $sx)
+        $effRadioDy = [int][math]::Round($RadioDy * $sy)
+        $effFromDx  = [int][math]::Round($FromDx * $sx)
+        $effFromDy  = [int][math]::Round($FromDy * $sy)
+        $effToDx    = [int][math]::Round($ToDx * $sx)
+        $effToDy    = [int][math]::Round($ToDy * $sy)
+        Log-Step "Scaled parameter clicks for ${dwW}x${dwH}: radio=($effRadioDx,$effRadioDy) from=($effFromDx,$effFromDy) to=($effToDx,$effToDy)"
     }
 
     Mark-OwnInput 1500
-    [NoaListClick]::ClickScreen($dw, ([int]$dwBox.L + $RadioDx), ([int]$dwBox.T + $RadioDy))
+    [NoaListClick]::ClickScreen($dw, ([int]$dwBox.L + $effRadioDx), ([int]$dwBox.T + $effRadioDy))
     Pump 800
     Mark-OwnInput 2000
-    [NoaListClick]::ClickScreen($dw, ([int]$dwBox.L + $FromDx), ([int]$dwBox.T + $FromDy))
+    [NoaListClick]::ClickScreen($dw, ([int]$dwBox.L + $effFromDx), ([int]$dwBox.T + $effFromDy))
     Pump 350
     Send $From.Digits 900
     Pump 400
     Mark-OwnInput 2000
-    [NoaListClick]::ClickScreen($dw, ([int]$dwBox.L + $ToDx), ([int]$dwBox.T + $ToDy))
+    [NoaListClick]::ClickScreen($dw, ([int]$dwBox.L + $effToDx), ([int]$dwBox.T + $effToDy))
     Pump 350
     Send $To.Digits 900
     Pump 500
