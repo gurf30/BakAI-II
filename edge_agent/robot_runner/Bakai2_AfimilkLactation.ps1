@@ -346,8 +346,12 @@ function Get-MainMenuLabels($Menu) {
 
 function Find-AfiPopupMenu {
     $wantPid = [uint32](Get-AfiProcess).Id
+    $mainRect = New-Object AfiLact+RECT
+    [void][AfiLact]::GetWindowRect((Get-AfiHwnd), [ref]$mainRect)
+    $minTop = $mainRect.T + 25
     $script:PopupRect = $null
     $script:PopupPid = $wantPid
+    $script:PopupMinTop = $minTop
     $cb = [AfiLact+EnumProc]{
         param($h, $l)
         if (-not [AfiLact]::IsWindowVisible($h)) { return $true }
@@ -362,7 +366,7 @@ function Find-AfiPopupMenu {
         $w = $r.R - $r.L
         $ht = $r.B - $r.T
         # The Window menu narrows when few child windows are open. Measured 126x106 with one window, and about 355 wide when several windows were open.
-        if ($w -ge 90 -and $w -le 500 -and $ht -ge 60 -and $ht -le 320 -and $r.T -gt 140) {
+        if ($w -ge 80 -and $w -le 500 -and $ht -ge 50 -and $ht -le 360 -and $r.T -gt $script:PopupMinTop) {
             $script:PopupRect = $r
             return $false
         }
