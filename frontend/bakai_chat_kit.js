@@ -722,7 +722,7 @@
         div.innerHTML =
           (msgNum ? `<div class="msg-num-badge">#${msgNum}</div>` : '') +
           attHtml +
-          `<div>${opts.esc(raw)}</div>` +
+          `<div class="bck-user-text">${opts.esc(raw)}</div>` +
           `<div class="bck-user-actions">
              <button type="button" class="msg-action-btn" data-act="copy" data-raw="1" data-idx="${idx}">📋 העתק</button>
              <button type="button" class="msg-action-btn" data-act="whatsapp" data-idx="${idx}">📲 ווטסאפ</button>
@@ -842,6 +842,30 @@
         let added = 0;
         msgs.forEach((m) => {
           if (m.seq && box.querySelector(`[data-seq="${m.seq}"]`)) return;
+          if (m.role === 'user' && m.seq) {
+            const pendingUser = [...box.querySelectorAll('.msg.user:not([data-seq])')].find((el) => {
+              const txtEl = el.querySelector('.bck-user-text');
+              return txtEl && txtEl.textContent.trim() === String(m.content || '').trim();
+            });
+            if (pendingUser) {
+              pendingUser.dataset.seq = String(m.seq);
+              if (!loadedMinSeq) loadedMinSeq = Number(m.seq);
+              loadedMaxSeq = Math.max(loadedMaxSeq, Number(m.seq));
+              return;
+            }
+          }
+          if (m.role === 'assistant' && m.seq) {
+            const recoverableBot = box.querySelector('.msg.bot[data-recoverable="1"]');
+            if (recoverableBot) {
+              const bNum = Number((recoverableBot.querySelector('.msg-num-badge')?.textContent || '').replace(/\D/g, '')) || (loadedMsgCount + 1);
+              recoverableBot.removeAttribute('data-recoverable');
+              setBotContent(recoverableBot, m.content, bNum, m.seq);
+              if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(m.content, recoverableBot);
+              if (!loadedMinSeq) loadedMinSeq = Number(m.seq);
+              loadedMaxSeq = Math.max(loadedMaxSeq, Number(m.seq));
+              return;
+            }
+          }
           const num = (loadedMsgCount + added + 1);
           box.appendChild(buildMsgEl(m.role, m.content, num, m.attachments, m.seq));
           added++;
@@ -1127,6 +1151,7 @@
 
     function renderRecoverableRetry(bDiv, bNum, messageText, retryQ) {
       bDiv.className = 'msg bot';
+      bDiv.dataset.recoverable = '1';
       const safeMsg = opts.esc(messageText || 'מצטער, העיבוד נקטע זמנית לפני שהושלם. נא לשלוח את השאלה שוב ואשמח להשיב מיד.');
       bDiv.innerHTML =
         `<div class="msg-num-badge">#${bNum}</div>` +
@@ -1178,8 +1203,8 @@
       const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
       async function recoverSavedReply(sid, afterSeq) {
         if (!sid) return null;
-        for (let attempt = 0; attempt < 12; attempt++) {
-          if (attempt > 0) await sleepMs(1800);
+        for (let attempt = 0; attempt < 22; attempt++) {
+          if (attempt > 0) await sleepMs(2000);
           try {
             const sd = await opts.fetchJson(
               `/api/farms/${opts.getFarmId()}/chat/sessions/${encodeURIComponent(sid)}?days=0&limit=40&after_seq=${Number(afterSeq || 0)}`

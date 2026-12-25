@@ -2139,7 +2139,7 @@ def ask_bakai_chat(
     prefer_pro = _is_complex_research_query(q_text)
     is_audit_req = any(k in q_text for k in ("בדוק", "וודא", "נשכח", "חסר", "לא מעודכן", "עדכן", "השלם", "מחקר", "דוח", "מסמך"))
     audit_nudged = False
-    deadline = time.monotonic() + 85.0
+    deadline = time.monotonic() + 68.0
 
     try:
         for _ in range(10):
@@ -2157,7 +2157,7 @@ def ask_bakai_chat(
                             "generationConfig": {"temperature": 0.2},
                         },
                         prefer_pro=False,
-                        deadline=time.monotonic() + 22.0,
+                        deadline=time.monotonic() + 18.0,
                     )
                     if s_data:
                         s_parts = ((s_data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
@@ -2262,7 +2262,7 @@ def ask_bakai_chat(
                         "generationConfig": {"temperature": 0.2},
                     },
                     prefer_pro=False,
-                    deadline=time.monotonic() + 22.0,
+                    deadline=time.monotonic() + 18.0,
                 )
                 if s_data:
                     s_parts = ((s_data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
