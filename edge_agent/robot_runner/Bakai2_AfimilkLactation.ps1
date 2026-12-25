@@ -53,6 +53,7 @@ $TxtMilking = Join-BkChars 1495,1493,1500,1489,1493,1514
 $TxtDry = Join-BkChars 1497,1489,1513,1493,1514
 $TxtOk = Join-BkChars 1488,1497,1513,1493,1512
 $TxtClose = Join-BkChars 1505,1490,1493,1512
+$TxtSave = Join-BkChars 1513,1502,1493,1512
 $TxtMenuBar = "Menu Bar"
 $TxtByGroup = Join-BkChars 1500,1508,1497,32,1511,1489,1493,1510,1493,1514
 $TxtFarmRoot = Join-BkChars 1502,1513,1511
@@ -82,6 +83,7 @@ public class AfiLact {
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, StringBuilder l);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr h);
   [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr m);
   [DllImport("user32.dll")] public static extern int GetMenuString(IntPtr m, int id, StringBuilder s, int n, int flag);
   [DllImport("user32.dll")] public static extern bool GetMenuItemRect(IntPtr h, IntPtr m, uint item, out RECT r);
@@ -254,7 +256,7 @@ function Get-ChildButtons([IntPtr]$Main) {
         [void][AfiLact]::GetClassName($h, $c, 64)
         [void][AfiLact]::GetWindowText($h, $t, 128)
         if ($c.ToString() -eq "Button") {
-            $script:BtnHits.Add([pscustomobject]@{ Hwnd = $h; Text = $t.ToString() })
+            $script:BtnHits.Add([pscustomobject]@{ Hwnd = $h; Parent = [AfiLact]::GetParent($h); Text = $t.ToString() })
         }
         return $true
     }
@@ -264,8 +266,34 @@ function Get-ChildButtons([IntPtr]$Main) {
 
 function Close-KnownDialog {
     $p = Get-AfiProcess
-    $buttons = Get-ChildButtons (Get-AfiHwnd)
-    foreach ($b in $buttons) {
+    $wantPid = [uint32]$p.Id
+    $script:DlgButtons = New-Object System.Collections.Generic.List[object]
+    $topCb = [AfiLact+EnumProc]{
+        param($h, $l)
+        if (-not [AfiLact]::IsWindowVisible($h)) { return $true }
+        $pid2 = [uint32]0
+        [void][AfiLact]::GetWindowThreadProcessId($h, [ref]$pid2)
+        if ($pid2 -ne $script:DlgPid) { return $true }
+        $c = New-Object System.Text.StringBuilder 64
+        [void][AfiLact]::GetClassName($h, $c, 64)
+        if ($c.ToString() -eq "#32770") {
+            foreach ($b in @(Get-ChildButtons $h)) { $script:DlgButtons.Add($b) }
+        }
+        return $true
+    }
+    $script:DlgPid = $wantPid
+    [void][AfiLact]::EnumWindows($topCb, [IntPtr]::Zero)
+
+    $innerBtns = @(Get-ChildButtons (Get-AfiHwnd))
+    $saveParents = New-Object 'System.Collections.Generic.HashSet[long]'
+    foreach ($b in $innerBtns) {
+        if ($b.Text -eq $TxtSave) { [void]$saveParents.Add($b.Parent.ToInt64()) }
+    }
+    foreach ($b in $innerBtns) {
+        if (-not $saveParents.Contains($b.Parent.ToInt64())) { $script:DlgButtons.Add($b) }
+    }
+
+    foreach ($b in $script:DlgButtons) {
         if ($b.Text -eq $TxtClose) {
             Write-LactLog "closing error dialog"
             [void][AfiLact]::PostMessage($b.Hwnd, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
@@ -273,7 +301,7 @@ function Close-KnownDialog {
             return "closed"
         }
     }
-    foreach ($b in $buttons) {
+    foreach ($b in $script:DlgButtons) {
         if ($b.Text -eq $TxtOk) {
             Write-LactLog "dismissing notice dialog"
             [void][AfiLact]::PostMessage($b.Hwnd, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
@@ -651,8 +679,36 @@ function Get-TreeRootText {
     return $text
 }
 
+function Get-TreeModeText {
+    $tree = Find-HerdTree
+    if ($tree -eq [IntPtr]::Zero) { return "" }
+    $tr = New-Object AfiLact+RECT
+    [void][AfiLact]::GetWindowRect($tree, [ref]$tr)
+    $script:TreeComboText = ""
+    $script:TreeTargetRect = $tr
+    $cb = [AfiLact+EnumProc]{
+        param($h, $l)
+        if (-not [AfiLact]::IsWindowVisible($h)) { return $true }
+        $c = New-Object System.Text.StringBuilder 64
+        [void][AfiLact]::GetClassName($h, $c, 64)
+        if ($c.ToString() -ne "ComboBox") { return $true }
+        $r = New-Object AfiLact+RECT
+        [void][AfiLact]::GetWindowRect($h, [ref]$r)
+        $t0 = $script:TreeTargetRect
+        if ($r.T -lt $t0.T -and $r.T -ge ($t0.T - 55) -and [Math]::Abs($r.L - $t0.L) -lt 120) {
+            $sb = New-Object System.Text.StringBuilder 128
+            [void][AfiLact]::GetWindowText($h, $sb, 128)
+            $script:TreeComboText = $sb.ToString().Trim()
+            return $false
+        }
+        return $true
+    }
+    [void][AfiLact]::EnumChildWindows((Get-AfiHwnd), $cb, [IntPtr]::Zero)
+    return $script:TreeComboText
+}
+
 function Ensure-GroupTree {
-    if ((Get-TreeRootText) -eq $TxtFarmRoot) { return }
+    if ((Get-TreeRootText) -eq $TxtFarmRoot -or (Get-TreeModeText) -eq $TxtByGroup) { return }
     Write-LactLog "switching herd tree to group view"
     $tree = Find-HerdTree
     if ($tree -eq [IntPtr]::Zero) { throw "herd tree is not open" }
@@ -675,7 +731,7 @@ function Ensure-GroupTree {
     $rowH = [Math]::Max(12, [int](($lr.B - $lr.T) / [Math]::Max(1, $count)))
     Click-At ([int](($lr.L + $lr.R) / 2)) ($lr.T + ($index * $rowH) + [int]($rowH / 2))
     Wait-BkGuard 800
-    if ((Get-TreeRootText) -ne $TxtFarmRoot) { throw "herd tree did not switch to group view" }
+    if ((Get-TreeRootText) -ne $TxtFarmRoot -and (Get-TreeModeText) -ne $TxtByGroup) { throw "herd tree did not switch to group view" }
 }
 
 function Get-HerdCows {
@@ -717,6 +773,26 @@ function Get-HerdCows {
             $grp = [AfiLact]::SendMessage($tree, 0x110A, [IntPtr]1, $grp)
         }
         $farm = [AfiLact]::SendMessage($tree, 0x110A, [IntPtr]1, $farm)
+    }
+    if ($script:HerdRows.Count -eq 0 -and $root -ne [IntPtr]::Zero) {
+        function Walk-AnyGroups([IntPtr]$Item, [string]$GrpLabel) {
+            if ($script:TreeVisits -gt 6000) { return }
+            $script:TreeVisits++
+            $child = [AfiLact]::SendMessage($script:WalkTree, 0x110A, [IntPtr]4, $Item)
+            $txt = Read-TreeText $script:WalkTree $script:WalkProc $script:WalkRemote $script:WalkText $Item
+            if ($child -eq [IntPtr]::Zero) {
+                if ($txt -match '^\d+$') { $script:HerdRows.Add([pscustomobject]@{ Cow = $txt; Group = $GrpLabel }) }
+                return
+            }
+            $nextLbl = if ($txt) { $txt } else { $GrpLabel }
+            $g2 = 0
+            while ($child -ne [IntPtr]::Zero -and $g2 -lt 800) {
+                $g2++
+                Walk-AnyGroups $child $nextLbl
+                $child = [AfiLact]::SendMessage($script:WalkTree, 0x110A, [IntPtr]1, $child)
+            }
+        }
+        Walk-AnyGroups $root ""
     }
     [void][AfiLact]::VirtualFreeEx($proc, $remote, [UIntPtr]::Zero, 0x8000)
     [void][AfiLact]::CloseHandle($proc)
