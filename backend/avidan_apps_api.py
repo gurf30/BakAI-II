@@ -110,9 +110,70 @@ MOVE_CONFIGS: dict[str, dict[str, Any]] = {
             {"from": "7", "to": "5", "he": "מ-7 ל-5 · הריון מתקדם", "th": "จาก 7 ไป 5", "color": "#6a3d9a"},
             {"from": "8", "to": "7", "he": "מ-8 ל-7 · עגלות הרות", "th": "จาก 8 ไป 7", "color": "#8a1f4b"},
             {"from": "9", "to": "8", "he": "מ-9 ל-8 · גיל 11.5 חודשים", "th": "จาก 9 ไป 8", "color": "#7a4b1f"},
+            {"from": "10", "to": "9", "he": "מ-10 ל-9 · גיל 8 חודשים", "th": "จาก 10 ไป 9", "color": "#2b6b4f"},
+            {"from": "12", "to": "10", "he": "מ-12 ל-10 · גיל 4–4.5 חודשים", "th": "จาก 12 ไป 10", "color": "#3d5a80"},
+            {"from": "14", "to": "12", "he": "מ-14 ל-12 · גמילה (65–70 יום)", "th": "จาก 14 ไป 12", "color": "#6b4c9a"},
+            {"from": "15", "to": "14", "he": "מ-15 ל-14 · מ-14 יום", "th": "จาก 15 ไป 14", "color": "#9a5b13"},
         ],
     },
 }
+
+# Avidan (155100) group code + label mapping (per RULES_HE.md)
+AVIDAN_GROUP_MAP_CODE = {
+    "1001": "1", "1": "1",
+    "1002": "2", "2": "2",
+    "1003": "3", "3": "3",
+    "1004": "4", "4": "4",
+    "1020": "חולות", "20": "חולות",
+    "2005": "5", "5": "5",
+    "2019": "5ב", "19": "5ב",
+    "2006": "6", "3006": "6", "6": "6",
+    "2022": "פיטום", "22": "פיטום",
+    "3007": "7", "7": "7",
+    "3008": "8", "8": "8",
+    "3009": "9", "9": "9",
+    "3010": "10", "10": "10",
+    "3012": "12", "12": "12",
+    "3014": "14", "14": "14",
+    "3015": "15", "15": "15",
+}
+DRY_GROUP_CAP = 25
+
+
+def _map_avidan_group(raw_group: Any) -> str:
+    """Normalize Avidan group name/code using both label keywords and numeric codes."""
+    s = str(raw_group or "").strip()
+    if not s:
+        return ""
+    if "5 ב" in s or "5ב" in s or "2019" in s:
+        return "5ב"
+    if "הכנה" in s or "3006" in s or "2006" in s:
+        return "6"
+    if "יבשות 5" in s or "2005" in s:
+        return "5"
+    if "פיטום" in s or "2022" in s:
+        return "פיטום"
+    if "חולות" in s or "1020" in s:
+        return "חולות"
+    if "יונק" in s or "3015" in s:
+        return "15"
+    if "עגלות חלב" in s or "3014" in s:
+        return "14"
+    if "גמולות" in s or "3012" in s:
+        return "12"
+    if "צעירות" in s or "3010" in s:
+        return "10"
+    if "להזרעה" in s or "3008" in s:
+        return "8"
+    if "הרות" in s or "3007" in s:
+        return "7"
+    if "עגלות 9" in s or "3009" in s:
+        return "9"
+    nums = re.findall(r"\d+", s)
+    for num in nums:
+        if num in AVIDAN_GROUP_MAP_CODE:
+            return AVIDAN_GROUP_MAP_CODE[num]
+    return s
 
 DRY_DIRECT_DIRS = [
     {"from": "6", "to": "5", "title": "מ-6 ל-5 · תיקון", "thai": "จาก 6 ไป 5", "color": "#8a4b1f"},
@@ -302,6 +363,13 @@ def _ensure_avidan_schema(conn) -> None:
 
 def _esc(val: Any) -> str:
     return html.escape("" if val is None else str(val), quote=True)
+
+
+def _cow_link(tag: Any) -> str:
+    t = str(tag or "").strip()
+    if not t or t == "—":
+        return "—"
+    return f'<a href="/app/cowcard/?farm={AVIDAN_FARM_ID}&tag={quote(t)}" target="_blank" style="color:inherit;text-decoration:underline;text-underline-offset:2px">{_esc(t)}</a>'
 
 
 def _il_today() -> str:
@@ -1067,10 +1135,10 @@ def avidan_calf_view(request: Request):
             sx = _sex_breed_html(r)
             sx_line = "" if sx == "—" else f'<span class="sx">עגל {sx}</span>'
             if from_map:
-                calf_cell = f'{_esc(calf_no)}<span class="auto">מנועה</span>{sx_line}'
+                calf_cell = f'{_cow_link(calf_no)}<span class="auto">מנועה</span>{sx_line}'
                 auto_count += 1
             else:
-                calf_cell = f'{_esc(r.get("calf_number") or "—")}{sx_line}'
+                calf_cell = f'{_cow_link(r.get("calf_number"))}{sx_line}'
 
             ref = ref_map.get(calf_no) or (dam_ref.get(dam_no) if r.get("stage") == "birth" else None) or {}
             age_n = _days_between(ref.get("calving_date"), r.get("weigh_date"))
@@ -1123,7 +1191,7 @@ def avidan_calf_view(request: Request):
             body_rows.append(
                 f'<tr><td class="s">{STAGE_LABELS.get(r.get("stage", ""), _esc(r.get("stage")))}</td>'
                 f'<td class="n">{calf_cell}</td><td class="ag">{age_cell}</td>'
-                f'<td class="n2">{_esc(r.get("dam_number") or "—")}</td><td class="g3">{gov_cell}</td>'
+                f'<td class="n2">{_cow_link(r.get("dam_number"))}</td><td class="g3">{gov_cell}</td>'
                 f'<td class="pd">{pd_cell}</td><td class="sr">{sr_cell}</td>'
                 f'<td class="w">{_esc(r.get("weight_kg"))}</td><td class="h">{t_cell}</td>'
                 f'<td class="e">{_esc(r.get("worker") or "")}</td><td class="c">{col_cell}</td>'
@@ -1471,7 +1539,7 @@ def avidan_calf_adg(request: Request):
             )
 
         table_rows = "".join(
-            f'<tr><td class="c">{_esc(p["calf"])}</td><td class="n">{_dm_short(p["d0"])} · {p["w0"]}</td>'
+            f'<tr><td class="c">{_cow_link(p["calf"])}</td><td class="n">{_dm_short(p["d0"])} · {p["w0"]}</td>'
             f'<td class="n">{p["w1"]}</td><td class="n">{p["d"]}</td>'
             f'<td class="g {"neg" if p["adg"] < 0 else "pos"}">{"+" if p["adg"] > 0 else ""}{p["adg"]}</td></tr>'
             for p in pairs
@@ -1603,7 +1671,7 @@ def _render_colostrum_form(rows: list[dict[str, Any]], msg: str, worker: str, ba
             cows_txt = [x.strip() for x in str(r.get("cow_number") or "").split(",") if x.strip()]
             ncows = int(r.get("cow_count") or len(cows_txt) or 1)
             share = _per_cow(float(r.get("quantity_liters") or 0), ncows)
-            cow_cell = _esc(" + ".join(cows_txt) or r.get("cow_number") or "")
+            cow_cell = " + ".join(_cow_link(c) for c in cows_txt) if cows_txt else _cow_link(r.get("cow_number"))
             if ncows > 1:
                 cow_cell += f"<small>{ncows} פרות · {share} ליטר לפרה</small>"
             sess_cell = "ערב<br><small>เย็น</small>" if r.get("milking_session") == "evening" else "בוקר<br><small>เช้า</small>"
@@ -1964,6 +2032,8 @@ async def avidan_move_forms(request: Request):
             return RedirectResponse(self_url, status_code=303, headers=NO_CACHE_HDR)
 
         with conn.cursor() as cur:
+            cur.execute(f"SELECT DISTINCT batch_id FROM {table} ORDER BY batch_id DESC LIMIT 20")
+            all_batches = [str(r["batch_id"]) for r in cur.fetchall() if r.get("batch_id")]
             cur.execute(f"SELECT * FROM {table} WHERE batch_id=%s ORDER BY sort_order ASC, cow_number ASC LIMIT 400", (batch,))
             items = [dict(r) for r in cur.fetchall()]
 
@@ -2036,6 +2106,15 @@ async def avidan_move_forms(request: Request):
         wa_msg = f'{cfg["label"]} · {bdate}\nהושלמו {done} מתוך {total}\n{("נשארו: " + left) if left else "הכל הושלם ✓"}{f"\nמבצע: {who}" if who else ""}'
         wa_url = f"https://wa.me/{YUVAL_WA_PHONE}?text={quote(wa_msg)}"
 
+        base_switch = "/app/avidan/dry-move-form?b=" if is_dry_route else f"/app/avidan/move-forms?kind={kind_q}&b="
+        batch_picker = ""
+        if len(all_batches) > 1:
+            opts = "".join(
+                f'<option value="{_esc(base_switch + quote(b))}"{" selected" if b == batch else ""}>{_esc(b)}</option>'
+                for b in all_batches
+            )
+            batch_picker = f'<div style="margin:8px 0"><select onchange="location.href=this.value" style="width:100%;padding:9px;border-radius:10px;border:1.5px solid #cfdcd5;font-size:14px;font-weight:700">{opts}</select></div>'
+
         html_out = f"""<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{_esc(cfg["title"])}</title>
 <style>{MOVE_CSS}</style></head><body><div class="wrap">
@@ -2044,6 +2123,7 @@ async def avidan_move_forms(request: Request):
 <h1>{_esc(cfg["title"])}{f" · {bdate}" if bdate else ""}</h1>
 <div class="hth">{_esc(cfg["title_th"])}</div>
 <div class="sub">{_esc(cfg["sub"])}<br>{_esc(cfg["sub_th"])}</div>
+{batch_picker}
 <div class="tot">{done} / {total} הושלמו · เสร็จแล้ว</div>
 <div class="bar" style="margin:8px 0 4px"><i style="width:{pct}%"></i></div>
 <div class="who">{f"מבצע · ผู้ทำ: <b>{_esc(who)}</b>" if who else "לא זוהה עובד · ไม่ทราบชื่อ"}</div>
@@ -2189,11 +2269,14 @@ async def avidan_bulk_import(entity_name: str, request: Request, x_api_key: str 
         "DryMoveTask": ("avidan_dry_move_tasks", ["batch_id", "cow_number", "from_group", "to_group", "from_afi", "to_afi", "days_pregnant", "lactation", "due_date", "sort_order", "done", "done_at", "section_closed", "worker"]),
         "EntryAccess": ("avidan_entry_access", ["kind", "name", "token", "active", "note"]),
         "PendingSerum": ("avidan_pending_serum", ["calf_number", "serum_brix", "sample_date", "birth_date", "sex", "applied"]),
+        "FarmOutbox": ("avidan_farm_outbox", ["text", "kind", "status", "created_by_label"]),
     }
     if entity_name not in entity_map:
         raise HTTPException(status_code=400, detail=f"Unsupported entity: {entity_name}")
 
     table, cols = entity_map[entity_name]
+    has_farm_id = entity_name != "FarmOutbox"
+    replace_existing = request.query_params.get("replace") == "1"
     float_cols = {"weight_kg", "colostrum_liters", "colostrum_brix", "colostrum2_liters", "colostrum2_brix", "serum_brix", "quantity_liters", "quality_brix"}
     int_cols = {"dam_pregnancy_days", "cow_count", "sort_order", "days_pregnant", "lactation"}
     bool_cols = {"done", "section_closed", "active", "applied"}
@@ -2201,13 +2284,16 @@ async def avidan_bulk_import(entity_name: str, request: Request, x_api_key: str 
     conn = _avidan_conn()
     inserted = 0
     try:
-        col_sql = ", ".join(["farm_id"] + cols)
-        ph_sql = ", ".join(["%s"] * (len(cols) + 1))
+        col_list = (["farm_id"] + cols) if has_farm_id else list(cols)
+        col_sql = ", ".join(col_list)
+        ph_sql = ", ".join(["%s"] * len(col_list))
         with conn.cursor() as cur:
+            if replace_existing:
+                cur.execute(f"DELETE FROM {table}")
             for item in rows:
                 if not isinstance(item, dict):
                     continue
-                vals: list[Any] = [AVIDAN_FARM_ID]
+                vals: list[Any] = [AVIDAN_FARM_ID] if has_farm_id else []
                 for c in cols:
                     v = item.get(c)
                     if c in float_cols:
@@ -2225,7 +2311,160 @@ async def avidan_bulk_import(entity_name: str, request: Request, x_api_key: str 
                 cur.execute(f"INSERT INTO {table} ({col_sql}) VALUES ({ph_sql})", vals)
                 inserted += 1
         conn.commit()
-        return {"ok": True, "entity": entity_name, "inserted": inserted}
+        return {"ok": True, "entity": entity_name, "inserted": inserted, "replaced": replace_existing}
+    finally:
+        conn.close()
+
+
+@router.post("/api/farms/155100/avidan-apps/generate-moves")
+async def avidan_generate_move_batch(request: Request, x_api_key: str | None = Header(default=None)):
+    """Rule engine for Avidan (155100) group & dry-cow move batches (per RULES_HE.md)."""
+    _require_avidan_admin(request, x_api_key)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    kind = "dry" if str(body.get("kind") or "calf").strip().lower() == "dry" else "calf"
+    dry_run = bool(body.get("dry_run", True))
+    today_dt = datetime.now(IL_TZ).date()
+    batch_id = _clean_str(body.get("batch_id"), 64) or f"{'dry' if kind == 'dry' else 'calf'}-{today_dt.isoformat()}"
+
+    conn = _avidan_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    a.farm_tag,
+                    a.birth_date,
+                    a.sex,
+                    cms.current_group,
+                    cms.lactation_number,
+                    cms.repro_status,
+                    cms.last_insem_date,
+                    cms.expected_calving_date
+                FROM animals a
+                JOIN cattle_master_state cms ON cms.animal_uuid = a.animal_uuid
+                WHERE cms.herd_status = 'ACTIVE'
+                ORDER BY a.farm_tag ASC
+                """
+            )
+            herd = [dict(r) for r in cur.fetchall()]
+
+        group_counts: dict[str, int] = {}
+        for r in herd:
+            g = _map_avidan_group(r.get("current_group"))
+            if g:
+                group_counts[g] = group_counts.get(g, 0) + 1
+
+        candidates: list[dict[str, Any]] = []
+        cap_7_to_5 = 0
+
+        for r in herd:
+            tag = str(r.get("farm_tag") or "").strip()
+            if not tag:
+                continue
+            grp = _map_avidan_group(r.get("current_group"))
+            if not grp:
+                continue
+            bdt = r.get("birth_date")
+            age_d = (today_dt - bdt).days if isinstance(bdt, date) else None
+            age_m = round(age_d / 30.4375, 1) if age_d is not None else None
+
+            insem_dt = r.get("last_insem_date")
+            due_dt = r.get("expected_calving_date")
+            repro = str(r.get("repro_status") or "").strip()
+            is_preg = ("הרה" in repro) or ("PREG" in repro.upper()) or (due_dt is not None)
+            days_preg: int | None = None
+            if is_preg and isinstance(insem_dt, date):
+                dp = (today_dt - insem_dt).days
+                if 20 <= dp <= 310:
+                    days_preg = dp
+            elif is_preg and isinstance(due_dt, date):
+                dp = 280 - (due_dt - today_dt).days
+                if 20 <= dp <= 310:
+                    days_preg = dp
+            due_str = due_dt.strftime("%d/%m/%Y") if isinstance(due_dt, date) else (
+                (insem_dt + timedelta(days=280)).strftime("%d/%m/%Y") if (is_preg and isinstance(insem_dt, date)) else ""
+            )
+            lac = _int_or_none(r.get("lactation_number")) or 0
+
+            def add_cand(fr: str, to: str, rule: str, d1: str, d2: str = "") -> None:
+                candidates.append({
+                    "cow_number": tag, "from_group": fr, "to_group": to, "rule": rule,
+                    "detail": d1, "detail2": d2, "days_pregnant": days_preg,
+                    "lactation": lac, "due_date": due_str,
+                })
+
+            if grp == "5" and days_preg is not None and 250 <= days_preg <= 262:
+                add_cand("5", "6", "5->6 (250-262d)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
+            elif grp == "5ב" and days_preg is not None and 220 <= days_preg <= 241:
+                add_cand("5ב", "5", "5ב->5 (220-241d)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
+            elif grp == "7" and days_preg is not None and 253 <= days_preg <= 262:
+                add_cand("7", "6", "7->6 (253-262d)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
+            elif kind == "calf":
+                if grp == "7" and days_preg is not None and 249 <= days_preg <= 255 and cap_7_to_5 < 4:
+                    cap_7_to_5 += 1
+                    add_cand("7", "5", "7->5 (249-255d, max 4)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
+                elif grp == "8" and is_preg:
+                    dp_txt = f"הרה {days_preg} יום" if days_preg is not None else "עגלה הרה"
+                    add_cand("8", "7", "8->7 (pregnant)", dp_txt, f"המלטה צפויה {due_str}" if due_str else "")
+                elif grp == "9" and age_m is not None and age_m >= 11.5:
+                    add_cand("9", "8", "9->8 (>=11.5m)", f"{age_m} חודשים", f"נולדה {bdt.strftime('%d/%m/%Y')}" if bdt else "")
+                elif grp == "10" and age_m is not None and age_m >= 8.0:
+                    add_cand("10", "9", "10->9 (>=8m)", f"{age_m} חודשים", f"נולדה {bdt.strftime('%d/%m/%Y')}" if bdt else "")
+                elif grp == "12" and age_m is not None and age_m >= 4.0:
+                    add_cand("12", "10", "12->10 (4-4.5m)", f"{age_m} חודשים", f"נולדה {bdt.strftime('%d/%m/%Y')}" if bdt else "")
+                elif grp == "14" and age_d is not None and age_d >= 65:
+                    add_cand("14", "12", "14->12 (65-70d)", f"{age_d} ימים", f"נולדה {bdt.strftime('%d/%m/%Y')}" if bdt else "")
+                elif grp == "15" and age_d is not None and age_d >= 14:
+                    add_cand("15", "14", "15->14 (>=14d)", f"{age_d} ימים", f"נולדה {bdt.strftime('%d/%m/%Y')}" if bdt else "")
+
+        proj = dict(group_counts)
+        for c in candidates:
+            proj[c["from_group"]] = max(0, proj.get(c["from_group"], 0) - 1)
+            proj[c["to_group"]] = proj.get(c["to_group"], 0) + 1
+        dry_caps = {
+            g: {"current": group_counts.get(g, 0), "projected": proj.get(g, 0), "cap": DRY_GROUP_CAP, "over_cap": proj.get(g, 0) > DRY_GROUP_CAP}
+            for g in ("5ב", "5", "6")
+        }
+
+        created = 0
+        if not dry_run and candidates:
+            with conn.cursor() as cur:
+                for idx, c in enumerate(candidates, 1):
+                    if kind == "dry":
+                        cur.execute(
+                            """
+                            INSERT INTO avidan_dry_move_tasks
+                                (farm_id, batch_id, cow_number, from_group, to_group, days_pregnant, lactation, due_date, sort_order, done, section_closed)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, FALSE)
+                            """,
+                            (AVIDAN_FARM_ID, batch_id, c["cow_number"], c["from_group"], c["to_group"], c["days_pregnant"], c["lactation"], c["due_date"], idx),
+                        )
+                    else:
+                        cur.execute(
+                            """
+                            INSERT INTO avidan_group_move_tasks
+                                (farm_id, batch_id, cow_number, from_group, to_group, detail, detail2, rule, sort_order, done, section_closed)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, FALSE)
+                            """,
+                            (AVIDAN_FARM_ID, batch_id, c["cow_number"], c["from_group"], c["to_group"], c["detail"], c["detail2"], c["rule"], idx),
+                        )
+                    created += 1
+            conn.commit()
+
+        return {
+            "ok": True,
+            "kind": kind,
+            "batch_id": batch_id,
+            "dry_run": dry_run,
+            "candidates_count": len(candidates),
+            "created": created,
+            "dry_group_caps": dry_caps,
+            "group_counts_current": group_counts,
+            "candidates": candidates,
+        }
     finally:
         conn.close()
 
@@ -2271,6 +2510,17 @@ a.back{display:inline-block;margin-bottom:10px;color:#1d5c47;text-decoration:non
 </div>
 
 <div class="card">
+<h2>מנוע חוקי העברות קבוצות (אבידן 155100)</h2>
+<div style="font-size:13px;color:#4a6b5c;margin-bottom:8px">מחשב מועמדות להעברה ישירות מנתוני העדר החיים (תאריך לידה, הזרעה אחרונה, המלטה צפויה ותקרת 25 לקבוצות יבשות 5/5ב/6)</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+  <select id="mvKind" style="flex:1;min-width:180px;margin:0"><option value="calf">העברות עגלות ויבשות (מאוחד)</option><option value="dry">העברות יבשות בלבד</option></select>
+  <button onclick="genMoves(true)" style="background:#3d5a80">תצוגה מקדימה (ללא שמירה)</button>
+  <button onclick="genMoves(false)">צור אצווה חדשה עכשיו</button>
+</div>
+<div id="mvOut" style="font-size:13px;white-space:pre-wrap;background:#f7faf8;padding:10px;border-radius:10px;border:1px solid #dfe8e3;display:none"></div>
+</div>
+
+<div class="card">
 <h2>ייבוא נתונים קיימים מבקאי-1 (JSON או CSV)</h2>
 <select id="impEntity">
   <option value="CalfWeighing">CalfWeighing — שקילות עגלות</option>
@@ -2281,6 +2531,7 @@ a.back{display:inline-block;margin-bottom:10px;color:#1d5c47;text-decoration:non
   <option value="CalfDamLink">CalfDamLink — קישור אם לעגל</option>
   <option value="PendingSerum">PendingSerum — סרום ממתין</option>
   <option value="EntryAccess">EntryAccess — עובדים וטוקנים</option>
+  <option value="FarmOutbox">FarmOutbox — תיעוד הודעות</option>
 </select>
 <textarea id="impJson" rows="6" placeholder='הדבק כאן JSON ([{...}]) או CSV מיוצא מבקאי-1'></textarea>
 <button onclick="runImport()">ייבא למסד של אבידן (155100)</button>
@@ -2311,7 +2562,20 @@ async function addAccess(){
   const r=await fetch('/api/farms/155100/avidan-apps/access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const d=await r.json();
   eaMsg.innerHTML=d.ok?`<span class="ok">נוצר! טוקן: <code>${d.token}</code></span>`:`<span class="err">${d.detail||'שגיאה'}</span>`;
-  load();
+  async function genMoves(dryRun){
+  const el=document.getElementById('mvOut'); el.style.display='block'; el.textContent='מחשב...';
+  const r=await fetch('/api/farms/155100/avidan-apps/generate-moves',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({kind:mvKind.value,dry_run:dryRun})
+  });
+  const d=await r.json();
+  if(!d.ok){el.textContent='שגיאה: '+(d.detail||'unknown');return;}
+  const caps=Object.entries(d.dry_group_caps||{}).map(([g,c])=>`קבוצה ${g}: ${c.current}→${c.projected}/${c.cap}${c.over_cap?' ⚠️ חריגה מתקרת 25':''}`).join(' | ');
+  const lines=(d.candidates||[]).map(c=>`• ${c.cow_number}: מ-${c.from_group} ל-${c.to_group} (${c.detail})`).join('\n');
+  el.textContent=`אצווה ${d.batch_id} (${dryRun?'תצוגה מקדימה':'נשמרה!'}) — ${d.candidates_count} מועמדות\n${caps}\n\n${lines||'אין מועמדות כרגע'}`;
+  if(!dryRun) load();
+}
+load();
 }
 async function runImport(){
   try{
@@ -2324,8 +2588,34 @@ async function runImport(){
     });
     const d=await r.json();
     impMsg.innerHTML=d.ok?`<span class="ok">יובאו ${d.inserted} רשומות אל ${d.entity}</span>`:`<span class="err">${d.detail||'שגיאה'}</span>`;
-    load();
+    async function genMoves(dryRun){
+  const el=document.getElementById('mvOut'); el.style.display='block'; el.textContent='מחשב...';
+  const r=await fetch('/api/farms/155100/avidan-apps/generate-moves',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({kind:mvKind.value,dry_run:dryRun})
+  });
+  const d=await r.json();
+  if(!d.ok){el.textContent='שגיאה: '+(d.detail||'unknown');return;}
+  const caps=Object.entries(d.dry_group_caps||{}).map(([g,c])=>`קבוצה ${g}: ${c.current}→${c.projected}/${c.cap}${c.over_cap?' ⚠️ חריגה מתקרת 25':''}`).join(' | ');
+  const lines=(d.candidates||[]).map(c=>`• ${c.cow_number}: מ-${c.from_group} ל-${c.to_group} (${c.detail})`).join('\n');
+  el.textContent=`אצווה ${d.batch_id} (${dryRun?'תצוגה מקדימה':'נשמרה!'}) — ${d.candidates_count} מועמדות\n${caps}\n\n${lines||'אין מועמדות כרגע'}`;
+  if(!dryRun) load();
+}
+load();
   }catch(e){impMsg.innerHTML=`<span class="err">שגיאת קלט: ${e.message}</span>`;}
+}
+async function genMoves(dryRun){
+  const el=document.getElementById('mvOut'); el.style.display='block'; el.textContent='מחשב...';
+  const r=await fetch('/api/farms/155100/avidan-apps/generate-moves',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({kind:mvKind.value,dry_run:dryRun})
+  });
+  const d=await r.json();
+  if(!d.ok){el.textContent='שגיאה: '+(d.detail||'unknown');return;}
+  const caps=Object.entries(d.dry_group_caps||{}).map(([g,c])=>`קבוצה ${g}: ${c.current}→${c.projected}/${c.cap}${c.over_cap?' ⚠️ חריגה מתקרת 25':''}`).join(' | ');
+  const lines=(d.candidates||[]).map(c=>`• ${c.cow_number}: מ-${c.from_group} ל-${c.to_group} (${c.detail})`).join('\n');
+  el.textContent=`אצווה ${d.batch_id} (${dryRun?'תצוגה מקדימה':'נשמרה!'}) — ${d.candidates_count} מועמדות\n${caps}\n\n${lines||'אין מועמדות כרגע'}`;
+  if(!dryRun) load();
 }
 load();
 </script></body></html>"""
