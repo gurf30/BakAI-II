@@ -966,9 +966,9 @@ function Set-HerdCriteriaAll([IntPtr]$HerdHwnd, $NoaProc) {
     $grpExtra = @()
     if ($popDd -and [int]$popDd.L -gt 0) {
         $pl = [int]$popDd.L
-        $grpExtra += @($pl - 50, $pl - 90, $pl - 135, $pl - 175)
+        $grpExtra += @(($pl - 50), ($pl - 90), ($pl - 135), ($pl - 175))
     }
-    $grpExtra += @($rc.Left + 455, $rc.Left + 385, $rc.Left + 345, $rc.Left + 305)
+    $grpExtra += @(($rc.Left + 455), ($rc.Left + 385), ($rc.Left + 345), ($rc.Left + 305))
     if (-not (Select-HerdCriteriaOption $HerdHwnd $procId $grpX $cy $HebAllGroups 28 $grpExtra)) {
         throw "Failed to set group to כל הקבוצות"
     }
