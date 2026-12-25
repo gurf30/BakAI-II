@@ -315,11 +315,7 @@ try {
     if (-not $result) { throw "The previous-tests report did not open" }
     Log-Step "Report '$($result.Title)'"
 
-    $knownBooks = @{}
-    try {
-        $openExcel = [Runtime.InteropServices.Marshal]::GetActiveObject("Excel.Application")
-        foreach ($b in @($openExcel.Workbooks)) { $knownBooks[$b.Name] = $true }
-    } catch {}
+    $knownBooks = Get-ExcelNameMap
 
     [void][NoaWin32]::ActivateMdi($result.Handle)
     [void][NoaWin32]::FocusLargestGrid($result.Handle)
@@ -342,12 +338,24 @@ try {
     $endExcel = (Get-Date).AddSeconds($WaitExcelSeconds)
     while ((Get-Date) -lt $endExcel -and -not $wb) {
         Pump 800
-        try { $excel = [Runtime.InteropServices.Marshal]::GetActiveObject("Excel.Application") } catch { continue }
-        foreach ($b in @($excel.Workbooks)) {
-            if ($knownBooks.ContainsKey($b.Name)) { continue }
-            $a1 = ""
-            try { $a1 = [string]$b.Worksheets.Item(1).Cells.Item(1, 1).Text } catch {}
-            if ($a1 -like "*$TitleNeedle*") { $wb = $b; break }
+        foreach ($item in @(Get-LiveExcelBooks)) {
+            if ($knownBooks.ContainsKey($item.Name)) { continue }
+            if ($item.A1 -like "*$TitleNeedle*") {
+                $wb = $item.Book
+                $excel = $item.App
+                break
+            }
+        }
+        if (-not $wb) {
+            try {
+                $rotExcel = [Runtime.InteropServices.Marshal]::GetActiveObject("Excel.Application")
+                foreach ($b in @($rotExcel.Workbooks)) {
+                    if ($knownBooks.ContainsKey($b.Name)) { continue }
+                    $a1 = ""
+                    try { $a1 = [string]$b.Worksheets.Item(1).Cells.Item(1, 1).Text } catch {}
+                    if ($a1 -like "*$TitleNeedle*") { $wb = $b; $excel = $rotExcel; break }
+                }
+            } catch {}
         }
     }
     if (-not $wb) { throw "The previous-tests workbook did not open" }

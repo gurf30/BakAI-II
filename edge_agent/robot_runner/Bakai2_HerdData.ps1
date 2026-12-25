@@ -1066,19 +1066,40 @@ function Set-HerdCriteriaAll([IntPtr]$HerdHwnd, $NoaProc) {
 }
 
 function Set-HerdCriteriaSexAll([IntPtr]$HerdHwnd, $NoaProc) {
-    # Keep InHerd population/group/status defaults, and switch only the Sex (Min) button to All (row 0)
+    # Ensure Scope=InHerd always includes ALL living animals (milking, dry, youngstock heifers/calves, males):
+    # explicitly set אוכלוסייה=כל בני הבקר, קבוצה=כל הקבוצות, and מין=כולם while keeping status=InHerd.
     $crit = [IntPtr]::Zero
     for ($attempt = 1; $attempt -le 8; $attempt++) {
         $crit = Get-HerdCriteriaDw $HerdHwnd
         if ($crit -ne [IntPtr]::Zero) { break }
-        Log-Step "Criteria DW not ready for sex filter (attempt $attempt)..."
+        Log-Step "Criteria DW not ready for InHerd criteria (attempt $attempt)..."
         Pump 500
     }
-    if ($crit -eq [IntPtr]::Zero) { throw "Herd criteria datawindow (1011) not found for sex filter" }
+    if ($crit -eq [IntPtr]::Zero) { throw "Herd criteria datawindow (1011) not found for InHerd criteria" }
     $rc = New-Object NoaWin32+RECT
     [void][NoaWin32]::GetWindowRect($crit, [ref]$rc)
     $cy = [int](($rc.Top + $rc.Bottom) / 2)
     $procId = [uint32]$NoaProc.Id
+
+    Log-Step ("Before InHerd criteria: " + (Get-HerdCriteriaTexts $HerdHwnd) + " | " + (Get-HerdListCaption $HerdHwnd))
+
+    $popX = $rc.Right - 40
+    if (-not (Select-HerdCriteriaOption $HerdHwnd $procId $popX $cy $HebAllCattle 8)) {
+        Log-Step "WARN: Could not confirm population=כל בני הבקר in Scope=InHerd; continuing with current population"
+    }
+    $popDd = $script:HerdLastDd
+
+    $grpX = $rc.Left + 420
+    if ($grpX -ge ($rc.Right - 80)) { $grpX = $rc.Left + [int](($rc.Right - $rc.Left) * 0.55) }
+    $grpExtra = @()
+    if ($popDd -and [int]$popDd.L -gt 0) {
+        $pl = [int]$popDd.L
+        $grpExtra += @(($pl - 50), ($pl - 90), ($pl - 135), ($pl - 175))
+    }
+    $grpExtra += @(($rc.Left + 455), ($rc.Left + 385), ($rc.Left + 345), ($rc.Left + 305))
+    if (-not (Select-HerdCriteriaOption $HerdHwnd $procId $grpX $cy $HebAllGroups 28 $grpExtra)) {
+        Log-Step "WARN: Could not confirm group=כל הקבוצות in Scope=InHerd; continuing with current group"
+    }
 
     $beforeCap = Get-HerdListCaption $HerdHwnd
     $beforeN = 0
