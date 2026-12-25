@@ -1361,12 +1361,48 @@ try {
     Enable-BkHumanGuard
 
     $script:MinimizedTerms = New-Object System.Collections.Generic.List[IntPtr]
+    try {
+        $afiPid = [uint32](Get-AfiProcess).Id
+        $afiRect = New-Object AfiLact+RECT
+        [void][AfiLact]::GetWindowRect((Get-AfiHwnd), [ref]$afiRect)
+        $script:MinAfiPid = $afiPid
+        $script:MinAfiRect = $afiRect
+        $script:MinMyPid = [uint32]$PID
+        $minCb = [AfiLact+EnumProc]{
+            param($h, $l)
+            if (-not [AfiLact]::IsWindowVisible($h)) { return $true }
+            $wp = [uint32]0
+            [void][AfiLact]::GetWindowThreadProcessId($h, [ref]$wp)
+            if ($wp -eq $script:MinAfiPid -or $wp -eq $script:MinMyPid) { return $true }
+            $c = New-Object System.Text.StringBuilder 64
+            [void][AfiLact]::GetClassName($h, $c, 64)
+            $cn = $c.ToString()
+            if ($cn -in @("Progman", "Shell_TrayWnd", "WorkerW", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow")) { return $true }
+            $t = New-Object System.Text.StringBuilder 128
+            [void][AfiLact]::GetWindowText($h, $t, 128)
+            $tt = $t.ToString()
+            if ([string]::IsNullOrWhiteSpace($tt) -or $tt -like "*BakAI-II Robot*") { return $true }
+            $r = New-Object AfiLact+RECT
+            [void][AfiLact]::GetWindowRect($h, [ref]$r)
+            $w = $r.R - $r.L; $ht = $r.B - $r.T
+            if ($w -lt 150 -or $ht -lt 80) { return $true }
+            $ar = $script:MinAfiRect
+            if ($r.L -lt $ar.R -and $r.R -gt $ar.L -and $r.T -lt ($ar.T + 200) -and $r.B -gt $ar.T) {
+                [void]$script:MinimizedTerms.Add($h)
+                [void][AfiLact]::ShowWindow($h, 6)
+            }
+            return $true
+        }
+        [void][AfiLact]::EnumWindows($minCb, [IntPtr]::Zero)
+    } catch {}
     foreach ($tp in @(Get-Process -Name WindowsTerminal, powershell, noa -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })) {
         $th = [IntPtr]$tp.MainWindowHandle
-        [void]$script:MinimizedTerms.Add($th)
-        [void][AfiLact]::ShowWindow($th, 6)
+        if (-not $script:MinimizedTerms.Contains($th)) {
+            [void]$script:MinimizedTerms.Add($th)
+            [void][AfiLact]::ShowWindow($th, 6)
+        }
     }
-    if ($script:MinimizedTerms.Count -gt 0) { Wait-BkGuard 400 }
+    if ($script:MinimizedTerms.Count -gt 0) { Wait-BkGuard 500 }
 
     $wanted = @()
     if ($CowList) {
