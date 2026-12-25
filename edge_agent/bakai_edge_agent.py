@@ -9,8 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 import httpx
 
-ROOT_DIR = Path(r"C:\BakAI2_Data")
-CONFIG_PATH = ROOT_DIR / "config" / "farm_identity.json"
+ROOT_DIR = Path(os.getenv("BAKAI_DATA_ROOT") or r"C:\BakAI2_Data")
+CONFIG_PATH = Path(os.getenv("BAKAI_CONFIG") or (ROOT_DIR / "config" / "farm_identity.json"))
 PENDING_DIR = ROOT_DIR / "queue" / "pending"
 VERIFIED_DIR = ROOT_DIR / "queue" / "verified"
 STATE_PATH = ROOT_DIR / "config" / "edge_state.json"
@@ -227,7 +227,7 @@ def flush_pending_queue(cfg: dict, state: dict):
         if hb:
             hb_url = f"{cfg['backend_url'].rstrip('/')}/api/farms/{farm_id}/afimilk-live-heartbeat"
             hb_headers = {}
-            api_key = str(cfg.get("agent_api_key") or os.getenv("BAKAI_AGENT_API_KEY") or "").strip()
+            api_key = str(cfg.get("agent_api_key") or os.getenv("AGENT_API_KEY") or os.getenv("BAKAI_AGENT_API_KEY") or "").strip()
             if api_key:
                 hb_headers["X-API-Key"] = api_key
             try:
@@ -257,7 +257,7 @@ def flush_pending_queue(cfg: dict, state: dict):
         digest = sha256_file(pfile)
 
         headers = {}
-        api_key = str(cfg.get("agent_api_key") or os.getenv("BAKAI_AGENT_API_KEY") or "").strip()
+        api_key = str(cfg.get("agent_api_key") or os.getenv("AGENT_API_KEY") or os.getenv("BAKAI_AGENT_API_KEY") or "").strip()
         if api_key:
             headers["X-API-Key"] = api_key
 

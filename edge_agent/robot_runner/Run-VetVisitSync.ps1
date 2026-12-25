@@ -52,10 +52,12 @@ if ($listCode -ne 0) {
     exit $listCode
 }
 
+$fid = if ($script:BakaiFarmId) { $script:BakaiFarmId } else { "0320013" }
+$dataRoot = if ($script:BakaiDataRoot) { $script:BakaiDataRoot } else { "C:\BakAI2_Data" }
 $searchDirs = @(
     $ResolvedExportDir,
-    "C:\BakAI2_Data\queue\verified",
-    (Join-Path $RepoRoot "backend\received_files\0320013\noa_vetvisits_list")
+    (Join-Path $dataRoot "queue\verified"),
+    (Join-Path $RepoRoot "backend\received_files\$fid\noa_vetvisits_list")
 )
 $listFile = foreach ($d in $searchDirs) {
     if (Test-Path -LiteralPath $d) {

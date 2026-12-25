@@ -46,12 +46,14 @@ from backend.auth import (
     SESSION_TTL_SECONDS,
     create_access_code_record,
     ensure_auth_schema,
+    ensure_farm_core_schema,
     generate_access_code,
     get_accessible_farms,
     get_core_conn,
     get_current_user,
     hash_code,
     invalidate_auth_cache,
+    invalidate_farm_cache,
     is_trusted_local_or_agent_request,
     require_farm_access,
     resolve_farm_db_conn,
@@ -157,7 +159,9 @@ class CreateFarmRequest(BaseModel):
     farm_name: str
     db_env_var: str | None = None
     create_viewer_code: bool = True
+    create_admin_code: bool = False
     create_agent_key: bool = True
+    init_schema: bool = True
 
 
 class CreateAccessCodeRequest(BaseModel):
@@ -348,12 +352,58 @@ def admin_create_farm(req: CreateFarmRequest, request: Request):
         conn.commit()
     finally:
         conn.close()
+    invalidate_farm_cache(fid)
 
     viewer_code = None
     if req.create_viewer_code:
         viewer_code = create_access_code_record(label=f"צפייה וצ'אט - {fname}", role="farm_viewer_ai", farm_id=fid)
 
-    return {"farm": farm, "agent_api_key": agent_key, "viewer_code": viewer_code}
+    admin_code = None
+    if req.create_admin_code:
+        admin_code = create_access_code_record(label=f"מנהל רפת - {fname}", role="farm_admin", farm_id=fid)
+
+    schema_initialized = False
+    schema_detail = ""
+    if req.init_schema:
+        try:
+            fconn = resolve_farm_db_conn(fid)
+            try:
+                res_sch = ensure_farm_core_schema(fconn, farm_id=fid, force=True)
+                ensure_afimilk_lactation_schema(fconn)
+                schema_initialized = True
+                schema_detail = f"סכמת DB אותחלה בהצלחה ({res_sch.get('tables_count', 0)} טבלאות)"
+            finally:
+                fconn.close()
+        except Exception as e:
+            schema_detail = f"הרפת נרשמה, אך אתחול הסכמה ממתין להוספת משתנה הסביבה בשרת: {getattr(e, 'detail', str(e))}"
+
+    return {
+        "farm": farm,
+        "agent_api_key": agent_key,
+        "viewer_code": viewer_code,
+        "admin_code": admin_code,
+        "schema_initialized": schema_initialized,
+        "schema_detail": schema_detail,
+    }
+
+
+@app.post("/api/admin/farms/{farm_id}/init-schema")
+def admin_init_farm_schema(farm_id: str, request: Request):
+    user = _require_security_admin(request)
+    if user["role"] == "farm_admin" and user.get("farm_id") != farm_id:
+        raise HTTPException(status_code=403, detail="Access denied for this farm")
+    invalidate_farm_cache(farm_id)
+    fconn = resolve_farm_db_conn(farm_id)
+    try:
+        res_sch = ensure_farm_core_schema(fconn, farm_id=farm_id, force=True)
+        ensure_afimilk_lactation_schema(fconn)
+        return {
+            "status": "ok",
+            "farm_id": farm_id,
+            "tables_count": res_sch.get("tables_count", 0),
+        }
+    finally:
+        fconn.close()
 
 
 @app.post("/api/admin/farms/{farm_id}/rotate-agent-key")

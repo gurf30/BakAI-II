@@ -1,10 +1,11 @@
 ﻿param(
-    [string]$FarmId = "0320013",
-    [string]$BackendUrl = "http://127.0.0.1:8000",
+    [string]$FarmId = "",
+    [string]$BackendUrl = "",
     [string]$ConfigPath = "C:\BakAI2_Data\config\farm_identity.json",
-    [string]$StateFile = "C:\BakAI2_Data\config\farm_onboarding.json",
-    [string]$LogFile = "C:\BakAI2_Data\logs\farm_onboarding.log",
+    [string]$StateFile = "",
+    [string]$LogFile = "",
     [string]$PythonExe = "",
+    [switch]$IncludeReferenceTables,
     [switch]$IncludeAfimilkHistory
 )
 
@@ -12,9 +13,23 @@ $ErrorActionPreference = "Stop"
 $RunnerDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = (Resolve-Path (Join-Path $RunnerDir "..\..")).Path
 $HerdAllScript = Join-Path $RunnerDir "Bakai2_HerdDataAll.ps1"
+$GenericExportScript = Join-Path $RunnerDir "Bakai2_GenericExport.ps1"
 $AfimilkLactScript = Join-Path $RunnerDir "Run-AfimilkLactation.ps1"
 $EdgeScript = Join-Path $RepoRoot "edge_agent\bakai_edge_agent.py"
 . (Join-Path $RunnerDir "Bakai2_Paths.ps1")
+$null = Resolve-BakaiPaths -ConfigPath $ConfigPath
+
+if ([string]::IsNullOrWhiteSpace($FarmId)) { $FarmId = [string]$script:BakaiFarmId }
+if ([string]::IsNullOrWhiteSpace($FarmId)) { $FarmId = "0320013" }
+if ([string]::IsNullOrWhiteSpace($BackendUrl)) { $BackendUrl = [string]$script:BakaiApiUrl }
+if ([string]::IsNullOrWhiteSpace($BackendUrl)) { $BackendUrl = "http://127.0.0.1:8000" }
+$ApiKey = [string]$script:BakaiApiKey
+$Headers = @{}
+if ($ApiKey) { $Headers["X-API-Key"] = $ApiKey }
+
+$dataRoot = if ($script:BakaiDataRoot) { $script:BakaiDataRoot } else { "C:\BakAI2_Data" }
+if ([string]::IsNullOrWhiteSpace($StateFile)) { $StateFile = Join-Path $dataRoot "config\farm_onboarding.json" }
+if ([string]::IsNullOrWhiteSpace($LogFile)) { $LogFile = Join-Path $dataRoot "logs\farm_onboarding.log" }
 
 $logDir = Split-Path -Parent $LogFile
 if ($logDir -and -not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
@@ -36,7 +51,7 @@ if ([string]::IsNullOrWhiteSpace($PythonExe)) {
 $statusUrl = "$($BackendUrl.TrimEnd('/'))/api/farms/$FarmId/onboarding-status"
 $bootstrapDone = $false
 try {
-    $resp = Invoke-RestMethod -Uri $statusUrl -Method Get -TimeoutSec 10
+    $resp = Invoke-RestMethod -Uri $statusUrl -Headers $Headers -Method Get -TimeoutSec 15
     if ($resp.herd_all_bootstrap_done -eq $true) { $bootstrapDone = $true }
 } catch {
     Log-Onboard "WARN: Backend status check failed ($($_.Exception.Message)); checking local state file"
@@ -55,11 +70,17 @@ if ($bootstrapDone) {
 }
 
 Log-Onboard "Bootstrap step 1: running Bakai2_HerdDataAll.ps1 for farm $FarmId"
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $HerdAllScript *>> $LogFile
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $HerdAllScript -ConfigPath $ConfigPath *>> $LogFile
 $expCode = $LASTEXITCODE
 if ($expCode -ne 0) {
     Log-Onboard "ERROR: Bakai2_HerdDataAll.ps1 failed with exit=$expCode"
     exit $expCode
+}
+
+if ($IncludeReferenceTables -and (Test-Path -LiteralPath $GenericExportScript)) {
+    Log-Onboard "Bootstrap step 1b: exporting NOA reference tables (Bakai2_GenericExport.ps1 -All)"
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $GenericExportScript -All -ConfigPath $ConfigPath *>> $LogFile
+    Log-Onboard "Reference tables export exit=$LASTEXITCODE"
 }
 
 Log-Onboard "Bootstrap step 2: uploading via edge agent"
@@ -74,7 +95,7 @@ $verified = $false
 for ($i = 1; $i -le 30; $i++) {
     Start-Sleep -Seconds 2
     try {
-        $check = Invoke-RestMethod -Uri $statusUrl -Method Get -TimeoutSec 10
+        $check = Invoke-RestMethod -Uri $statusUrl -Headers $Headers -Method Get -TimeoutSec 15
         if ($check.herd_all_bootstrap_done -eq $true) {
             $verified = $true
             Log-Onboard "VERIFIED: NOA_HERD_ALL ingested ($($check.herd_all_last_file))"

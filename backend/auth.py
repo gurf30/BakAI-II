@@ -8,6 +8,7 @@ import os
 import secrets
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 import psycopg2
@@ -29,6 +30,8 @@ _USER_ACTIVE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _USER_CACHE_LOCK = threading.Lock()
 _FARM_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _FARM_CACHE_LOCK = threading.Lock()
+_FARM_SCHEMA_READY: set[str] = set()
+_FARM_SCHEMA_LOCK = threading.Lock()
 _POOLS: dict[str, pg_pool.ThreadedConnectionPool] = {}
 _POOL_LOCK = threading.Lock()
 _CONN_LAST_USED: dict[int, float] = {}
@@ -40,6 +43,44 @@ def invalidate_auth_cache(code_id: str | None = None) -> None:
             _USER_ACTIVE_CACHE.pop(str(code_id), None)
         else:
             _USER_ACTIVE_CACHE.clear()
+
+
+def invalidate_farm_cache(farm_id: str | None = None) -> None:
+    with _FARM_CACHE_LOCK:
+        if farm_id:
+            _FARM_CACHE.pop(str(farm_id), None)
+        else:
+            _FARM_CACHE.clear()
+
+
+def ensure_farm_core_schema(conn, farm_id: str | None = None, force: bool = False) -> dict[str, Any]:
+    """Idempotently initialize core BakAI-II farm tables from database/farm_schema.sql."""
+    fid = (farm_id or "").strip()
+    if not force and fid:
+        with _FARM_SCHEMA_LOCK:
+            if fid in _FARM_SCHEMA_READY:
+                return {"initialized": True, "applied_sql": False}
+    applied = False
+    with conn.cursor() as cur:
+        needs_apply = bool(force)
+        if not needs_apply:
+            cur.execute("SELECT to_regclass('public.cattle_master_state') AS core_tbl, to_regclass('public.animals') AS animals_tbl")
+            row = cur.fetchone() or {}
+            needs_apply = (row.get("core_tbl") is None) or (row.get("animals_tbl") is None)
+        if needs_apply:
+            schema_path = Path(__file__).resolve().parent.parent / "database" / "farm_schema.sql"
+            if not schema_path.exists():
+                raise HTTPException(status_code=500, detail=f"Missing schema file: {schema_path}")
+            sql_script = schema_path.read_text(encoding="utf-8-sig")
+            cur.execute(sql_script)
+            conn.commit()
+            applied = True
+        cur.execute("SELECT COUNT(*) AS cnt FROM information_schema.tables WHERE table_schema = 'public'")
+        tables_count = int((cur.fetchone() or {}).get("cnt") or 0)
+    if fid:
+        with _FARM_SCHEMA_LOCK:
+            _FARM_SCHEMA_READY.add(fid)
+    return {"initialized": True, "applied_sql": applied, "tables_count": tables_count}
 
 
 def _default_db_url() -> str:
@@ -646,7 +687,13 @@ def resolve_farm_db_conn(farm_id: str):
     target_url = os.getenv(env_key, "").strip() if env_key else _default_db_url()
     if not target_url:
         raise HTTPException(status_code=500, detail=f"Database env '{env_key}' is not configured")
-    return _borrow_conn(target_url)
+    conn = _borrow_conn(target_url)
+    try:
+        ensure_farm_core_schema(conn, farm_id=farm_id)
+    except Exception:
+        conn.close()
+        raise
+    return conn
 
 
 def is_trusted_local_or_agent_request(

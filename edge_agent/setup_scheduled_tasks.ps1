@@ -6,6 +6,7 @@
     [string]$ConfigPath = "C:\BakAI2_Data\config\farm_identity.json",
     [string]$LogDir = "C:\BakAI2_Data\logs",
     [string]$PythonExe = "",
+    [switch]$SkipBackend,
     [switch]$Unregister
 )
 
@@ -152,30 +153,36 @@ Register-ScheduledTask `
     -Description "BakAI-II edge agent uploader cycle (bakai_edge_agent.py)" `
     -Force | Out-Null
 
-# 3. Persistent Core Backend API (uvicorn on 127.0.0.1:8000, starts at logon cleanly via pythonw.exe with zero console window)
-$BackendAction = New-ScheduledTaskAction `
-    -Execute $PythonWExe `
-    -Argument "`"$BackendScript`" --host 127.0.0.1 --port 8000 --log-file `"$BackendLog`"" `
-    -WorkingDirectory $RepoRoot
+# 3. Persistent Core Backend API (uvicorn on 127.0.0.1:8000, skipped for cloud-only farms)
+if ($SkipBackend) {
+    $existingBe = Get-ScheduledTask -TaskName $BackendTaskName -ErrorAction SilentlyContinue
+    if ($existingBe) { Unregister-ScheduledTask -TaskName $BackendTaskName -Confirm:$false }
+    Write-Host "[SKIP] Skipped local '$BackendTaskName' scheduled task (-SkipBackend)"
+} else {
+    $BackendAction = New-ScheduledTaskAction `
+        -Execute $PythonWExe `
+        -Argument "`"$BackendScript`" --host 127.0.0.1 --port 8000 --log-file `"$BackendLog`"" `
+        -WorkingDirectory $RepoRoot
 
-$BackendTrigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
-$BackendSettings = New-ScheduledTaskSettingsSet `
-    -AllowStartIfOnBatteries `
-    -DontStopIfGoingOnBatteries `
-    -StartWhenAvailable `
-    -ExecutionTimeLimit ([TimeSpan]::Zero) `
-    -RestartCount 3 `
-    -RestartInterval (New-TimeSpan -Minutes 1) `
-    -MultipleInstances IgnoreNew
+    $BackendTrigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+    $BackendSettings = New-ScheduledTaskSettingsSet `
+        -AllowStartIfOnBatteries `
+        -DontStopIfGoingOnBatteries `
+        -StartWhenAvailable `
+        -ExecutionTimeLimit ([TimeSpan]::Zero) `
+        -RestartCount 3 `
+        -RestartInterval (New-TimeSpan -Minutes 1) `
+        -MultipleInstances IgnoreNew
 
-Register-ScheduledTask `
-    -TaskName $BackendTaskName `
-    -Action $BackendAction `
-    -Trigger $BackendTrigger `
-    -Principal $Principal `
-    -Settings $BackendSettings `
-    -Description "BakAI-II Core FastAPI backend (127.0.0.1:8000)" `
-    -Force | Out-Null
+    Register-ScheduledTask `
+        -TaskName $BackendTaskName `
+        -Action $BackendAction `
+        -Trigger $BackendTrigger `
+        -Principal $Principal `
+        -Settings $BackendSettings `
+        -Description "BakAI-II Core FastAPI backend (127.0.0.1:8000)" `
+        -Force | Out-Null
+}
 
 # 4. Intra-week Vet Visit Detail Watcher (checks every N hours for new/changed vet visits)
 # Note: Run-VetVisitSync.ps1 writes its own log file; outer redirection would lock the same file.
@@ -210,7 +217,7 @@ Register-ScheduledTask `
 
 # 5. Weekly Full Herd (All Cattle: Active + Exited + Pension) on Sundays at 05:30
 $HerdAllLog = Join-Path $LogDir "herd_all_weekly.log"
-$HerdAllCmd = "& { & '$HerdAllScript' *>> '$HerdAllLog'; exit `$LASTEXITCODE }"
+$HerdAllCmd = "& { & '$HerdAllScript' -ConfigPath '$ConfigPath' *>> '$HerdAllLog'; exit `$LASTEXITCODE }"
 $HerdAllAction = New-ScheduledTaskAction `
     -Execute "powershell.exe" `
     -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"$HerdAllCmd`"" `
@@ -282,11 +289,15 @@ Register-ScheduledTask `
     -Description "BakAI-II automated CattleEye mobility/BCS sync (08:15 & 19:15, skips cleanly if unconfigured)" `
     -Force | Out-Null
 
-# Ensure persistent backend task is running right after registration
-Start-ScheduledTask -TaskName $BackendTaskName -ErrorAction SilentlyContinue
+# Ensure persistent backend task is running when enabled
+if (-not $SkipBackend) {
+    Start-ScheduledTask -TaskName $BackendTaskName -ErrorAction SilentlyContinue
+}
 
 Write-Host "=== BakAI-II Scheduled Tasks Configured ==="
-Get-ScheduledTask -TaskName $DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName | ForEach-Object {
+$allTasks = @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName)
+if (-not $SkipBackend) { $allTasks += $BackendTaskName }
+Get-ScheduledTask -TaskName $allTasks | ForEach-Object {
     $info = Get-ScheduledTaskInfo -TaskName $_.TaskName
     Write-Host ("Task: {0} | State: {1} | NextRunTime: {2}" -f $_.TaskName, $_.State, $info.NextRunTime)
 }

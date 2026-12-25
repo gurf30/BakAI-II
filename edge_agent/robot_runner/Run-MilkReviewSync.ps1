@@ -58,10 +58,12 @@ function Save-MilkState {
 }
 
 function Find-LatestList {
+    $fid = if ($script:BakaiFarmId) { $script:BakaiFarmId } else { "0320013" }
+    $dataRoot = if ($script:BakaiDataRoot) { $script:BakaiDataRoot } else { "C:\BakAI2_Data" }
     $dirs = @(
         $ResolvedExportDir,
-        "C:\BakAI2_Data\queue\verified",
-        (Join-Path $RepoRoot "backend\received_files\0320013\noa_milkreviews")
+        (Join-Path $dataRoot "queue\verified"),
+        (Join-Path $RepoRoot "backend\received_files\$fid\noa_milkreviews")
     )
     $files = foreach ($d in $dirs) {
         if (Test-Path -LiteralPath $d) {

@@ -485,7 +485,10 @@
           <td>${f.is_active ? '<span class="pill p-ok">פעיל</span>' : '<span class="pill p-bad">מושבת</span>'}</td>
           <td>${f.has_agent_key ? '<span class="pill p-ok">מוגדר מפתח סוכן</span>' : '<span class="pill p-warn">ללא מפתח סוכן</span>'}</td>
           <td dir="ltr">${esc(f.db_env_var || 'ברירת מחדל')}</td>
-          <td><button class="btn btn-sm" onclick="rotateAgentKey('${esc(f.farm_id)}')">🔑 הפק / החלף מפתח סוכן</button></td>
+          <td style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="rotateAgentKey('${esc(f.farm_id)}')">🔑 הפק / החלף מפתח סוכן</button>
+            <button class="btn btn-sm btn-mint" onclick="initFarmSchema('${esc(f.farm_id)}')">🗄️ אתחל / בדוק סכמה</button>
+          </td>
         </tr>
       `).join('');
     }
@@ -544,11 +547,21 @@
         document.getElementById('nfDbEnv').value = '';
         const vCode = res.viewer_code ? res.viewer_code.plain_code : '—';
         const aKey = res.agent_api_key || '—';
-        document.getElementById('farmRevealVal').textContent = `Viewer: ${vCode}  |  Agent Key: ${aKey}`;
+        const schTxt = res.schema_detail ? `  |  DB: ${res.schema_detail}` : '';
+        document.getElementById('farmRevealVal').textContent = `Viewer: ${vCode}  |  Agent Key: ${aKey}${schTxt}`;
         document.getElementById('farmRevealBox').style.display = 'flex';
         await loadSecurityAll();
       } catch (e) {
         alert('שגיאה: ' + e.message);
+      }
+    }
+
+    async function initFarmSchema(farmId) {
+      try {
+        const res = await api(`/api/admin/farms/${encodeURIComponent(farmId)}/init-schema`, { method: 'POST' });
+        alert(`סכמת DB של משק ${farmId} מוכנה ופעילה (${res.tables_count || 0} טבלאות).`);
+      } catch (e) {
+        alert('שגיאה באתחול הסכמה: ' + e.message);
       }
     }
 
