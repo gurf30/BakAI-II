@@ -1351,6 +1351,14 @@ try {
     Start-BkWarning
     Enable-BkHumanGuard
 
+    $script:MinimizedTerms = New-Object System.Collections.Generic.List[IntPtr]
+    foreach ($tp in @(Get-Process -Name WindowsTerminal, powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })) {
+        $th = [IntPtr]$tp.MainWindowHandle
+        [void]$script:MinimizedTerms.Add($th)
+        [void][AfiLact]::ShowWindow($th, 6)
+    }
+    if ($script:MinimizedTerms.Count -gt 0) { Wait-BkGuard 400 }
+
     $wanted = @()
     if ($CowList) {
         if (-not (Test-Path -LiteralPath $CowList)) { throw "cow list file not found: $CowList" }
@@ -1428,5 +1436,10 @@ try {
 }
 finally {
     try { Hide-BkBanner } catch {}
+    if ($script:MinimizedTerms) {
+        foreach ($th in $script:MinimizedTerms) {
+            try { [void][AfiLact]::ShowWindow($th, 9) } catch {}
+        }
+    }
     if (Test-Path -LiteralPath $lockPath) { Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue }
 }
