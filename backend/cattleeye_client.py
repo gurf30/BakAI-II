@@ -312,14 +312,30 @@ def get_token_and_ce_farm(cur, conn, farm_id: str, *, force_refresh: bool = Fals
 
 
 def _parse_url_expiry(video_url: str) -> dt.datetime:
+    # CattleEye signs S3 URLs using temporary AWS STS tokens whose session expires well before
+    # the 24h ?Expires= parameter, so cap cache TTL defensively to 2 hours.
+    now_utc = dt.datetime.now(dt.timezone.utc)
+    max_safe = now_utc + dt.timedelta(hours=2)
     try:
         qs = parse_qs(urlparse(video_url).query)
         exp_raw = (qs.get("Expires") or [None])[0]
         if exp_raw and str(exp_raw).isdigit():
-            return dt.datetime.fromtimestamp(int(exp_raw), tz=dt.timezone.utc)
+            parsed = dt.datetime.fromtimestamp(int(exp_raw), tz=dt.timezone.utc)
+            return parsed if parsed < max_safe else max_safe
     except Exception:
         pass
-    return dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=18)
+    return max_safe
+
+
+def _is_signed_url_alive(video_url: str) -> bool:
+    """Verify S3 presigned URL STS token is still valid via 1-byte range GET."""
+    if not video_url:
+        return False
+    try:
+        r = httpx.get(video_url, headers={"Range": "bytes=0-0"}, timeout=4.0)
+        return r.status_code in (200, 206)
+    except Exception:
+        return False
 
 
 def _fetch_single_video(token: str, ce_farm: str, cow: str) -> tuple[str, str | None, str | None]:
@@ -342,7 +358,13 @@ def _fetch_single_video(token: str, ce_farm: str, cow: str) -> tuple[str, str | 
         return cow, None, str(exc)
 
 
-def get_cow_video_url_for_farm(farm_id: str, cow_number: str, conn) -> dict[str, Any]:
+def get_cow_video_url_for_farm(
+    farm_id: str,
+    cow_number: str,
+    conn,
+    *,
+    force_refresh: bool = False,
+) -> dict[str, Any]:
     fid = _norm_farm_id(farm_id)
     cow = str(cow_number or "").strip()
     if not cow:
@@ -352,21 +374,22 @@ def get_cow_video_url_for_farm(farm_id: str, cow_number: str, conn) -> dict[str,
         ensure_cattleeye_cloud_tables(cur, fid)
         conn.commit()
 
-        cur.execute("""
-            SELECT cattleeye_farm, video_url
-            FROM cattleeye_video_cache
-            WHERE farm_id = %s AND cow_number = %s
-              AND expires_at > NOW() + INTERVAL '45 minutes';
-        """, (fid, cow))
-        cached = cur.fetchone()
-        if cached and cached.get("video_url"):
-            return {
-                "farm_id": farm_id,
-                "farm": cached.get("cattleeye_farm") or "",
-                "cow_id": cow,
-                "video_url": cached["video_url"],
-                "cached": True,
-            }
+        if not force_refresh:
+            cur.execute("""
+                SELECT cattleeye_farm, video_url
+                FROM cattleeye_video_cache
+                WHERE farm_id = %s AND cow_number = %s
+                  AND expires_at > NOW() + INTERVAL '10 minutes';
+            """, (fid, cow))
+            cached = cur.fetchone()
+            if cached and cached.get("video_url") and _is_signed_url_alive(cached["video_url"]):
+                return {
+                    "farm_id": farm_id,
+                    "farm": cached.get("cattleeye_farm") or "",
+                    "cow_id": cow,
+                    "video_url": cached["video_url"],
+                    "cached": True,
+                }
 
         token, ce_farm = get_token_and_ce_farm(cur, conn, fid)
         _, v_url, err = _fetch_single_video(token, ce_farm, cow)

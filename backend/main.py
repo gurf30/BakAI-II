@@ -2707,13 +2707,13 @@ def get_cattleeye_lameness_queue(farm_id: str, request: Request):
 
 
 @app.get("/api/farms/{farm_id}/animals/{farm_tag}/cattleeye-video")
-def get_cattleeye_cow_video(farm_id: str, farm_tag: str, request: Request):
+def get_cattleeye_cow_video(farm_id: str, farm_tag: str, request: Request, fresh: bool = False):
     require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
     tag_clean = farm_tag.strip()
     conn = get_db_conn(farm_id)
     try:
         from backend.cattleeye_client import get_cow_video_url_for_farm
-        return get_cow_video_url_for_farm(farm_id, tag_clean, conn)
+        return get_cow_video_url_for_farm(farm_id, tag_clean, conn, force_refresh=fresh)
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"CattleEye video unavailable: {exc}")
     finally:
@@ -4105,7 +4105,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v33-treats';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v34-cevideo';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(

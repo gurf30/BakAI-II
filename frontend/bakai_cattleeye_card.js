@@ -143,7 +143,7 @@
     return bg;
   }
 
-  async function openVideo(farmId, farmTag) {
+  async function openVideo(farmId, farmTag, forceFresh = false) {
     const bg = ensureVideoModal();
     bg.querySelector('.bce-modal-card')?.classList.remove('bce-zoom-modal-card');
     const title = bg.querySelector('#bceVidTitle');
@@ -156,8 +156,9 @@
       </div>`;
     bg.classList.add('open');
     try {
+      const qs = forceFresh ? '?fresh=1' : '';
       const resp = await fetch(
-        `/api/farms/${encodeURIComponent(farmId)}/animals/${encodeURIComponent(farmTag)}/cattleeye-video`,
+        `/api/farms/${encodeURIComponent(farmId)}/animals/${encodeURIComponent(farmTag)}/cattleeye-video${qs}`,
         { credentials: 'same-origin', headers: authHeaders() }
       );
       if (!resp.ok) {
@@ -169,22 +170,30 @@
         throw new Error('לא התקבל קישור וידאו מ-CattleEye עבור פרה זו.');
       }
       body.innerHTML = `
-        <video controls autoplay playsinline preload="metadata"
+        <video id="bceActiveVideoEl" controls autoplay playsinline preload="metadata"
           style="width:100%;max-height:62vh;border-radius:10px;background:#0f172a;display:block;"
           src="${esc(res.video_url)}"></video>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:10px;">
           <span style="font-size:12px;color:#52627A;">רפת CattleEye: <strong>${esc(res.farm || '')}</strong> · פרה #${esc(res.cow_id || farmTag)}</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="bce-btn" onclick="window.BakaiCattleEye.openVideo('${esc(farmId)}','${esc(farmTag)}',true)">🔄 רענן קישור</button>
             <a class="bce-btn bce-btn-video" href="${esc(res.video_url)}" target="_blank" rel="noopener">↗ קישור ישיר לווידאו (MP4)</a>
             <a class="bce-btn bce-btn-ext" href="${esc(cowUrl)}" target="_blank" rel="noopener">🌐 כרטיס ב-CattleEye</a>
           </div>
         </div>`;
+      const vidEl = body.querySelector('#bceActiveVideoEl');
+      if (vidEl && !forceFresh) {
+        vidEl.addEventListener('error', () => {
+          openVideo(farmId, farmTag, true);
+        }, { once: true });
+      }
     } catch (err) {
       body.innerHTML = `
         <div style="padding:16px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:13px;font-weight:700;">
           לא ניתן לטעון כרגע את הווידאו האחרון לפרה #${esc(farmTag)}: ${esc(err.message || '')}
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+          <button type="button" class="bce-btn" onclick="window.BakaiCattleEye.openVideo('${esc(farmId)}','${esc(farmTag)}',true)">🔄 נסה שוב</button>
           <a class="bce-btn bce-btn-ext" href="${esc(cowUrl)}" target="_blank" rel="noopener">🌐 פתח כרטיס פרה ב-CattleEye</a>
           <a class="bce-btn" href="${esc(drillLamenessUrl(farmId))}" target="_blank" rel="noopener">🦶 דוח צליעות במערכת</a>
         </div>`;
