@@ -155,6 +155,8 @@ _DAILY_TASKS_CACHE: dict[tuple[str, int], tuple[float, dict]] = {}
 _DAILY_TASKS_CACHE_LOCK = threading.Lock()
 _MASTITIS_TRAFFIC_CACHE: dict[str, tuple[float, dict]] = {}
 _MASTITIS_TRAFFIC_CACHE_LOCK = threading.Lock()
+_LAMENESS_TRAFFIC_CACHE: dict[str, tuple[float, dict]] = {}
+_LAMENESS_TRAFFIC_CACHE_LOCK = threading.Lock()
 _LACT_SCHEMA_READY_FARMS: set[str] = set()
 
 
@@ -3320,6 +3322,201 @@ def get_mastitis_traffic_light(farm_id: str, request: Request):
         conn.close()
 
 
+@app.get("/api/farms/{farm_id}/lameness-traffic-light")
+def get_lameness_traffic_light(farm_id: str, request: Request):
+    """Lameness traffic-light dashboard from CattleEye mobility + NOA hoof-trim history.
+
+    Red tier (mobility >= 70 or avg_3d >= 75) is split into two clinical sub-groups:
+      - red_worsening: recent negative deterioration (trend_3d >= 5 or rise_4d >= 8)
+      - red_stable: persistently high/chronic lameness without sharp recent spike
+    """
+    require_farm_access(request, farm_id, allow_viewer=True)
+    now_mono = time.monotonic()
+    with _LAMENESS_TRAFFIC_CACHE_LOCK:
+        hit = _LAMENESS_TRAFFIC_CACHE.get(farm_id)
+        if hit and (now_mono - hit[0]) < 45.0:
+            return hit[1]
+
+    conn = get_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        analytics = _compute_cattleeye_analytics(cur)
+        as_of_str = analytics.get("as_of_date")
+        all_latest = analytics.get("all_latest") or []
+
+        def _empty_tier() -> dict:
+            return {
+                "count": 0,
+                "pct": 0.0,
+                "trimmed_count": 0,
+                "untrimmed_count": 0,
+                "stats": {
+                    "avg_mobility": None,
+                    "avg_trend_3d": None,
+                    "avg_rise_4d": None,
+                    "avg_bcs": None,
+                },
+                "cows": [],
+            }
+
+        if not as_of_str:
+            payload = {
+                "farm_id": farm_id,
+                "as_of_date": None,
+                "total_observed": 0,
+                "red_total": 0,
+                "red_pct": 0.0,
+                "worsening_count": 0,
+                "stable_count": 0,
+                "untrimmed_red_count": 0,
+                "tiers": {k: _empty_tier() for k in ("red_worsening", "red_stable", "red", "yellow", "green")},
+            }
+            with _LAMENESS_TRAFFIC_CACHE_LOCK:
+                _LAMENESS_TRAFFIC_CACHE[farm_id] = (time.monotonic(), payload)
+            return payload
+
+        as_of_dt = date.fromisoformat(as_of_str[:10])
+        recent_rows: list[dict] = []
+        for r in all_latest:
+            obs_str = r.get("observed_date")
+            mob = r.get("mobility_score")
+            if not obs_str or mob is None:
+                continue
+            try:
+                obs_dt = date.fromisoformat(obs_str[:10])
+            except ValueError:
+                continue
+            if (as_of_dt - obs_dt).days <= 7:
+                recent_rows.append(r)
+
+        buckets: dict[str, list[dict]] = {
+            "red_worsening": [],
+            "red_stable": [],
+            "red": [],
+            "yellow": [],
+            "green": [],
+        }
+
+        for r in recent_rows:
+            mob = float(r["mobility_score"])
+            avg3 = float(r["avg_3d"]) if r.get("avg_3d") is not None else None
+            tr3 = float(r["trend_3d"]) if r.get("trend_3d") is not None else None
+            r4 = float(r["rise_4d"]) if r.get("rise_4d") is not None else None
+            is_worsening = bool((tr3 is not None and tr3 >= 5.0) or (r4 is not None and r4 >= 8.0))
+            is_red = bool(mob >= 70.0 or (avg3 is not None and avg3 >= 75.0))
+            is_yellow = bool(
+                not is_red
+                and (
+                    mob >= 60.0
+                    or (mob >= 40.0 and ((r4 is not None and r4 >= 10.0) or (tr3 is not None and tr3 >= 10.0)))
+                )
+            )
+
+            reasons: list[str] = []
+            if mob >= 75.0:
+                reasons.append(f"צליעה חמורה ({int(round(mob))})")
+            elif mob >= 70.0:
+                reasons.append(f"צליעה גבוהה ({int(round(mob))})")
+            elif mob >= 60.0:
+                reasons.append(f"ניידות במעקב ({int(round(mob))})")
+            elif mob >= 40.0 and ((r4 is not None and r4 >= 10.0) or (tr3 is not None and tr3 >= 10.0)):
+                reasons.append(f"תשומת לב עם קפיצה ({int(round(mob))})")
+
+            if tr3 is not None and tr3 >= 5.0:
+                reasons.append(f"מגמה +{tr3:.1f} ב-3 ימים")
+            if r4 is not None and r4 >= 8.0:
+                reasons.append(f"עלייה +{r4:.0f} ב-4 ימים")
+            if r.get("vet_watch_reason"):
+                reasons.append("מעקב וטרינר כרוני")
+            if r.get("recently_trimmed"):
+                reasons.append(f"טולפה ב-{r.get('last_trim_date')}")
+
+            red_subgroup = None
+            if is_red:
+                red_subgroup = "red_worsening" if is_worsening else "red_stable"
+                tier = red_subgroup
+            elif is_yellow:
+                tier = "yellow"
+            else:
+                tier = "green"
+
+            item = {
+                "farm_tag": str(r.get("farm_tag") or ""),
+                "current_group": r.get("current_group") or "—",
+                "observed_date": r.get("observed_date"),
+                "mobility_score": round(mob, 1),
+                "avg_3d": round(avg3, 1) if avg3 is not None else None,
+                "trend_3d": round(tr3, 1) if tr3 is not None else None,
+                "rise_4d": round(r4, 1) if r4 is not None else None,
+                "bcs": round(float(r["bcs"]), 2) if r.get("bcs") is not None else None,
+                "bcs_delta_3d": r.get("bcs_delta_3d"),
+                "last_trim_date": r.get("last_trim_date"),
+                "days_since_trim": r.get("days_since_trim"),
+                "recently_trimmed": bool(r.get("recently_trimmed")),
+                "is_urgent": bool(r.get("is_urgent")),
+                "is_improving": bool(r.get("is_improving")),
+                "vet_watch_reason": r.get("vet_watch_reason"),
+                "red_subgroup": red_subgroup,
+                "tier": tier,
+                "reasons": reasons,
+            }
+
+            if is_red:
+                buckets[red_subgroup].append(item)
+                buckets["red"].append(item)
+            elif is_yellow:
+                buckets["yellow"].append(item)
+            else:
+                buckets["green"].append(item)
+
+        total_observed = len(recent_rows)
+
+        def _avg(lst: list[dict], key: str, digits: int = 1):
+            vals = [x[key] for x in lst if x.get(key) is not None]
+            return round(sum(vals) / len(vals), digits) if vals else None
+
+        tiers_out: dict[str, dict] = {}
+        for k in ("red_worsening", "red_stable", "red", "yellow", "green"):
+            lst = buckets[k]
+            if k == "red_worsening":
+                lst.sort(key=lambda x: (-(max(x.get("trend_3d") or -999, x.get("rise_4d") or -999)), -(x["mobility_score"] or 0), x["farm_tag"]))
+            else:
+                lst.sort(key=lambda x: (-(x["mobility_score"] or 0), -(x.get("trend_3d") or -999), x["farm_tag"]))
+            trimmed_cnt = sum(1 for x in lst if x["recently_trimmed"])
+            cnt = len(lst)
+            tiers_out[k] = {
+                "count": cnt,
+                "pct": round(cnt / total_observed * 100.0, 1) if total_observed > 0 else 0.0,
+                "trimmed_count": trimmed_cnt,
+                "untrimmed_count": cnt - trimmed_cnt,
+                "stats": {
+                    "avg_mobility": _avg(lst, "mobility_score", 1),
+                    "avg_trend_3d": _avg(lst, "trend_3d", 1),
+                    "avg_rise_4d": _avg(lst, "rise_4d", 1),
+                    "avg_bcs": _avg(lst, "bcs", 2),
+                },
+                "cows": lst,
+            }
+
+        red_total = tiers_out["red"]["count"]
+        payload = {
+            "farm_id": farm_id,
+            "as_of_date": as_of_str,
+            "total_observed": total_observed,
+            "red_total": red_total,
+            "red_pct": round(red_total / total_observed * 100.0, 1) if total_observed > 0 else 0.0,
+            "worsening_count": tiers_out["red_worsening"]["count"],
+            "stable_count": tiers_out["red_stable"]["count"],
+            "untrimmed_red_count": tiers_out["red"]["untrimmed_count"],
+            "tiers": tiers_out,
+        }
+        with _LAMENESS_TRAFFIC_CACHE_LOCK:
+            _LAMENESS_TRAFFIC_CACHE[farm_id] = (time.monotonic(), payload)
+        return payload
+    finally:
+        conn.close()
+
+
 @app.get("/api/farms/{farm_id}/onboarding-status")
 def get_onboarding_status(farm_id: str, request: Request, x_api_key: str | None = Header(default=None)):
     if not is_trusted_local_or_agent_request(request, x_api_key, farm_id):
@@ -4154,7 +4351,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v36-outboxfix';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v37-lamenesstl';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -4754,6 +4951,8 @@ def _maybe_sync_vet_visit_detail(farm_id: str, rtype: str, filename: str) -> Non
         _DAILY_TASKS_CACHE.clear()
     with _MASTITIS_TRAFFIC_CACHE_LOCK:
         _MASTITIS_TRAFFIC_CACHE.pop(farm_id, None)
+    with _LAMENESS_TRAFFIC_CACHE_LOCK:
+        _LAMENESS_TRAFFIC_CACHE.pop(farm_id, None)
     fname_l = filename.lower()
     if (
         rtype not in ("noa_vetvisit_detail", "noa_vetvisits_list")

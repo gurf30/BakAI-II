@@ -308,6 +308,11 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
   }
+  .tl-lamps-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
   .tl-lamp-btn {
     text-align: right;
     font-family: inherit;
@@ -324,6 +329,10 @@
   .tl-lamp-btn:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(15, 27, 24, 0.08); }
   .tl-lamp-btn.tl-red { border-color: #fecaca; background: linear-gradient(180deg, #fffafa 0%, #fef2f2 100%); }
   .tl-lamp-btn.tl-red:hover { border-color: #dc2626; }
+  .tl-lamp-btn.tl-red-worsening { border-color: #fca5a5; background: linear-gradient(180deg, #fff7f7 0%, #fee2e2 100%); }
+  .tl-lamp-btn.tl-red-worsening:hover { border-color: #b91c1c; }
+  .tl-lamp-btn.tl-red-stable { border-color: #f5c2c7; background: linear-gradient(180deg, #fffafa 0%, #fdf2f4 100%); }
+  .tl-lamp-btn.tl-red-stable:hover { border-color: #9f1239; }
   .tl-lamp-btn.tl-yellow { border-color: #fde68a; background: linear-gradient(180deg, #fffdf5 0%, #fffbeb 100%); }
   .tl-lamp-btn.tl-yellow:hover { border-color: #d97706; }
   .tl-lamp-btn.tl-green { border-color: #bbf7d0; background: linear-gradient(180deg, #f9fefb 0%, #f0fdf4 100%); }
@@ -332,15 +341,18 @@
   .tl-lamp-label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 800; color: var(--text); }
   .tl-dot { width: 15px; height: 15px; border-radius: 999px; flex: 0 0 auto; display: inline-block; }
   .tl-dot.red { background: #dc2626; box-shadow: 0 0 0 3px rgba(220,38,38,0.18), 0 0 10px rgba(220,38,38,0.45); }
+  .tl-dot.red-stable { background: #9f1239; box-shadow: 0 0 0 3px rgba(159,18,57,0.16), 0 0 8px rgba(159,18,57,0.35); }
   .tl-dot.yellow { background: #eab308; box-shadow: 0 0 0 3px rgba(234,179,8,0.22), 0 0 10px rgba(234,179,8,0.45); }
   .tl-dot.green { background: #16a34a; box-shadow: 0 0 0 3px rgba(22,163,74,0.18), 0 0 10px rgba(22,163,74,0.4); }
   .tl-pct { font-size: 11.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px; }
-  .tl-red .tl-pct { background: #fee2e2; color: #991b1b; }
+  .tl-red .tl-pct, .tl-red-worsening .tl-pct { background: #fee2e2; color: #991b1b; }
+  .tl-red-stable .tl-pct { background: #fce7f3; color: #9f1239; }
   .tl-yellow .tl-pct { background: #fef3c7; color: #92400e; }
   .tl-green .tl-pct { background: #dcfce7; color: #166534; }
   .tl-count-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 2px; }
   .tl-count { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
-  .tl-red .tl-count { color: #b91c1c; }
+  .tl-red .tl-count, .tl-red-worsening .tl-count { color: #b91c1c; }
+  .tl-red-stable .tl-count { color: #9f1239; }
   .tl-yellow .tl-count { color: #b45309; }
   .tl-green .tl-count { color: #15803d; }
   .tl-open-hint { font-size: 11px; font-weight: 700; color: var(--brand); }
@@ -356,12 +368,14 @@
     border-radius: 999px; padding: 3px 10px; font-family: inherit; font-size: 12px; font-weight: 800; cursor: pointer;
     display: inline-flex; align-items: center; gap: 5px; line-height: 1.25;
   }
-  .tl-tier-pill.active.red { background: #fef2f2; border-color: #dc2626; color: #991b1b; }
+  .tl-tier-pill.active.red, .tl-tier-pill.active.red_worsening { background: #fef2f2; border-color: #dc2626; color: #991b1b; }
+  .tl-tier-pill.active.red_stable { background: #fdf2f4; border-color: #9f1239; color: #881337; }
   .tl-tier-pill.active.yellow { background: #fffbeb; border-color: #d97706; color: #92400e; }
   .tl-tier-pill.active.green { background: #f0fdf4; border-color: #16a34a; color: #166534; }
   .tl-modal-stats {
     display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 0;
   }
+  .tl-modal-stats-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .tl-mstat {
     background: #F8FAFD; border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px;
   }
@@ -784,6 +798,9 @@
     .launcher-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .alerts-3grid, .tasks-grid { grid-template-columns: 1fr; }
   }
+  @media (max-width: 1040px) {
+    .tl-lamps-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
   @media (max-width: 768px) {
     .app-tabs-bar { display: none; }
     .desktop-only { display: none !important; }
@@ -808,8 +825,8 @@
     .pulse-card { padding: 10px 11px; }
     .pulse-val { font-size: 20px; }
     .mastitis-tl-card { padding: 11px 12px; }
-    .tl-lamps-grid { grid-template-columns: 1fr; gap: 8px; }
-    .tl-modal-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tl-lamps-grid, .tl-lamps-grid-4 { grid-template-columns: 1fr; gap: 8px; }
+    .tl-modal-stats, .tl-modal-stats-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .cow-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .drawer { width: 100vw; height: 100dvh; border-right: none; }
     .chat-input-bar { padding: 10px 12px; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
@@ -1030,6 +1047,69 @@
       </div>
       <div class="tl-stats-strip" id="tlBottomStrip">
         <span>לחץ על צבע ברמזור כדי לפתוח את רשימת הפרות והמדדים המלאים.</span>
+      </div>
+    </div>
+
+    <!-- Lameness Traffic Light (CattleEye) -->
+    <div class="mastitis-tl-card" id="lamenessTrafficCard" style="margin-top:12px;">
+      <div class="tl-hdr">
+        <div class="tl-hdr-title">
+          <h3>🦴 רמזור צליעות (CattleEye)</h3>
+          <span class="badge badge-blue" id="ltlSummaryBadge">טוען נתוני ניידות...</span>
+        </div>
+        <div class="tl-hdr-meta" id="ltlFreshnessMeta">מבוסס על ציון ניידות, מגמת 3–4 ימים, BCS וטילופי נעה</div>
+      </div>
+      <div class="tl-lamps-grid-4">
+        <button type="button" class="tl-lamp-btn tl-red-worsening" onclick="openLamenessTrafficModal('red_worsening')">
+          <div class="tl-lamp-top">
+            <span class="tl-lamp-label"><span class="tl-dot red"></span> אדום · בהחמרה</span>
+            <span class="tl-pct" id="ltlRedWorsenPct">—%</span>
+          </div>
+          <div class="tl-count-row">
+            <span class="tl-count" id="ltlRedWorsenCount">—</span>
+            <span class="tl-open-hint">לרשימת הפרות ▾</span>
+          </div>
+          <div class="tl-mini-stats" id="ltlRedWorsenStats">שינוי לרעה בימים האחרונים...</div>
+        </button>
+
+        <button type="button" class="tl-lamp-btn tl-red-stable" onclick="openLamenessTrafficModal('red_stable')">
+          <div class="tl-lamp-top">
+            <span class="tl-lamp-label"><span class="tl-dot red-stable"></span> אדום · יציבות</span>
+            <span class="tl-pct" id="ltlRedStablePct">—%</span>
+          </div>
+          <div class="tl-count-row">
+            <span class="tl-count" id="ltlRedStableCount">—</span>
+            <span class="tl-open-hint">לרשימת הפרות ▾</span>
+          </div>
+          <div class="tl-mini-stats" id="ltlRedStableStats">צליעה מתמשכת / יציבה...</div>
+        </button>
+
+        <button type="button" class="tl-lamp-btn tl-yellow" onclick="openLamenessTrafficModal('yellow')">
+          <div class="tl-lamp-top">
+            <span class="tl-lamp-label"><span class="tl-dot yellow"></span> צהוב · מעקב ועלייה</span>
+            <span class="tl-pct" id="ltlYellowPct">—%</span>
+          </div>
+          <div class="tl-count-row">
+            <span class="tl-count" id="ltlYellowCount">—</span>
+            <span class="tl-open-hint">לרשימת הפרות ▾</span>
+          </div>
+          <div class="tl-mini-stats" id="ltlYellowStats">טוען סטטיסטיקות...</div>
+        </button>
+
+        <button type="button" class="tl-lamp-btn tl-green" onclick="openLamenessTrafficModal('green')">
+          <div class="tl-lamp-top">
+            <span class="tl-lamp-label"><span class="tl-dot green"></span> ירוק · תקין</span>
+            <span class="tl-pct" id="ltlGreenPct">—%</span>
+          </div>
+          <div class="tl-count-row">
+            <span class="tl-count" id="ltlGreenCount">—</span>
+            <span class="tl-open-hint">לרשימת הפרות ▾</span>
+          </div>
+          <div class="tl-mini-stats" id="ltlGreenStats">טוען סטטיסטיקות...</div>
+        </button>
+      </div>
+      <div class="tl-stats-strip" id="ltlBottomStrip">
+        <span>לחץ על קבוצה ברמזור כדי לפתוח את רשימת הפרות, מגמות ווידאו מ־CattleEye.</span>
       </div>
     </div>
   </section>
@@ -1300,6 +1380,54 @@
       </div>
     </div>
     <div class="tl-resize-grip" id="tlModalResizeGrip" title="גרור לשינוי גודל">◣</div>
+  </div>
+</div>
+
+<!-- Lameness Traffic Light Drill-Down Modal -->
+<div class="ev-modal-backdrop" id="lamenessTrafficModal" onclick="if(event.target===this && !window._tlSkipBackdropClick) closeLamenessTrafficModal()">
+  <div class="ev-modal-card tl-floating-card" id="lamenessTrafficCardBox" role="dialog" aria-modal="true" style="max-width:none;">
+    <div class="ev-modal-hdr tl-modal-hdr-drag" id="ltlModalHdr" title="גרור להזזת החלון (לחיצה כפולה להגדלה)">
+      <div style="min-width:0;">
+        <h3 id="ltlModalTitle" style="margin:0; font-size:15px; color:var(--brand); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">🦴 רמזור צליעות (CattleEye)</h3>
+        <div id="ltlModalSub" style="font-size:11.5px; color:var(--muted); margin-top:1px;"></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+        <a class="btn" id="ltlFullReportBtn" href="#" target="_blank" rel="noopener" style="padding:3px 9px;font-size:11.5px;text-decoration:none;">📊 דוח טילוף מלא ↗</a>
+        <button type="button" class="btn" id="ltlModalMaxBtn" style="padding:3px 9px;font-size:11.5px;" onclick="toggleLamenessModalMaximize()" title="הגדל / שחזר גודל">⤢ הגדל</button>
+        <button type="button" class="btn" style="padding:3px 9px;font-size:11.5px;" onclick="closeLamenessTrafficModal()">סגור ✕</button>
+      </div>
+    </div>
+    <div class="tl-modal-body">
+      <div class="tl-tier-tabs" id="ltlModalTierTabs"></div>
+      <div class="tl-modal-stats tl-modal-stats-4" id="ltlModalStats"></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;flex-shrink:0;">
+        <input type="search" id="ltlModalSearch" placeholder="סינון לפי מספר פרה, קבוצה או סיבה..." oninput="renderLamenessModalTable()" style="flex:1;min-width:180px;padding:5px 9px;border:1px solid #cbd5e1;border-radius:8px;font-family:inherit;font-size:12.5px;">
+        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:var(--text);cursor:pointer;white-space:nowrap;">
+          <input type="checkbox" id="ltlOnlyUntrimmed" onchange="renderLamenessModalTable()">
+          הסתר פרות שטולפו לאחרונה (10 ימים)
+        </label>
+      </div>
+      <div class="tl-table-scroll" id="ltlTableScroll">
+        <table class="tl-table">
+          <thead>
+            <tr>
+              <th>פרה</th>
+              <th>קב.</th>
+              <th>סטטוס / מגמה</th>
+              <th>ציון צליעה</th>
+              <th>ממוצע 3 י׳</th>
+              <th>מגמה 3 י׳</th>
+              <th>עלייה 4 י׳</th>
+              <th>BCS</th>
+              <th>טילוף אחרון</th>
+              <th>וידאו</th>
+            </tr>
+          </thead>
+          <tbody id="ltlModalBody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="tl-resize-grip" id="ltlModalResizeGrip" title="גרור לשינוי גודל">◣</div>
   </div>
 </div>
 
@@ -1876,6 +2004,7 @@ let _dashReqSeq = 0;
 
 function resetDashboardDomForFarm() {
   _mastitisTrafficState = { data: null, activeTier: 'red' };
+  _lamenessTrafficState = { data: null, activeTier: 'red_worsening' };
   window.__noaPendingCount = null;
   ['tileNoaBadge', 'gridNoaBadge'].forEach(id => {
     const b = document.getElementById(id);
@@ -1895,6 +2024,11 @@ function resetDashboardDomForFarm() {
   setTxt('tlRedCount', '—'); setTxt('tlRedPct', '—'); setTxt('tlRedStats', 'טוען...');
   setTxt('tlYellowCount', '—'); setTxt('tlYellowPct', '—'); setTxt('tlYellowStats', 'טוען...');
   setTxt('tlGreenCount', '—'); setTxt('tlGreenPct', '—'); setTxt('tlGreenStats', 'טוען...');
+  setTxt('ltlSummaryBadge', 'טוען...'); setTxt('ltlFreshnessMeta', 'טוען...');
+  setTxt('ltlRedWorsenCount', '—'); setTxt('ltlRedWorsenPct', '—'); setTxt('ltlRedWorsenStats', 'טוען...');
+  setTxt('ltlRedStableCount', '—'); setTxt('ltlRedStablePct', '—'); setTxt('ltlRedStableStats', 'טוען...');
+  setTxt('ltlYellowCount', '—'); setTxt('ltlYellowPct', '—'); setTxt('ltlYellowStats', 'טוען...');
+  setTxt('ltlGreenCount', '—'); setTxt('ltlGreenPct', '—'); setTxt('ltlGreenStats', 'טוען...');
   const grpBody = document.getElementById('groupsBody');
   if (grpBody) grpBody.innerHTML = '<tr><td colspan="7" class="empty-state">טוען קבוצות...</td></tr>';
   const anBody = document.getElementById('animalsBody');
@@ -1910,12 +2044,13 @@ function resetDashboardDomForFarm() {
   const rt = document.getElementById('recentTreatmentsBody');
   if (rt) rt.innerHTML = '<tr><td colspan="5" class="empty-state">טוען...</td></tr>';
   closeMastitisTrafficModal();
+  closeLamenessTrafficModal();
 }
 
-async function fetchMastitisTrafficLightSafe(reqFarm) {
+async function fetchTrafficLightSafe(reqFarm, endpoint) {
   try {
     // BakaiResilience handles 3 automatic backoff retries before throwing
-    const data = await fetchJson(`/api/farms/${reqFarm}/mastitis-traffic-light`);
+    const data = await fetchJson(`/api/farms/${reqFarm}/${endpoint}`);
     return { ok: true, data };
   } catch (err) {
     if (err && err.status === 401) throw err;
@@ -1929,7 +2064,7 @@ async function retryMastitisTrafficLight() {
   const badge = document.getElementById('tlSummaryBadge');
   if (badge) badge.textContent = 'טוען מחדש...';
   try {
-    const res = await fetchMastitisTrafficLightSafe(reqFarm);
+    const res = await fetchTrafficLightSafe(reqFarm, 'mastitis-traffic-light');
     if (reqSeq !== _dashReqSeq || FARM_ID !== reqFarm) return;
     if (res.ok && res.data && res.data.tiers) {
       renderMastitisTrafficLight(res.data);
@@ -1941,6 +2076,28 @@ async function retryMastitisTrafficLight() {
       } catch {}
     } else if (badge) {
       badge.innerHTML = `שגיאה בטעינה <button type="button" class="btn" style="padding:2px 8px;font-size:11px;margin-right:6px;" onclick="retryMastitisTrafficLight()">🔄 נסה שוב</button>`;
+    }
+  } catch (_) {}
+}
+
+async function retryLamenessTrafficLight() {
+  const reqFarm = FARM_ID;
+  const reqSeq = _dashReqSeq;
+  const badge = document.getElementById('ltlSummaryBadge');
+  if (badge) badge.textContent = 'טוען מחדש...';
+  try {
+    const res = await fetchTrafficLightSafe(reqFarm, 'lameness-traffic-light');
+    if (reqSeq !== _dashReqSeq || FARM_ID !== reqFarm) return;
+    if (res.ok && res.data && res.data.tiers) {
+      renderLamenessTrafficLight(res.data);
+      const ck = `bakai_portal_${reqFarm}`;
+      try {
+        const prev = JSON.parse(localStorage.getItem(ck) || 'null') || {};
+        prev.lamenessData = res.data;
+        localStorage.setItem(ck, JSON.stringify(prev));
+      } catch {}
+    } else if (badge) {
+      badge.innerHTML = `שגיאה בטעינה <button type="button" class="btn" style="padding:2px 8px;font-size:11px;margin-right:6px;" onclick="retryLamenessTrafficLight()">🔄 נסה שוב</button>`;
     }
   } catch (_) {}
 }
@@ -1957,17 +2114,20 @@ async function loadDashboard(forceReloadAnimals = false) {
       if (prevCached.tasksData) renderDailyTasks(prevCached.tasksData);
       if (prevCached.alertsData) renderAfimilkAlerts(prevCached.alertsData);
       if (prevCached.mastitisData && prevCached.mastitisData.tiers) renderMastitisTrafficLight(prevCached.mastitisData);
+      if (prevCached.lamenessData && prevCached.lamenessData.tiers) renderLamenessTrafficLight(prevCached.lamenessData);
     }
   } catch {}
   try {
-    const [summaryData, tasksData, alertsData, mastitisRes] = await Promise.all([
+    const [summaryData, tasksData, alertsData, mastitisRes, lamenessRes] = await Promise.all([
       fetchJson(`/api/farms/${reqFarm}/herd/summary`),
       fetchJson(`/api/farms/${reqFarm}/daily-tasks?days=7`),
       fetchJson(`/api/farms/${reqFarm}/afimilk-alerts`).catch(() => null),
-      fetchMastitisTrafficLightSafe(reqFarm),
+      fetchTrafficLightSafe(reqFarm, 'mastitis-traffic-light'),
+      fetchTrafficLightSafe(reqFarm, 'lameness-traffic-light'),
     ]);
     if (reqSeq !== _dashReqSeq || FARM_ID !== reqFarm) return;
     const mastitisData = mastitisRes && mastitisRes.ok ? mastitisRes.data : null;
+    const lamenessData = lamenessRes && lamenessRes.ok ? lamenessRes.data : null;
     const nextCache = {
       summaryData,
       tasksData,
@@ -1975,6 +2135,9 @@ async function loadDashboard(forceReloadAnimals = false) {
       mastitisData: (mastitisData && mastitisData.tiers)
         ? mastitisData
         : (prevCached && prevCached.mastitisData && prevCached.mastitisData.tiers ? prevCached.mastitisData : null),
+      lamenessData: (lamenessData && lamenessData.tiers)
+        ? lamenessData
+        : (prevCached && prevCached.lamenessData && prevCached.lamenessData.tiers ? prevCached.lamenessData : null),
     };
     try { localStorage.setItem(ck, JSON.stringify(nextCache)); } catch {}
     renderSummary(summaryData);
@@ -1998,6 +2161,23 @@ async function loadDashboard(forceReloadAnimals = false) {
         `תקלה בטעינת הרמזור <button type="button" class="btn" style="padding:2px 8px;font-size:11px;margin-right:6px;" onclick="retryMastitisTrafficLight()">🔄 נסה שוב</button>`;
       document.getElementById('tlFreshnessMeta').textContent = `סיבה: ${errTxt}`;
       ['tlRedStats', 'tlYellowStats', 'tlGreenStats'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = 'לא נטען — לחץ נסה שוב למעלה';
+      });
+    }
+    if (lamenessData && lamenessData.tiers) {
+      renderLamenessTrafficLight(lamenessData);
+    } else if (nextCache.lamenessData && nextCache.lamenessData.tiers) {
+      renderLamenessTrafficLight(nextCache.lamenessData);
+      const fm = document.getElementById('ltlFreshnessMeta');
+      if (fm) fm.textContent += ' · מוצג מטמון שמור (שגיאה בעדכון חי)';
+    } else {
+      _lamenessTrafficState.data = null;
+      const errTxt = (lamenessRes && !lamenessRes.ok && lamenessRes.error) ? esc(lamenessRes.error) : 'לא התקבלו נתונים';
+      document.getElementById('ltlSummaryBadge').innerHTML =
+        `תקלה בטעינת הרמזור <button type="button" class="btn" style="padding:2px 8px;font-size:11px;margin-right:6px;" onclick="retryLamenessTrafficLight()">🔄 נסה שוב</button>`;
+      document.getElementById('ltlFreshnessMeta').textContent = `סיבה: ${errTxt}`;
+      ['ltlRedWorsenStats', 'ltlRedStableStats', 'ltlYellowStats', 'ltlGreenStats'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.textContent = 'לא נטען — לחץ נסה שוב למעלה';
       });
@@ -2807,6 +2987,7 @@ function goHome(evt) {
   closeDrawers();
   closeInstallerModal();
   closeMastitisTrafficModal();
+  closeLamenessTrafficModal();
   toggleMoreMenu(false);
   switchPortalTab('start');
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2891,20 +3072,20 @@ function toggleMastitisModalMaximize() {
   if (btn) btn.textContent = isMax ? '🗗 שחזר' : '⤢ הגדל';
 }
 
-function initMastitisModalDragAndResize() {
-  const card = document.getElementById('mastitisTrafficCardBox');
-  const hdr = document.getElementById('tlModalHdr');
-  const grip = document.getElementById('tlModalResizeGrip');
+function initFloatingModalDragAndResize(cardId, hdrId, gripId, toggleFn) {
+  const card = document.getElementById(cardId);
+  const hdr = document.getElementById(hdrId);
+  const grip = document.getElementById(gripId);
   if (!card || !hdr || card.dataset.dragReady === '1') return;
   card.dataset.dragReady = '1';
 
   hdr.addEventListener('dblclick', (e) => {
-    if (e.target && e.target.closest('button')) return;
-    toggleMastitisModalMaximize();
+    if (e.target && e.target.closest('button, a')) return;
+    if (toggleFn) toggleFn();
   });
 
   hdr.addEventListener('pointerdown', (e) => {
-    if (e.target && e.target.closest('button')) return;
+    if (e.target && e.target.closest('button, a')) return;
     if (card.classList.contains('tl-maximized')) return;
     e.preventDefault();
     const rect = card.getBoundingClientRect();
@@ -2950,7 +3131,6 @@ function initMastitisModalDragAndResize() {
       const onMove = (ev) => {
         const dx = ev.clientX - startX;
         const dy = ev.clientY - startY;
-        // Handle sits on bottom-left (RTL corner): dragging left widens leftward while anchoring right edge
         const nw = Math.max(340, Math.min(window.innerWidth - 16, origWidth - dx));
         const nl = Math.max(8, rightEdge - nw);
         const nh = Math.max(260, Math.min(window.innerHeight - rect.top - 8, origHeight + dy));
@@ -2968,6 +3148,10 @@ function initMastitisModalDragAndResize() {
       window.addEventListener('pointerup', onUp);
     });
   }
+}
+
+function initMastitisModalDragAndResize() {
+  initFloatingModalDragAndResize('mastitisTrafficCardBox', 'tlModalHdr', 'tlModalResizeGrip', toggleMastitisModalMaximize);
 }
 
 function renderMastitisModalBody() {
@@ -3068,6 +3252,203 @@ function renderMastitisModalTable() {
         <td data-sort="${c.d_fpr ?? ''}">${fatFprHtml}</td>
         <td data-sort="${c.d_lac ?? ''}">${lacHtml}</td>
         <td data-sort="${c.d_cond_pct ?? ''}">${condHtml}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+/* Lameness Traffic Light Widget & Drill-Down Modal */
+let _lamenessTrafficState = { data: null, activeTier: 'red_worsening' };
+
+function renderLamenessTrafficLight(data) {
+  _lamenessTrafficState.data = data || null;
+  if (!data || !data.tiers) return;
+  const tiers = data.tiers;
+  const rw = tiers.red_worsening || { count: 0, pct: 0, stats: {}, cows: [] };
+  const rs = tiers.red_stable || { count: 0, pct: 0, stats: {}, cows: [] };
+  const y = tiers.yellow || { count: 0, pct: 0, stats: {}, cows: [] };
+  const g = tiers.green || { count: 0, pct: 0, stats: {}, cows: [] };
+  const totalObs = Number(data.total_observed || 0);
+
+  if (totalObs <= 0) {
+    document.getElementById('ltlSummaryBadge').textContent = 'אין תצפיות CattleEye זמינות לרפת זו';
+    document.getElementById('ltlFreshnessMeta').textContent = 'מבוסס על ציון ניידות, מגמת 3–4 ימים, BCS וטילופי נעה';
+  } else {
+    document.getElementById('ltlSummaryBadge').textContent =
+      `${fmtNum(data.red_total, 0)} אדומות (${fmtNum(data.worsening_count, 0)} בהחמרה · ${fmtNum(data.stable_count, 0)} יציבות) מתוך ${fmtNum(totalObs, 0)} פרות`;
+    document.getElementById('ltlFreshnessMeta').textContent =
+      `עודכן ל־${data.as_of_date || '—'} · אדומות שטרם טולפו ב־10י׳: ${fmtNum(data.untrimmed_red_count, 0)} · פעילות עם תצפית מ־7 ימים`;
+  }
+
+  document.getElementById('ltlRedWorsenCount').textContent = fmtNum(rw.count, 0);
+  document.getElementById('ltlRedWorsenPct').textContent = `${fmtNum(rw.pct, 1)}%`;
+  const rws = rw.stats || {};
+  document.getElementById('ltlRedWorsenStats').textContent =
+    `ממ׳ ניידות: ${rws.avg_mobility != null ? fmtNum(rws.avg_mobility, 0) : '—'} · מגמה: ${_fmtSigned(rws.avg_trend_3d, 1)} · עלייה 4י׳: ${_fmtSigned(rws.avg_rise_4d, 1)}`;
+
+  document.getElementById('ltlRedStableCount').textContent = fmtNum(rs.count, 0);
+  document.getElementById('ltlRedStablePct').textContent = `${fmtNum(rs.pct, 1)}%`;
+  const rss = rs.stats || {};
+  document.getElementById('ltlRedStableStats').textContent =
+    `ממ׳ ניידות: ${rss.avg_mobility != null ? fmtNum(rss.avg_mobility, 0) : '—'} · מגמה: ${_fmtSigned(rss.avg_trend_3d, 1)} · BCS: ${rss.avg_bcs != null ? fmtNum(rss.avg_bcs, 2) : '—'}`;
+
+  document.getElementById('ltlYellowCount').textContent = fmtNum(y.count, 0);
+  document.getElementById('ltlYellowPct').textContent = `${fmtNum(y.pct, 1)}%`;
+  const ys = y.stats || {};
+  document.getElementById('ltlYellowStats').textContent =
+    `ממ׳ ניידות: ${ys.avg_mobility != null ? fmtNum(ys.avg_mobility, 0) : '—'} · עלייה 4י׳: ${_fmtSigned(ys.avg_rise_4d, 1)} · BCS: ${ys.avg_bcs != null ? fmtNum(ys.avg_bcs, 2) : '—'}`;
+
+  document.getElementById('ltlGreenCount').textContent = fmtNum(g.count, 0);
+  document.getElementById('ltlGreenPct').textContent = `${fmtNum(g.pct, 1)}%`;
+  const gs = g.stats || {};
+  document.getElementById('ltlGreenStats').textContent =
+    `ממ׳ ניידות: ${gs.avg_mobility != null ? fmtNum(gs.avg_mobility, 0) : '—'} · BCS: ${gs.avg_bcs != null ? fmtNum(gs.avg_bcs, 2) : '—'} · טולפו ב־10י׳: ${fmtNum(g.trimmed_count, 0)}`;
+
+  document.getElementById('ltlBottomStrip').innerHTML =
+    `<span><b>חוקיות זיהוי:</b> 🔴 בהחמרה = ציון 70+ עם מגמה 5+ (3י׳) או עלייה 8+ (4י׳) · 🔴 יציבות = ציון 70+ מתמשך · 🟡 צהוב = 60–69 או קפיצה של 10+ · 🟢 ירוק = תקין</span>` +
+    `<a href="${drillUrl('cattleeye_lameness')}" target="_blank" rel="noopener" style="font-weight:800;color:var(--brand);text-decoration:none;">📊 דוח טילוף מלא ↗</a>`;
+}
+
+function openLamenessTrafficModal(tierKey = 'red_worsening') {
+  if (!_lamenessTrafficState.data) return;
+  const valid = ['red_worsening', 'red_stable', 'red', 'yellow', 'green'];
+  _lamenessTrafficState.activeTier = valid.includes(tierKey) ? tierKey : 'red_worsening';
+  document.getElementById('ltlModalSearch').value = '';
+  document.getElementById('ltlOnlyUntrimmed').checked = false;
+  const rptBtn = document.getElementById('ltlFullReportBtn');
+  if (rptBtn) rptBtn.href = drillUrl('cattleeye_lameness');
+  const card = document.getElementById('lamenessTrafficCardBox');
+  if (card) {
+    card.classList.remove('tl-maximized');
+    card.style.position = '';
+    card.style.left = '';
+    card.style.top = '';
+    card.style.margin = '';
+  }
+  const mb = document.getElementById('ltlModalMaxBtn');
+  if (mb) mb.textContent = '⤢ הגדל';
+  document.getElementById('lamenessTrafficModal').classList.add('open');
+  initFloatingModalDragAndResize('lamenessTrafficCardBox', 'ltlModalHdr', 'ltlModalResizeGrip', toggleLamenessModalMaximize);
+  renderLamenessModalBody();
+}
+
+function closeLamenessTrafficModal() {
+  const m = document.getElementById('lamenessTrafficModal');
+  if (m) m.classList.remove('open');
+}
+
+function toggleLamenessModalMaximize() {
+  const card = document.getElementById('lamenessTrafficCardBox');
+  const btn = document.getElementById('ltlModalMaxBtn');
+  if (!card) return;
+  const isMax = card.classList.toggle('tl-maximized');
+  if (btn) btn.textContent = isMax ? '🗗 שחזר' : '⤢ הגדל';
+}
+
+function renderLamenessModalBody() {
+  const data = _lamenessTrafficState.data;
+  if (!data || !data.tiers) return;
+  const tierKey = _lamenessTrafficState.activeTier;
+  const t = data.tiers[tierKey] || { count: 0, pct: 0, stats: {}, cows: [] };
+
+  const meta = {
+    red_worsening: { label: '🔴 אדום בהחמרה — צליעה גבוהה עם שינוי לרעה בימים האחרונים' },
+    red_stable: { label: '🔴 אדום יציב — צליעה גבוהה מתמשכת / כרונית' },
+    red: { label: '🔴 כל האדומות (ציון 70+ / חמורה)' },
+    yellow: { label: '🟡 צהוב — מעקב ועלייה מוקדמת בצליעה' },
+    green: { label: '🟢 ירוק — תנועה תקינה' },
+  }[tierKey];
+
+  document.getElementById('ltlModalTitle').textContent = `${meta.label} · ${fmtNum(t.count, 0)} פרות (${fmtNum(t.pct, 1)}%)`;
+  document.getElementById('ltlModalSub').textContent =
+    `סה״כ פרות שנצפו ב־7 הימים האחרונים: ${fmtNum(data.total_observed, 0)} · תאריך CattleEye אחרון: ${data.as_of_date || '—'} · לחץ על מספר פרה לפתיחת כרטיס`;
+
+  const pills = [
+    ['red_worsening', '🔴 אדומות בהחמרה'],
+    ['red_stable', '🔴 אדומות יציבות'],
+    ['red', '🔴 כל האדומות'],
+    ['yellow', '🟡 צהוב (מעקב)'],
+    ['green', '🟢 ירוק (תקין)'],
+  ];
+  document.getElementById('ltlModalTierTabs').innerHTML = pills.map(([k, lbl]) => {
+    const td = data.tiers[k] || { count: 0 };
+    return `<button type="button" class="tl-tier-pill ${k} ${k === tierKey ? 'active' : ''}" onclick="_lamenessTrafficState.activeTier='${k}'; renderLamenessModalBody();">${lbl} · ${fmtNum(td.count, 0)}</button>`;
+  }).join('');
+
+  const s = t.stats || {};
+  document.getElementById('ltlModalStats').innerHTML = `
+    <div class="tl-mstat"><div class="lbl">ממוצע ציון צליעה</div><div class="val">${s.avg_mobility != null ? fmtNum(s.avg_mobility, 1) : '—'}</div></div>
+    <div class="tl-mstat"><div class="lbl">מגמה ממוצעת (3 ימים)</div><div class="val">${_fmtSigned(s.avg_trend_3d, 1, ' נק׳')}</div></div>
+    <div class="tl-mstat"><div class="lbl">עלייה ממוצעת (4 ימים)</div><div class="val">${_fmtSigned(s.avg_rise_4d, 1, ' נק׳')}</div></div>
+    <div class="tl-mstat"><div class="lbl">BCS ממוצע / ללא טילוף</div><div class="val">${s.avg_bcs != null ? fmtNum(s.avg_bcs, 2) : '—'} · ${fmtNum(t.untrimmed_count, 0)}/${fmtNum(t.count, 0)}</div></div>
+  `;
+
+  renderLamenessModalTable();
+}
+
+function openLamenessCowVideo(farmTag) {
+  if (window.BakaiCattleEye && typeof window.BakaiCattleEye.openVideo === 'function') {
+    window.BakaiCattleEye.openVideo(FARM_ID, farmTag);
+  } else {
+    closeLamenessTrafficModal();
+    openCowCard(farmTag);
+  }
+}
+
+function renderLamenessModalTable() {
+  const data = _lamenessTrafficState.data;
+  if (!data || !data.tiers) return;
+  const tierKey = _lamenessTrafficState.activeTier;
+  const allRows = (data.tiers[tierKey] && data.tiers[tierKey].cows) || [];
+  const q = (document.getElementById('ltlModalSearch').value || '').trim().toLowerCase();
+  const onlyUntrimmed = !!document.getElementById('ltlOnlyUntrimmed').checked;
+
+  const filtered = allRows.filter(c => {
+    if (onlyUntrimmed && c.recently_trimmed) return false;
+    if (!q) return true;
+    const blob = `${c.farm_tag} ${c.current_group} ${(c.reasons || []).join(' ')} ${c.vet_watch_reason || ''}`.toLowerCase();
+    return blob.includes(q);
+  });
+
+  const tbody = document.getElementById('ltlModalBody');
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="10" class="empty-state">אין פרות תואמות ברשימה זו.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(c => {
+    const grp = window.BakaiHerdTable ? window.BakaiHerdTable.formatShortGroup(c.current_group) : (c.current_group || '—');
+    const pills = [];
+    if (c.red_subgroup === 'red_worsening') pills.push('<span class="badge badge-danger">בהחמרה</span>');
+    else if (c.red_subgroup === 'red_stable') pills.push('<span class="badge badge-warn">יציבה (קבועה)</span>');
+    if (c.vet_watch_reason) pills.push(`<span class="badge badge-danger" title="${esc(c.vet_watch_reason)}">כרונית</span>`);
+    if (c.recently_trimmed) pills.push('<span class="badge badge-blue">טולפה</span>');
+    else if (c.is_improving) pills.push('<span class="badge badge-mint">בשיפור</span>');
+    if (!pills.length) {
+      pills.push(c.tier === 'yellow' ? '<span class="badge badge-warn">מעקב</span>' : '<span class="badge badge-mint">תקין</span>');
+    }
+
+    const mobVal = c.mobility_score != null ? Number(c.mobility_score) : null;
+    const mobCls = mobVal != null && mobVal >= 70 ? 'delta-bad' : (mobVal != null && mobVal >= 60 ? 'delta-warn' : '');
+    const trCls = c.trend_3d != null ? (c.trend_3d >= 5 ? 'delta-bad' : (c.trend_3d <= -3 ? 'delta-ok' : '')) : '';
+    const r4Cls = c.rise_4d != null ? (c.rise_4d >= 8 ? 'delta-bad' : (c.rise_4d <= -4 ? 'delta-ok' : '')) : '';
+    const bcsCls = c.bcs != null && c.bcs < 2.2 ? 'delta-warn' : '';
+    const trimTxt = c.last_trim_date
+      ? `${esc(c.last_trim_date)} (${c.days_since_trim}י׳)`
+      : '—';
+
+    return `
+      <tr>
+        <td data-sort="${esc(c.farm_tag)}"><button class="tag-link" onclick="closeLamenessTrafficModal(); openCowCard('${esc(c.farm_tag)}')">${esc(c.farm_tag)}</button></td>
+        <td title="${esc(c.current_group)}">${esc(grp)}</td>
+        <td data-sort="${esc((c.reasons || []).join(' '))}">${pills.join(' ')}</td>
+        <td data-sort="${mobVal ?? ''}" class="${mobCls}">${mobVal != null ? fmtNum(mobVal, 0) : '—'}</td>
+        <td data-sort="${c.avg_3d ?? ''}">${c.avg_3d != null ? fmtNum(c.avg_3d, 1) : '—'}</td>
+        <td data-sort="${c.trend_3d ?? ''}" class="${trCls}">${_fmtSigned(c.trend_3d, 1, '')}</td>
+        <td data-sort="${c.rise_4d ?? ''}" class="${r4Cls}">${_fmtSigned(c.rise_4d, 1, '')}</td>
+        <td data-sort="${c.bcs ?? ''}" class="${bcsCls}">${c.bcs != null ? fmtNum(c.bcs, 2) : '—'}</td>
+        <td data-sort="${c.days_since_trim ?? 9999}">${trimTxt}</td>
+        <td data-sort="${esc(c.farm_tag)}"><button type="button" class="btn" style="padding:2px 7px;font-size:11px;" onclick="openLamenessCowVideo('${esc(c.farm_tag)}')">🎬 וידאו</button></td>
       </tr>
     `;
   }).join('');
