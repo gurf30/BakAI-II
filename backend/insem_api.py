@@ -62,7 +62,7 @@ SUBMISSION_REASONS = [
 ]
 NOT_INSEM_REASONS = ["לא דורשת", "ריר דמי", "לא נמצאה", "ציסטה", "אינה בהזרעה", "אחר"]
 
-_SCHEMA_READY = False
+_SCHEMA_READY_KEYS: set[str] = set()
 _SCHEMA_LOCK = threading.Lock()
 _HIST_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _HIST_LOCK = threading.Lock()
@@ -89,12 +89,13 @@ def _get_pedigree_engine(cur, farm_id: str) -> PedigreeEngine:
     return ped
 
 
-def _ensure_insem_schema(conn) -> None:
-    global _SCHEMA_READY
-    if _SCHEMA_READY:
+def _ensure_insem_schema(conn, farm_id: str | None = None) -> None:
+    pool_obj = getattr(conn, "_pool", None)
+    key = f"{farm_id or ''}:{id(pool_obj) if pool_obj is not None else id(conn)}"
+    if key in _SCHEMA_READY_KEYS:
         return
     with _SCHEMA_LOCK:
-        if _SCHEMA_READY:
+        if key in _SCHEMA_READY_KEYS:
             return
         with conn.cursor() as cur:
             cur.execute("""
@@ -151,7 +152,7 @@ def _ensure_insem_schema(conn) -> None:
                 ALTER TABLE noa_insem_outbox ADD COLUMN IF NOT EXISTS submission_reason_code TEXT;
             """)
         conn.commit()
-        _SCHEMA_READY = True
+        _SCHEMA_READY_KEYS.add(key)
 
 
 def _today_il() -> dt.date:

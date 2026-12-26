@@ -10,3 +10,7 @@ Whenever adding or modifying any BakAI-II API endpoint, UI widget, background sc
 2. **Mandatory Escalation to BakAI Main (`bakai_system_incidents`):**
    - Any endpoint/place that exhausts all retries OR fails repeatedly (`>= 3` failures in 30 minutes in the frontend, `>= 2` consecutive upload failures in `edge_agent`, or HTTP `>= 500` in `backend/main.py`) MUST escalate automatically to `POST /api/client-errors` -> central Neon table `bakai_system_incidents`.
    - All open incidents surface in BakAI Main (`/app/security/?tab=incidents` and the `super_admin` alert pill in `/`) so recurring failures are diagnosed and resolved centrally.
+
+3. **Naming & Spelling Convention:**
+   - The owner's first name `Sagi` is always spelled in Hebrew as **שגיא** (never `סגי`) in UI text, user codes, labels, and documentation.
+

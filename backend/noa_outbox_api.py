@@ -33,7 +33,22 @@ router = APIRouter(prefix="/api/farms/{farm_id}/noa-outbox", tags=["noa-outbox"]
 ALLOWED_STATUSES = ("pending", "needs_review", "sent", "verified", "skipped", "failed")
 _LAST_RECONCILE: dict[str, float] = {}
 _LAST_VERIFY: dict[str, float] = {}
+_SCHEMA_OUTBOX_READY: set[str] = set()
 _RECONCILE_LOCK = threading.Lock()
+
+
+def _ensure_outbox_columns(cur, farm_id: str) -> None:
+    with _RECONCILE_LOCK:
+        if farm_id in _SCHEMA_OUTBOX_READY:
+            return
+    cur.execute("""
+        ALTER TABLE noa_insem_outbox ADD COLUMN IF NOT EXISTS inseminator_noa_code TEXT;
+        ALTER TABLE noa_insem_outbox ADD COLUMN IF NOT EXISTS submission_reason TEXT;
+        ALTER TABLE noa_insem_outbox ADD COLUMN IF NOT EXISTS submission_reason_code TEXT;
+    """)
+    cur.connection.commit()
+    with _RECONCILE_LOCK:
+        _SCHEMA_OUTBOX_READY.add(farm_id)
 
 
 def invalidate_outbox_verify_cache(farm_id: str | None = None) -> None:
@@ -264,6 +279,7 @@ def ensure_outboxes_verified(
     cur, farm_id: str, *, force: bool = False, min_interval_sec: float = 30.0
 ) -> dict[str, int]:
     """Verify open outbox rows at most once per `min_interval_sec`, committing only if changes occurred."""
+    _ensure_outbox_columns(cur, farm_id)
     now_m = time.monotonic()
     should_run = force
     if not should_run:
@@ -287,6 +303,7 @@ def ensure_outboxes_verified(
 
 def _reconcile_recent_unreported(cur, farm_id: str, days: int = 7) -> dict[str, int]:
     """Verify open outboxes against NOA, then scan last `days` of app records missing in events_ledger."""
+    _ensure_outbox_columns(cur, farm_id)
     today = _today_il()
     since = today - dt.timedelta(days=days)
     added = {"treatments": 0, "vet": 0, "insem": 0}

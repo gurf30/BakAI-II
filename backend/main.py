@@ -108,12 +108,18 @@ app = FastAPI(title="BakAI 2 Core API", version="0.1.0")
 app.add_middleware(GZipMiddleware, minimum_size=800)
 
 
-def _report_backend_5xx_async(path: str, status_code: int, message: str):
+def _report_backend_5xx_async(method_and_path: str, status_code: int, message: str):
     def _bg():
         try:
-            m = re.match(r"^/api/farms/([^/]+)(/.*)$", path)
-            fid = m.group(1) if m else None
-            norm_ep = f"/api/farms/{{farm_id}}{m.group(2)}" if m else path
+            m = re.match(r"^(?:([A-Z]+)\s+)?(/api/farms/([^/]+)(/.*))$", method_and_path)
+            if m:
+                method = (m.group(1) or "").strip()
+                fid = m.group(3)
+                sub = m.group(4)
+                norm_ep = f"{method} /api/farms/{{farm_id}}{sub}".strip()
+            else:
+                fid = None
+                norm_ep = method_and_path
             record_system_incident(
                 source="backend",
                 farm_id=fid,
@@ -4148,7 +4154,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v35-fleet';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v36-outboxfix';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
