@@ -681,15 +681,19 @@
       if (!raw || !raw.trim()) return;
       const firstLine = raw.split('\n').map(x => x.trim()).find(Boolean) || 'דוח BakAI-II';
       const title = firstLine.replace(/[#*`]/g, '').slice(0, 60) || 'דוח BakAI-II';
-      const popup = (mode === 'view') ? window.open('about:blank', '_blank') : null;
+      const isHtmlWin = mode === 'html';
+      const isView = mode === 'view' || isHtmlWin;
+      const popup = isHtmlWin
+        ? window.open('about:blank', '_blank', 'width=1020,height=820,resizable=yes,scrollbars=yes')
+        : (mode === 'view' ? window.open('about:blank', '_blank') : null);
       try {
         const data = await opts.fetchJson(`/api/farms/${opts.getFarmId()}/reports/from-text`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ title, markdown_content: raw }),
         });
-        if (mode === 'view') {
-          if (popup) popup.location.href = data.view_url;
+        if (isView) {
+          if (popup) { popup.location.href = data.view_url; popup.focus(); }
           else window.open(data.view_url, '_blank', 'noopener');
         } else {
           window.location.href = data[mode + '_url'];
