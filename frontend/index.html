@@ -936,8 +936,8 @@
     <span>הזנה לנעה</span>
     <span class="app-tab-badge hidden" id="tileNoaBadge">0</span>
   </a>
-  <a class="app-tab" id="tileHoofLink" href="#" target="_blank" rel="noopener">
-    <img src="/brand/app-icons/final_hoof_v3_1024.png?v=4" alt="טילוף CattleEye">
+  <a class="app-tab" id="tileHoofLink" data-app-link="hoof" href="/app/hoof/">
+    <img src="/app/hoof/icon-192.png?v=4" alt="טילוף ומעקב">
     <span data-i18n="tab_hoof">טילוף ומעקב</span>
   </a>
   <a class="app-tab" data-app-link="cowcard" href="/app/cowcard/">
@@ -1616,13 +1616,12 @@ const BAKAI_APPS_CATALOG = [
   { key: 'milk-tests', i18n: 'tab_milk_tests', name: 'בדיקות היריון בחלב', desc: 'דגימות חלב, סריקה ומועצת החלב', icon: '/app/milk-tests/icon-192.png?v=5', path: '/app/milk-tests/', installable: true },
   { key: 'noa-outbox', name: 'הזנה לנעה', desc: 'ממתינים לדיווח בנעה', icon: '/app/noa-outbox/icon-192.png?v=4', path: '/app/noa-outbox/', installable: true, badgeId: 'gridNoaBadge' },
   { key: 'cowcard', i18n: 'tab_cowcard', name: 'כרטיס פרה', desc: 'איתור מהיר והיסטוריה', icon: '/app/cowcard/icon-192.png?v=4', path: '/app/cowcard/', installable: true },
-  { key: 'hoof', i18n: 'tab_hoof', name: 'טילוף ומעקב', desc: 'חריגות תנועה CattleEye', icon: '/brand/app-icons/final_hoof_v3_1024.png?v=4', path: '__DRILL_HOOF__', target: '_blank', installable: false },
+  { key: 'hoof', i18n: 'tab_hoof', name: 'טילוף ומעקב', desc: 'תור טילוף, 4 רגליים, סבבים ו־CattleEye', icon: '/app/hoof/icon-192.png?v=4', path: '/app/hoof/', installable: true },
   { key: 'treatments-manage', name: 'ניהול טיפולים', desc: 'פרוטוקולים ותרופות', icon: '/app/treatments/icon-192.png?v=4', path: '/app/treatments/manage', installable: true, adminOnly: true },
   { key: 'security', name: 'אבטחה וקודים', desc: 'קודי גישה לעובדים', icon: '/logo-192.png?v=4', path: '/app/security/', installable: true, adminOnly: true },
 ];
 
 function appUrlForFarm(app, extraInstall = false) {
-  if (app.path === '__DRILL_HOOF__') return drillUrl('cattleeye_lameness');
   const sep = app.path.includes('?') ? '&' : '?';
   let u = `${app.path}${sep}farm=${encodeURIComponent(FARM_ID)}`;
   if (extraInstall) u += '&install=1';
@@ -1791,6 +1790,7 @@ function syncAppLinks() {
     'milk-tests': `/app/milk-tests/?farm=${f}`,
     'noa-outbox': `/app/noa-outbox/?farm=${f}`,
     'cowcard': `/app/cowcard/?farm=${f}`,
+    'hoof': `/app/hoof/?farm=${f}`,
     'treatments-manage': `/app/treatments/manage?farm=${f}`,
   };
   document.querySelectorAll('[data-app-link]').forEach(a => {
@@ -1802,8 +1802,6 @@ function syncAppLinks() {
     const el = document.getElementById(id);
     if (el) el.href = adv;
   });
-  const hoof = document.getElementById('tileHoofLink');
-  if (hoof) hoof.href = drillUrl('cattleeye_lameness');
   const sec = document.getElementById('securityBtn');
   if (sec) sec.href = `/app/security/?farm=${f}`;
   const mSec = document.getElementById('moreSecurityBtn');

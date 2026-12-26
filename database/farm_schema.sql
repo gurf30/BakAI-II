@@ -932,3 +932,116 @@ CREATE TABLE IF NOT EXISTS worker_app_profiles (
     UNIQUE (farm_id, worker_name, role_type)
 );
 
+-- =========================================================================
+-- 14. BakAI-II Hoof Care & Lameness Tracking (טילוף ומעקב)
+-- =========================================================================
+
+CREATE TABLE IF NOT EXISTS trim_rules (
+    farm_id VARCHAR(20) PRIMARY KEY DEFAULT '0320013',
+    recent_trim_days INTEGER NOT NULL DEFAULT 10,
+    urgent_score NUMERIC(6,2) NOT NULL DEFAULT 70,
+    urgent_rise NUMERIC(6,2) NOT NULL DEFAULT 25,
+    rise_days INTEGER NOT NULL DEFAULT 4,
+    medium_min_score NUMERIC(6,2) NOT NULL DEFAULT 60,
+    medium_min_rise NUMERIC(6,2) NOT NULL DEFAULT 5,
+    queue_min INTEGER NOT NULL DEFAULT 10,
+    urgent_top_severe INTEGER NOT NULL DEFAULT 10,
+    urgent_top_trend INTEGER NOT NULL DEFAULT 5,
+    trend_min_rise NUMERIC(6,2) NOT NULL DEFAULT 10,
+    updated_by TEXT,
+    updated_note TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS trim_tasks (
+    task_id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    cow_number VARCHAR(32) NOT NULL,
+    group_name TEXT,
+    source VARCHAR(40) NOT NULL DEFAULT 'דרישה ידנית',
+    request_reason TEXT,
+    urgency VARCHAR(24) NOT NULL DEFAULT 'רגיל',
+    mobility_score NUMERIC(6,2),
+    request_date DATE,
+    status VARCHAR(24) NOT NULL DEFAULT 'ממתין',
+    needs_followup BOOLEAN NOT NULL DEFAULT FALSE,
+    antibiotic_recommended BOOLEAN NOT NULL DEFAULT FALSE,
+    followup_due_date DATE,
+    trim_date DATE,
+    notes TEXT,
+    mobility_days TEXT,
+    mobility_trend TEXT,
+    noa_outbox_sent BOOLEAN NOT NULL DEFAULT FALSE,
+    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_trim_tasks_queue
+    ON trim_tasks (farm_id, status, urgency, mobility_score DESC) WHERE is_deleted = FALSE;
+CREATE INDEX IF NOT EXISTS idx_trim_tasks_cow
+    ON trim_tasks (farm_id, cow_number, trim_date DESC) WHERE is_deleted = FALSE;
+
+CREATE TABLE IF NOT EXISTS trim_results (
+    result_id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    task_id TEXT,
+    cow_number VARCHAR(32) NOT NULL,
+    trim_date DATE,
+    leg VARCHAR(32) NOT NULL,
+    leg_status VARCHAR(24) NOT NULL DEFAULT 'תקין',
+    findings JSONB NOT NULL DEFAULT '[]'::jsonb,
+    diagnoses JSONB NOT NULL DEFAULT '[]'::jsonb,
+    finding_other TEXT,
+    treatment TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_trim_results_task
+    ON trim_results (farm_id, task_id, leg);
+CREATE INDEX IF NOT EXISTS idx_trim_results_cow
+    ON trim_results (farm_id, cow_number, trim_date DESC);
+
+CREATE TABLE IF NOT EXISTS trim_rounds (
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    round_id VARCHAR(64) NOT NULL,
+    label TEXT,
+    status VARCHAR(24) NOT NULL DEFAULT 'בביצוע',
+    planned_cows INTEGER,
+    trimmed_count INTEGER NOT NULL DEFAULT 0,
+    started_at TIMESTAMPTZ,
+    closed_at TIMESTAMPTZ,
+    closed_by TEXT,
+    note TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (farm_id, round_id)
+);
+
+CREATE TABLE IF NOT EXISTS trim_round_cows (
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    round_id VARCHAR(64) NOT NULL,
+    cow_number VARCHAR(32) NOT NULL,
+    group_name TEXT,
+    sort_order INTEGER,
+    status VARCHAR(24) NOT NULL DEFAULT 'ממתין',
+    trim_date DATE,
+    last_trim_date DATE,
+    days_since_last_trim INTEGER,
+    mobility_score NUMERIC(6,2),
+    dim INTEGER,
+    lactation INTEGER,
+    age_months NUMERIC(6,2),
+    pregnancy_days INTEGER,
+    notes TEXT,
+    marked_at TIMESTAMPTZ,
+    marked_by TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (farm_id, round_id, cow_number)
+);
+
+

@@ -1,0 +1,1171 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>טילוף ומעקב · BakAI-II</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="/app/hoof/icon-192.png?v=4" />
+  <link rel="icon" type="image/png" sizes="512x512" href="/app/hoof/icon-512.png?v=4" />
+  <link rel="apple-touch-icon" href="/app/hoof/icon-512.png?v=4" />
+  <link rel="manifest" href="/app/hoof/manifest.json" />
+  <meta name="theme-color" content="#1B365D" />
+  <script src="/static/bakai_cowcard_modal.js?v=3" defer></script>
+  <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
+  <script src="/static/bakai_app_fabs.js?v=2"></script>
+  <script src="/static/bakai_pin_gate.js?v=2"></script>
+  <script src="/static/bakai_lang_bar.js" defer></script>
+  <script src="/static/bakai_pwa.js" defer></script>
+  <style>
+    :root {
+      --bg: #F7F5EF; --surface: #ffffff; --primary: #2B4C7E; --primary-dark: #1B365D;
+      --mint: #2563EB; --chip: #E7EEF6; --border: #D6DFEA; --text: #111C2D; --muted: #52627A;
+      --ok-bg: #ECF7F0; --ok-border: #BAE0C8; --ok-text: #1E5D38;
+      --warn-bg: #fffbeb; --warn-border: #fde68a; --warn-text: #92400e;
+      --danger-bg: #fef2f2; --danger-border: #fca5a5; --danger-text: #b91c1c;
+      --font-scale: 1;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: "Segoe UI", Arial, sans-serif;
+      background: var(--bg); color: var(--text);
+      font-size: calc(14px * var(--font-scale));
+      -webkit-tap-highlight-color: transparent;
+    }
+    .sticky-header {
+      position: sticky; top: 0; z-index: 40;
+      background: rgba(255,255,255,0.97); backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border); padding: 7px 10px;
+    }
+    .hdr-inner, .main-wrap { max-width: 1080px; margin: 0 auto; }
+    .hdr-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .brand-group { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .logo-img { width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--border); object-fit: cover; flex-shrink: 0; }
+    .app-title { font-weight: 900; font-size: 15px; color: var(--primary-dark); white-space: nowrap; }
+    .farm-pill { background: var(--chip); color: var(--primary-dark); font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+    .share-pill { background: #dbeafe; color: #1e40af; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+    .hdr-tools { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .font-btns { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; }
+    .font-btns button { border: none; background: transparent; padding: 3px 7px; font-weight: 800; cursor: pointer; color: var(--primary-dark); font-size: 12px; font-family: inherit; }
+    .font-btns button.active { background: var(--primary-dark); color: #fff; }
+
+    .stepper-bar { display: flex; gap: 5px; overflow-x: auto; padding: 7px 0 2px; scrollbar-width: none; }
+    .stepper-bar::-webkit-scrollbar { display: none; }
+    .step-pill {
+      height: 32px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--border);
+      background: #fff; color: var(--muted); font-weight: 800; font-size: 12px;
+      white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; font-family: inherit; flex-shrink: 0;
+    }
+    .step-pill.active { background: var(--primary-dark); color: #fff; border-color: var(--primary-dark); box-shadow: 0 2px 8px rgba(27,54,93,0.22); }
+    @media (max-width: 580px) { .font-btns-hdr, .farm-pill { display: none; } }
+
+    .main-wrap { padding: 10px 10px 90px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px; margin-bottom: 11px; box-shadow: 0 1px 4px rgba(0,0,0,0.03); }
+    .hero-card { background: linear-gradient(135deg, #1B365D, #2B4C7E); color: #fff; border: none; border-radius: 16px; padding: 13px 15px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; box-shadow: 0 6px 18px rgba(27,54,93,0.22); }
+    .kpi-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+    @media (max-width: 640px) { .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .kpi-box { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 9px 11px; }
+    .kpi-box .lbl { font-size: 11px; color: var(--muted); font-weight: 700; }
+    .kpi-box .val { font-size: 21px; font-weight: 900; color: var(--primary-dark); line-height: 1.2; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+    .btn { border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 7px 12px; border-radius: 10px; font-weight: 800; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; text-decoration: none; font-family: inherit; }
+    .btn:active:not(:disabled) { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--primary-dark); color: #fff; border-color: var(--primary-dark); }
+    .btn-mint { background: var(--mint); color: #fff; border-color: var(--mint); }
+    .btn-soft { background: #EFF4FA; color: var(--primary-dark); border-color: #B6C7DE; }
+    .btn-danger { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
+    .btn-ok { background: var(--ok-bg); color: var(--ok-text); border-color: var(--ok-border); }
+
+    .cow-tag-btn { display: inline-flex; align-items: center; gap: 4px; background: var(--chip); color: var(--primary-dark); border: 1px solid #B6C7DE; border-radius: 9px; padding: 3px 9px; font-weight: 900; font-size: 14px; cursor: pointer; direction: ltr; unicode-bidi: isolate; font-family: inherit; }
+    .cow-tag-btn:hover { background: #D6DFEA; }
+    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; border: 1px solid transparent; white-space: nowrap; }
+    .badge-danger { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
+    .badge-warn { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-border); }
+    .badge-ok { background: var(--ok-bg); color: var(--ok-text); border-color: var(--ok-border); }
+    .badge-blue { background: var(--chip); color: var(--primary-dark); border-color: #B6C7DE; }
+
+    .cow-queue-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 10px; }
+    .qcard { background: #fff; border: 1.5px solid var(--border); border-radius: 14px; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px; }
+    .qcard.urgent { border-color: #fca5a5; background: linear-gradient(180deg, #fffafa 0%, #fff 40%); }
+    .qcard-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .leg-dots { display: inline-flex; gap: 5px; align-items: center; }
+    .leg-dot { width: 11px; height: 11px; border-radius: 50%; border: 1px solid #cbd5e1; background: #e2e8f0; display: inline-block; }
+    .leg-dot.ok { background: #16a34a; border-color: #15803d; }
+    .leg-dot.bad { background: #dc2626; border-color: #b91c1c; }
+
+    /* 4-Leg Interactive Recording Cards */
+    .legs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 680px) { .legs-grid { grid-template-columns: 1fr; } }
+    .leg-card { background: #fff; border: 1.5px solid var(--border); border-radius: 14px; padding: 11px; cursor: pointer; transition: border-color 0.14s, background 0.14s; }
+    .leg-card.problem { border-color: #f87171; background: #fffafa; }
+    .leg-card-hdr { display: flex; align-items: center; gap: 9px; }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .choice-pill { border: 1px solid var(--border); background: #fff; color: var(--text); border-radius: 999px; padding: 5px 11px; font-size: 12.5px; font-weight: 700; cursor: pointer; font-family: inherit; }
+    .choice-pill.active { background: var(--primary-dark); color: #fff; border-color: var(--primary-dark); }
+    .choice-pill.active-bad { background: #b91c1c; color: #fff; border-color: #b91c1c; }
+
+    .modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,0.58); z-index: 120; display: none; align-items: center; justify-content: center; padding: 10px; }
+    .modal-bg.open { display: flex; }
+    .modal-card { background: #fff; border-radius: 16px; width: min(860px, 98vw); max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 22px 55px rgba(0,0,0,0.28); }
+    .modal-hdr { padding: 11px 15px; background: linear-gradient(135deg, #EFF4FA, #E7EEF6); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .modal-body { padding: 13px 15px; overflow-y: auto; flex: 1; }
+
+    .inp { width: 100%; padding: 8px 11px; border: 1px solid #cbd5e1; border-radius: 9px; font-family: inherit; font-size: 13.5px; background: #fff; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: right; }
+    th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); }
+    th { background: #EFF4FA; color: var(--primary-dark); font-weight: 800; }
+    .hidden { display: none !important; }
+    .empty-state { padding: 28px; text-align: center; color: var(--muted); font-size: 14px; }
+    .login-gate { max-width: 390px; margin: 48px auto; background: #fff; border: 1px solid var(--border); border-radius: 18px; padding: 24px 20px; text-align: center; box-shadow: 0 12px 35px rgba(15,23,42,0.08); }
+  </style>
+</head>
+<body>
+  <header class="sticky-header">
+    <div class="hdr-inner">
+      <div class="hdr-top">
+        <div class="brand-group">
+          <img class="logo-img" src="/app/hoof/icon-192.png?v=4" alt="טילוף" onerror="this.src='/logo-192.png'" />
+          <span class="app-title" id="appTitle">טילוף ומעקב</span>
+          <span class="farm-pill" id="farmLabelPill">טוען...</span>
+          <select id="farmSwitcher" class="inp hidden" style="width:auto;padding:3px 7px;font-size:12px;font-weight:800;" onchange="switchFarm(this.value)"></select>
+          <span class="share-pill hidden" id="shareModePill">🔗 קישור מטלף</span>
+        </div>
+        <div class="hdr-tools">
+          <div class="font-btns font-btns-hdr" title="גודל טקסט">
+            <button type="button" onclick="setFontScale(0.9)">א</button>
+            <button type="button" class="active" onclick="setFontScale(1)">א+</button>
+            <button type="button" onclick="setFontScale(1.15)">א++</button>
+          </div>
+          <div id="hoofLangBarMount"></div>
+          <button type="button" class="btn btn-soft" id="shareBtn" onclick="openShareDialog()" style="padding:5px 9px;font-size:12px;">🔗 שיתוף למטלף</button>
+          <a class="btn" id="ceFullReportLink" href="#" target="_blank" rel="noopener" style="padding:5px 9px;font-size:12px;">📊 CattleEye ↗</a>
+        </div>
+      </div>
+      <nav class="stepper-bar" id="navTabs">
+        <button type="button" class="step-pill active" data-tab="queue" onclick="switchTab('queue')">🦶 תור טילוף</button>
+        <button type="button" class="step-pill" data-tab="new" onclick="switchTab('new')">➕ דרישה חדשה</button>
+        <button type="button" class="step-pill" data-tab="rounds" onclick="switchTab('rounds')">📋 סבב טילוף</button>
+        <button type="button" class="step-pill" data-tab="followup" onclick="switchTab('followup')">🔁 מעקבים</button>
+        <button type="button" class="step-pill" data-tab="done" onclick="switchTab('done')">✅ היסטוריה ונעה</button>
+        <button type="button" class="step-pill" data-tab="rules" onclick="switchTab('rules')">⚙️ חוקי תור</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="main-wrap" id="appMain">
+    <div id="loginMount" class="hidden"></div>
+
+    <!-- TAB 1: QUEUE -->
+    <section id="tab-queue">
+      <div class="hero-card">
+        <div>
+          <div style="font-size:17px;font-weight:900;">תור טילוף יומי מ־CattleEye ודרישות הרפת</div>
+          <div style="font-size:12px;opacity:0.9;margin-top:2px;" id="queueMetaLine">טוען נתונים חיים מהעדר...</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn" onclick="materializeAllCattleEye()" style="background:rgba(255,255,255,0.16);color:#fff;border-color:rgba(255,255,255,0.35);">✨ הוסף את כל מומלצות CattleEye לתור</button>
+          <button type="button" class="btn btn-mint" onclick="switchTab('new')">➕ דרישה ידנית</button>
+        </div>
+      </div>
+
+      <div class="kpi-strip" id="queueKpis">
+        <div class="kpi-box"><div class="lbl">בתור פתוח (דחופות)</div><div class="val" id="kpiOpen">—</div></div>
+        <div class="kpi-box"><div class="lbl">מומלצות CattleEye נוספות</div><div class="val" id="kpiCeCands">—</div></div>
+        <div class="kpi-box"><div class="lbl">במעקב חוזר</div><div class="val" id="kpiFollowups">—</div></div>
+        <div class="kpi-box"><div class="lbl">בוצעו (היסטוריה)</div><div class="val" id="kpiDone">—</div></div>
+      </div>
+
+      <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px 12px;">
+        <input type="search" id="queueSearch" class="inp" style="flex:1;min-width:190px;" placeholder="חיפוש לפי מספר פרה או קבוצה..." oninput="renderQueue()" />
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" class="btn btn-soft" id="viewCardsBtn" onclick="setQueueView('cards')">כרטיסים</button>
+          <button type="button" class="btn" id="viewCompactBtn" onclick="setQueueView('compact')">רשימה מצומצמת</button>
+          <button type="button" class="btn" onclick="loadQueue()">🔄</button>
+        </div>
+      </div>
+
+      <div id="queueListMount"><div class="empty-state">טוען תור טילוף...</div></div>
+    </section>
+
+    <!-- TAB 2: NEW REQUEST -->
+    <section id="tab-new" class="hidden">
+      <div class="card">
+        <h2 style="margin:0 0 10px;font-size:17px;color:var(--primary-dark);">➕ הוספת בקשת טילוף ידנית</h2>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
+          <input type="search" id="pickerSearch" class="inp" style="flex:1;min-width:200px;" placeholder="הקלד מספר אוזן או קבוצה..." oninput="renderPicker()" />
+          <label style="font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+            <input type="checkbox" id="pickerIncludeExited" onchange="loadHerdPicker()" /> כלול פרות שיצאו
+          </label>
+        </div>
+        <div id="pickerSelectedBar" class="pill-row" style="margin-bottom:8px;"></div>
+        <div id="pickerGrid" style="max-height:240px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:8px;background:#fcfdff;"></div>
+
+        <div style="margin-top:12px;">
+          <div style="font-weight:800;font-size:13px;margin-bottom:5px;">סיבה:</div>
+          <div class="pill-row" id="newReasonPills"></div>
+          <input type="text" id="newReasonOther" class="inp hidden" maxlength="16" placeholder="סיבה חופשית (עד 16 תווים)" style="margin-top:6px;max-width:260px;" />
+        </div>
+
+        <div style="margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span style="font-weight:800;font-size:13px;">דחיפות:</span>
+          <button type="button" class="choice-pill active" id="urgNormBtn" onclick="setNewUrgency('רגיל')">רגיל</button>
+          <button type="button" class="choice-pill" id="urgHighBtn" onclick="setNewUrgency('דחוף')">🔴 דחוף</button>
+        </div>
+
+        <div style="margin-top:14px;">
+          <button type="button" class="btn btn-primary" id="submitNewBtn" onclick="submitNewRequests()" style="width:100%;padding:11px;font-size:15px;">שמור בקשות טילוף</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: ROUNDS & TRIMMER WORKSPACE -->
+    <section id="tab-rounds" class="hidden">
+      <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <div>
+          <h2 style="margin:0;font-size:17px;color:var(--primary-dark);">📋 סבבי טילוף עדר (מטלף)</h2>
+          <div style="font-size:12px;color:var(--muted);">בחר סבב קיים או צור סבב חדש ישירות ממצבת הפרות הפעילות ב־BakAI-II</div>
+        </div>
+        <button type="button" class="btn btn-mint" id="openNewRoundBtn" onclick="openCreateRoundModal()">+ פתח סבב חדש מהעדר</button>
+      </div>
+      <div id="roundsListBox" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;"></div>
+      <div id="roundDetailBox"></div>
+    </section>
+
+    <!-- TAB 4: FOLLOW-UP -->
+    <section id="tab-followup" class="hidden">
+      <div class="card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <h2 style="margin:0;font-size:17px;color:var(--primary-dark);">🔁 פרות במעקב חוזר</h2>
+          <button type="button" class="btn" onclick="loadFollowups()">🔄 רענן</button>
+        </div>
+      </div>
+      <div id="followupListBox"><div class="empty-state">טוען מעקבים...</div></div>
+    </section>
+
+    <!-- TAB 5: DONE & NOA SUMMARY -->
+    <section id="tab-done" class="hidden">
+      <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <div>
+          <h2 style="margin:0;font-size:17px;color:var(--primary-dark);">✅ היסטוריית ביצועים וטבלת סיכום לנעה</h2>
+          <div style="font-size:12px;color:var(--muted);">כולל כל הטילופים ההיסטוריים שיובאו מ־BakAI-1 (גם רשומות ללא משימת אב) ואפשרות העתקה או שליחה ל־NOA Outbox</div>
+        </div>
+        <button type="button" class="btn" onclick="loadDoneHistory()">🔄 רענן</button>
+      </div>
+      <div id="doneGroupsBox"><div class="empty-state">טוען היסטוריה...</div></div>
+    </section>
+
+    <!-- TAB 6: RULES -->
+    <section id="tab-rules" class="hidden">
+      <div class="card">
+        <h2 style="margin:0 0 6px;font-size:17px;color:var(--primary-dark);">⚙️ חוקי תעדוף תור מ־CattleEye</h2>
+        <p style="margin:0 0 12px;font-size:12.5px;color:var(--muted);">הגדרות אלו קובעות אילו פרות נכנסות לתור המומלצות על סמך ציוני הניידות של CattleEye ותאריך הטילוף האחרון.</p>
+        <div id="rulesFormBox"></div>
+        <button type="button" class="btn btn-primary" id="saveRulesBtn" onclick="saveRules()" style="width:100%;padding:10px;margin-top:10px;">💾 שמור חוקי תור</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- 4-LEG TASK RECORDING MODAL -->
+  <div class="modal-bg" id="taskModal" onclick="if(event.target===this) closeTaskModal()">
+    <div class="modal-card">
+      <div class="modal-hdr">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong style="font-size:16px;color:var(--primary-dark);" id="tmTitle">תיעוד טילוף</strong>
+          <button type="button" class="cow-tag-btn" id="tmCowBtn" onclick="openCowFromModal()">—</button>
+          <span class="badge badge-blue" id="tmGroupBadge">—</span>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" class="btn" id="tmPrevBtn" onclick="navTaskModal(-1)" style="padding:4px 9px;">▶ קודמת</button>
+          <button type="button" class="btn" id="tmNextBtn" onclick="navTaskModal(1)" style="padding:4px 9px;">הבאה ◀</button>
+          <button type="button" class="btn" onclick="closeTaskModal()" style="padding:4px 10px;">✕</button>
+        </div>
+      </div>
+      <div class="modal-body" id="tmBody"></div>
+    </div>
+  </div>
+
+  <!-- NOA 875 DIAGNOSIS PICKER MODAL -->
+  <div class="modal-bg" id="diagPickerModal" onclick="if(event.target===this) closeDiagPicker()">
+    <div class="modal-card" style="max-width:520px;">
+      <div class="modal-hdr">
+        <strong>בחר אבחנת נעה (טבלה 875)</strong>
+        <button type="button" class="btn" onclick="closeDiagPicker()" style="padding:4px 10px;">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="search" id="diagSearchInput" class="inp" placeholder="חיפוש אבחנה או קוד..." oninput="renderDiagPickerList()" style="margin-bottom:8px;" />
+        <div id="diagPickerList" style="max-height:52vh;overflow-y:auto;"></div>
+        <button type="button" class="btn btn-primary" onclick="closeDiagPicker()" style="width:100%;margin-top:10px;">סיום</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CREATE ROUND MODAL -->
+  <div class="modal-bg" id="createRoundModal" onclick="if(event.target===this) closeCreateRoundModal()">
+    <div class="modal-card" style="max-width:460px;">
+      <div class="modal-hdr">
+        <strong>פתיחת סבב טילוף חדש מהעדר</strong>
+        <button type="button" class="btn" onclick="closeCreateRoundModal()" style="padding:4px 10px;">✕</button>
+      </div>
+      <div class="modal-body">
+        <label style="font-weight:800;font-size:12.5px;">שם הסבב</label>
+        <input type="text" id="newRoundLabel" class="inp" style="margin:4px 0 10px;" placeholder="למשל: סבב טילוף דצמבר 2026" />
+        <label style="font-weight:800;font-size:12.5px;">הערה (אופציונלי)</label>
+        <input type="text" id="newRoundNote" class="inp" style="margin:4px 0 12px;" placeholder="הערה למטלף / רפתן" />
+        <button type="button" class="btn btn-mint" onclick="submitCreateRound()" style="width:100%;padding:10px;">צור סבב טילוף</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SHARE TRIMMER MODAL -->
+  <div class="modal-bg" id="shareModal" onclick="if(event.target===this) closeShareModal()">
+    <div class="modal-card" style="max-width:500px;">
+      <div class="modal-hdr">
+        <strong>🔗 קישור שיתוף מאובטח למטלף</strong>
+        <button type="button" class="btn" onclick="closeShareModal()" style="padding:4px 10px;">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0 0 8px;font-size:13px;color:var(--muted);">הקישור מאפשר למטלף לעבוד על הסבב/תור ולתעד 4 רגליים מהטלפון למשך 7 ימים, ללא חשיפת קוד הרפת או הגדרות הניהול.</p>
+        <input type="text" id="shareUrlInput" class="inp" readonly dir="ltr" style="margin-bottom:10px;font-size:12px;" />
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" onclick="copyShareUrl()" style="flex:1;">📋 העתק קישור</button>
+          <a class="btn btn-ok" id="shareWaBtn" href="#" target="_blank" rel="noopener" style="flex:1;">📲 שלח בווטסאפ</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const LEGS = ['קדמית שמאל', 'קדמית ימין', 'אחורית שמאל', 'אחורית ימין'];
+const QUICK_FINDINGS = ['DD', 'כיב', 'אבסס', 'טלף כפולה', 'פנריציום', 'אחר'];
+const TREATMENT_OPTIONS = ['חבישה', 'ספריי', 'טילוף', 'סנדל'];
+const NEW_REASONS = ['צליעה', 'מקאטלאיי', 'בעיתו', 'לפני יבוש', 'שגרתי', 'אחר'];
+const LEG_SVG_POS = { 'קדמית ימין': [18, 9.5], 'קדמית שמאל': [2, 9.5], 'אחורית ימין': [18, 23.5], 'אחורית שמאל': [2, 23.5] };
+
+const qs = new URLSearchParams(window.location.search);
+let _qFarm = (qs.get('farm') || '').trim();
+if (_qFarm === '320013') _qFarm = '0320013';
+let FARM_ID = _qFarm || localStorage.getItem('bakai_active_farm') || '0320013';
+if (_qFarm) localStorage.setItem('bakai_active_farm', FARM_ID);
+const SHARE_TOKEN = (qs.get('share') || '').trim();
+const INIT_TAB = (qs.get('tab') || '').trim() || (SHARE_TOKEN && qs.get('round') ? 'rounds' : 'queue');
+const INIT_ROUND = (qs.get('round') || '').trim();
+
+let authState = { user: null, farms: [] };
+let activeTab = 'queue';
+let queueView = localStorage.getItem('trimView') || 'cards';
+let queueData = { tasks: [], cattleeye_candidates: [], stats: {}, rules: {} };
+let diagnosesCatalog = { items: [], groups: [] };
+let pickerData = { animals: [], in_queue: [] };
+let pickerSelected = new Set();
+let newReasonType = '';
+let newUrgency = 'רגיל';
+let roundsCache = [];
+let activeRoundId = INIT_ROUND || '';
+let roundDetailCache = null;
+let doneGroupsCache = [];
+let rulesCache = null;
+let modalTaskState = null; // { task, legsState, results, prevResults, mobilityHistory, roundContext }
+let diagPickerTargetLeg = null;
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtNum = (n, d = 1) => (n === null || n === undefined || Number.isNaN(Number(n))) ? '—' : Number(n).toLocaleString('he-IL', { maximumFractionDigits: d });
+
+function setFontScale(sc) {
+  document.documentElement.style.setProperty('--font-scale', String(sc));
+  document.querySelectorAll('.font-btns button').forEach((b, i) => b.classList.toggle('active', [0.9, 1, 1.15][i] === sc));
+}
+
+function getAuthHeaders(extra = {}) {
+  const h = { ...extra };
+  const tok = localStorage.getItem('bakai_session_token') || '';
+  if (tok) h.Authorization = `Bearer ${tok}`;
+  if (SHARE_TOKEN) h['X-Hoof-Share'] = SHARE_TOKEN;
+  return h;
+}
+
+async function fetchJson(url, opts = {}) {
+  const res = await fetch(url, { credentials: 'same-origin', ...opts, headers: getAuthHeaders(opts.headers || {}) });
+  if (res.status === 401 && !SHARE_TOKEN) { showLoginGate(); throw new Error('נדרשת התחברות'); }
+  if (!res.ok) {
+    const b = await res.json().catch(() => ({}));
+    throw new Error(b.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+let _pinCtrl = null;
+function showLoginGate(msg = '') {
+  const mount = document.getElementById('loginMount');
+  mount.classList.remove('hidden');
+  mount.innerHTML = `<div class="login-gate"><img src="/app/hoof/icon-192.png?v=4" onerror="this.src='/logo-192.png'" style="width:72px;height:72px;border-radius:16px;" /><h2 style="margin:8px 0;">כניסה לטילוף ומעקב</h2><div id="hoofPinBox"></div></div>`;
+  if (window.BakaiPinGate) {
+    _pinCtrl = window.BakaiPinGate.mount('hoofPinBox', {
+      initialError: msg || '',
+      submitLabel: 'כניסה',
+      onSubmit: async (code) => {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(_qFarm ? { code, farm_id: _qFarm } : { code }),
+        });
+        if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.detail || 'קוד שגוי'); }
+        const data = await res.json();
+        if (data.session_token) {
+          localStorage.setItem('bakai_session_token', data.session_token);
+          localStorage.setItem('bakai_session_exp', String(Date.now() + 29 * 86400 * 1000));
+        }
+        mount.classList.add('hidden');
+        onAuthed(data);
+      },
+    });
+  }
+}
+
+function updateTopMeta() {
+  const f = (authState.farms || []).find(x => x.farm_id === FARM_ID);
+  document.getElementById('farmLabelPill').textContent = f ? `${f.farm_name} (${FARM_ID})` : `רפת ${FARM_ID}`;
+  const ceLink = document.getElementById('ceFullReportLink');
+  if (ceLink) ceLink.href = `/api/farms/${FARM_ID}/reports/drilldown?metric=cattleeye_lameness`;
+  if (SHARE_TOKEN) {
+    document.getElementById('shareModePill').classList.remove('hidden');
+    document.getElementById('shareBtn').classList.add('hidden');
+    const rTab = document.querySelector('#navTabs button[data-tab="rules"]');
+    if (rTab) rTab.classList.add('hidden');
+  }
+}
+
+function switchFarm(newFarmId) {
+  if (!newFarmId || newFarmId === FARM_ID) return;
+  FARM_ID = newFarmId;
+  localStorage.setItem('bakai_active_farm', FARM_ID);
+  updateTopMeta();
+  diagnosesCatalog = { items: [], groups: [] };
+  loadTabData(activeTab);
+}
+
+function switchTab(tab) {
+  activeTab = tab;
+  document.querySelectorAll('#navTabs .step-pill').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  ['queue', 'new', 'rounds', 'followup', 'done', 'rules'].forEach(t => {
+    document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+  });
+  loadTabData(tab);
+}
+
+function loadTabData(tab) {
+  if (tab === 'queue') loadQueue();
+  else if (tab === 'new') loadHerdPicker();
+  else if (tab === 'rounds') loadRounds();
+  else if (tab === 'followup') loadFollowups();
+  else if (tab === 'done') loadDoneHistory();
+  else if (tab === 'rules') loadRules();
+}
+
+function setQueueView(v) {
+  queueView = v;
+  localStorage.setItem('trimView', v);
+  document.getElementById('viewCardsBtn').className = `btn ${v === 'cards' ? 'btn-soft' : ''}`;
+  document.getElementById('viewCompactBtn').className = `btn ${v === 'compact' ? 'btn-soft' : ''}`;
+  renderQueue();
+}
+
+function renderDotsHtml(results) {
+  const map = {};
+  (results || []).forEach(r => { if (!map[r.leg]) map[r.leg] = r; });
+  return `<span class="leg-dots" title="ממצא אחרון: ש.ק / י.ק / ש.א / י.א">${LEGS.map(l => {
+    const r = map[l];
+    const cls = !r ? '' : (r.leg_status === 'בעיה' ? 'bad' : 'ok');
+    return `<span class="leg-dot ${cls}" title="${esc(l)}: ${esc(r ? r.leg_status : 'לא תועד')}"></span>`;
+  }).join('')}</span>`;
+}
+
+function renderSparklineSvg(hist) {
+  const pts = (hist || []).filter(p => p.mobility != null);
+  if (pts.length < 2) return '';
+  const w = 110, h = 28;
+  const xs = pts.map((_, i) => (i / (pts.length - 1)) * (w - 6) + 3);
+  const ys = pts.map(p => h - 3 - Math.max(0, Math.min(100, Number(p.mobility))) / 100 * (h - 6));
+  const path = xs.map((x, i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(' ');
+  const last = pts[pts.length - 1].mobility;
+  const col = last >= 70 ? '#dc2626' : (last >= 60 ? '#d97706' : '#2563EB');
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="vertical-align:middle;"><path d="${path}" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+
+function openCowPopup(tag) {
+  if (window.openBakAICowCard) window.openBakAICowCard(tag, { farmId: FARM_ID, mode: 'full', shareToken: SHARE_TOKEN });
+}
+
+function openCowVideo(tag) {
+  if (window.BakaiCattleEye) window.BakaiCattleEye.openVideo(FARM_ID, tag);
+  else openCowPopup(tag);
+}
+
+async function loadQueue() {
+  try {
+    queueData = await fetchJson(`/api/farms/${FARM_ID}/hoof/queue`);
+    const st = queueData.stats || {};
+    document.getElementById('kpiOpen').textContent = `${st.open_tasks_count || 0} (${(queueData.tasks || []).filter(t => t.urgency === 'דחוף').length} דחוף)`;
+    document.getElementById('kpiCeCands').textContent = fmtNum(st.candidates_count || 0, 0);
+    document.getElementById('kpiFollowups').textContent = fmtNum(st.followups_count || 0, 0);
+    document.getElementById('kpiDone').textContent = fmtNum(st.done_count || 0, 0);
+    document.getElementById('queueMetaLine').textContent = queueData.as_of_date
+      ? `תאריך CattleEye אחרון: ${queueData.as_of_date} · נתונים חיים מ-BakAI-II`
+      : 'אין נתוני CattleEye לרפת זו — ניתן להוסיף פרות בדרישה ידנית או בסבב טילוף';
+    renderQueue();
+  } catch (err) {
+    document.getElementById('queueListMount').innerHTML = `<div class="empty-state">שגיאה בטעינה: ${esc(err.message)}</div>`;
+  }
+}
+
+function renderQueue() {
+  const q = (document.getElementById('queueSearch').value || '').trim().toLowerCase();
+  const tasks = (queueData.tasks || []).filter(t => !q || `${t.cow_number} ${t.group} ${t.request_reason}`.toLowerCase().includes(q));
+  const cands = (queueData.cattleeye_candidates || []).filter(c => !q || `${c.cow_number} ${c.group} ${c.request_reason}`.toLowerCase().includes(q));
+  const combined = [
+    ...tasks.map(t => ({ ...t, _kind: 'task' })),
+    ...cands.map(c => ({ ...c, _kind: 'candidate' })),
+  ];
+  const mount = document.getElementById('queueListMount');
+  if (!combined.length) {
+    mount.innerHTML = '<div class="card empty-state">אין פרות בתור כרגע. לחץ "דרישה ידנית" או "סבב טילוף" להוספה.</div>';
+    return;
+  }
+
+  if (queueView === 'compact') {
+    mount.innerHTML = `<div class="card" style="padding:0;overflow-x:auto;"><table><thead><tr><th>פרה</th><th>קב.</th><th>דחיפות</th><th>ניידות</th><th>סיבה / מקור</th><th>רגליים קודמות</th><th>פעולה</th></tr></thead><tbody>${
+      combined.map(item => {
+        const isUrg = item.urgency === 'דחוף';
+        const btn = item._kind === 'task'
+          ? `<button type="button" class="btn btn-primary" style="padding:4px 9px;font-size:12px;" onclick="openTaskModal('${esc(item.id)}')">🦶 תעד</button>`
+          : `<button type="button" class="btn btn-mint" style="padding:4px 9px;font-size:12px;" onclick="openCandidateTask('${esc(item.cow_number)}')">🦶 פתח ותעד</button>`;
+        return `<tr>
+          <td><button type="button" class="cow-tag-btn" onclick="openCowPopup('${esc(item.cow_number)}')">#${esc(item.cow_number)}</button></td>
+          <td>${esc(item.group || '—')}</td>
+          <td><span class="badge ${isUrg ? 'badge-danger' : 'badge-blue'}">${esc(item.urgency)}</span></td>
+          <td style="font-weight:800;">${item.mobility_score != null ? fmtNum(item.mobility_score, 0) : '—'}</td>
+          <td>${esc(item.request_reason || item.source || '—')}</td>
+          <td>${renderDotsHtml(item.last_results)}</td>
+          <td>${btn}</td>
+        </tr>`;
+      }).join('')
+    }</tbody></table></div>`;
+    return;
+  }
+
+  mount.innerHTML = `<div class="cow-queue-grid">${combined.map(item => {
+    const isUrg = item.urgency === 'דחוף';
+    const mobCol = (item.mobility_score || 0) >= 70 ? '#b91c1c' : ((item.mobility_score || 0) >= 60 ? '#b45309' : '#1B365D');
+    const actionBtn = item._kind === 'task'
+      ? `<button type="button" class="btn btn-primary" style="flex:1;" onclick="openTaskModal('${esc(item.id)}')">🦶 תעד טילוף (4 רגליים)</button>`
+      : `<button type="button" class="btn btn-mint" style="flex:1;" onclick="openCandidateTask('${esc(item.cow_number)}')">🦶 פתח משימה ותעד</button>`;
+    return `<div class="qcard ${isUrg ? 'urgent' : ''}">
+      <div class="qcard-top">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" class="cow-tag-btn" onclick="openCowPopup('${esc(item.cow_number)}')">#${esc(item.cow_number)}</button>
+          <span class="badge badge-blue">${esc(item.group || '—')}</span>
+          ${isUrg ? '<span class="badge badge-danger">דחוף</span>' : '<span class="badge badge-ok">רגיל</span>'}
+          ${item._kind === 'candidate' ? '<span class="badge badge-warn">המלצת CattleEye</span>' : ''}
+        </div>
+        ${renderDotsHtml(item.last_results)}
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--muted);">
+        <span>${esc(item.request_reason || item.source || 'טילוף')}</span>
+        <span style="display:inline-flex;align-items:center;gap:6px;">
+          ${renderSparklineSvg(item.history)}
+          <strong style="font-size:15px;color:${mobCol};">${item.mobility_score != null ? fmtNum(item.mobility_score, 0) : '—'}</strong>
+        </span>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        ${actionBtn}
+        <button type="button" class="btn" onclick="openCowVideo('${esc(item.cow_number)}')" title="וידאו CattleEye">🎬</button>
+        ${item._kind === 'task' ? `<button type="button" class="btn btn-danger" onclick="deleteTask('${esc(item.id)}')" title="בטל משימה">🗑️</button>` : ''}
+      </div>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+async function openCandidateTask(cowNumber) {
+  try {
+    const res = await fetchJson(`/api/farms/${FARM_ID}/hoof/queue/materialize-cattleeye?cow_number=${encodeURIComponent(cowNumber)}`, { method: 'POST' });
+    await loadQueue();
+    if (res.task && res.task.id) openTaskModal(res.task.id);
+  } catch (err) {
+    alert('שגיאה בפתיחת משימה: ' + err.message);
+  }
+}
+
+async function materializeAllCattleEye() {
+  try {
+    const res = await fetchJson(`/api/farms/${FARM_ID}/hoof/queue/materialize-cattleeye`, { method: 'POST' });
+    alert(`נוספו ${res.added || 0} פרות ממומלצות CattleEye לתור הטילוף הפתוח.`);
+    loadQueue();
+  } catch (err) {
+    alert('שגיאה: ' + err.message);
+  }
+}
+
+async function deleteTask(taskId) {
+  if (!confirm('למחוק/לבטל משימת טילוף זו?')) return;
+  try {
+    await fetchJson(`/api/farms/${FARM_ID}/hoof/tasks/${encodeURIComponent(taskId)}`, { method: 'DELETE' });
+    loadQueue();
+  } catch (err) {
+    alert('שגיאה: ' + err.message);
+  }
+}
+
+/* === 4-LEG TASK MODAL === */
+async function ensureDiagnosesLoaded() {
+  if (diagnosesCatalog.items.length) return diagnosesCatalog;
+  try { diagnosesCatalog = await fetchJson(`/api/farms/${FARM_ID}/hoof/diagnoses`); } catch {}
+  return diagnosesCatalog;
+}
+
+function cowDiagramSvg(highlightLeg, isProblem) {
+  return `<svg viewBox="0 0 24 40" width="28" height="44" style="flex-shrink:0;">
+    <ellipse cx="6.5" cy="2.5" rx="2.2" ry="1.3" fill="#cbd5e1"/><ellipse cx="17.5" cy="2.5" rx="2.2" ry="1.3" fill="#cbd5e1"/>
+    <ellipse cx="12" cy="4.5" rx="4.5" ry="3.8" fill="#e2e8f0"/><rect x="3" y="8" width="18" height="24" rx="6" fill="#f1f5f9"/>
+    <line x1="12" y1="32" x2="12" y2="38" stroke="#cbd5e1" stroke-width="1.5" stroke-linecap="round"/>
+    ${Object.entries(LEG_SVG_POS).map(([lg, [x, y]]) => {
+      const fill = lg === highlightLeg ? (isProblem ? '#dc2626' : '#16a34a') : '#cbd5e1';
+      return `<rect x="${x}" y="${y}" width="4" height="7" rx="2" fill="${fill}" stroke="#64748b" stroke-width="0.8"/>`;
+    }).join('')}
+  </svg>`;
+}
+
+async function openTaskModal(taskId) {
+  document.getElementById('taskModal').classList.add('open');
+  document.getElementById('tmBody').innerHTML = '<div class="empty-state">טוען נתוני משימה ו־4 רגליים...</div>';
+  await ensureDiagnosesLoaded();
+  try {
+    const data = await fetchJson(`/api/farms/${FARM_ID}/hoof/tasks/${encodeURIComponent(taskId)}`);
+    const task = data.task;
+    if (task.status === 'ממתין') {
+      fetchJson(`/api/farms/${FARM_ID}/hoof/tasks/${encodeURIComponent(taskId)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'בטיפול' }),
+      }).catch(() => {});
+    }
+    const savedByLeg = {};
+    (data.results || []).forEach(r => { savedByLeg[r.leg] = r; });
+    const legsState = {};
+    LEGS.forEach(leg => {
+      const s = savedByLeg[leg];
+      legsState[leg] = {
+        leg_status: s ? s.leg_status : 'תקין',
+        findings: s && Array.isArray(s.findings) ? [...s.findings] : [],
+        diagnoses: s && Array.isArray(s.diagnoses) ? [...s.diagnoses] : [],
+        finding_other: (s && s.finding_other) || '',
+        treatment: s && s.treatment ? s.treatment.split(' · ').filter(Boolean) : [],
+      };
+    });
+    modalTaskState = {
+      task,
+      legsState,
+      trimDate: task.trim_date || new Date().toISOString().slice(0, 10),
+      needsFollowup: !!task.needs_followup,
+      antibiotic: !!task.antibiotic_recommended,
+      followupDue: task.followup_due_date || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+      notes: task.notes || '',
+      sendOutbox: false,
+      prevResults: data.previous_results || [],
+      mobilityHistory: data.mobility_history || [],
+    };
+    renderTaskModalBody();
+  } catch (err) {
+    document.getElementById('tmBody').innerHTML = `<div class="empty-state">שגיאה: ${esc(err.message)}</div>`;
+  }
+}
+
+function closeTaskModal() { document.getElementById('taskModal').classList.remove('open'); modalTaskState = null; }
+function openCowFromModal() { if (modalTaskState && modalTaskState.task) openCowPopup(modalTaskState.task.cow_number); }
+
+function navTaskModal(dir) {
+  if (!modalTaskState || !queueData.tasks || !queueData.tasks.length) return;
+  const idx = queueData.tasks.findIndex(x => x.id === modalTaskState.task.id);
+  if (idx < 0) return;
+  const next = queueData.tasks[idx + dir];
+  if (next) openTaskModal(next.id);
+}
+
+function toggleModalLegStatus(leg) {
+  const st = modalTaskState.legsState[leg];
+  if (st.leg_status === 'בעיה') {
+    st.leg_status = 'תקין'; st.findings = []; st.diagnoses = []; st.finding_other = '';
+  } else {
+    st.leg_status = 'בעיה';
+  }
+  renderTaskModalBody();
+}
+
+function toggleLegFinding(leg, f) {
+  const arr = modalTaskState.legsState[leg].findings;
+  const idx = arr.indexOf(f);
+  if (idx >= 0) arr.splice(idx, 1); else arr.push(f);
+  renderTaskModalBody();
+}
+
+function toggleLegTreatment(leg, tr) {
+  const arr = modalTaskState.legsState[leg].treatment;
+  const idx = arr.indexOf(tr);
+  if (idx >= 0) arr.splice(idx, 1); else arr.push(tr);
+  renderTaskModalBody();
+}
+
+function openDiagPickerForLeg(leg) {
+  diagPickerTargetLeg = leg;
+  document.getElementById('diagSearchInput').value = '';
+  document.getElementById('diagPickerModal').classList.add('open');
+  renderDiagPickerList();
+}
+function closeDiagPicker() { document.getElementById('diagPickerModal').classList.remove('open'); renderTaskModalBody(); }
+
+function renderDiagPickerList() {
+  const q = (document.getElementById('diagSearchInput').value || '').trim().toLowerCase();
+  const sel = new Set((modalTaskState && diagPickerTargetLeg && modalTaskState.legsState[diagPickerTargetLeg].diagnoses) || []);
+  const box = document.getElementById('diagPickerList');
+  const groups = diagnosesCatalog.groups || [];
+  let html = '';
+  groups.forEach(g => {
+    const hits = (g.items || []).filter(i => !q || `${i.code} ${i.text} ${g.topic}`.toLowerCase().includes(q));
+    if (!hits.length) return;
+    html += `<div style="font-weight:900;font-size:12px;color:var(--primary-dark);padding:6px 4px;border-bottom:1px solid var(--border);background:#EFF4FA;">${esc(g.topic)}</div>`;
+    hits.forEach(it => {
+      const active = sel.has(it.value);
+      html += `<button type="button" onclick="toggleLegDiag('${esc(it.value)}')" style="width:100%;text-align:right;padding:8px 10px;border:none;border-bottom:1px solid #f1f5f9;background:${active ? '#dbeafe' : '#fff'};font-weight:${active ? '800' : '600'};cursor:pointer;font-family:inherit;display:flex;justify-content:space-between;">
+        <span>${esc(it.text)}</span><span style="color:var(--muted);font-size:12px;">${it.code ? '(' + esc(it.code) + ')' : ''} ${active ? '✓' : ''}</span>
+      </button>`;
+    });
+  });
+  box.innerHTML = html || '<div class="empty-state">אין אבחנות תואמות</div>';
+}
+
+function toggleLegDiag(val) {
+  if (!modalTaskState || !diagPickerTargetLeg) return;
+  const arr = modalTaskState.legsState[diagPickerTargetLeg].diagnoses;
+  const idx = arr.indexOf(val);
+  if (idx >= 0) arr.splice(idx, 1); else arr.push(val);
+  renderDiagPickerList();
+}
+
+function renderTaskModalBody() {
+  const s = modalTaskState;
+  const t = s.task;
+  document.getElementById('tmTitle').textContent = `תיעוד טילוף`;
+  document.getElementById('tmCowBtn').textContent = `#${t.cow_number}`;
+  document.getElementById('tmGroupBadge').textContent = t.group || 'ללא קבוצה';
+
+  const prevHtml = s.prevResults.length
+    ? `<div style="font-size:12px;color:var(--muted);margin-bottom:8px;"><b>ממצא קודם:</b> ${s.prevResults.slice(0, 4).map(r => `${esc(r.leg)}: ${r.leg_status === 'בעיה' ? '<span style="color:#b91c1c;font-weight:700;">' + esc((r.findings || []).join(', ') || 'בעיה') + '</span>' : 'תקין'}`).join(' · ')}</div>`
+    : '';
+
+  const legsHtml = LEGS.map(leg => {
+    const ls = s.legsState[leg];
+    const isProb = ls.leg_status === 'בעיה';
+    return `<div class="leg-card ${isProb ? 'problem' : ''}" onclick="toggleModalLegStatus('${esc(leg)}')">
+      <div class="leg-card-hdr">
+        ${cowDiagramSvg(leg, isProb)}
+        <strong style="font-size:15px;">${esc(leg)}</strong>
+        <span class="badge ${isProb ? 'badge-danger' : 'badge-ok'}" style="margin-right:auto;">${isProb ? '⚠️ בעיה' : '✓ תקין'}</span>
+      </div>
+      ${isProb ? `<div onclick="event.stopPropagation()" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);">
+        <div style="font-size:11.5px;font-weight:800;color:var(--muted);">ממצאים:</div>
+        <div class="pill-row">${QUICK_FINDINGS.map(f => `<button type="button" class="choice-pill ${ls.findings.includes(f) ? 'active-bad' : ''}" onclick="toggleLegFinding('${esc(leg)}','${esc(f)}')">${esc(f)}</button>`).join('')}</div>
+        ${ls.findings.includes('אחר') ? `<input type="text" class="inp" style="margin-top:6px;" value="${esc(ls.finding_other)}" placeholder="פרט ממצא אחר..." oninput="modalTaskState.legsState['${esc(leg)}'].finding_other=this.value" />` : ''}
+        <div style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-soft" style="padding:4px 9px;font-size:12px;" onclick="openDiagPickerForLeg('${esc(leg)}')">🩺 אבחנות נעה (875)${ls.diagnoses.length ? ` (${ls.diagnoses.length})` : ''}</button>
+          <span style="font-size:11.5px;color:var(--muted);">${ls.diagnoses.map(d => esc(d.split('|').slice(1).join('|') || d)).join(', ')}</span>
+        </div>
+        <div style="font-size:11.5px;font-weight:800;color:var(--muted);margin-top:8px;">טיפול:</div>
+        <div class="pill-row">${TREATMENT_OPTIONS.map(tr => `<button type="button" class="choice-pill ${ls.treatment.includes(tr) ? 'active' : ''}" onclick="toggleLegTreatment('${esc(leg)}','${esc(tr)}')">${esc(tr)}</button>`).join('')}</div>
+      </div>` : ''}
+    </div>`;
+  }).join('');
+
+  document.getElementById('tmBody').innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <div style="font-size:13px;"><b>סיבה:</b> ${esc(t.request_reason || t.source || '—')} · <b>ניידות:</b> ${t.mobility_score != null ? fmtNum(t.mobility_score, 0) : '—'} ${renderSparklineSvg(s.mobilityHistory)}</div>
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="btn btn-soft" onclick="openCowVideo('${esc(t.cow_number)}')" style="padding:4px 9px;font-size:12px;">🎬 וידאו CattleEye</button>
+        <button type="button" class="btn btn-soft" onclick="openCowPopup('${esc(t.cow_number)}')" style="padding:4px 9px;font-size:12px;">🐄 כרטיס פרה</button>
+      </div>
+    </div>
+    ${prevHtml}
+    <div class="legs-grid">${legsHtml}</div>
+    <div class="card" style="margin-top:10px;background:#F8FAFD;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:center;">
+        <div><label style="font-size:12px;font-weight:800;">תאריך טילוף</label><input type="date" class="inp" value="${esc(s.trimDate)}" onchange="modalTaskState.trimDate=this.value" /></div>
+        <label style="display:flex;align-items:center;gap:7px;font-weight:800;font-size:13px;cursor:pointer;"><input type="checkbox" ${s.needsFollowup ? 'checked' : ''} onchange="modalTaskState.needsFollowup=this.checked; renderTaskModalBody();" /> מעקב חוזר (+7 ימים)</label>
+        <label style="display:flex;align-items:center;gap:7px;font-weight:800;font-size:13px;cursor:pointer;"><input type="checkbox" ${s.antibiotic ? 'checked' : ''} onchange="modalTaskState.antibiotic=this.checked" /> מומלץ אנטיביוטיקה</label>
+        <label style="display:flex;align-items:center;gap:7px;font-weight:800;font-size:13px;cursor:pointer;color:#1e40af;"><input type="checkbox" ${s.sendOutbox ? 'checked' : ''} onchange="modalTaskState.sendOutbox=this.checked" /> שגר ל־NOA Outbox לאישור</label>
+      </div>
+      ${s.needsFollowup ? `<div style="margin-top:8px;"><label style="font-size:12px;font-weight:800;">תאריך יעד למעקב</label><input type="date" class="inp" style="max-width:200px;" value="${esc(s.followupDue)}" onchange="modalTaskState.followupDue=this.value" /></div>` : ''}
+      <div style="margin-top:8px;"><input type="text" class="inp" value="${esc(s.notes)}" placeholder="הערות כלליות לטילוף..." oninput="modalTaskState.notes=this.value" /></div>
+    </div>
+    <button type="button" class="btn btn-primary" id="tmSaveBtn" onclick="saveTaskCompletion()" style="width:100%;padding:12px;font-size:15px;">✅ סיים ושמור טילוף</button>
+  `;
+}
+
+async function saveTaskCompletion() {
+  const s = modalTaskState;
+  if (!s) return;
+  const btn = document.getElementById('tmSaveBtn');
+  btn.disabled = true; btn.textContent = 'שומר...';
+  try {
+    const rows = LEGS.map(leg => {
+      const ls = s.legsState[leg];
+      return {
+        leg,
+        leg_status: ls.leg_status,
+        findings: ls.findings,
+        diagnoses: ls.diagnoses,
+        finding_other: ls.finding_other || null,
+        treatment: (ls.treatment || []).join(' · ') || null,
+      };
+    });
+    const res = await fetchJson(`/api/farms/${FARM_ID}/hoof/tasks/${encodeURIComponent(s.task.id)}/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        trim_date: s.trimDate,
+        needs_followup: s.needsFollowup,
+        antibiotic_recommended: s.antibiotic,
+        followup_due_date: s.needsFollowup ? s.followupDue : null,
+        notes: s.notes || null,
+        send_to_noa_outbox: s.sendOutbox,
+        rows,
+      }),
+    });
+    closeTaskModal();
+    loadQueue();
+    if (res.outbox_queued > 0) alert(`הטילוף נשמר ונשלחו ${res.outbox_queued} שורות לאישור ב־NOA Outbox.`);
+  } catch (err) {
+    alert('שגיאה בשמירה: ' + err.message);
+    btn.disabled = false; btn.textContent = '✅ סיים ושמור טילוף';
+  }
+}
+
+/* === TAB 2: HERD PICKER & NEW REQUESTS === */
+async function loadHerdPicker() {
+  try {
+    const inc = document.getElementById('pickerIncludeExited').checked ? 1 : 0;
+    pickerData = await fetchJson(`/api/farms/${FARM_ID}/hoof/herd-picker?include_exited=${inc}`);
+    renderNewReasonPills();
+    renderPicker();
+  } catch {}
+}
+
+function renderNewReasonPills() {
+  document.getElementById('newReasonPills').innerHTML = NEW_REASONS.map(r =>
+    `<button type="button" class="choice-pill ${newReasonType === r ? 'active' : ''}" onclick="newReasonType='${esc(r)}'; document.getElementById('newReasonOther').classList.toggle('hidden', newReasonType!=='אחר'); renderNewReasonPills();">${esc(r)}</button>`
+  ).join('');
+}
+
+function setNewUrgency(u) {
+  newUrgency = u;
+  document.getElementById('urgNormBtn').className = `choice-pill ${u === 'רגיל' ? 'active' : ''}`;
+  document.getElementById('urgHighBtn').className = `choice-pill ${u === 'דחוף' ? 'active-bad' : ''}`;
+}
+
+function renderPicker() {
+  const q = (document.getElementById('pickerSearch').value || '').trim().toLowerCase();
+  const inQ = new Set(pickerData.in_queue || []);
+  const hits = (pickerData.animals || []).filter(a => !q || `${a.cow_number} ${a.group}`.toLowerCase().includes(q)).slice(0, 80);
+  document.getElementById('pickerSelectedBar').innerHTML = [...pickerSelected].map(n =>
+    `<span class="badge badge-blue">#${esc(n)} <button type="button" onclick="pickerSelected.delete('${esc(n)}'); renderPicker();" style="border:none;background:none;cursor:pointer;font-weight:900;">✕</button></span>`
+  ).join('');
+  document.getElementById('pickerGrid').innerHTML = hits.map(a => {
+    const sel = pickerSelected.has(a.cow_number);
+    const queued = inQ.has(a.cow_number);
+    return `<button type="button" ${queued ? 'disabled' : ''} onclick="pickerSelected.has('${esc(a.cow_number)}') ? pickerSelected.delete('${esc(a.cow_number)}') : pickerSelected.add('${esc(a.cow_number)}'); renderPicker();"
+      style="margin:3px;padding:6px 10px;border-radius:10px;border:1px solid ${sel ? '#1B365D' : '#cbd5e1'};background:${sel ? '#1B365D' : (queued ? '#f1f5f9' : '#fff')};color:${sel ? '#fff' : '#111C2D'};font-weight:800;cursor:pointer;font-family:inherit;">
+      #${esc(a.cow_number)} <span style="font-size:11px;opacity:0.75;">${esc(a.group || '')}${queued ? ' · בתור' : ''}</span>
+    </button>`;
+  }).join('') || '<div class="empty-state">לא נמצאו פרות</div>';
+}
+
+async function submitNewRequests() {
+  if (!pickerSelected.size) { alert('נא לבחור לפחות פרה אחת'); return; }
+  const reason = newReasonType === 'אחר' ? document.getElementById('newReasonOther').value.trim() : newReasonType;
+  const btn = document.getElementById('submitNewBtn');
+  btn.disabled = true;
+  try {
+    const res = await fetchJson(`/api/farms/${FARM_ID}/hoof/tasks/batch`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cows: [...pickerSelected],
+        reason,
+        urgency: newUrgency,
+        allow_exited: document.getElementById('pickerIncludeExited').checked,
+      }),
+    });
+    pickerSelected.clear();
+    alert(`נוספו ${res.added.length} פרות לתור הטילוף.`);
+    switchTab('queue');
+  } catch (err) {
+    alert('שגיאה: ' + err.message);
+  } finally { btn.disabled = false; }
+}
+
+/* === TAB 3: ROUNDS === */
+async function loadRounds() {
+  try {
+    const data = await fetchJson(`/api/farms/${FARM_ID}/hoof/rounds`);
+    roundsCache = data.rounds || [];
+    document.getElementById('roundsListBox').innerHTML = roundsCache.map(r => {
+      const pct = r.planned_cows ? Math.round((r.trimmed_count / r.planned_cows) * 100) : 0;
+      const active = r.round_id === activeRoundId;
+      return `<div class="card" onclick="openRoundDetail('${esc(r.round_id)}')" style="margin:0;cursor:pointer;border-color:${active ? '#1B365D' : 'var(--border)'};background:${active ? '#EFF4FA' : '#fff'};display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div><strong>${esc(r.label)}</strong> <span class="badge ${r.status === 'נסגר' ? 'badge-ok' : 'badge-blue'}">${esc(r.status)}</span><div style="font-size:12px;color:var(--muted);">${esc(r.note || '')}</div></div>
+        <div style="font-weight:900;color:var(--primary-dark);">${r.trimmed_count} / ${r.planned_cows} (${pct}%)</div>
+      </div>`;
+    }).join('') || '<div class="empty-state">אין סבבי טילוף עדיין — לחץ "+ פתח סבב חדש מהעדר"</div>';
+    if (!activeRoundId && roundsCache.length) activeRoundId = roundsCache[0].round_id;
+    if (activeRoundId) openRoundDetail(activeRoundId);
+  } catch {}
+}
+
+async function openRoundDetail(rid) {
+  activeRoundId = rid;
+  try {
+    roundDetailCache = await fetchJson(`/api/farms/${FARM_ID}/hoof/rounds/${encodeURIComponent(rid)}`);
+    renderRoundDetail();
+  } catch {}
+}
+
+function renderRoundDetail() {
+  if (!roundDetailCache) return;
+  const r = roundDetailCache.round;
+  const cows = roundDetailCache.cows || [];
+  const box = document.getElementById('roundDetailBox');
+  const q = (document.getElementById('rndSearchInp')?.value || '').trim().toLowerCase();
+  const hideDone = !!document.getElementById('rndHideDone')?.checked;
+  const filtered = cows.filter(c => (!hideDone || c.status !== 'טולפה') && (!q || `${c.cow_number} ${c.group_name}`.toLowerCase().includes(q)));
+
+  box.innerHTML = `<div class="card">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <div><strong style="font-size:16px;">${esc(r.label)}</strong> · <span class="badge badge-blue">${r.trimmed_count}/${r.planned_cows} טולפו</span></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${!SHARE_TOKEN ? `<button type="button" class="btn btn-soft" onclick="openShareDialog('${esc(r.round_id)}')">🔗 שיתוף סבב למטלף</button>` : ''}
+        <button type="button" class="btn" onclick="toggleRoundStatus('${esc(r.round_id)}','${r.status === 'נסגר' ? 'בביצוע' : 'נסגר'}')">${r.status === 'נסגר' ? '🔓 פתח סבב' : '🔒 סגור סבב'}</button>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
+      <input type="search" id="rndSearchInp" class="inp" style="flex:1;min-width:180px;" placeholder="חיפוש פרה או קבוצה בסבב..." value="${esc(q)}" oninput="renderRoundDetail()" />
+      <label style="font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="rndHideDone" ${hideDone ? 'checked' : ''} onchange="renderRoundDetail()" /> הסתר שטולפו</label>
+    </div>
+    <div style="max-height:55vh;overflow-y:auto;"><table><thead><tr><th>פרה</th><th>קב.</th><th>ניידות</th><th>טילוף קודם</th><th>סטטוס</th><th>פעולה</th></tr></thead><tbody>${
+      filtered.slice(0, 260).map(c => {
+        const done = c.status === 'טולפה';
+        return `<tr>
+          <td><button type="button" class="cow-tag-btn" onclick="openCowPopup('${esc(c.cow_number)}')">#${esc(c.cow_number)}</button></td>
+          <td>${esc(c.group_name)}</td>
+          <td>${c.mobility_score != null ? fmtNum(c.mobility_score, 0) : '—'}</td>
+          <td>${c.last_trim_date ? `${esc(c.last_trim_date)} (${c.days_since_last_trim ?? '—'}י׳)` : '—'}</td>
+          <td><span class="badge ${done ? 'badge-ok' : 'badge-warn'}">${esc(c.status)}</span></td>
+          <td>${done
+            ? `<button type="button" class="btn" style="padding:3px 8px;font-size:11.5px;" onclick="unmarkRound('${esc(r.round_id)}','${esc(c.cow_number)}')">↩️ בטל</button>`
+            : `<button type="button" class="btn btn-mint" style="padding:3px 10px;font-size:12px;" onclick="markRoundQuick('${esc(r.round_id)}','${esc(c.cow_number)}')">✓ טולפה</button>`}</td>
+        </tr>`;
+      }).join('')
+    }</tbody></table></div>
+  </div>`;
+}
+
+async function markRoundQuick(rid, cowNum) {
+  try {
+    await fetchJson(`/api/farms/${FARM_ID}/hoof/rounds/${encodeURIComponent(rid)}/mark`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cow_number: cowNum }),
+    });
+    openRoundDetail(rid);
+  } catch (err) { alert('שגיאה: ' + err.message); }
+}
+async function unmarkRound(rid, cowNum) {
+  try {
+    await fetchJson(`/api/farms/${FARM_ID}/hoof/rounds/${encodeURIComponent(rid)}/unmark?cow_number=${encodeURIComponent(cowNum)}`, { method: 'POST' });
+    openRoundDetail(rid);
+  } catch (err) { alert('שגיאה: ' + err.message); }
+}
+async function toggleRoundStatus(rid, st) {
+  try {
+    await fetchJson(`/api/farms/${FARM_ID}/hoof/rounds/${encodeURIComponent(rid)}/status?status=${encodeURIComponent(st)}`, { method: 'POST' });
+    loadRounds();
+  } catch (err) { alert('שגיאה: ' + err.message); }
+}
+function openCreateRoundModal() {
+  document.getElementById('newRoundLabel').value = `סבב טילוף ${new Date().toLocaleDateString('he-IL')}`;
+  document.getElementById('createRoundModal').classList.add('open');
+}
+function closeCreateRoundModal() { document.getElementById('createRoundModal').classList.remove('open'); }
+async function submitCreateRound() {
+  try {
+    const res = await fetchJson(`/api/farms/${FARM_ID}/hoof/rounds`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        label: document.getElementById('newRoundLabel').value.trim(),
+        note: document.getElementById('newRoundNote').value.trim() || null,
+      }),
+    });
+    closeCreateRoundModal();
+    activeRoundId = res.round_id;
+    loadRounds();
+  } catch (err) { alert('שגיאה: ' + err.message); }
+}
+
+/* === TAB 4: FOLLOW-UPS === */
+async function loadFollowups() {
+  try {
+    const data = await fetchJson(`/api/farms/${FARM_ID}/hoof/followups`);
+    const list = data.followups || [];
+    document.getElementById('followupListBox').innerHTML = list.length
+      ? `<div class="cow-queue-grid">${list.map(t => `<div class="qcard">
+          <div class="qcard-top"><button type="button" class="cow-tag-btn" onclick="openCowPopup('${esc(t.cow_number)}')">#${esc(t.cow_number)}</button><span class="badge badge-warn">יעד: ${esc(t.followup_due_date || '—')}</span></div>
+          <div style="font-size:12.5px;color:var(--muted);">טילוף אחרון: ${esc(t.trim_date || '—')} · ${renderDotsHtml(t.results)}</div>
+          <div style="display:flex;gap:6px;"><button type="button" class="btn btn-primary" style="flex:1;" onclick="openTaskModal('${esc(t.id)}')">🦶 תעד</button><button type="button" class="btn btn-soft" onclick="reopenFollowup('${esc(t.id)}')">↩️ החזר לתור</button></div>
+        </div>`).join('')}</div>`
+      : '<div class="card empty-state">אין פרות במעקב חוזר כרגע.</div>';
+  } catch {}
+}
+async function reopenFollowup(tid) {
+  await fetchJson(`/api/farms/${FARM_ID}/hoof/followups/${encodeURIComponent(tid)}/reopen`, { method: 'POST' });
+  switchTab('queue');
+}
+
+/* === TAB 5: DONE HISTORY & NOA SUMMARY === */
+async function loadDoneHistory() {
+  try {
+    const data = await fetchJson(`/api/farms/${FARM_ID}/hoof/done`);
+    doneGroupsCache = data.groups || [];
+    document.getElementById('doneGroupsBox').innerHTML = doneGroupsCache.length
+      ? doneGroupsCache.map((g, gi) => `<div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;cursor:pointer;" onclick="document.getElementById('dgBody_${gi}').classList.toggle('hidden')">
+            <div><span class="badge badge-blue">📅 ${esc(g.date)}</span> <strong>${g.total_cows} פרות</strong> · ${g.problem_cows > 0 ? `<span style="color:#b91c1c;font-weight:800;">${g.problem_cows} עם ממצאים</span>` : '<span style="color:#15803d;">כולן תקינות</span>'}</div>
+            <div style="display:flex;gap:6px;" onclick="event.stopPropagation()">
+              <button type="button" class="btn btn-soft" style="padding:4px 9px;font-size:12px;" onclick="document.getElementById('noaTbl_${gi}').classList.toggle('hidden')">📋 טבלת סיכום לנעה</button>
+              <button type="button" class="btn btn-ok" style="padding:4px 9px;font-size:12px;" onclick="copyNoaTsv(${gi})">📄 העתק לאקסל/נעה</button>
+              <button type="button" class="btn btn-primary" style="padding:4px 9px;font-size:12px;" onclick="sendDayOutbox('${esc(g.date)}')">🚀 שגר ל־NOA Outbox</button>
+            </div>
+          </div>
+          <div id="noaTbl_${gi}" class="hidden" style="margin-top:8px;overflow-x:auto;border:1px solid var(--border);border-radius:10px;">
+            <table><thead><tr><th>פרה</th><th>שם אבחנה</th><th>שם טיפול</th><th>הערה (רגל/ממצא)</th><th>מקור</th></tr></thead><tbody>${
+              (g.noa_rows || []).map(nr => `<tr><td>#${esc(nr.cow_number)}</td><td>${esc(nr.diag_name)}</td><td>${esc(nr.treat_name)}</td><td>${esc(nr.notes)}</td><td>${esc(nr.source)}</td></tr>`).join('')
+            }</tbody></table>
+          </div>
+          <div id="dgBody_${gi}" class="hidden" style="margin-top:8px;overflow-x:auto;">
+            <table><thead><tr><th>פרה</th><th>קב.</th><th>4 רגליים</th><th>ממצאים וטיפולים</th><th>פעולה</th></tr></thead><tbody>${
+              (g.tasks || []).map(t => {
+                const probs = (t.results || []).filter(r => r.leg_status === 'בעיה');
+                const desc = probs.length ? probs.map(p => `${p.leg}: ${(p.findings || []).join(', ') || p.finding_other || 'בעיה'}${p.treatment ? ' (' + p.treatment + ')' : ''}`).join(' | ') : 'תקין';
+                return `<tr>
+                  <td><button type="button" class="cow-tag-btn" onclick="openCowPopup('${esc(t.cow_number)}')">#${esc(t.cow_number)}</button></td>
+                  <td>${esc(t.group || '—')}</td>
+                  <td>${renderDotsHtml(t.results)}</td>
+                  <td style="white-space:normal;">${esc(desc)}</td>
+                  <td>${!t.is_orphan ? `<button type="button" class="btn btn-soft" style="padding:3px 8px;font-size:11.5px;" onclick="openTaskModal('${esc(t.id)}')">✏️ ערוך</button>` : '<span class="badge badge-blue">ייבוא</span>'}</td>
+                </tr>`;
+              }).join('')
+            }</tbody></table>
+          </div>
+        </div>`).join('')
+      : '<div class="card empty-state">אין היסטוריית טילופים עדיין.</div>';
+  } catch {}
+}
+
+async function copyNoaTsv(gi) {
+  const g = doneGroupsCache[gi];
+  if (!g) return;
+  const lines = [['פרה', 'שם אבחנה', 'שם טיפול', 'שם תרופה', 'הערה', 'ערך קטוזיס בדם', 'מקור'].join('\t')];
+  (g.noa_rows || []).forEach(r => lines.push([r.cow_number, r.diag_name, r.treat_name, '', r.notes, r.ketosis, r.source].join('\t')));
+  await navigator.clipboard.writeText(lines.join('\n'));
+  alert('טבלת נעה הועתקה ללוח.');
+}
+
+async function sendDayOutbox(dateStr) {
+  try {
+    const res = await fetchJson(`/api/farms/${FARM_ID}/hoof/done/${encodeURIComponent(dateStr)}/send-outbox`, { method: 'POST' });
+    alert(`נשלחו ${res.outbox_queued} שורות עבור ${res.tasks_count} פרות ל־NOA Outbox לאישור.`);
+  } catch (err) { alert('שגיאה: ' + err.message); }
+}
+
+/* === TAB 6: RULES === */
+const RULE_META = [
+  ['recent_trim_days', 'ימי חסימה אחרי טילוף'],
+  ['urgent_score', 'ציון הליכה דחוף מעל'],
+  ['urgent_rise', 'עלייה דחופה בנקודות'],
+  ['rise_days', 'חלון ימים לחישוב עלייה'],
+  ['medium_min_score', 'ציון מינימלי לבינונית'],
+  ['medium_min_rise', 'עלייה מינימלית לבינונית'],
+  ['queue_min', 'מינימום פרות בתור'],
+  ['urgent_top_severe', 'מכסת פרות חמורות בדחוף'],
+  ['urgent_top_trend', 'מכסת פרות בעלייה חדה'],
+  ['trend_min_rise', 'עלייה מינימלית למסלול מגמה'],
+];
+async function loadRules() {
+  rulesCache = await fetchJson(`/api/farms/${FARM_ID}/hoof/rules`);
+  document.getElementById('rulesFormBox').innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;">${
+    RULE_META.map(([k, lbl]) => `<div><label style="font-size:12px;font-weight:800;">${esc(lbl)}</label><input type="number" class="inp" id="rule_${k}" value="${esc(rulesCache[k])}" /></div>`).join('')
+  }</div>`;
+}
+async function saveRules() {
+  const payload = {};
+  RULE_META.forEach(([k]) => { payload[k] = Number(document.getElementById(`rule_${k}`).value); });
+  try {
+    rulesCache = await fetchJson(`/api/farms/${FARM_ID}/hoof/rules`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    alert('חוקי תור הטילוף נשמרו.');
+  } catch (err) { alert('שגיאה: ' + err.message); }
+}
+
+/* === SHARE DIALOG === */
+async function openShareDialog(roundId = '') {
+  try {
+    const res = await fetchJson(`/api/farms/${FARM_ID}/hoof/share-link`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ round_id: roundId, ttl_days: 7 }),
+    });
+    const fullUrl = window.location.origin + res.url;
+    document.getElementById('shareUrlInput').value = fullUrl;
+    document.getElementById('shareWaBtn').href = `https://wa.me/?text=${encodeURIComponent('קישור למטלף BakAI-II:\n' + fullUrl)}`;
+    document.getElementById('shareModal').classList.add('open');
+  } catch (err) { alert('שגיאה ביצירת קישור: ' + err.message); }
+}
+function closeShareModal() { document.getElementById('shareModal').classList.remove('open'); }
+async function copyShareUrl() {
+  await navigator.clipboard.writeText(document.getElementById('shareUrlInput').value);
+  alert('הקישור הועתק.');
+}
+
+function onAuthed(me) {
+  authState = { user: me.user, farms: me.farms || [] };
+  const valid = authState.farms.map(f => f.farm_id);
+  if (valid.length && !valid.includes(FARM_ID)) FARM_ID = me.default_farm_id || valid[0];
+  localStorage.setItem('bakai_active_farm', FARM_ID);
+  const sw = document.getElementById('farmSwitcher');
+  if (me.user && me.user.role === 'super_admin' && authState.farms.length > 1) {
+    sw.innerHTML = authState.farms.map(f => `<option value="${esc(f.farm_id)}">${esc(f.farm_name)} (${esc(f.farm_id)})</option>`).join('');
+    sw.value = FARM_ID;
+    sw.classList.remove('hidden');
+  }
+  updateTopMeta();
+  switchTab(INIT_TAB);
+}
+
+window.addEventListener('DOMContentLoaded', async () => {
+  if (window.initBakaiFabs) {
+    window.initBakaiFabs({ isHome: false, homeTitle: 'חזרה לפורטל המשק', onHome: () => { window.location.href = `/?farm=${encodeURIComponent(FARM_ID)}`; } });
+  }
+  if (SHARE_TOKEN) {
+    updateTopMeta();
+    switchTab(INIT_TAB);
+    return;
+  }
+  try {
+    const me = await fetchJson('/api/auth/me');
+    onAuthed(me);
+  } catch {
+    showLoginGate();
+  }
+});
+</script>
+</body>
+</html>

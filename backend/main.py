@@ -25,6 +25,7 @@ from backend.robot_insem_api import router as robot_insem_router
 from backend.milk_tests_api import router as milk_tests_router
 from backend.afimilk_lactation_api import router as afimilk_lactation_router
 from backend.avidan_apps_api import router as avidan_apps_router
+from backend.hoof_api import router as hoof_router
 from backend.history_backfill import router as history_backfill_router, sync_farm_backfill_queue
 
 from backend.ai_agent import (
@@ -181,6 +182,7 @@ app.include_router(milk_tests_router)
 app.include_router(history_backfill_router)
 app.include_router(afimilk_lactation_router)
 app.include_router(avidan_apps_router)
+app.include_router(hoof_router)
 
 
 def get_db_conn(farm_id: str):
@@ -4335,7 +4337,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v40-fastcowcard';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v41-hoofapp';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -4620,6 +4622,47 @@ def sw_noa_outbox():
 @app.get("/app/milk-tests/sw.js")
 def sw_milk_tests():
     return _sw_response("/app/milk-tests/")
+
+
+@app.get("/app/hoof/sw.js")
+def sw_hoof():
+    return _sw_response("/app/hoof/")
+
+
+@app.get("/app/hoof")
+@app.get("/app/hoof/")
+def serve_hoof_app():
+    return FileResponse("frontend/hoof.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/app/hoof/icon.png")
+@app.get("/app/hoof/icon-512.png")
+@app.get("/app/hoof/icon-192.png")
+def serve_hoof_icon():
+    target = Path("frontend/brand/app-icons/final_hoof_v3_1024.png")
+    if target.exists():
+        return FileResponse(target, media_type="image/png", headers={"Cache-Control": "no-cache"})
+    return _brand_png("bakai2_vet_icon.png")
+
+
+@app.get("/app/hoof/manifest.json")
+def hoof_pwa_manifest():
+    return _manifest_json({
+        "id": "/app/hoof/",
+        "name": "BakAI-II | טילוף ומעקב",
+        "short_name": "BakAI-II טילוף",
+        "start_url": "/app/hoof/",
+        "scope": "/app/hoof/",
+        "display": "standalone",
+        "background_color": "#F7F5EF",
+        "theme_color": "#1B365D",
+        "dir": "rtl",
+        "lang": "he",
+        "icons": [
+            {"src": "/app/hoof/icon-192.png?v=4", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/app/hoof/icon-512.png?v=4", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        ],
+    })
 
 
 @app.get("/app/cowcard")

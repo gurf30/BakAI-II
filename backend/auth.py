@@ -601,6 +601,29 @@ def verify_vet_share_token(token: str) -> dict[str, Any] | None:
     return payload
 
 
+def create_hoof_share_token(
+    farm_id: str,
+    round_id: str = "",
+    ttl_seconds: int = 7 * 24 * 3600,
+) -> tuple[str, int]:
+    """Create a 7-day HMAC-signed token for an external hoof trimmer (/app/hoof/?share=...)."""
+    exp = int(time.time()) + int(ttl_seconds)
+    payload = {
+        "typ": "hoof_share",
+        "fid": str(farm_id),
+        "rid": str(round_id or ""),
+        "exp": exp,
+    }
+    return _encode_signed_payload(payload), exp
+
+
+def verify_hoof_share_token(token: str) -> dict[str, Any] | None:
+    payload = decode_session_token(token)
+    if not payload or payload.get("typ") != "hoof_share":
+        return None
+    return payload
+
+
 def extract_token_from_request(request: Request) -> str | None:
     auth_hdr = request.headers.get("authorization", "")
     if auth_hdr.lower().startswith("bearer "):
@@ -749,16 +772,39 @@ def _is_allowed_vet_share_request(request: Request, farm_id: str, visit_date: st
     return False
 
 
+def _is_allowed_hoof_share_request(request: Request, farm_id: str) -> bool:
+    """Restrict hoof trimmer share tokens to hoof endpoints, cow cards, and CattleEye media."""
+    path = str(request.url.path or "")
+    farm_prefix = f"/api/farms/{farm_id}"
+    hoof_prefix = f"{farm_prefix}/hoof"
+    if path.startswith(hoof_prefix + "/") or path == hoof_prefix:
+        sub = path[len(hoof_prefix):]
+        if sub.endswith("/share-link"):
+            return False
+        if sub == "/rules" and request.method.upper() != "GET":
+            return False
+        return True
+    if path == f"{farm_prefix}/animals/batch-cards":
+        return True
+    if path.startswith(f"{farm_prefix}/animals/") and len(path) > len(f"{farm_prefix}/animals/"):
+        return True
+    if path == f"{farm_prefix}/reports/drilldown":
+        metric = (request.query_params.get("metric") or "").strip().lower()
+        return metric in ("cattleeye_lameness", "animal_milk")
+    return False
+
+
 def require_farm_access(
     request: Request,
     farm_id: str,
     allow_viewer: bool = True,
     allow_worker: bool = False,
 ) -> dict[str, Any]:
-    """Ensure current user can access farm_id and meets role requirement (or valid vet/insem share link)."""
+    """Ensure current user can access farm_id and meets role requirement (or valid vet/insem/hoof share link)."""
     share_hdr = (
         request.headers.get("x-vet-share")
         or request.headers.get("x-insem-share")
+        or request.headers.get("x-hoof-share")
         or request.query_params.get("share")
         or request.query_params.get("vet_share")
         or ""
@@ -794,6 +840,20 @@ def require_farm_access(
                 "share_visit_date": vd,
                 "share_company": st.get("cmp"),
                 "share_exp": st.get("exp"),
+            }
+        ht = verify_hoof_share_token(share_hdr)
+        if ht:
+            if ht.get("fid") != str(farm_id):
+                raise HTTPException(status_code=403, detail="גישת קישור מטלף מוגבלת לרפת זו בלבד")
+            if not _is_allowed_hoof_share_request(request, str(farm_id)):
+                raise HTTPException(status_code=403, detail="גישת קישור מטלף מוגבלת לאפליקציית הטילוף בלבד")
+            return {
+                "code_id": None,
+                "role": "hoof_share",
+                "farm_id": str(farm_id),
+                "label": "מטלף חיצוני (קישור שיתוף)",
+                "share_round_id": str(ht.get("rid") or ""),
+                "share_exp": ht.get("exp"),
             }
         if not extract_token_from_request(request) and not request.headers.get("x-access-code"):
             raise HTTPException(status_code=401, detail="תוקף הקישור פג או אינו תקין")
