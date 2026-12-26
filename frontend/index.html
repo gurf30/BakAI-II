@@ -13,7 +13,7 @@
 <script src="/static/bakai_pwa.js?v=2" defer></script>
 <script src="/static/bakai_herd_table.js?v=2" defer></script>
 <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
-<script src="/static/bakai_agent_voice.js?v=3" defer></script>
+<script src="/static/bakai_agent_voice.js?v=4" defer></script>
 <script src="/static/bakai_chat_kit.js?v=6" defer></script>
 <meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2949,14 +2949,15 @@ async function openAiDrawer(startVoice = false) {
       onSendQuestion: () => sendAiQuestion(),
     });
   }
+  if (startVoice && window.BakaiAgentVoice) {
+    window.BakaiAgentVoice.startVoiceCall();
+  }
   const c = getChatCtrl();
   if (c) {
     await c.open();
     currentChatSessionId = c.getSessionId();
   }
-  if (startVoice && window.BakaiAgentVoice) {
-    window.BakaiAgentVoice.startVoiceCall();
-  } else {
+  if (!startVoice) {
     document.getElementById('aiQuestion').focus();
   }
 }

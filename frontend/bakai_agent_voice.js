@@ -1,17 +1,18 @@
 /**
- * BakAI-II Agent Two-Way Voice Conversation Module
+ * BakAI-II Agent Two-Way Voice & Live Dictation Module
  * Enhances #aiDrawer in index.html, portal_advanced.html, and standalone chat.html:
- * - Hybrid STT: Server Gemini AI transcription (with VAD silence stop + safe MediaRecorder MIME) OR Live Browser SpeechRecognition
- * - Mobile-safe SpeechRecognition (no late-onresult corruption after submit, single-utterance mode on Android/iOS)
- * - Mobile-unlocked SpeechSynthesis TTS (gesture unlock, strong utterance ref against GC, chunk watchdog + Chrome keepalive)
- * - Hands-free "Voice Call" loop across both drawers and standalone /app/chat/ window
+ * - Instant live SpeechRecognition streaming directly into #aiQuestion as you speak (Desktop + Mobile)
+ * - Clean separation between Live Dictation (streams text into input, stop or Send anytime)
+ *   and hands-free Voice Call mode (auto-sends pause + TTS readback + re-listen)
+ * - Deduplicated seamless Android/Desktop continuous restarts across short pauses
+ * - Gemini AI audio transcription fallback ONLY when SpeechRecognition is unavailable/unsupported or selected
  */
 (function (global) {
   'use strict';
 
   const SpeechRecognitionCls = global.SpeechRecognition || global.webkitSpeechRecognition || null;
   const TTS_STORAGE_KEY = 'bakai_agent_auto_tts';
-  const STT_MODE_KEY = 'bakai_voice_stt_mode'; // 'ai' | 'live'
+  const STT_MODE_KEY = 'bakai_voice_stt_mode_v2'; // 'live' | 'ai'
   const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
 
   let opts = {
@@ -22,16 +23,18 @@
 
   let callMode = false;
   let autoSpeak = localStorage.getItem(TTS_STORAGE_KEY) === '1';
-  let sttMode = localStorage.getItem(STT_MODE_KEY) || ((IS_MOBILE || !SpeechRecognitionCls) ? 'ai' : 'live');
+  let sttMode = localStorage.getItem(STT_MODE_KEY) || (SpeechRecognitionCls ? 'live' : 'ai');
   let recState = 'idle'; // 'idle' | 'starting' | 'listening' | 'transcribing'
   let isSpeaking = false;
   let activeSpeechStop = null;
+  let activeFlushForSend = null;
   let mediaRecorder = null;
   let recChunks = [];
   let silenceTimer = null;
+  let restartTimer = null;
   let pttHolding = false;
   let pttPressAt = 0;
-  let pttDownHandled = false;
+  let pttIgnoreNextClick = false;
   let pttAbortOnRelease = false;
   let audioCtx = null;
   let speechQueueRunId = 0;
@@ -39,6 +42,7 @@
   let activeUtterance = null;
   let ttsWatchdogTimer = null;
   let ttsKeepAliveTimer = null;
+  let livePreviewText = '';
 
   function getUiLangCode() {
     const l = (localStorage.getItem('bakai_ui_lang') || 'he').toLowerCase();
@@ -112,20 +116,21 @@
         width: 42px; height: 42px; border-radius: 50%; flex-shrink: 0;
         border: 1.5px solid #B6C7DE; background: #fff; color: #1B365D;
         display: inline-flex; align-items: center; justify-content: center;
-        cursor: pointer; touch-action: none; user-select: none;
+        cursor: pointer; touch-action: manipulation; user-select: none;
       }
       .bav-mic-btn.listening { background: #dc2626; color: #fff; border-color: #dc2626; animation: bavPulse 1.1s infinite; }
       .bav-mic-btn.busy { background: #f59e0b; color: #fff; border-color: #f59e0b; }
       .bav-status-bar {
-        padding: 6px 16px; background: #EFF4FA; border-top: 1px solid #D6DFEA;
-        font-size: 12px; font-weight: 700; color: #1B365D;
+        padding: 7px 14px; background: #EFF4FA; border-top: 1px solid #D6DFEA;
+        font-size: 12.5px; font-weight: 700; color: #1B365D;
         display: none; align-items: center; justify-content: space-between; gap: 8px;
       }
       .bav-status-bar.open { display: flex; }
+      #bavStatusTxt { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
       @keyframes bavPulse {
-        0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.35); }
-        70% { box-shadow: 0 0 0 8px rgba(37, 99, 235, 0); }
-        100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+        0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.35); }
+        70% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
       }
     `;
     document.head.appendChild(style);
@@ -174,13 +179,52 @@
     return chunks.filter(Boolean);
   }
 
+  function joinInputParts(prefix, dictated) {
+    const p = String(prefix || '');
+    const d = String(dictated || '').trim();
+    if (!d) return p;
+    if (!p) return d;
+    return /\s$/.test(p) ? (p + d) : (p + ' ' + d);
+  }
+
+  function mergeDictated(prevText, nextSeg) {
+    const prev = String(prevText || '').trim();
+    const next = String(nextSeg || '').trim();
+    if (!next) return prev;
+    if (!prev) return next;
+    if (next === prev || prev.endsWith(next)) return prev;
+    if (next.startsWith(prev)) return next;
+    const prevWords = prev.split(/\s+/);
+    const nextWords = next.split(/\s+/);
+    const maxOverlap = Math.min(prevWords.length, nextWords.length, 6);
+    for (let k = maxOverlap; k >= 1; k--) {
+      if (prevWords.slice(-k).join(' ') === nextWords.slice(0, k).join(' ')) {
+        return prevWords.concat(nextWords.slice(k)).join(' ');
+      }
+    }
+    return prev + ' ' + next;
+  }
+
+  function setInputLiveValue(val) {
+    const inp = document.getElementById('aiQuestion');
+    if (!inp) return;
+    inp.value = val;
+    try {
+      const len = inp.value.length;
+      if (document.activeElement === inp && typeof inp.setSelectionRange === 'function') {
+        inp.setSelectionRange(len, len);
+      }
+      inp.scrollLeft = inp.scrollWidth;
+    } catch {}
+  }
+
   function updateUi(customStatus) {
     global.__bakaiVoiceCallActive = callMode;
     const micBtn = document.getElementById('bavMicBtn');
     if (micBtn) {
       const activeRec = recState === 'listening' || recState === 'starting';
       micBtn.className = 'bav-mic-btn' + (activeRec ? ' listening' : recState === 'transcribing' ? ' busy' : '');
-      micBtn.title = activeRec ? 'עצור הקלטה ושלח' : 'דבר עם סוכן בקאי (לחיצה קצרה או החזקה רצופה)';
+      micBtn.title = activeRec ? 'עצור הכתבה' : 'הכתבה חיה (דבר ויופיע טקסט מיד)';
     }
     const callBtn = document.getElementById('bavCallModeBtn');
     if (callBtn) {
@@ -196,11 +240,18 @@
     if (sttBtn) {
       const effectiveAi = sttMode === 'ai' || !SpeechRecognitionCls;
       sttBtn.className = 'bav-btn' + (effectiveAi ? ' active' : '');
-      sttBtn.textContent = effectiveAi ? '🎙️ תמלול: AI מדויק' : '⚡ תמלול: חי';
-      sttBtn.title = 'לחץ להחלפה בין תמלול Gemini מדויק לבין זיהוי דפדפן חי';
+      sttBtn.textContent = effectiveAi ? '🎙️ תמלול: AI' : '⚡ תמלול: חי';
+      sttBtn.title = SpeechRecognitionCls
+        ? 'מצב חי מזרים טקסט מיידית בזמן הדיבור; תמלול AI מקליט ושולח בסיום'
+        : 'דפדפן זה משתמש בהקלטת AI בסיום הדיבור';
     }
     const stopSpkBtn = document.getElementById('bavStopSpeakBtn');
     if (stopSpkBtn) stopSpkBtn.style.display = isSpeaking ? 'inline-flex' : 'none';
+
+    const cancelBtn = document.getElementById('bavCancelStatusBtn');
+    if (cancelBtn) {
+      cancelBtn.textContent = (recState === 'listening' && !callMode) ? 'סיים' : 'עצור';
+    }
 
     const bar = document.getElementById('bavStatusBar');
     const lbl = document.getElementById('bavStatusTxt');
@@ -208,8 +259,17 @@
       let msg = customStatus || '';
       if (!msg) {
         if (recState === 'starting') msg = '🎙️ פותח מיקרופון...';
-        else if (recState === 'listening') msg = pttHolding ? '🎙️ מקליט... שחרר בסיום הדיבור לשליחה' : '🎙️ מקשיב... דבר כעת (יישלח אוטומטית בסיום)';
-        else if (recState === 'transcribing') msg = '⏳ מתמלל דיבור ושולח לבקאי...';
+        else if (recState === 'listening') {
+          if (livePreviewText) {
+            msg = `🎙️ ${livePreviewText}`;
+          } else if (callMode) {
+            msg = '🎙️ מקשיב... דבר כעת (יישלח אוטומטית בסיום)';
+          } else if (sttMode === 'ai' || !SpeechRecognitionCls) {
+            msg = pttHolding ? '🎙️ מקליט... שחרר בסיום הדיבור' : '🎙️ מקליט (AI)... לחץ סיים בסוף המשפט';
+          } else {
+            msg = '🎙️ מקשיב — דבר כעת והטקסט יופיע מיד...';
+          }
+        } else if (recState === 'transcribing') msg = '⏳ מתמלל הקלטה...';
         else if (isSpeaking) msg = '🔊 בקאי משיב בקול...';
         else if (callMode && isChatSendingBusy()) msg = '⏳ בקאי בודק נתונים... יענה בקול בעוד רגע';
         else if (callMode) msg = '📞 שיחה קולית פתוחה — לחץ על המיקרופון או דבר';
@@ -257,7 +317,6 @@
     const voice = pickVoiceForLang(lang);
     let idx = 0;
 
-    // Periodic Chrome keepalive prevents synthesis freeze on longer replies
     ttsKeepAliveTimer = setInterval(() => {
       if (runId !== speechQueueRunId || !isSpeaking) { clearTtsTimers(); return; }
       try {
@@ -285,7 +344,7 @@
       }
       const chunk = chunks[idx++];
       const u = new SpeechSynthesisUtterance(chunk);
-      activeUtterance = u; // Prevent Chrome GC from silently killing utterance before onend
+      activeUtterance = u;
       u.lang = lang;
       if (voice) u.voice = voice;
       u.rate = 1.03;
@@ -298,10 +357,7 @@
         speakNext();
       };
       u.onend = advance;
-      u.onerror = () => {
-        // If voice synthesis errored on this chunk, don't freeze Voice Call forever
-        advance();
-      };
+      u.onerror = () => advance();
       const maxChunkMs = Math.max(8500, Math.min(24000, chunk.length * 165));
       ttsWatchdogTimer = setTimeout(advance, maxChunkMs);
 
@@ -318,11 +374,17 @@
     if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
   }
 
+  function clearRestartTimer() {
+    if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
+  }
+
   function stopListening() {
     clearSilenceTimer();
+    clearRestartTimer();
     pttHolding = false;
     pttAbortOnRelease = false;
-    if (activeSpeechStop) { activeSpeechStop(); return true; }
+    livePreviewText = '';
+    if (activeSpeechStop) { activeSpeechStop(false); return true; }
     if (mediaRecorder && mediaRecorder.state === 'recording') {
       try { mediaRecorder.stop(); } catch {}
       return true;
@@ -334,6 +396,21 @@
     return false;
   }
 
+  function flushDictationBeforeSend() {
+    clearSilenceTimer();
+    clearRestartTimer();
+    pttHolding = false;
+    pttAbortOnRelease = false;
+    livePreviewText = '';
+    if (activeFlushForSend) {
+      activeFlushForSend();
+      return;
+    }
+    if (activeSpeechStop) {
+      activeSpeechStop(true);
+    }
+  }
+
   function submitTranscribedQuestion(text) {
     const clean = String(text || '').trim();
     const inp = document.getElementById('aiQuestion');
@@ -343,92 +420,228 @@
       }
       return;
     }
-    inp.value = clean;
-    if (typeof opts.onSendQuestion === 'function') opts.onSendQuestion();
-    updateUi();
+    setInputLiveValue(clean);
+    if (callMode) {
+      if (typeof opts.onSendQuestion === 'function') opts.onSendQuestion();
+      updateUi();
+    } else {
+      inp.focus();
+      updateUi();
+    }
   }
 
   function startRealtimeStt() {
-    let finalTxt = '';
-    let latestInterim = '';
+    const inp = document.getElementById('aiQuestion');
+    const basePrefix = inp ? inp.value : '';
+    let committedText = '';
+    let currentFinal = '';
+    let currentInterim = '';
+    let activeRec = null;
+    let userWantsListening = true;
     let stopped = false;
-    const rec = new SpeechRecognitionCls();
-    rec.lang = getUiLangCode();
-    rec.continuous = !IS_MOBILE; // Single-utterance mode prevents Android Chrome duplication/hangs
-    rec.interimResults = true;
+    let lastActivityAt = Date.now();
+    let restartErrors = 0;
 
-    const detachHandlers = () => {
-      rec.onresult = null;
-      rec.onerror = null;
-      rec.onend = null;
+    livePreviewText = '';
+
+    const getCombinedDictated = () => {
+      const seg = [currentFinal, currentInterim].filter(Boolean).join(' ').trim();
+      return mergeDictated(committedText, seg);
     };
 
-    const finish = () => {
+    const refreshInputLive = () => {
+      const dictated = getCombinedDictated();
+      livePreviewText = dictated;
+      setInputLiveValue(joinInputParts(basePrefix, dictated));
+    };
+
+    const detachHandlers = (r) => {
+      if (!r) return;
+      r.onresult = null;
+      r.onerror = null;
+      r.onend = null;
+    };
+
+    const finish = (skipFocus = false, statusOverride = '') => {
       if (stopped) return;
       stopped = true;
+      userWantsListening = false;
       clearSilenceTimer();
+      clearRestartTimer();
       activeSpeechStop = null;
-      detachHandlers(); // Prevent trailing Android Chrome events from re-populating #aiQuestion after send() clears it
-      try { rec.stop(); } catch {}
+      activeFlushForSend = null;
+      const finalCombined = getCombinedDictated();
+      if (activeRec) {
+        detachHandlers(activeRec);
+        try { activeRec.abort ? activeRec.abort() : activeRec.stop(); } catch {}
+        activeRec = null;
+      }
       recState = 'idle';
-      const combined = (finalTxt || latestInterim || '').trim();
-      updateUi();
-      submitTranscribedQuestion(combined);
-    };
-
-    activeSpeechStop = finish;
-    rec.onresult = (ev) => {
-      if (stopped) return;
-      let f = '', inter = '';
-      for (let i = 0; i < ev.results.length; i++) {
-        const res = ev.results[i];
-        if (res.isFinal) f += ' ' + res[0].transcript;
-        else inter += ' ' + res[0].transcript;
-      }
-      finalTxt = f.trim();
-      latestInterim = inter.trim();
-      const preview = [finalTxt, latestInterim].filter(Boolean).join(' ').trim();
-      const inp = document.getElementById('aiQuestion');
-      if (!stopped && inp && preview) inp.value = preview;
-      clearSilenceTimer();
-      if (!pttHolding) {
-        silenceTimer = setTimeout(finish, IS_MOBILE ? 1400 : 1800);
-      }
-    };
-    rec.onerror = (ev) => {
-      if (stopped) return;
-      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-        stopped = true;
-        activeSpeechStop = null;
-        detachHandlers();
-        recState = 'idle';
-        callMode = false;
-        updateUi('יש לאשר גישה למיקרופון בדפדפן');
+      livePreviewText = '';
+      const fullVal = joinInputParts(basePrefix, finalCombined);
+      setInputLiveValue(fullVal);
+      if (callMode && !skipFocus) {
+        updateUi();
+        submitTranscribedQuestion(fullVal);
         return;
       }
-      if (!finalTxt && !latestInterim) {
+      updateUi(statusOverride);
+      if (!skipFocus && inp) inp.focus();
+    };
+
+    activeFlushForSend = () => finish(true);
+    activeSpeechStop = (suppressFocus) => finish(!!suppressFocus);
+
+    const launchPass = () => {
+      if (stopped || !userWantsListening) return;
+      let rec;
+      try {
+        rec = new SpeechRecognitionCls();
+      } catch {
         stopped = true;
+        userWantsListening = false;
         activeSpeechStop = null;
-        detachHandlers();
-        try { rec.stop(); } catch {}
+        activeFlushForSend = null;
         recState = 'idle';
+        livePreviewText = '';
         startAudioFallbackStt();
-      } else {
-        finish();
+        return;
+      }
+      activeRec = rec;
+      currentFinal = '';
+      currentInterim = '';
+      rec.lang = getUiLangCode();
+      rec.continuous = !IS_MOBILE;
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+
+      rec.onresult = (ev) => {
+        if (stopped || rec !== activeRec) return;
+        restartErrors = 0;
+        lastActivityAt = Date.now();
+        let f = '';
+        let inter = '';
+        for (let i = 0; i < ev.results.length; i++) {
+          const res = ev.results[i];
+          const t = (res && res[0] && res[0].transcript) ? String(res[0].transcript).trim() : '';
+          if (!t) continue;
+          if (res.isFinal) f = f ? (f + ' ' + t) : t;
+          else inter = inter ? (inter + ' ' + t) : t;
+        }
+        currentFinal = f;
+        currentInterim = inter;
+        refreshInputLive();
+        updateUi();
+
+        clearSilenceTimer();
+        if (callMode && !pttHolding && getCombinedDictated()) {
+          silenceTimer = setTimeout(() => finish(false), 1500);
+        } else if (!callMode) {
+          silenceTimer = setTimeout(() => finish(false), 20000);
+        }
+      };
+
+      rec.onerror = (ev) => {
+        if (stopped || rec !== activeRec) return;
+        const err = ev && ev.error ? String(ev.error) : '';
+        if (err === 'not-allowed' || err === 'service-not-allowed') {
+          callMode = false;
+          finish(true, 'יש לאשר גישה למיקרופון בדפדפן');
+          return;
+        }
+        if (err === 'audio-capture') {
+          callMode = false;
+          finish(true, 'לא נמצא מיקרופון פעיל במכשיר');
+          return;
+        }
+        if (err === 'network' || err === 'language-not-supported') {
+          if (!getCombinedDictated()) {
+            detachHandlers(rec);
+            try { rec.abort ? rec.abort() : rec.stop(); } catch {}
+            stopped = true;
+            userWantsListening = false;
+            activeSpeechStop = null;
+            activeFlushForSend = null;
+            recState = 'idle';
+            livePreviewText = '';
+            updateUi('עובר לתמלול AI...');
+            startAudioFallbackStt();
+            return;
+          }
+          finish(false);
+          return;
+        }
+        if (err === 'no-speech') {
+          restartErrors++;
+          if (callMode && !getCombinedDictated() && restartErrors >= 2) {
+            finish(true, 'לא זוהה דיבור — לחץ על המיקרופון ודבר');
+          }
+          return;
+        }
+        if (err === 'aborted') {
+          return;
+        }
+      };
+
+      rec.onend = () => {
+        if (stopped || rec !== activeRec) return;
+        const seg = [currentFinal, currentInterim].filter(Boolean).join(' ').trim();
+        if (seg) {
+          committedText = mergeDictated(committedText, seg);
+          currentFinal = '';
+          currentInterim = '';
+          refreshInputLive();
+        }
+        if (callMode) {
+          if (committedText) {
+            finish(false);
+            return;
+          }
+          if (!userWantsListening || Date.now() - lastActivityAt > 12000 || restartErrors >= 3) {
+            finish(true, 'לא זוהה דיבור — לחץ על המיקרופון ודבר');
+            return;
+          }
+        } else {
+          if (!userWantsListening || Date.now() - lastActivityAt > 20000 || restartErrors >= 4) {
+            finish(false);
+            return;
+          }
+        }
+        clearRestartTimer();
+        restartTimer = setTimeout(() => {
+          if (!stopped && userWantsListening) launchPass();
+        }, 60);
+      };
+
+      try {
+        rec.start();
+        recState = 'listening';
+        updateUi();
+        if (pttAbortOnRelease) {
+          pttAbortOnRelease = false;
+          setTimeout(() => finish(false), 120);
+        } else if (!silenceTimer) {
+          silenceTimer = setTimeout(() => {
+            if (!getCombinedDictated()) finish(true, 'לא זוהה דיבור — נסה שוב');
+            else finish(false);
+          }, callMode ? 12000 : 20000);
+        }
+      } catch {
+        if (!getCombinedDictated()) {
+          stopped = true;
+          userWantsListening = false;
+          activeSpeechStop = null;
+          activeFlushForSend = null;
+          recState = 'idle';
+          livePreviewText = '';
+          startAudioFallbackStt();
+        } else {
+          finish(false);
+        }
       }
     };
-    rec.onend = () => { if (!stopped) finish(); };
 
-    try {
-      rec.start();
-      recState = 'listening';
-      updateUi();
-      if (pttAbortOnRelease) { pttAbortOnRelease = false; setTimeout(finish, 150); }
-      else if (!pttHolding) silenceTimer = setTimeout(finish, 8000);
-    } catch {
-      recState = 'idle';
-      startAudioFallbackStt();
-    }
+    launchPass();
   }
 
   function pickSupportedAudioMime() {
@@ -452,7 +665,10 @@
       updateUi('הדפדפן אינו תומך בהקלטת מיקרופון');
       return;
     }
+    const inp = document.getElementById('aiQuestion');
+    const basePrefix = inp ? inp.value : '';
     recState = 'starting';
+    livePreviewText = '';
     updateUi();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -480,12 +696,12 @@
             let sum = 0;
             for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
             const rms = Math.sqrt(sum / buf.length);
-            if (rms > 0.02) { speechHeard = true; lastVoiceAt = Date.now(); }
-            if (!pttHolding && Date.now() - startedAt > 1500) {
-              const limit = speechHeard ? 1600 : 5500;
+            if (rms > 0.015) { speechHeard = true; lastVoiceAt = Date.now(); }
+            if (!pttHolding && Date.now() - startedAt > 1100) {
+              const limit = speechHeard ? 1100 : 3500;
               if (Date.now() - lastVoiceAt >= limit) stopListening();
             }
-          }, 140);
+          }, 120);
         }
       } catch {}
 
@@ -526,7 +742,7 @@
             recState = 'idle';
             updateUi();
             if (res.ok && data.text) {
-              submitTranscribedQuestion(data.text);
+              submitTranscribedQuestion(joinInputParts(basePrefix, data.text));
             } else if (res.ok && !data.text) {
               updateUi('לא זוהה דיבור ברור — נסה לדבר שוב');
             } else {
@@ -541,10 +757,10 @@
       };
 
       recState = 'listening';
-      mediaRecorder.start(400);
+      mediaRecorder.start(300);
       maxDurationTimer = setTimeout(() => { if (mediaRecorder && mediaRecorder.state === 'recording') stopListening(); }, 35000);
       updateUi();
-      if (pttAbortOnRelease) { pttAbortOnRelease = false; setTimeout(stopListening, 150); }
+      if (pttAbortOnRelease) { pttAbortOnRelease = false; setTimeout(stopListening, 120); }
     } catch (e) {
       pttHolding = false;
       recState = 'idle';
@@ -569,24 +785,26 @@
 
   function onMicPointerDown(ev) {
     if (ev && ev.pointerType === 'mouse' && ev.button !== 0) return;
-    unlockTtsInGesture();
     if (recState === 'transcribing' || isChatSendingBusy()) return;
-    pttDownHandled = true;
-    if (recState === 'listening' || recState === 'starting') { stopListening(); return; }
+    if (recState !== 'idle') { pttIgnoreNextClick = false; return; }
     pttHolding = true;
     pttAbortOnRelease = false;
+    pttIgnoreNextClick = true; // Prevent immediate trailing click from stopping right after pointerdown start
     pttPressAt = Date.now();
-    const finishHold = () => {
+    const finishHold = (upEv) => {
       global.removeEventListener('pointerup', finishHold, true);
       global.removeEventListener('pointercancel', finishHold, true);
       const held = Date.now() - pttPressAt;
       pttHolding = false;
-      if (held >= 320) {
+      if (upEv && upEv.type === 'pointercancel') {
+        pttIgnoreNextClick = false;
+        return;
+      }
+      if (held >= 450) {
         if (recState === 'listening') stopListening();
         else pttAbortOnRelease = true;
-      } else {
-        updateUi();
       }
+      setTimeout(() => { pttIgnoreNextClick = false; }, 250);
     };
     global.addEventListener('pointerup', finishHold, true);
     global.addEventListener('pointercancel', finishHold, true);
@@ -628,22 +846,23 @@
         }
       });
       strip.querySelector('#bavTtsToggleBtn').addEventListener('click', () => {
-        unlockTtsInGesture();
         autoSpeak = !autoSpeak;
         localStorage.setItem(TTS_STORAGE_KEY, autoSpeak ? '1' : '0');
-        if (!autoSpeak) stopSpeaking();
+        if (autoSpeak) unlockTtsInGesture();
+        else stopSpeaking();
         updateUi();
       });
       strip.querySelector('#bavSttModeBtn').addEventListener('click', () => {
         if (!SpeechRecognitionCls) {
           sttMode = 'ai';
           localStorage.setItem(STT_MODE_KEY, 'ai');
-          updateUi('בדפדפן זה פעיל תמלול AI מדויק');
+          updateUi('בדפדפן זה פעיל תמלול AI בסיום הדיבור');
           return;
         }
         sttMode = sttMode === 'ai' ? 'live' : 'ai';
         localStorage.setItem(STT_MODE_KEY, sttMode);
-        updateUi();
+        if (recState !== 'idle') stopListening();
+        updateUi(sttMode === 'live' ? '⚡ עבר לתמלול חי בזמן הדיבור' : '🎙️ עבר לתמלול AI בסיום הדיבור');
       });
       strip.querySelector('#bavStopSpeakBtn').addEventListener('click', () => {
         stopSpeaking();
@@ -657,14 +876,18 @@
       statusBar.className = 'bav-status-bar';
       statusBar.innerHTML = `
         <span id="bavStatusTxt"></span>
-        <button type="button" class="bav-btn" id="bavCancelStatusBtn" style="padding:2px 8px;font-size:11px;">עצור</button>
+        <button type="button" class="bav-btn" id="bavCancelStatusBtn" style="padding:2px 9px;font-size:11.5px;flex-shrink:0;">עצור</button>
       `;
       inputBar.parentNode.insertBefore(statusBar, inputBar);
       statusBar.querySelector('#bavCancelStatusBtn').addEventListener('click', () => {
-        callMode = false;
-        stopListening();
-        stopSpeaking();
-        updateUi();
+        if (recState === 'listening' && !callMode) {
+          stopListening();
+        } else {
+          callMode = false;
+          stopListening();
+          stopSpeaking();
+          updateUi();
+        }
       });
 
       const micBtn = document.createElement('button');
@@ -674,14 +897,27 @@
       micBtn.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>`;
       micBtn.addEventListener('pointerdown', onMicPointerDown);
       micBtn.addEventListener('click', () => {
-        unlockTtsInGesture();
-        if (pttDownHandled) { pttDownHandled = false; return; }
+        if (pttIgnoreNextClick) { pttIgnoreNextClick = false; return; }
         toggleListening();
       });
       inputBar.insertBefore(micBtn, inputBar.firstChild);
 
       const sendBtn = document.getElementById('aiSendBtn');
-      if (sendBtn) sendBtn.addEventListener('click', unlockTtsInGesture, true);
+      if (sendBtn) {
+        sendBtn.addEventListener('click', () => {
+          flushDictationBeforeSend();
+          if (autoSpeak || callMode) unlockTtsInGesture();
+        }, true);
+      }
+      const qInp = document.getElementById('aiQuestion');
+      if (qInp) {
+        qInp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            flushDictationBeforeSend();
+            if (autoSpeak || callMode) unlockTtsInGesture();
+          }
+        }, true);
+      }
     }
 
     if ('speechSynthesis' in global && global.speechSynthesis.addEventListener) {
