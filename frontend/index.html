@@ -886,6 +886,7 @@
       <a class="more-item" id="moreIncidentsBtn" href="/app/security/?tab=incidents" style="display:none;color:var(--danger-text);"><span>🚨 תקלות מערכת (בקאי ראשי)</span></a>
       <a class="more-item" id="moreInstallBtn" href="/app/install/" style="display:none;"><span>🚀 אשף התקנת רפת</span></a>
       <a class="more-item" id="moreManageBtn" href="/app/treatments/manage" style="display:none;"><span>🗂️ ניהול טיפולים ותרופות</span></a>
+      <a class="more-item" id="moreWorkerBtn" href="/app/worker/"><span>👷 פורטל עובדים</span></a>
       <a class="more-item" id="moreAdvancedBtn" href="/portal-advanced/"><span>📊 פורטל מתקדם (מפורט)</span></a>
       <div class="more-item" style="cursor:default;">
         <span>🌐 שפה</span>
@@ -1810,6 +1811,8 @@ function syncAppLinks() {
   if (mInst) mInst.href = `/app/install/?farm=${f}`;
   const mng = document.getElementById('moreManageBtn');
   if (mng) mng.href = `/app/treatments/manage?farm=${f}`;
+  const wrk = document.getElementById('moreWorkerBtn');
+  if (wrk) wrk.href = `/app/worker/?farm=${f}`;
   const avidanTab = document.getElementById('tileAvidanLink');
   if (avidanTab) avidanTab.classList.toggle('hidden', FARM_ID !== '155100');
   renderHomeAppsGrid();

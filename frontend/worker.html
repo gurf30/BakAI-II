@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>BakAI-II | פורטל עובדים</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="/logo-192.png?v=4" />
+  <link rel="icon" type="image/png" sizes="512x512" href="/logo-512.png?v=4" />
+  <link rel="apple-touch-icon" href="/logo-512.png?v=4" />
+  <link rel="manifest" href="/app/worker/manifest.json" />
+  <meta name="theme-color" content="#1B365D" />
+  <script src="/static/bakai_pin_gate.js?v=2"></script>
+  <script src="/static/bakai_cowcard_modal.js?v=3" defer></script>
+  <script src="/static/bakai_pwa.js?v=2" defer></script>
+  <style>
+    :root {
+      --bg: #F4F7FC;
+      --surface: #ffffff;
+      --brand: #1B365D;
+      --brand2: #2B4C7E;
+      --cobalt: #2563EB;
+      --border: #D6DFEA;
+      --text: #111C2D;
+      --muted: #52627A;
+      --ok-bg: #ECF7F0; --ok-border: #BAE0C8; --ok-text: #1E5D38;
+      --warn-bg: #fffbeb; --warn-border: #fde68a; --warn-text: #92400e;
+      --danger-bg: #fef2f2; --danger-border: #fca5a5; --danger-text: #b91c1c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-tap-highlight-color: transparent;
+    }
+    .topbar {
+      background: linear-gradient(135deg, #1B365D 0%, #2B4C7E 100%);
+      color: #fff;
+      padding: 10px 14px;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      box-shadow: 0 3px 12px rgba(15, 23, 42, 0.16);
+    }
+    .topbar-inner, .wrap { max-width: 860px; margin: 0 auto; }
+    .topbar-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .brand img { width: 38px; height: 38px; border-radius: 11px; background: #fff; padding: 2px; flex-shrink: 0; }
+    .brand h1 { margin: 0; font-size: 16.5px; font-weight: 900; line-height: 1.15; }
+    .brand .sub { font-size: 11.5px; opacity: 0.88; }
+    .lang-bar {
+      display: inline-flex;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 10px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .lang-btn {
+      border: none;
+      background: transparent;
+      color: #E7EEF6;
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 800;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .lang-btn.active { background: #fff; color: var(--brand); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      border: 1px solid #cbd5e1; background: #fff; color: var(--text);
+      padding: 7px 12px; border-radius: 10px; font-size: 13px; font-weight: 800;
+      cursor: pointer; text-decoration: none; font-family: inherit;
+    }
+    .btn-ghost { background: rgba(255,255,255,0.16); color: #fff; border-color: rgba(255,255,255,0.3); }
+    .btn-cobalt { background: var(--cobalt); color: #fff; border-color: var(--cobalt); }
+    .wrap { padding: 12px 12px 44px; display: flex; flex-direction: column; gap: 14px; }
+
+    .install-banner {
+      background: linear-gradient(135deg, #EFF4FA 0%, #DBEAFE 100%);
+      border: 1.5px solid #93C5FD;
+      border-radius: 16px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .cow-search-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 12px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .cow-search-card input {
+      flex: 1;
+      min-width: 0;
+      padding: 10px 12px;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 700;
+      font-family: inherit;
+    }
+
+    .sec-hdr {
+      margin: 0 0 8px;
+      font-size: 14.5px;
+      font-weight: 900;
+      color: var(--brand);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .apps-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 480px) {
+      .apps-grid { gap: 10px; }
+    }
+    .app-card {
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: 18px;
+      padding: 16px 12px;
+      text-decoration: none;
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 9px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+      transition: transform 0.12s, border-color 0.14s, box-shadow 0.14s;
+    }
+    .app-card:hover { transform: translateY(-2px); border-color: var(--cobalt); box-shadow: 0 8px 22px rgba(37, 99, 235, 0.14); }
+    .app-card:active { transform: scale(0.97); }
+    .app-card img { width: 68px; height: 68px; border-radius: 18px; object-fit: cover; box-shadow: 0 4px 12px rgba(27, 54, 93, 0.15); }
+    .app-card .name { font-size: 15.5px; font-weight: 900; color: var(--brand); line-height: 1.2; }
+    .app-card .desc { font-size: 12px; color: var(--muted); line-height: 1.3; }
+
+    .herd-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 11px 13px;
+    }
+    .stat-card.warn { border-color: var(--warn-border); background: #fffdf6; }
+    .stat-card.danger { border-color: var(--danger-border); background: #fffafa; }
+    .stat-card .lbl { font-size: 12px; font-weight: 800; color: var(--muted); }
+    .stat-card .val { font-size: 24px; font-weight: 900; color: var(--brand); margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .stat-card.danger .val { color: var(--danger-text); }
+    .stat-card .sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+    .alerts-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 14px;
+    }
+    .cow-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: #EFF4FA; color: var(--brand); border: 1px solid #B6C7DE;
+      border-radius: 999px; padding: 5px 11px; font-size: 13px; font-weight: 800;
+      cursor: pointer; font-family: inherit; margin: 3px;
+    }
+    .cow-pill.danger { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
+
+    .login-overlay {
+      position: fixed; inset: 0; z-index: 100; background: var(--bg);
+      display: flex; align-items: center; justify-content: center; padding: 18px;
+    }
+    .login-card {
+      width: min(390px, 100%); background: #fff; border: 1px solid var(--border);
+      border-radius: 22px; padding: 26px 20px; text-align: center;
+      box-shadow: 0 14px 40px rgba(15, 23, 42, 0.1);
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="login-overlay hidden" id="loginOverlay">
+    <div class="login-card">
+      <img src="/logo-192.png?v=4" alt="BakAI-II" style="width:76px;height:76px;border-radius:18px;margin-bottom:8px;" />
+      <h2 id="loginTitle" style="margin:0 0 6px;font-size:19px;color:var(--brand);">פורטל עובדים · BakAI-II</h2>
+      <p id="loginSub" style="margin:0 0 12px;font-size:13px;color:var(--muted);">הזן את קוד העובד האישי שלך כדי להיכנס</p>
+      <div style="display:flex;justify-content:center;gap:4px;margin-bottom:12px;">
+        <button type="button" class="btn" onclick="setLang('he')" style="padding:4px 10px;">עברית</button>
+        <button type="button" class="btn" onclick="setLang('en')" style="padding:4px 10px;">English</button>
+        <button type="button" class="btn" onclick="setLang('th')" style="padding:4px 10px;">ไทย</button>
+        <button type="button" class="btn" onclick="setLang('ml')" style="padding:4px 10px;">മല</button>
+      </div>
+      <div id="workerPinBox"></div>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-row">
+        <div class="brand">
+          <img src="/logo-192.png?v=4" alt="BakAI-II" />
+          <div style="min-width:0;">
+            <h1 id="hdrTitle">BakAI-II · פורטל עובדים</h1>
+            <div class="sub" id="hdrFarmSub">טוען פרטי משק...</div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <div class="lang-bar" role="group" aria-label="Language">
+            <button type="button" class="lang-btn active" data-lang="he" onclick="setLang('he')">עב</button>
+            <button type="button" class="lang-btn" data-lang="en" onclick="setLang('en')">EN</button>
+            <button type="button" class="lang-btn" data-lang="th" onclick="setLang('th')">ไทย</button>
+            <button type="button" class="lang-btn" data-lang="ml" onclick="setLang('ml')">മ</button>
+          </div>
+          <select id="farmSwitcher" class="btn btn-ghost hidden" style="padding:4px 8px;color:#fff;background:#102442;" onchange="switchFarm(this.value)"></select>
+          <button type="button" class="btn btn-ghost" id="logoutBtn" onclick="logoutWorker()" style="padding:5px 9px;font-size:12px;">🚪</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- Install PWA Banner (shown cleanly when not installed) -->
+    <section class="install-banner hidden" id="installBanner">
+      <div style="flex:1;min-width:190px;">
+        <div style="font-weight:900;font-size:14.5px;color:var(--brand);" id="instTitle">📲 התקן את פורטל העובדים למסך הבית</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px;" id="instDesc">גישה מהירה בלחיצה אחת מהטלפון לכל אפליקציות הרפת</div>
+      </div>
+      <button type="button" class="btn btn-cobalt" id="installBtn" onclick="installWorkerPwa()">📲 התקן עכשיו</button>
+    </section>
+
+    <!-- Quick Cow Search -->
+    <section class="cow-search-card">
+      <input type="search" id="cowSearchInp" inputmode="numeric" placeholder="הקלד מספר פרה לכרטיס מהיר..." onkeypress="if(event.key==='Enter') openSearchedCow()" />
+      <button type="button" class="btn btn-cobalt" id="cowSearchBtn" onclick="openSearchedCow()">🔍 הצג פרה</button>
+    </section>
+
+    <!-- 4 Essential Worker Apps -->
+    <section>
+      <h2 class="sec-hdr"><span id="secAppsTitle">אפליקציות עבודה ברפת</span></h2>
+      <div class="apps-grid">
+        <a class="app-card" id="appTreatments" href="/app/treatments/">
+          <img src="/app/treatments/icon-192.png?v=4" alt="Treatments" />
+          <span class="name" id="lblTreatName">טיפולים והזרקות</span>
+          <span class="desc" id="lblTreatDesc">משימות הזרקה וטיפול יומיות</span>
+        </a>
+        <a class="app-card" id="appInsem" href="/app/insem/">
+          <img src="/app/insem/icon-192.png?v=4" alt="Inseminator" />
+          <span class="name" id="lblInsemName">מזריע</span>
+          <span class="desc" id="lblInsemDesc">פרות לייחום והזרעות היום</span>
+        </a>
+        <a class="app-card" id="appVet" href="/app/vet/">
+          <img src="/app/vet/icon-192.png?v=4" alt="Vet Visit" />
+          <span class="name" id="lblVetName">ביקור וטרינר</span>
+          <span class="desc" id="lblVetDesc">זימוני רופא ותור לבדיקה</span>
+        </a>
+        <a class="app-card" id="appHoof" href="/app/hoof/">
+          <img src="/app/hoof/icon-192.png?v=4" alt="Hoof Care" />
+          <span class="name" id="lblHoofName">טילופים</span>
+          <span class="desc" id="lblHoofDesc">תור טילוף, סבבים ומעקב רגליים</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- Simple Herd Overview -->
+    <section>
+      <h2 class="sec-hdr">
+        <span id="secHerdTitle">תמונת מצב מהירה בעדר</span>
+        <button type="button" class="btn" onclick="loadHerdQuickInfo()" style="padding:3px 9px;font-size:12px;">🔄</button>
+      </h2>
+      <div class="herd-grid">
+        <div class="stat-card">
+          <div class="lbl" id="stActiveLbl">פרות בעדר</div>
+          <div class="val" id="stActiveVal">—</div>
+          <div class="sub" id="stActiveSub">—</div>
+        </div>
+        <div class="stat-card">
+          <div class="lbl" id="stMilkLbl">חלב יומי</div>
+          <div class="val" id="stMilkVal">—</div>
+          <div class="sub" id="stMilkSub">—</div>
+        </div>
+        <div class="stat-card warn">
+          <div class="lbl" id="stVetLbl">רופא וטיפולים</div>
+          <div class="val" id="stVetVal">—</div>
+          <div class="sub" id="stVetSub">—</div>
+        </div>
+        <div class="stat-card danger">
+          <div class="lbl" id="stAlertLbl">התראות אפיפארם</div>
+          <div class="val" id="stAlertVal">—</div>
+          <div class="sub" id="stAlertSub">—</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Attention Cows (Distress + Open Vet) -->
+    <section class="alerts-card" id="quickCowsSection">
+      <div class="sec-hdr" style="margin-bottom:6px;">
+        <span id="secAttentionTitle">פרות לתשומת לב היום (מצוקה / זימון רופא)</span>
+      </div>
+      <div id="quickCowsBox" style="font-size:13px;color:var(--muted);">—</div>
+    </section>
+  </main>
+
+<script>
+const I18N = {
+  he: {
+    dir: 'rtl',
+    hdrTitle: 'BakAI-II · פורטל עובדים',
+    loginTitle: 'פורטל עובדים · BakAI-II',
+    loginSub: 'הזן את קוד העובד האישי שלך כדי להיכנס',
+    submitLabel: 'כניסה',
+    instTitle: '📲 התקן את פורטל העובדים למסך הבית',
+    instDesc: 'גישה מהירה בלחיצה אחת מהטלפון לכל אפליקציות הרפת',
+    installBtn: '📲 התקן עכשיו',
+    cowSearchPh: 'הקלד מספר פרה לכרטיס מהיר...',
+    cowSearchBtn: '🔍 הצג פרה',
+    secAppsTitle: 'אפליקציות עבודה ברפת',
+    lblTreatName: 'טיפולים והזרקות', lblTreatDesc: 'משימות הזרקה וטיפול יומיות',
+    lblInsemName: 'מזריע', lblInsemDesc: 'פרות לייחום והזרעות היום',
+    lblVetName: 'ביקור וטרינר', lblVetDesc: 'זימוני רופא ותור לבדיקה',
+    lblHoofName: 'טילופים', lblHoofDesc: 'תור טילוף, סבבים ומעקב רגליים',
+    secHerdTitle: 'תמונת מצב מהירה בעדר',
+    stActiveLbl: 'פרות בעדר', stMilkLbl: 'חלב יומי',
+    stVetLbl: 'רופא וטיפולים', stAlertLbl: 'התראות אפיפארם',
+    secAttentionTitle: 'פרות לתשומת לב היום (מצוקה / זימון רופא)',
+    milkingWord: 'חולבות', avgWord: 'ממוצע', litersUnit: 'ל׳',
+    vetWord: 'רופא', treatsWord: 'טיפולים',
+    readyWord: 'דורשות', distressWord: 'מצוקה',
+    noAttention: 'אין פרות מצוקה פתוחות כרגע.',
+  },
+  en: {
+    dir: 'ltr',
+    hdrTitle: 'BakAI-II · Worker Portal',
+    loginTitle: 'Worker Portal · BakAI-II',
+    loginSub: 'Enter your personal worker code to sign in',
+    submitLabel: 'Sign In',
+    instTitle: '📲 Install Worker Portal to Home Screen',
+    instDesc: 'One-tap access from your phone to all dairy apps',
+    installBtn: '📲 Install App',
+    cowSearchPh: 'Type cow number for quick card...',
+    cowSearchBtn: '🔍 Open Cow',
+    secAppsTitle: 'Daily Work Apps',
+    lblTreatName: 'Treatments & Injections', lblTreatDesc: 'Daily injections and treatments',
+    lblInsemName: 'Inseminator', lblInsemDesc: 'Heat alerts and breeding queue',
+    lblVetName: 'Vet Visit', lblVetDesc: 'Vet roster and checkup tasks',
+    lblHoofName: 'Hoof Trimming', lblHoofDesc: 'Trim queue, rounds & leg log',
+    secHerdTitle: 'Quick Herd Snapshot',
+    stActiveLbl: 'Active Cows', stMilkLbl: 'Daily Milk',
+    stVetLbl: 'Vet & Treatments', stAlertLbl: 'AfiFarm Alerts',
+    secAttentionTitle: 'Cows Needing Attention Today (Distress / Vet)',
+    milkingWord: 'Milking', avgWord: 'Avg', litersUnit: 'L',
+    vetWord: 'Vet', treatsWord: 'Treatments',
+    readyWord: 'Heat', distressWord: 'Distress',
+    noAttention: 'No open distress cows right now.',
+  },
+  th: {
+    dir: 'ltr',
+    hdrTitle: 'BakAI-II · พอร์ทัลพนักงาน',
+    loginTitle: 'พอร์ทัลพนักงาน · BakAI-II',
+    loginSub: 'กรอกรหัสพนักงานของคุณเพื่อเข้าสู่ระบบ',
+    submitLabel: 'เข้าสู่ระบบ',
+    instTitle: '📲 ติดตั้งพอร์ทัลพนักงานบนหน้าจอหลัก',
+    instDesc: 'เข้าถึงแอปทำงานในฟาร์มทั้งหมดได้ในคลิกเดียว',
+    installBtn: '📲 ติดตั้งตอนนี้',
+    cowSearchPh: 'พิมพ์หมายเลขวัวเพื่อดูการ์ด...',
+    cowSearchBtn: '🔍 ดูข้อมูลวัว',
+    secAppsTitle: 'แอปทำงานในฟาร์ม',
+    lblTreatName: 'ฉีดยาและรักษา', lblTreatDesc: 'งานฉีดยาและการรักษาประจำวัน',
+    lblInsemName: 'ผสมเทียม', lblInsemDesc: 'วัวเป็นสัดและคิวผสมเทียมวันนี้',
+    lblVetName: 'ตรวจสัตวแพทย์', lblVetDesc: 'รายชื่อตรวจหมอและติดตามอาการ',
+    lblHoofName: 'ดูแลและตัดแต่งกีบ', lblHoofDesc: 'คิวตัดแต่งกีบ รอบงาน และบันทึกขา',
+    secHerdTitle: 'ภาพรวมฝูงวัว',
+    stActiveLbl: 'วัวในฝูงทั้งหมด', stMilkLbl: 'น้ำนมวันนี้',
+    stVetLbl: 'หมอและการรักษา', stAlertLbl: 'แจ้งเตือน AfiFarm',
+    secAttentionTitle: 'วัวที่ต้องดูแลวันนี้ (อาการผิดปกติ / ตรวจหมอ)',
+    milkingWord: 'รีดนม', avgWord: 'เฉลี่ย', litersUnit: 'ลิตร',
+    vetWord: 'ตรวจหมอ', treatsWord: 'รักษา',
+    readyWord: 'รอผสม', distressWord: 'ผิดปกติ',
+    noAttention: 'ไม่มีวัวอาการผิดปกติในตอนนี้',
+  },
+  ml: {
+    dir: 'ltr',
+    hdrTitle: 'BakAI-II · വർക്കർ പോർട്ടൽ',
+    loginTitle: 'വർക്കർ പോർട്ടൽ · BakAI-II',
+    loginSub: 'ലോഗിൻ ചെയ്യാൻ നിങ്ങളുടെ കോഡ് നൽകുക',
+    submitLabel: 'പ്രവേശിക്കുക',
+    instTitle: '📲 ഹോം സ്ക്രീനിൽ ഇൻസ്റ്റാൾ ചെയ്യുക',
+    instDesc: 'എല്ലാ ഫാം ആപ്പുകളിലേക്കും ഒറ്റ ക്ലിക്കിൽ പ്രവേശനം',
+    installBtn: '📲 ഇൻസ്റ്റാൾ ചെയ്യുക',
+    cowSearchPh: 'പശു നമ്പർ ടൈപ്പ് ചെയ്യുക...',
+    cowSearchBtn: '🔍 പശു കാർഡ്',
+    secAppsTitle: 'പ്രവർത്തന ആപ്പുകൾ',
+    lblTreatName: 'ചികിത്സയും കുത്തിവയ്പ്പും', lblTreatDesc: 'ദൈനംദിന ചികിത്സാ പട്ടിക',
+    lblInsemName: 'ബീജസങ്കലനം', lblInsemDesc: 'ഇന്നത്തെ ബീജസങ്കലന പട്ടിക',
+    lblVetName: 'വെറ്റ് സന്ദർശനം', lblVetDesc: 'ഡോക്ടർ പരിശോധന ലിസ്റ്റ്',
+    lblHoofName: 'കുളമ്പ് പരിചരണം', lblHoofDesc: 'ട്രിം ക്യൂവും രേഖകളും',
+    secHerdTitle: 'ഫാം സംഗ്രഹം',
+    stActiveLbl: 'സജീവ പശുക്കൾ', stMilkLbl: 'ഇന്നത്തെ പാൽ',
+    stVetLbl: 'വെറ്റ് & ചികിത്സ', stAlertLbl: 'അലേർട്ടുകൾ',
+    secAttentionTitle: 'ഇന്ന് ശ്രദ്ധിക്കേണ്ട പശുക്കൾ',
+    milkingWord: 'കറവ', avgWord: 'ശരാശരി', litersUnit: 'L',
+    vetWord: 'വെറ്റ്', treatsWord: 'ചികിത്സ',
+    readyWord: 'ഹീറ്റ്', distressWord: 'അസ്വസ്ഥത',
+    noAttention: 'പ്രത്യേക അലേർട്ടുകൾ ഇല്ല.',
+  },
+};
+
+const _qs = new URLSearchParams(window.location.search);
+let _qFarm = (_qs.get('farm') || '').trim();
+if (_qFarm === '320013') _qFarm = '0320013';
+let FARM_ID = _qFarm || localStorage.getItem('bakai_active_farm') || '0320013';
+if (_qFarm) localStorage.setItem('bakai_active_farm', FARM_ID);
+
+let LANG = localStorage.getItem('bakai_ui_lang') || 'he';
+if (!I18N[LANG]) LANG = 'he';
+let authState = { user: null, farms: [] };
+let _lastData = { summary: null, tasks: null, alerts: null };
+let _pinCtrl = null;
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtNum = (n, d = 0) => (n === null || n === undefined || Number.isNaN(Number(n))) ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: d });
+
+function getAuthHeaders(extra = {}) {
+  const tok = localStorage.getItem('bakai_session_token') || '';
+  return tok ? { ...extra, Authorization: `Bearer ${tok}` } : { ...extra };
+}
+async function fetchJson(url, opts = {}) {
+  const res = await fetch(url, { credentials: 'same-origin', ...opts, headers: getAuthHeaders(opts.headers || {}) });
+  if (res.status === 401) { showLoginOverlay(); throw new Error('Auth required'); }
+  if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.detail || `HTTP ${res.status}`); }
+  return res.json();
+}
+
+function setLang(l) {
+  if (!I18N[l]) l = 'he';
+  LANG = l;
+  localStorage.setItem('bakai_ui_lang', l);
+  const dict = I18N[l];
+  document.documentElement.lang = l;
+  document.documentElement.dir = dict.dir;
+  document.querySelectorAll('.lang-btn[data-lang]').forEach(b => b.classList.toggle('active', b.dataset.lang === l));
+  Object.entries(dict).forEach(([k, v]) => {
+    const el = document.getElementById(k);
+    if (el) el.textContent = v;
+  });
+  const inp = document.getElementById('cowSearchInp');
+  if (inp) inp.placeholder = dict.cowSearchPh;
+  renderHerdInfo();
+}
+
+function syncAppLinks() {
+  const f = encodeURIComponent(FARM_ID);
+  document.getElementById('appTreatments').href = `/app/treatments/?farm=${f}`;
+  document.getElementById('appInsem').href = `/app/insem/?farm=${f}`;
+  document.getElementById('appVet').href = `/app/vet/?farm=${f}`;
+  document.getElementById('appHoof').href = `/app/hoof/?farm=${f}`;
+  const fm = (authState.farms || []).find(x => x.farm_id === FARM_ID);
+  const name = fm ? fm.farm_name : FARM_ID;
+  const userLbl = authState.user ? authState.user.label : '';
+  document.getElementById('hdrFarmSub').textContent = `${name} (${FARM_ID})${userLbl ? ' · ' + userLbl : ''}`;
+}
+
+function showLoginOverlay(msg = '') {
+  document.getElementById('loginOverlay').classList.remove('hidden');
+  if (!_pinCtrl && window.BakaiPinGate) {
+    _pinCtrl = window.BakaiPinGate.mount('workerPinBox', {
+      initialError: msg || '',
+      submitLabel: I18N[LANG].submitLabel,
+      onSubmit: async (code) => {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(_qFarm ? { code, farm_id: _qFarm } : { code }),
+        });
+        if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.detail || 'קוד שגוי'); }
+        const data = await res.json();
+        if (data.session_token) {
+          localStorage.setItem('bakai_session_token', data.session_token);
+          localStorage.setItem('bakai_session_exp', String(Date.now() + 29 * 86400 * 1000));
+        }
+        if (applyAuthUi(data) === false) return;
+        document.getElementById('loginOverlay').classList.add('hidden');
+        loadHerdQuickInfo();
+      },
+    });
+  } else if (_pinCtrl) {
+    _pinCtrl.reset(msg || '');
+  }
+  if (_qFarm && window.BakaiFarmLock) {
+    window.BakaiFarmLock.showLockBadge('workerPinBox', _qFarm, '');
+  }
+}
+
+function applyAuthUi(data) {
+  authState = { user: data.user, farms: data.farms || [] };
+  const valid = authState.farms.map(f => f.farm_id);
+  if (_qFarm && !valid.includes(_qFarm)) {
+    FARM_ID = _qFarm;
+    const msg = window.BakaiFarmLock ? window.BakaiFarmLock.mismatchMessage(data, _qFarm) : `קישור זה מוגבל לרפת ${_qFarm}.`;
+    showLoginOverlay(msg);
+    return false;
+  }
+  if (_qFarm && valid.includes(_qFarm)) FARM_ID = _qFarm;
+  else if (!valid.includes(FARM_ID)) FARM_ID = data.default_farm_id || valid[0] || '0320013';
+  localStorage.setItem('bakai_active_farm', FARM_ID);
+
+  const sw = document.getElementById('farmSwitcher');
+  if (data.user && data.user.role === 'super_admin' && authState.farms.length > 1) {
+    sw.innerHTML = authState.farms.map(f => `<option value="${esc(f.farm_id)}">${esc(f.farm_name)}</option>`).join('');
+    sw.value = FARM_ID;
+    sw.classList.remove('hidden');
+  }
+  syncAppLinks();
+  return true;
+}
+
+function switchFarm(fid) {
+  if (!fid || fid === FARM_ID) return;
+  FARM_ID = fid;
+  localStorage.setItem('bakai_active_farm', FARM_ID);
+  syncAppLinks();
+  loadHerdQuickInfo();
+}
+
+async function logoutWorker() {
+  localStorage.removeItem('bakai_session_token');
+  localStorage.removeItem('bakai_session_exp');
+  await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+  showLoginOverlay();
+}
+
+function openSearchedCow() {
+  const v = (document.getElementById('cowSearchInp').value || '').trim();
+  if (!v) return;
+  if (window.openBakAICowCard) window.openBakAICowCard(v, { farmId: FARM_ID, mode: 'full' });
+  else window.open(`/app/cowcard/?farm=${encodeURIComponent(FARM_ID)}&cow=${encodeURIComponent(v)}`, '_blank', 'noopener');
+}
+
+async function loadHerdQuickInfo() {
+  try {
+    const [summary, tasks, alerts] = await Promise.all([
+      fetchJson(`/api/farms/${FARM_ID}/herd/summary`),
+      fetchJson(`/api/farms/${FARM_ID}/daily-tasks?days=7`).catch(() => null),
+      fetchJson(`/api/farms/${FARM_ID}/afimilk-alerts`).catch(() => null),
+    ]);
+    _lastData = { summary, tasks, alerts };
+    renderHerdInfo();
+  } catch {}
+}
+
+function renderHerdInfo() {
+  const d = I18N[LANG];
+  const s = _lastData.summary;
+  if (s && s.kpis) {
+    const k = s.kpis;
+    document.getElementById('stActiveVal').textContent = fmtNum(k.active_cows, 0);
+    document.getElementById('stActiveSub').textContent = `${d.milkingWord}: ${fmtNum(k.milking_cows, 0)}`;
+    document.getElementById('stMilkVal').textContent = `${fmtNum(k.total_daily_milk, 0)} ${d.litersUnit}`;
+    document.getElementById('stMilkSub').textContent = `${d.avgWord}: ${fmtNum(k.avg_daily_yield, 1)} ${d.litersUnit}`;
+  }
+  const t = _lastData.tasks;
+  const vets = (t && t.vet_visits) || [];
+  const treats = (t && t.recent_treatments) || [];
+  if (t) {
+    document.getElementById('stVetVal').textContent = fmtNum(vets.length + treats.length, 0);
+    document.getElementById('stVetSub').textContent = `${d.vetWord}: ${vets.length} · ${d.treatsWord}: ${treats.length}`;
+  }
+  const a = _lastData.alerts;
+  const feeds = (a && a.feeds) || {};
+  const ready = (feeds.READY_INSEM && feeds.READY_INSEM.active_cows) || [];
+  const dist = (feeds.DISTRESS && feeds.DISTRESS.active_cows) || [];
+  if (a) {
+    document.getElementById('stAlertVal').textContent = fmtNum(ready.length + dist.length, 0);
+    document.getElementById('stAlertSub').textContent = `${d.distressWord}: ${dist.length} · ${d.readyWord}: ${ready.length}`;
+  }
+
+  const box = document.getElementById('quickCowsBox');
+  const seen = new Set();
+  const pills = [];
+  dist.forEach(c => {
+    const tag = String(c.farm_tag || '');
+    if (tag && !seen.has('D:' + tag)) {
+      seen.add('D:' + tag);
+      pills.push(`<button type="button" class="cow-pill danger" onclick="if(window.openBakAICowCard) openBakAICowCard('${esc(tag)}',{farmId:FARM_ID})">🚨 #${esc(tag)} · ${esc(c.current_group || '')}</button>`);
+    }
+  });
+  vets.slice(0, 12).forEach(v => {
+    const tag = String(v.farm_tag || '');
+    if (tag && !seen.has('V:' + tag)) {
+      seen.add('V:' + tag);
+      pills.push(`<button type="button" class="cow-pill" onclick="if(window.openBakAICowCard) openBakAICowCard('${esc(tag)}',{farmId:FARM_ID})">🩺 #${esc(tag)} · ${esc(v.reason || '')}</button>`);
+    }
+  });
+  box.innerHTML = pills.length ? pills.join('') : `<span>${esc(d.noAttention)}</span>`;
+}
+
+function installWorkerPwa() {
+  if (window.BakaiPwa && typeof window.BakaiPwa.triggerInstall === 'function') {
+    window.BakaiPwa.triggerInstall();
+  } else if (window.BakaiPwa && typeof window.BakaiPwa.showInstallHelp === 'function') {
+    window.BakaiPwa.showInstallHelp();
+  } else {
+    alert('Chrome / Edge: ⋮ ← התקן אפליקציה / הוסף למסך הבית');
+  }
+}
+
+window.addEventListener('bakai:pwa-state', (e) => {
+  const det = e.detail || {};
+  const banner = document.getElementById('installBanner');
+  if (banner) banner.classList.toggle('hidden', !!det.standalone);
+});
+
+window.addEventListener('DOMContentLoaded', async () => {
+  setLang(LANG);
+  const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  if (!standalone) document.getElementById('installBanner').classList.remove('hidden');
+  try {
+    const me = await fetchJson('/api/auth/me');
+    if (applyAuthUi(me) === false) return;
+    document.getElementById('loginOverlay').classList.add('hidden');
+    loadHerdQuickInfo();
+  } catch {
+    showLoginOverlay();
+  }
+});
+</script>
+</body>
+</html>

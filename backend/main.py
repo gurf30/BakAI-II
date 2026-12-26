@@ -4337,7 +4337,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v41-hoofapp';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v42-worker';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -4627,6 +4627,37 @@ def sw_milk_tests():
 @app.get("/app/hoof/sw.js")
 def sw_hoof():
     return _sw_response("/app/hoof/")
+
+
+@app.get("/app/worker/sw.js")
+def sw_worker():
+    return _sw_response("/app/worker/")
+
+
+@app.get("/app/worker")
+@app.get("/app/worker/")
+def serve_worker_app():
+    return FileResponse("frontend/worker.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/app/worker/manifest.json")
+def worker_pwa_manifest():
+    return _manifest_json({
+        "id": "/app/worker/",
+        "name": "BakAI-II | פורטל עובדים",
+        "short_name": "BakAI עובדים",
+        "start_url": "/app/worker/",
+        "scope": "/app/worker/",
+        "display": "standalone",
+        "background_color": "#F4F7FC",
+        "theme_color": "#1B365D",
+        "dir": "rtl",
+        "lang": "he",
+        "icons": [
+            {"src": "/logo-192.png?v=4", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/logo-512.png?v=4", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        ],
+    })
 
 
 @app.get("/app/hoof")

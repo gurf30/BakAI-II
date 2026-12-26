@@ -11,6 +11,8 @@
       '/app/cowcard',
       '/app/noa-outbox',
       '/app/milk-tests',
+      '/app/hoof',
+      '/app/worker',
       '/app/security',
     ];
     for (const pre of prefixes) {
