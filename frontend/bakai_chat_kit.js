@@ -1361,11 +1361,54 @@
     };
   }
 
+  function formatInlineMarkdown(text, escFn) {
+    const e = typeof escFn === 'function'
+      ? escFn
+      : (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    let s = e(text);
+    const tokens = [];
+    const stash = (html) => {
+      const idx = tokens.length;
+      tokens.push(html);
+      return `\u0000BCKTOK${idx}\u0000`;
+    };
+
+    const cowBtnHtml = (tag, label) => {
+      const cleanTag = String(tag || '').replace(/[^\d]/g, '');
+      const lbl = label || `#${cleanTag}`;
+      return `<button type="button" class="tag-link" dir="ltr" onclick="if(window.openCowCard){openCowCard('${cleanTag}');}else if(window.openBakAICowCard){openBakAICowCard('${cleanTag}');}else{window.open('/app/cowcard/?cow=${cleanTag}','_blank','noopener');}">${lbl}</button>`;
+    };
+
+    // 1. Markdown links [label](url) for /api/, /app/, or https:// (protect before cow-tag pass)
+    s = s.replace(/\[([^\]]+)\]\(((?:\/api\/|\/app\/|https?:\/\/)[^)\s]+)\)/g, (_, lbl, url) => {
+      const cowM = url.match(/\/app\/cowcard\/[^)]*(?:\?|&amp;|&)cow=(\d{2,6})\b/i);
+      if (cowM) return stash(cowBtnHtml(cowM[1], lbl));
+      return stash(`<a class="chat-report-link" href="${url}" target="_blank" rel="noopener">${lbl}</a>`);
+    });
+
+    // 2. Bare official URLs outside markdown links
+    s = s.replace(/(^|[\s(])((?:https?:\/\/bakai-ii-cloud\.onrender\.com|\/api\/farms\/|\/app\/cowcard\/)[^\s)<]+)/g, (m, pre, url) => {
+      const cowM = url.match(/\/app\/cowcard\/[^\s]*(?:\?|&amp;|&)cow=(\d{2,6})\b/i);
+      if (cowM) return `${pre}${stash(cowBtnHtml(cowM[1]))}`;
+      return `${pre}${stash(`<a class="chat-report-link" href="${url}" target="_blank" rel="noopener">${url}</a>`)}`;
+    });
+
+    // 3. Inline code and bold
+    s = s.replace(/`([^`]+)`/g, (_, code) => stash(`<code>${code}</code>`));
+    s = s.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+
+    // 4. Cow tags (#1234) outside HTML entities like &#39; and stashed tokens
+    s = s.replace(/(^|[^&])#(\d{2,6})\b/g, (_, pre, tag) => `${pre}${stash(cowBtnHtml(tag))}`);
+
+    return s.replace(/\u0000BCKTOK(\d+)\u0000/g, (_, i) => tokens[Number(i)] || '');
+  }
+
   global.BakaiChatKit = {
     copyText,
     shareWhatsApp,
     markdownToCleanText,
     markdownToWhatsapp,
+    formatInlineMarkdown,
     renderMessageAttachmentsHtml,
     wireMessageImages,
     openLightbox,

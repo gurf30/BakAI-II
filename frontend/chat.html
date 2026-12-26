@@ -102,6 +102,8 @@
     .msg.bot th, .msg.bot td { border: 1px solid var(--border); padding: 6px 8px; text-align: right; white-space: normal; }
     .msg-num-badge { display: inline-block; font-size: 11px; font-weight: 800; color: var(--muted); background: #f8fafc; border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; margin-bottom: 5px; direction: ltr; }
     .chat-report-link { display: inline-flex; align-items: center; gap: 5px; background: var(--accent-bg); color: var(--brand); border: 1px solid var(--accent-border); border-radius: 8px; padding: 4px 10px; margin: 3px 2px; font-size: 13px; font-weight: 700; text-decoration: none; }
+    .tag-link { display: inline-block; background: var(--accent-bg); color: var(--brand); border: 1px solid var(--accent-border); border-radius: 7px; padding: 1px 8px; font-weight: 700; font-family: inherit; font-size: 0.94em; cursor: pointer; text-decoration: none; direction: ltr; unicode-bidi: isolate; }
+    .tag-link:hover { background: #D6DFEA; }
     .msg-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--mint-border); }
     .msg-action-btn { background: #fff; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit; }
     .chat-input-bar {
@@ -126,7 +128,8 @@
     .login-error { color: #b91c1c; background: #fee2e2; border: 1px solid #fecaca; border-radius: 8px; padding: 8px; font-size: 13px; display: none; }
   </style>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
-  <script src="/static/bakai_chat_kit.js?v=4"></script>
+  <script src="/static/bakai_chat_kit.js?v=5"></script>
+  <script src="/static/bakai_cowcard_modal.js?v=2"></script>
   <script src="/static/bakai_agent_voice.js?v=3"></script>
 </head>
 <body>
@@ -242,12 +245,25 @@ function esc(val) {
   if (val === null || val === undefined) return '';
   return String(val).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
+function openCowCard(farmTag) {
+  const tag = String(farmTag || '').trim();
+  if (!tag) return;
+  if (window.openBakAICowCard) {
+    window.openBakAICowCard(tag, { farmId: FARM_ID, mode: 'full' });
+  } else {
+    window.open(`/app/cowcard/?cow=${encodeURIComponent(tag)}&farm=${encodeURIComponent(FARM_ID)}`, '_blank', 'noopener');
+  }
+}
 function formatInlineMarkdown(str) {
+  if (window.BakaiChatKit && typeof window.BakaiChatKit.formatInlineMarkdown === 'function') {
+    return window.BakaiChatKit.formatInlineMarkdown(str, esc);
+  }
   let html = esc(str);
   html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/api\/[^\s)]+)\)/g,
     (_, label, url) => `<a class="chat-report-link" href="${url}" target="_blank" rel="noopener">${label}</a>`);
   html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+  html = html.replace(/(^|[^&])#(\d{2,6})\b/g, `$1<button type="button" class="tag-link" dir="ltr" onclick="openCowCard('$2')">#$2</button>`);
   return html;
 }
 function renderChatMarkdown(text) {

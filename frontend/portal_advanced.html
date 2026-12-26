@@ -13,7 +13,7 @@
 <script src="/static/bakai_pwa.js?v=2" defer></script>
 <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
 <script src="/static/bakai_agent_voice.js?v=3" defer></script>
-<script src="/static/bakai_chat_kit.js?v=4" defer></script>
+<script src="/static/bakai_chat_kit.js?v=5" defer></script>
 <meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -385,6 +385,8 @@
     font-weight: 700;
     cursor: pointer;
     text-decoration: none;
+    direction: ltr;
+    unicode-bidi: isolate;
   }
   .tag-link:hover { background: #D6DFEA; }
   .metric-link {
@@ -3049,9 +3051,11 @@ const botMessagesCache = [];
 let chatMsgCounter = 0;
 
 function formatInlineMarkdown(text) {
+  if (window.BakaiChatKit && typeof window.BakaiChatKit.formatInlineMarkdown === 'function') {
+    return window.BakaiChatKit.formatInlineMarkdown(text, esc);
+  }
   let s = esc(text);
-  // Render safe report/API links [label](/api/... or https://...)
-  s = s.replace(/\[([^\]]+)\]\(((?:\/api\/|https?:\/\/)[^)\s]+)\)/g, (_, lbl, url) =>
+  s = s.replace(/\[([^\]]+)\]\(((?:\/api\/|\/app\/|https?:\/\/)[^)\s]+)\)/g, (_, lbl, url) =>
     `<a class="chat-report-link" href="${url}" target="_blank" rel="noopener">${lbl}</a>`
   );
   s = s.replace(/(^|[\s(])((?:https?:\/\/bakai-ii-cloud\.onrender\.com|\/api\/farms\/)[^\s)<]+)/g,
@@ -3059,8 +3063,7 @@ function formatInlineMarkdown(text) {
   );
   s = s.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
   s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
-  // Turn #1234 into clickable cow-card button (skip HTML entities like &#39;)
-  s = s.replace(/(^|[^&])#(\d{2,6})\b/g, `$1<button class="tag-link" onclick="openCowCard('$2')">#$2</button>`);
+  s = s.replace(/(^|[^&])#(\d{2,6})\b/g, `$1<button type="button" class="tag-link" dir="ltr" onclick="openCowCard('$2')">#$2</button>`);
   return s;
 }
 

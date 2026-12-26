@@ -14,7 +14,7 @@
 <script src="/static/bakai_herd_table.js?v=2" defer></script>
 <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
 <script src="/static/bakai_agent_voice.js?v=3" defer></script>
-<script src="/static/bakai_chat_kit.js?v=4" defer></script>
+<script src="/static/bakai_chat_kit.js?v=5" defer></script>
 <meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -679,6 +679,7 @@
     display: inline-block; background: var(--accent-bg); color: var(--brand);
     border: 1px solid var(--accent-border); border-radius: 8px;
     padding: 2px 9px; font-weight: 700; cursor: pointer; text-decoration: none;
+    direction: ltr; unicode-bidi: isolate;
   }
   .tag-link:hover { background: #E2EBF6; }
   .metric-link { color: inherit; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; cursor: pointer; }
@@ -2826,11 +2827,14 @@ function filterCowEvents(groupKey) {
 const botMessagesCache = [];
 let chatMsgCounter = 0;
 function formatInlineMarkdown(text) {
+  if (window.BakaiChatKit && typeof window.BakaiChatKit.formatInlineMarkdown === 'function') {
+    return window.BakaiChatKit.formatInlineMarkdown(text, esc);
+  }
   let s = esc(text);
-  s = s.replace(/\[([^\]]+)\]\(((?:\/api\/|https?:\/\/)[^)\s]+)\)/g, (_, lbl, url) => `<a class="chat-report-link" href="${url}" target="_blank" rel="noopener">${lbl}</a>`);
+  s = s.replace(/\[([^\]]+)\]\(((?:\/api\/|\/app\/|https?:\/\/)[^)\s]+)\)/g, (_, lbl, url) => `<a class="chat-report-link" href="${url}" target="_blank" rel="noopener">${lbl}</a>`);
   s = s.replace(/(^|[\s(])((?:https?:\/\/bakai-ii-cloud\.onrender\.com|\/api\/farms\/)[^\s)<]+)/g, `$1<a class="chat-report-link" href="$2" target="_blank" rel="noopener">$2</a>`);
   s = s.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-  s = s.replace(/(^|[^&])#(\d{2,6})\b/g, `$1<button class="tag-link" onclick="openCowCard('$2')">#$2</button>`);
+  s = s.replace(/(^|[^&])#(\d{2,6})\b/g, `$1<button type="button" class="tag-link" dir="ltr" onclick="openCowCard('$2')">#$2</button>`);
   return s;
 }
 function renderChatMarkdown(text) {
