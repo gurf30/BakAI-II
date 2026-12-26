@@ -453,7 +453,24 @@
       dd.classList.add('open');
     }
 
+    let _herdListPromise = null;
+    function ensureHerdListLoaded() {
+      if (SHARE_TOKEN || HERD_ANIMALS_LIST.length) return Promise.resolve(HERD_ANIMALS_LIST);
+      if (!_herdListPromise) {
+        _herdListPromise = fetchJson(`/api/farms/${FARM_ID}/animals?herd_status=ACTIVE`).then(d => {
+          const list = d.animals || [];
+          HERD_ANIMALS_LIST = list;
+          HERD_CACHE_MAP.all = list;
+          if (VIEW_MODE === 'herd') applyCowcardHerdSearch();
+          else if (document.getElementById('cowSearchDropdown')?.classList.contains('open')) renderCowSearchDropdown();
+          return list;
+        }).catch(() => []);
+      }
+      return _herdListPromise;
+    }
+
     function openCowSearchDropdown() {
+      ensureHerdListLoaded();
       renderCowSearchDropdown();
     }
 
@@ -462,6 +479,7 @@
     }
 
     function onCowSearchInput() {
+      ensureHerdListLoaded();
       renderCowSearchDropdown();
     }
 
@@ -924,35 +942,60 @@
       }).join('') : '<div class="empty-state">אין אירועים בקטגוריה זו.</div>';
     }
 
+    window.addEventListener('message', (e) => {
+      if (!e || !e.data || typeof e.data !== 'object') return;
+      if (e.data.type === 'bakai-load-cow') {
+        const nextFarm = String(e.data.farmId || '').trim();
+        if (nextFarm && nextFarm !== FARM_ID) {
+          FARM_ID = nextFarm === '320013' ? '0320013' : nextFarm;
+          HERD_ANIMALS_LIST = [];
+          HERD_CACHE_MAP = {};
+          _herdListPromise = null;
+        }
+        if (e.data.mode) MODE = String(e.data.mode);
+        const tag = String(e.data.cowTag || '').trim();
+        if (tag) {
+          CUR_COW = tag;
+          loadCow(tag);
+        }
+      }
+    });
+
     async function init() {
       syncModeButtons();
       try {
-        if (!SHARE_TOKEN) {
-          const me = await fetchJson('/api/auth/me');
-          if (URL_FARM && window.BakaiFarmLock && !window.BakaiFarmLock.isFarmAllowed(me, URL_FARM)) {
-            FARM_ID = URL_FARM;
-            showLoginGate(window.BakaiFarmLock.mismatchMessage(me, URL_FARM));
-            return;
-          }
-          if (!URL_FARM && me.default_farm_id) {
-            const validIds = (me.farms || []).map(f => f.farm_id);
-            if (!validIds.includes(FARM_ID)) FARM_ID = me.default_farm_id;
-          }
-          localStorage.setItem('bakai_active_farm', FARM_ID);
-        }
-        const activeLoad = SHARE_TOKEN ? Promise.resolve() : fetchJson(`/api/farms/${FARM_ID}/animals?herd_status=ACTIVE`).then(d => {
-          const list = d.animals || [];
-          HERD_ANIMALS_LIST = list;
-          HERD_CACHE_MAP.all = list;
-          if (VIEW_MODE === 'herd') applyCowcardHerdSearch();
-        }).catch(() => {});
-
         if (CUR_COW) {
           loadCow(CUR_COW);
-        } else if (!SHARE_TOKEN) {
+        } else if (EMBED) {
+          document.getElementById('mainWrap').innerHTML = '<div class="empty-state">בחר פרה להצגה...</div>';
+        }
+        if (!SHARE_TOKEN) {
+          const authPromise = fetchJson('/api/auth/me').then(me => {
+            if (URL_FARM && window.BakaiFarmLock && !window.BakaiFarmLock.isFarmAllowed(me, URL_FARM)) {
+              FARM_ID = URL_FARM;
+              showLoginGate(window.BakaiFarmLock.mismatchMessage(me, URL_FARM));
+              return false;
+            }
+            if (!URL_FARM && me.default_farm_id) {
+              const validIds = (me.farms || []).map(f => f.farm_id);
+              if (!validIds.includes(FARM_ID)) {
+                FARM_ID = me.default_farm_id;
+                if (CUR_COW) loadCow(CUR_COW);
+              }
+            }
+            localStorage.setItem('bakai_active_farm', FARM_ID);
+            return true;
+          });
+          const allowed = await authPromise;
+          if (!allowed) return;
+          if (!CUR_COW && !EMBED) openHerdListView();
+          if (!EMBED) ensureHerdListLoaded();
+        } else if (!CUR_COW && !EMBED) {
           openHerdListView();
         }
-        await activeLoad;
+        if (EMBED) {
+          try { window.parent.postMessage({ type: 'bakai-cowcard-ready', farmId: FARM_ID }, '*'); } catch {}
+        }
       } catch {}
     }
     if (window.initBakaiFabs) {

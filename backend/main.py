@@ -1528,17 +1528,22 @@ class BatchAnimalCardsBody(BaseModel):
     cow_tags: list[str] = []
 
 
-def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
+def _build_animal_card_data(cur, farm_id: str, farm_tag: str, light: bool = False) -> dict | None:
     """Build or serve cached cow card payload for a single animal using an open cursor."""
     tag = str(farm_tag or "").strip()
     if not tag:
         return None
-    ck = (farm_id, tag)
+    ck_full = (farm_id, tag)
+    ck = (farm_id, f"{tag}:light") if light else ck_full
     now_m = time.monotonic()
     with _ANIMAL_CARD_LOCK:
-        hit = _ANIMAL_CARD_CACHE.get(ck)
-        if hit and (now_m - hit[0]) < 30.0:
-            return hit[1]
+        hit = _ANIMAL_CARD_CACHE.get(ck_full)
+        if hit and (now_m - hit[0]) < 120.0:
+            return {**hit[1], "genetics_mating": None} if light else hit[1]
+        if light:
+            lhit = _ANIMAL_CARD_CACHE.get(ck)
+            if lhit and (now_m - lhit[0]) < 120.0:
+                return lhit[1]
     cur.execute("""
             SELECT
                 a.animal_uuid::text AS animal_uuid,
@@ -1628,12 +1633,12 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
             WHERE animal_uuid = %s::uuid
               AND event_category NOT IN ('MILKING', 'HERD_SNAPSHOT', 'HERD_ALL_SNAPSHOT')
             ORDER BY event_date DESC
-            LIMIT 120
+            LIMIT 300
         """, (cow_dict["animal_uuid"],))
+        raw_ev_rows = [dict(r) for r in cur.fetchall()]
         history = []
         seen_ev_sigs: set[tuple] = set()
-        for r in cur.fetchall():
-            d = dict(r)
+        for d in raw_ev_rows[:120]:
             p = d.get("payload") or {}
             f = p.get("fields") if isinstance(p.get("fields"), dict) else p
             clean_f = tuple(sorted((str(k), str(v)) for k, v in (f or {}).items() if k not in ("#", "סמן")))
@@ -1856,14 +1861,14 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
         cur.execute("""
             WITH icba_daily AS (
                 SELECT
-                    event_day,
+                    event_date::date AS event_day,
                     MAX(NULLIF(payload->>'milk_kg', '')::numeric) AS icba_milk,
                     MAX(NULLIF(payload->>'daily_ecm', '')::numeric) AS icba_ecm,
                     MAX(NULLIF(payload->>'fat_pct', '')::numeric) AS fat_pct,
                     MAX(NULLIF(payload->>'protein_pct', '')::numeric) AS protein_pct
-                FROM v_canonical_events
+                FROM events_ledger
                 WHERE animal_uuid = %s::uuid AND event_category = 'MILKING'
-                GROUP BY event_day
+                GROUP BY event_date::date
             ),
             afi_daily AS (
                 SELECT
@@ -1949,17 +1954,6 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
 
         lactation_milk_summary = _enrich_milk_history_and_lactations(noa_milk_history, milk_reviews)
 
-        cur.execute("""
-            SELECT
-                event_date::date AS date,
-                event_category,
-                payload
-            FROM v_canonical_events
-            WHERE animal_uuid = %s::uuid
-              AND event_category NOT IN ('MILKING', 'HERD_SNAPSHOT', 'HERD_ALL_SNAPSHOT', 'VET_VISIT_DETAIL')
-            ORDER BY event_date DESC
-            LIMIT 300
-        """, (cow_dict["animal_uuid"],))
         ev_by_date: dict[str, dict] = {}
         ev_meta = {
             "CALVING": ("המ", "#b3261e", "המלטה"),
@@ -1973,16 +1967,27 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
             "VET_VISIT": ("רו", "#1B365D", "זימון רופא"),
             "NOA_EVENT": ("א", "#7c3aed", "אירוע נעה"),
         }
-        for row in cur.fetchall():
-            dt_str = str(row["date"])
+        vet_bcs_by_date: dict[str, float] = {}
+        for row in raw_ev_rows:
             cat = row["event_category"] or "NOA_EVENT"
             p = row["payload"] or {}
             f = p.get("fields") or p
+            raw_bcs = (f.get("מצב גופני") if isinstance(f, dict) else None) or (p.get("מצב גופני") if isinstance(p, dict) else None)
+            if raw_bcs is not None and row.get("date"):
+                try:
+                    bval = float(str(raw_bcs).strip().replace(",", "."))
+                    if 1.0 <= bval <= 5.0:
+                        vet_bcs_by_date[str(row["date"])] = round(bval, 2)
+                except Exception:
+                    pass
+            if cat == "VET_VISIT_DETAIL":
+                continue
+            dt_str = str(row["date"])
             subtype = p.get("event_type") or cat
             code, color, default_lbl = ev_meta.get(cat, ("א", "#475569", cat))
             parts = []
             for k in ("אבחנה", "טיפול", "תרופה", "תאור הארוע", "סיבת זימון", "שם קבוצה", "מספר עגל"):
-                val = f.get(k)
+                val = f.get(k) if isinstance(f, dict) else None
                 if val and str(val).strip():
                     parts.append(f"{k}: {str(val).strip()}")
             label = subtype if cat == "NOA_EVENT" and subtype else default_lbl
@@ -2058,26 +2063,6 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
                 "days_recorded": len(cattleeye_history),
             }
 
-        vet_bcs_by_date: dict[str, float] = {}
-        try:
-            cur.execute("""
-                SELECT e.event_date::date AS dt,
-                       COALESCE(e.payload->'fields'->>'מצב גופני', e.payload->>'מצב גופני') AS raw_bcs
-                FROM events_ledger e
-                WHERE e.animal_uuid = %s::uuid
-                  AND e.event_category IN ('DIAG_TREAT', 'NOA_EVENT', 'BCS')
-                  AND COALESCE(e.payload->'fields'->>'מצב גופני', e.payload->>'מצב גופני', '') ~ '^[1-5]([.,][0-9]{1,2})?$'
-                ORDER BY e.event_date ASC;
-            """, (cow_dict["animal_uuid"],))
-            for br in cur.fetchall():
-                try:
-                    val = float(str(br["raw_bcs"]).replace(",", "."))
-                    if 1.0 <= val <= 5.0 and br.get("dt"):
-                        vet_bcs_by_date[str(br["dt"])] = round(val, 2)
-                except Exception:
-                    pass
-        except Exception:
-            pass
         try:
             cur.execute("""
                 SELECT visit_date AS dt, vet_bcs
@@ -2097,30 +2082,21 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
             pass
         vet_bcs_history = [{"date": d, "bcs": v} for d, v in sorted(vet_bcs_by_date.items())]
 
-        cur.execute("""
-            SELECT
-                MAX(last_dt) AS last_verified_date
-            FROM (
-                SELECT MAX(event_date::date) AS last_dt FROM events_ledger WHERE animal_uuid = %s::uuid
-                UNION ALL
-                SELECT MAX(milk_date) FROM noa_daily_milk WHERE animal_uuid = %s::uuid
-                UNION ALL
-                SELECT MAX(report_date) FROM afimilk_daily_metrics WHERE animal_uuid = %s::uuid
-                UNION ALL
-                SELECT MAX(observed_date_il) FROM cattleeye_observations WHERE animal_uuid = %s::uuid
-                UNION ALL
-                SELECT %s::date
-            ) dates
-            WHERE last_dt IS NOT NULL AND last_dt <= CURRENT_DATE + INTERVAL '1 day'
-        """, (
-            cow_dict["animal_uuid"],
-            cow_dict["animal_uuid"],
-            cow_dict["animal_uuid"],
-            cow_dict["animal_uuid"],
+        cand_dates: list[date] = []
+        max_ok = date.today() + timedelta(days=1)
+        for cand in (
+            raw_ev_rows[0].get("date") if raw_ev_rows else None,
+            noa_milk_history[0].get("milk_date") if noa_milk_history else None,
+            afimilk_metrics[0].get("report_date") if afimilk_metrics else None,
+            cattleeye_history[0].get("observed_date_il") if cattleeye_history else None,
             cow_dict.get("last_milk_date"),
-        ))
-        last_verified_row = cur.fetchone()
-        last_verified_date = last_verified_row["last_verified_date"] if last_verified_row else None
+        ):
+            if cand is None:
+                continue
+            dt_v = cand if isinstance(cand, date) else date.fromisoformat(str(cand)[:10])
+            if dt_v <= max_ok:
+                cand_dates.append(dt_v)
+        last_verified_date = max(cand_dates) if cand_dates else None
         days_since_update = (date.today() - last_verified_date).days if last_verified_date else None
         is_active = str(cow_dict.get("herd_status") or "").upper() == "ACTIVE"
         is_stale = bool(is_active and (last_verified_date is None or (days_since_update is not None and days_since_update >= 3)))
@@ -2132,16 +2108,17 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str) -> dict | None:
                 stale_warning = "אזהרה: לא נמצא תאריך עדכון או אימות לפרה זו במערכת"
 
         genetics_mating = None
-        try:
-            from backend.mating_engine import build_cow_genetics_mating
-            snap = cow_dict.get("snapshot") or {}
-            insem_cnt = snap.get("last_insemination_no")
-            genetics_mating = build_cow_genetics_mating(
-                cur, farm_id, str(cow_dict.get("farm_tag") or farm_tag),
-                int(insem_cnt) if insem_cnt is not None else None,
-            )
-        except Exception:
-            genetics_mating = None
+        if not light:
+            try:
+                from backend.mating_engine import build_cow_genetics_mating
+                snap = cow_dict.get("snapshot") or {}
+                insem_cnt = snap.get("last_insemination_no")
+                genetics_mating = build_cow_genetics_mating(
+                    cur, farm_id, str(cow_dict.get("farm_tag") or farm_tag),
+                    int(insem_cnt) if insem_cnt is not None else None,
+                )
+            except Exception:
+                genetics_mating = None
 
         card_resp = {
             "farm_id": farm_id,
@@ -2209,18 +2186,25 @@ def get_animal_cards_batch(farm_id: str, body: BatchAnimalCardsBody, request: Re
 
 
 @app.get("/api/farms/{farm_id}/animals/{farm_tag}")
-def get_animal_card(farm_id: str, farm_tag: str, request: Request):
+def get_animal_card(farm_id: str, farm_tag: str, request: Request, light: int = 0):
     require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
-    ck = (farm_id, str(farm_tag).strip())
+    tag = str(farm_tag).strip()
+    is_light = bool(light)
+    ck_full = (farm_id, tag)
+    ck_light = (farm_id, f"{tag}:light")
     now_m = time.monotonic()
     with _ANIMAL_CARD_LOCK:
-        hit = _ANIMAL_CARD_CACHE.get(ck)
-        if hit and (now_m - hit[0]) < 30.0:
-            return hit[1]
+        hit = _ANIMAL_CARD_CACHE.get(ck_full)
+        if hit and (now_m - hit[0]) < 120.0:
+            return {**hit[1], "genetics_mating": None} if is_light else hit[1]
+        if is_light:
+            lhit = _ANIMAL_CARD_CACHE.get(ck_light)
+            if lhit and (now_m - lhit[0]) < 120.0:
+                return lhit[1]
     conn = get_db_conn(farm_id)
     try:
         cur = conn.cursor()
-        card_resp = _build_animal_card_data(cur, farm_id, farm_tag)
+        card_resp = _build_animal_card_data(cur, farm_id, farm_tag, light=is_light)
         if card_resp is None:
             raise HTTPException(status_code=404, detail=f"Cow {farm_tag} not found in farm {farm_id}")
         return card_resp
@@ -4351,7 +4335,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v39-htmlwin';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v40-fastcowcard';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -4953,6 +4937,14 @@ def _maybe_sync_vet_visit_detail(farm_id: str, rtype: str, filename: str) -> Non
         _MASTITIS_TRAFFIC_CACHE.pop(farm_id, None)
     with _LAMENESS_TRAFFIC_CACHE_LOCK:
         _LAMENESS_TRAFFIC_CACHE.pop(farm_id, None)
+    with _ANIMAL_CARD_LOCK:
+        for k in [k for k in _ANIMAL_CARD_CACHE if k[0] == farm_id]:
+            _ANIMAL_CARD_CACHE.pop(k, None)
+    try:
+        from backend.mating_engine import invalidate_mating_catalog_cache
+        invalidate_mating_catalog_cache(farm_id)
+    except Exception:
+        pass
     fname_l = filename.lower()
     if (
         rtype not in ("noa_vetvisit_detail", "noa_vetvisits_list")

@@ -2843,7 +2843,7 @@ async function openCowCard(farmTag) {
   body.innerHTML = '<div class="empty-state">טוען כרטיס פרה...</div>';
 
   try {
-    const data = await fetchJson(`/api/farms/${FARM_ID}/animals/${encodeURIComponent(farmTag)}`);
+    const data = await fetchJson(`/api/farms/${FARM_ID}/animals/${encodeURIComponent(farmTag)}?light=1`);
     const c = data.cow || {};
     const s = c.snapshot || {};
     const events = (data.recent_events || []).filter(ev => !['MILKING', 'HERD_SNAPSHOT', 'HERD_ALL_SNAPSHOT'].includes(ev.event_category));

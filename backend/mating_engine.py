@@ -16,6 +16,8 @@ import json
 import os
 import re
 import tempfile
+import threading
+import time
 import unicodedata
 import urllib.error
 import urllib.request
@@ -758,10 +760,42 @@ def import_noa_excel_bytes(conn, farm_id: str, kind: str, content: bytes) -> dic
     return {"kind": kind, "rows_imported": updated}
 
 
+_MATING_CATALOG_CACHE: dict[str, tuple[float, dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], "PedigreeEngine"]] = {}
+_MATING_CATALOG_LOCK = threading.Lock()
+
+
+def invalidate_mating_catalog_cache(farm_id: str | None = None) -> None:
+    """Clear cached farm bull catalog & pedigree engine after uploads/edits."""
+    with _MATING_CATALOG_LOCK:
+        if farm_id:
+            _MATING_CATALOG_CACHE.pop(str(farm_id), None)
+        else:
+            _MATING_CATALOG_CACHE.clear()
+
+
+def _get_mating_catalog_cached(cur, farm_id: str) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], "PedigreeEngine"]:
+    now_m = time.monotonic()
+    with _MATING_CATALOG_LOCK:
+        hit = _MATING_CATALOG_CACHE.get(farm_id)
+        if hit and (now_m - hit[0]) < 120.0:
+            return hit[1], hit[2], hit[3], hit[4]
+    criteria, _, _ = load_farm_criteria(cur, farm_id)
+    cur.execute("SELECT bull_id, bull_name, company, is_dairy, is_beef, is_active, on_board, is_sexed, sire_id, sire_name, mgs_id, mgs_name, milk_bv, fat_bv, fat_pct_bv, protein_bv, protein_pct_bv, ecm_bv, pi_score, fertility_index, scs_score, calving_ease, in_stock, raw_payload FROM bull_catalog WHERE farm_id=%s;", (farm_id,))
+    all_bulls = [dict(r) for r in cur.fetchall()]
+    cur.execute("SELECT farm_tag, gov_id, dam_gov_id, sire_id, sire_name, mgs_id, mgs_name FROM cow_pedigree_merits WHERE farm_id=%s;", (farm_id,))
+    all_cows = [dict(r) for r in cur.fetchall()]
+    ped = PedigreeEngine(all_bulls, all_cows)
+    with _MATING_CATALOG_LOCK:
+        if len(_MATING_CATALOG_CACHE) > 20:
+            _MATING_CATALOG_CACHE.clear()
+        _MATING_CATALOG_CACHE[farm_id] = (time.monotonic(), criteria, all_bulls, all_cows, ped)
+    return criteria, all_bulls, all_cows, ped
+
+
 def build_cow_genetics_mating(cur, farm_id: str, farm_tag: str, insem_count: int | None = None) -> dict[str, Any]:
     """Return full genetics, pedigree, criteria, saved 3+3 recommendations, and ALL mating modes with extended params."""
     tag = str(farm_tag).strip()
-    criteria, _, _ = load_farm_criteria(cur, farm_id)
+    criteria, all_bulls, _all_cows, ped = _get_mating_catalog_cached(cur, farm_id)
 
     cur.execute("SELECT * FROM cow_pedigree_merits WHERE farm_id=%s AND farm_tag=%s;", (farm_id, tag))
     cpm = cur.fetchone()
@@ -772,13 +806,6 @@ def build_cow_genetics_mating(cur, farm_id: str, farm_tag: str, insem_count: int
     rec = dict(rec_row) if rec_row else None
     if rec and rec.get("computed_at"):
         rec["computed_at"] = rec["computed_at"].isoformat()
-
-    cur.execute("SELECT bull_id, bull_name, company, is_dairy, is_beef, is_active, on_board, is_sexed, sire_id, sire_name, mgs_id, mgs_name, milk_bv, fat_bv, fat_pct_bv, protein_bv, protein_pct_bv, ecm_bv, pi_score, fertility_index, scs_score, calving_ease, in_stock, raw_payload FROM bull_catalog WHERE farm_id=%s;", (farm_id,))
-    all_bulls = [dict(r) for r in cur.fetchall()]
-    cur.execute("SELECT farm_tag, gov_id, dam_gov_id, sire_id, sire_name, mgs_id, mgs_name FROM cow_pedigree_merits WHERE farm_id=%s;", (farm_id,))
-    all_cows = [dict(r) for r in cur.fetchall()]
-
-    ped = PedigreeEngine(all_bulls, all_cows)
     board_bulls = [
         b for b in all_bulls
         if b.get("is_active") and b.get("on_board") and b.get("in_stock", True)

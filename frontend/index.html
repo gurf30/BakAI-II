@@ -2726,33 +2726,37 @@ function switchCowMilkMode(mode) {
 }
 function filterCowMilkLac(val) { currentCowMilkState.selectedLac = val; renderCowMilkSection(); }
 
+let _cowDrawerSeq = 0;
 async function openCowCard(farmTag) {
+  const reqSeq = ++_cowDrawerSeq;
+  const tag = String(farmTag || '').trim();
+  const reqFarm = FARM_ID;
   closeDrawers();
   document.getElementById('drawerBackdrop').classList.add('open');
   document.getElementById('cowDrawer').classList.add('open');
-  document.getElementById('cowDrawerTitle').textContent = `כרטיס פרה #${farmTag}`;
+  document.getElementById('cowDrawerTitle').textContent = `כרטיס פרה #${tag}`;
   const body = document.getElementById('cowDrawerBody');
-  body.innerHTML = '<div class="empty-state">טוען כרטיס פרה...</div>';
-  try {
-    const data = await fetchJson(`/api/farms/${FARM_ID}/animals/${encodeURIComponent(farmTag)}`);
+  const ck = `bakai_cowcard_cache_${reqFarm}_${tag}`;
+
+  function _paintCowDrawer(data) {
+    if (reqSeq !== _cowDrawerSeq || reqFarm !== FARM_ID) return;
     const c = data.cow || {}; const s = c.snapshot || {};
     const events = (data.recent_events || []).filter(ev => !['MILKING', 'HERD_SNAPSHOT', 'HERD_ALL_SNAPSHOT'].includes(ev.event_category));
     const lacSummary = data.lactation_milk_summary || [];
-    const milkDrill = drillUrl('animal_milk', { farm_tag: farmTag });
+    const milkDrill = drillUrl('animal_milk', { farm_tag: tag });
     currentCowMilkState = {
-      farmTag, rows: data.noa_milk_history || [], lacSummary,
+      farmTag: tag, rows: data.noa_milk_history || [], lacSummary,
       events: data.chart_events || [], reviews: data.milk_reviews || [],
       mode: 'chart', selectedLac: lacSummary.length ? String(lacSummary[0].lactation) : 'ALL', rangeDays: 'LAC', zoomStart: null, zoomEnd: null,
     };
-    const lacOptions = `<option value="ALL">כל התחלובות</option>` + lacSummary.map(l => `<option value="${esc(l.lactation)}" ${String(l.lactation) === currentCowMilkState.selectedLac ? 'selected' : ''}>תחלובה ${esc(l.lactation)}</option>`).join('');
     body.innerHTML = `
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <span class="badge badge-blue">${esc(c.current_group || 'ללא קבוצה')}</span>
           ${c.marked_for_exit ? '<span class="badge badge-warn">מסומנת ליציאה</span>' : ''}
-          <a class="panel-detail-link" href="/app/cowcard/?farm=${encodeURIComponent(FARM_ID)}&cow=${encodeURIComponent(farmTag)}">🐄 פתח כרטיס מלא</a>
+          <a class="panel-detail-link" href="/app/cowcard/?farm=${encodeURIComponent(FARM_ID)}&cow=${encodeURIComponent(tag)}">🐄 פתח כרטיס מלא</a>
         </div>
-        ${window.BakaiCattleEye ? window.BakaiCattleEye.renderTopBarLinks(FARM_ID, farmTag) : ''}
+        ${window.BakaiCattleEye ? window.BakaiCattleEye.renderTopBarLinks(FARM_ID, tag) : ''}
       </div>
       <div class="cow-stats-grid">
         <div class="stat-tile"><div class="lbl">מספר ממשלתי</div><div class="val">${esc(c.gov_id || '—')}</div></div>
@@ -2791,14 +2795,33 @@ async function openCowCard(farmTag) {
       window.BakaiCattleEye.renderSection({
         containerId: 'portalCowCattleEyeSection',
         farmId: FARM_ID,
-        farmTag,
+        farmTag: tag,
         history: data.cattleeye_history || [],
         summary: data.cattleeye_summary || null,
         vetBcsHistory: data.vet_bcs_history || [],
       });
     }
+  }
+
+  let paintedCached = false;
+  let cacheAge = Infinity;
+  try {
+    const cached = JSON.parse(localStorage.getItem(ck) || 'null');
+    if (cached && cached.cow) {
+      cacheAge = cached._cached_at ? (Date.now() - Number(cached._cached_at)) : Infinity;
+      _paintCowDrawer(cached);
+      paintedCached = true;
+    }
+  } catch {}
+  if (!paintedCached) body.innerHTML = '<div class="empty-state">טוען כרטיס פרה...</div>';
+  if (paintedCached && cacheAge < 90000) return;
+
+  try {
+    const data = await fetchJson(`/api/farms/${reqFarm}/animals/${encodeURIComponent(tag)}?light=1`);
+    try { data._cached_at = Date.now(); localStorage.setItem(ck, JSON.stringify(data)); } catch {}
+    _paintCowDrawer(data);
   } catch (err) {
-    body.innerHTML = `<div class="empty-state">שגיאה בטעינת כרטיס פרה: ${esc(err.message)}</div>`;
+    if (!paintedCached) body.innerHTML = `<div class="empty-state">שגיאה בטעינת כרטיס פרה: ${esc(err.message)}</div>`;
   }
 }
 
