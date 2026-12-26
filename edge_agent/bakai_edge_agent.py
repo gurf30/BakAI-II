@@ -38,14 +38,15 @@ def sha256_file(path: Path) -> str:
             h.update(chunk)
     return h.hexdigest()
 
-def check_icba_freshness(icba_path: Path, max_age_hours: float = 14.0):
+def check_icba_freshness(icba_path: Path, max_age_hours: float = 14.0) -> tuple[float | None, str]:
     if not icba_path.exists():
         print(f"[WARN] ICBA source missing at {icba_path}")
-        return
+        return None, "MISSING"
     mtime = datetime.fromtimestamp(icba_path.stat().st_mtime, tz=timezone.utc)
     age_hours = (datetime.now(timezone.utc) - mtime).total_seconds() / 3600.0
     status = "FRESH" if age_hours <= max_age_hours else "STALE_ALERT"
     print(f"[ICBA CHECK] {icba_path.name} | Age: {age_hours:.1f}h | Status: {status}")
+    return round(age_hours, 2), status
 
 DATA_SUFFIXES = {".xlsx", ".xls", ".csv", ".dat", ".bri"}
 
@@ -349,13 +350,72 @@ def flush_pending_queue(cfg: dict, state: dict):
                     occurrences=cnt,
                 )
 
+def _get_repo_commit() -> str | None:
+    try:
+        repo_root = Path(__file__).resolve().parent.parent
+        head_p = repo_root / ".git" / "HEAD"
+        if not head_p.exists():
+            return None
+        head_txt = head_p.read_text(encoding="utf-8", errors="replace").strip()
+        if head_txt.startswith("ref: "):
+            ref_p = repo_root / ".git" / head_txt[5:].strip()
+            if ref_p.exists():
+                return ref_p.read_text(encoding="utf-8", errors="replace").strip()[:7]
+        return head_txt[:7]
+    except Exception:
+        return None
+
+
+def _get_bakai_tasks_snapshot() -> list[dict]:
+    try:
+        import subprocess
+        cmd = (
+            "Get-ScheduledTask -TaskName 'BakAI2-*' -ErrorAction SilentlyContinue | "
+            "Select-Object TaskName, @{N='State';E={$_.State.ToString()}} | ConvertTo-Json -Compress"
+        )
+        res = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-Command", cmd],
+            capture_output=True, text=True, timeout=4.0, creationflags=0x08000000 if os.name == "nt" else 0,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            data = json.loads(res.stdout.strip())
+            return data if isinstance(data, list) else [data]
+    except Exception:
+        pass
+    return []
+
+
+def _send_agent_heartbeat(cfg: dict, icba_age_hours: float | None, icba_status: str | None):
+    try:
+        import socket
+        farm_id = cfg["farm_id"]
+        hb_url = f"{cfg['backend_url'].rstrip('/')}/api/farms/{farm_id}/agent-heartbeat"
+        headers = {}
+        api_key = str(cfg.get("agent_api_key") or os.getenv("AGENT_API_KEY") or os.getenv("BAKAI_AGENT_API_KEY") or "").strip()
+        if api_key:
+            headers["X-API-Key"] = api_key
+        pend_cnt = sum(1 for p in PENDING_DIR.iterdir() if p.is_file()) if PENDING_DIR.exists() else 0
+        payload = {
+            "machine_name": cfg.get("machine_name") or socket.gethostname(),
+            "repo_commit": _get_repo_commit(),
+            "pending_count": pend_cnt,
+            "icba_age_hours": icba_age_hours,
+            "icba_status": icba_status,
+            "tasks": _get_bakai_tasks_snapshot(),
+        }
+        httpx.post(hb_url, headers=headers, json=payload, timeout=8.0)
+    except Exception:
+        pass
+
+
 def run_cycle():
     cfg = load_config()
     state = load_state()
     print(f"=== BakAI-2 Edge Agent Cycle | Farm: {cfg['farm_id']} ({cfg['farm_name']}) ===")
-    check_icba_freshness(Path(cfg["icba_source_path"]))
+    icba_age, icba_status = check_icba_freshness(Path(cfg["icba_source_path"]))
     stage_exports(cfg, state)
     flush_pending_queue(cfg, state)
+    _send_agent_heartbeat(cfg, icba_age, icba_status)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

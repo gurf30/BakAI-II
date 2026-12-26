@@ -138,6 +138,7 @@
       <div class="tabs">
         <button class="tab-btn active" data-tab="codes" onclick="switchSecTab('codes')">🔑 קודי גישה ועובדים</button>
         <button class="tab-btn" data-tab="farms" onclick="switchSecTab('farms')">🏡 רפתות ומפתחות סוכן</button>
+        <button class="tab-btn" data-tab="fleet" onclick="switchSecTab('fleet')">📡 ניטור רפתות חי <span id="fleetTabBadge" class="pill p-ok hidden">0</span></button>
         <button class="tab-btn" data-tab="incidents" onclick="switchSecTab('incidents')">🚨 תקלות מערכת <span id="incTabBadge" class="pill p-bad hidden">0</span></button>
         <button class="tab-btn" data-tab="policy" onclick="switchSecTab('policy')">🛡️ מדיניות ואבטחת מערכת</button>
       </div>
@@ -265,7 +266,21 @@
         </div>
       </div>
 
-      <!-- Tab 3: Central System Incidents (Escalated from all farms & services) -->
+      <!-- Tab 3: Live Cross-Farm Fleet Health Monitor -->
+      <div id="sec-tab-fleet" class="sec-pane hidden">
+        <div class="card">
+          <div class="toolbar">
+            <div>
+              <strong>📡 מוניטור רפתות חי (בקאי ראשי)</strong>
+              <div id="fleetCheckedAt" style="font-size:12px;color:var(--muted);margin-top:2px;">טוען סטטוס חי מכל הרפתות...</div>
+            </div>
+            <button class="btn btn-mint btn-sm" onclick="loadFleetOnly()">🔄 רענן סטטוס חי</button>
+          </div>
+          <div id="fleetCardsHost" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(360px, 1fr));gap:12px;"></div>
+        </div>
+      </div>
+
+      <!-- Tab 4: Central System Incidents (Escalated from all farms & services) -->
       <div id="sec-tab-incidents" class="sec-pane hidden">
         <div class="card">
           <div class="toolbar">
@@ -343,6 +358,7 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
     let ME = null;
     let CODES = [];
     let FARMS = [];
+    let FLEET = null;
     let INCIDENTS = [];
     let INCIDENT_SUMMARY = {};
     let CURRENT_TAB = 'codes';
@@ -461,13 +477,15 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
         if (superOpt) superOpt.style.display = isSuper ? '' : 'none';
         if (!isSuper && roleSel.value === 'super_admin') roleSel.value = 'farm_worker';
 
-        const [codesRes, farmsRes, incRes] = await Promise.all([
+        const [codesRes, farmsRes, incRes, fleetRes] = await Promise.all([
           api('/api/admin/access-codes'),
           api('/api/admin/farms'),
           api(`/api/admin/incidents?status=${encodeURIComponent(document.getElementById('incStatusFilter')?.value || 'open')}&limit=100`).catch(() => ({ incidents: [], summary: {} })),
+          api('/api/admin/fleet-health').catch(() => null),
         ]);
         CODES = codesRes.codes || [];
         FARMS = farmsRes.farms || [];
+        FLEET = fleetRes;
         INCIDENTS = incRes.incidents || [];
         INCIDENT_SUMMARY = incRes.summary || {};
 
@@ -482,9 +500,10 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
         renderStats();
         renderCodes();
         renderFarms();
+        renderFleet();
         renderIncidents();
         const urlTab = (QS.get('tab') || window.location.hash.replace('#', '') || '').trim();
-        if (['codes', 'farms', 'incidents', 'policy'].includes(urlTab)) switchSecTab(urlTab);
+        if (['codes', 'farms', 'fleet', 'incidents', 'policy'].includes(urlTab)) switchSecTab(urlTab);
       } catch (e) {
         showGate(e.status === 401 || e.status === 403 ? '' : e.message);
       }
@@ -537,6 +556,109 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
           </tr>
         `;
       }).join('');
+    }
+
+    function fmtAge(mins) {
+      if (mins === null || mins === undefined) return 'לא ידוע';
+      if (mins < 60) return `לפני ${mins} דק׳`;
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      return `לפני ${h} שע׳${m ? ' ו־' + m + ' דק׳' : ''}`;
+    }
+
+    function renderFleet() {
+      const host = document.getElementById('fleetCardsHost');
+      const chk = document.getElementById('fleetCheckedAt');
+      const badge = document.getElementById('fleetTabBadge');
+      if (!host) return;
+      if (!FLEET || !Array.isArray(FLEET.farms)) {
+        host.innerHTML = '<div style="color:var(--muted);padding:16px;">לא התקבלו נתוני מוניטור.</div>';
+        return;
+      }
+      const tot = FLEET.totals || {};
+      const warnOrRed = Number(tot.yellow || 0) + Number(tot.red || 0);
+      if (badge) {
+        badge.textContent = warnOrRed > 0 ? `${warnOrRed} התרעות` : `${tot.green || 0} תקינות`;
+        badge.className = `pill ${tot.red > 0 ? 'p-bad' : warnOrRed > 0 ? 'p-warn' : 'p-ok'}`;
+        badge.classList.remove('hidden');
+      }
+      if (chk) {
+        chk.textContent = `נבדק: ${FLEET.checked_at_il || ''} · תקינות: ${tot.green || 0} · עיכוב: ${tot.yellow || 0} · תקלה: ${tot.red || 0}`;
+      }
+      const statusMeta = {
+        green: { pill: 'p-ok', txt: '🟢 תקין' },
+        yellow: { pill: 'p-warn', txt: '🟡 אזהרה / עיכוב' },
+        red: { pill: 'p-bad', txt: '🔴 תקלה / נתק' },
+      };
+      host.innerHTML = FLEET.farms.map((f) => {
+        const sm = statusMeta[f.status] || statusMeta.yellow;
+        const fd = f.feeds || {};
+        const ing = f.ingestions || {};
+        const edge = f.edge || {};
+        const feedRow = (lbl, obj) => {
+          if (!obj) return `<tr><td>${esc(lbl)}</td><td><span class="pill p-muted">טרם נקלט</span></td><td>—</td></tr>`;
+          const ageTxt = obj.age_minutes != null ? fmtAge(obj.age_minutes) : '—';
+          const cls = obj.age_minutes > 240 ? 'p-bad' : (obj.age_minutes > 60 ? 'p-warn' : 'p-ok');
+          return `<tr><td><strong>${esc(lbl)}</strong></td><td><span class="pill ${cls}">${esc(ageTxt)}</span></td><td dir="ltr">${esc(obj.last_seen_il || obj.last_report_il || '—')}${obj.active_count != null ? ` (${obj.active_count})` : ''}</td></tr>`;
+        };
+        const ingRow = (lbl, obj) => {
+          if (!obj) return `<tr><td>${esc(lbl)}</td><td><span class="pill p-muted">אין</span></td><td>—</td></tr>`;
+          return `<tr><td>${esc(lbl)}</td><td dir="ltr">${esc(obj.last_il || '—')}</td><td>${obj.cnt_24h || 0} / 24h</td></tr>`;
+        };
+        const alertsHtml = (f.alerts || []).length
+          ? `<div style="display:flex;flex-direction:column;gap:4px;margin:8px 0;">` +
+            f.alerts.map((a) => `<span class="pill ${a.level === 'red' ? 'p-bad' : 'p-warn'}" style="text-align:right;border-radius:8px;padding:4px 8px;">${a.level === 'red' ? '⛔' : '⚠️'} ${esc(a.text)}</span>`).join('') +
+            `</div>`
+          : `<div style="margin:6px 0;"><span class="pill p-ok">✓ כל החיישנים והצינורות מעודכנים</span></div>`;
+        const tasksHtml = Array.isArray(edge.tasks) && edge.tasks.length
+          ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;">` +
+            edge.tasks.map((t) => `<span class="pill ${t.State === 'Running' || t.State === 'Ready' ? 'p-ok' : 'p-bad'}" dir="ltr" style="font-size:10px;">${esc(String(t.TaskName || '').replace('BakAI2-', ''))}: ${esc(t.State)}</span>`).join('') +
+            `</div>`
+          : '';
+        return `
+          <div style="border:1px solid var(--border);border-radius:12px;padding:12px;background:#fcfdff;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div>
+                <strong style="font-size:15px;color:var(--brand);">${esc(f.farm_name)} (${esc(f.farm_id)})</strong>
+                <div style="font-size:11.5px;color:var(--muted);">חולבות: ${f.herd?.milking_cows ?? '—'} · פעילות: ${f.herd?.active_cows ?? '—'} · חלב אחרון: ${esc(f.herd?.max_milk_date || '—')}</div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span class="pill ${sm.pill}">${sm.txt}</span>
+                <a class="btn btn-sm" href="/?farm=${encodeURIComponent(f.farm_id)}">↗ פורטל</a>
+              </div>
+            </div>
+            ${alertsHtml}
+            <div style="font-size:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:7px 9px;margin:6px 0;">
+              <strong>🖥️ מחשב רפת (Edge):</strong>
+              ${edge.last_heartbeat_il
+                ? `<span dir="ltr">${esc(edge.machine_name || '')}</span> · גרסה <code dir="ltr">${esc(edge.repo_commit || '?')}</code> · דופק: <strong>${esc(fmtAge(edge.age_minutes))}</strong> · תור ממתין: <strong>${edge.pending_count ?? 0}</strong> · ICBA: ${edge.icba_age_hours != null ? edge.icba_age_hours + 'h' : '—'}`
+                : 'ממתין לדופק ראשון מתוכנת הסוכן המקומית (מתעדכן כל 5 דקות)'}
+              ${tasksHtml}
+            </div>
+            <table style="font-size:12px;margin-top:6px;">
+              <thead><tr><th>זרם / דוח</th><th>מצב / שעה</th><th>פרטים</th></tr></thead>
+              <tbody>
+                ${feedRow('מצוקה (DISTRESS)', fd.DISTRESS)}
+                ${feedRow('ייחום (READY_INSEM)', fd.READY_INSEM)}
+                ${feedRow('חריגות בריאות', fd.HEALTH_ANOMALIES)}
+                ${ingRow('אכילה ורומינציה', ing.AFIMILK_EAT_RUMIN)}
+                ${ingRow('נעה בוקר (NOA_HERD)', ing.NOA_HERD)}
+                ${ingRow('חליבות (ICBA_MILK)', ing.ICBA_MILK)}
+                ${ingRow('CattleEye', ing.CATTLEEYE)}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function loadFleetOnly() {
+      try {
+        FLEET = await api('/api/admin/fleet-health');
+        renderFleet();
+      } catch (e) {
+        alert('שגיאה בטעינת מוניטור רפתות: ' + e.message);
+      }
     }
 
     function renderIncidents() {

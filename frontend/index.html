@@ -848,6 +848,7 @@
 
   <div class="topbar-actions">
     <select id="farmSwitcher" class="farm-select" style="display:none;" onchange="switchFarm(this.value)"></select>
+    <a class="btn hidden" id="superFleetBtn" href="/app/security/?tab=fleet" style="background:#EFF4FA;color:#1B365D;border-color:#B6C7DE;">📡 מוניטור</a>
     <a class="btn hidden" id="superIncidentsBtn" href="/app/security/?tab=incidents" style="background:#fee2e2;color:#991b1b;border-color:#fca5a5;">🚨 <span id="superIncidentsCnt">0</span> תקלות</a>
     <button class="btn btn-primary" onclick="openAiDrawer()">✨ BakAI</button>
     <button class="btn btn-mint" id="openInstallerBtn" onclick="openInstallerModal()">📲 אפליקציות</button>
@@ -863,6 +864,7 @@
       <button class="more-item" onclick="openInstallerModal(); toggleMoreMenu(false);"><span>📲 התקנת אפליקציות לטלפון</span></button>
       <button class="more-item" onclick="loadDashboard(true); toggleMoreMenu(false);"><span>🔄 רענן נתונים</span></button>
       <a class="more-item" id="moreSecurityBtn" href="/app/security/" style="display:none;"><span>🔐 אבטחה וקודי גישה</span></a>
+      <a class="more-item" id="moreFleetBtn" href="/app/security/?tab=fleet" style="display:none;"><span>📡 ניטור רפתות חי (בקאי ראשי)</span></a>
       <a class="more-item" id="moreIncidentsBtn" href="/app/security/?tab=incidents" style="display:none;color:var(--danger-text);"><span>🚨 תקלות מערכת (בקאי ראשי)</span></a>
       <a class="more-item" id="moreInstallBtn" href="/app/install/" style="display:none;"><span>🚀 אשף התקנת רפת</span></a>
       <a class="more-item" id="moreManageBtn" href="/app/treatments/manage" style="display:none;"><span>🗂️ ניהול טיפולים ותרופות</span></a>
@@ -1721,17 +1723,36 @@ function applyAuthUi(data) {
   if (mSec) mSec.style.display = isAdmin ? 'flex' : 'none';
   const incBtn = document.getElementById('superIncidentsBtn');
   const mInc = document.getElementById('moreIncidentsBtn');
+  const fltBtn = document.getElementById('superFleetBtn');
+  const mFlt = document.getElementById('moreFleetBtn');
   if (role === 'super_admin') {
     if (mInc) mInc.style.display = 'flex';
+    if (mFlt) mFlt.style.display = 'flex';
+    if (fltBtn) fltBtn.classList.remove('hidden');
     fetchJson('/api/admin/incidents?status=open&limit=5').then((incRes) => {
       const cnt = Number(incRes?.summary?.open_count || 0);
       const cntEl = document.getElementById('superIncidentsCnt');
       if (cntEl) cntEl.textContent = String(cnt);
       if (incBtn) incBtn.classList.toggle('hidden', cnt <= 0);
     }).catch(() => {});
+    fetchJson('/api/admin/fleet-health').then((fh) => {
+      if (!fltBtn || !fh || !fh.totals) return;
+      const t = fh.totals;
+      if (t.red > 0) {
+        fltBtn.style.background = '#fee2e2'; fltBtn.style.color = '#991b1b'; fltBtn.style.borderColor = '#fca5a5';
+        fltBtn.textContent = `📡 ${t.red} רפתות בתקלה`;
+      } else if (t.yellow > 0) {
+        fltBtn.style.background = '#fffbeb'; fltBtn.style.color = '#92400e'; fltBtn.style.borderColor = '#fde68a';
+        fltBtn.textContent = `📡 ${t.yellow} בעיכוב`;
+      } else {
+        fltBtn.textContent = `📡 ${t.green || 0} רפתות תקינות`;
+      }
+    }).catch(() => {});
   } else {
     if (incBtn) incBtn.classList.add('hidden');
     if (mInc) mInc.style.display = 'none';
+    if (fltBtn) fltBtn.classList.add('hidden');
+    if (mFlt) mFlt.style.display = 'none';
   }
   const mInst = document.getElementById('moreInstallBtn');
   if (mInst) mInst.style.display = isAdmin ? 'flex' : 'none';

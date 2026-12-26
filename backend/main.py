@@ -61,8 +61,10 @@ from backend.auth import (
     require_farm_access,
     resolve_farm_db_conn,
     sign_session_token,
+    upsert_farm_heartbeat,
     verify_plain_code,
 )
+from backend.fleet_health import compute_fleet_health
 from ingestion.ingest_afimilk import ingest_afimilk_csv
 from ingestion.ingest_afimilk_lactation import (
     ensure_afimilk_lactation_schema,
@@ -882,6 +884,46 @@ def admin_update_incident_status(incident_id: str, req: UpdateIncidentStatusRequ
         return {"ok": True, "incident": dict(row)}
     finally:
         conn.close()
+
+
+class FarmAgentHeartbeatRequest(BaseModel):
+    machine_name: str | None = None
+    repo_commit: str | None = None
+    pending_count: int = 0
+    icba_age_hours: float | None = None
+    icba_status: str | None = None
+    tasks: list[dict] | None = None
+    extra: dict | None = None
+
+
+@app.post("/api/farms/{farm_id}/agent-heartbeat")
+def post_farm_agent_heartbeat(
+    farm_id: str,
+    req: FarmAgentHeartbeatRequest,
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+):
+    if not is_trusted_local_or_agent_request(request, x_api_key, farm_id):
+        require_farm_access(request, farm_id, allow_viewer=False, allow_worker=False)
+    row = upsert_farm_heartbeat(
+        farm_id=farm_id,
+        machine_name=req.machine_name,
+        repo_commit=req.repo_commit,
+        pending_count=req.pending_count,
+        icba_age_hours=req.icba_age_hours,
+        icba_status=req.icba_status,
+        tasks_json=req.tasks,
+        extra_json=req.extra,
+    )
+    return {"ok": True, "heartbeat": row}
+
+
+@app.get("/api/admin/fleet-health")
+def admin_fleet_health(request: Request):
+    """Unified real-time monitoring across all registered farms (BakAI Main)."""
+    user = _require_security_admin(request)
+    farm_scope = None if user["role"] == "super_admin" else [user["farm_id"]]
+    return compute_fleet_health(farm_ids=farm_scope)
 
 
 @app.get("/api/farms/{farm_id}/summary")
@@ -3429,7 +3471,7 @@ def transcribe_farm_chat_audio(farm_id: str, body: ChatTranscribeBody, request: 
 @app.post("/api/farms/{farm_id}/ask")
 @app.post("/api/farms/{farm_id}/chat")
 def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
-    require_farm_access(request, farm_id, allow_viewer=True)
+    user = require_farm_access(request, farm_id, allow_viewer=True)
     atts = [a.model_dump() for a in (req.attachments or [])]
     if not (req.question or "").strip() and not atts:
         raise HTTPException(status_code=400, detail="נא להזין שאלה או לצרף תמונה.")
@@ -3440,6 +3482,7 @@ def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
             session_id=req.session_id,
             channel=req.channel,
             attachments=atts,
+            user_role=user.get("role") if isinstance(user, dict) else None,
         )
         return {"farm_id": farm_id, "question": req.question, **result}
     except Exception as exc:
@@ -4105,7 +4148,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v34-cevideo';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v35-fleet';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(

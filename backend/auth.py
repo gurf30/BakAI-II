@@ -279,12 +279,76 @@ def ensure_auth_schema(conn=None) -> None:
 
                 CREATE INDEX IF NOT EXISTS idx_bakai_incidents_status_seen
                     ON bakai_system_incidents (status, last_seen_at DESC);
+
+                CREATE TABLE IF NOT EXISTS bakai_farm_heartbeats (
+                    farm_id VARCHAR(20) PRIMARY KEY REFERENCES farms(farm_id) ON DELETE CASCADE,
+                    machine_name TEXT,
+                    repo_commit VARCHAR(64),
+                    pending_count INTEGER NOT NULL DEFAULT 0,
+                    icba_age_hours DOUBLE PRECISION,
+                    icba_status VARCHAR(32),
+                    tasks_json JSONB,
+                    extra_json JSONB,
+                    last_heartbeat_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+                );
             """)
         conn.commit()
         _AUTH_SCHEMA_READY = True
     finally:
         if own:
             conn.close()
+
+
+def upsert_farm_heartbeat(
+    *,
+    farm_id: str,
+    machine_name: str | None = None,
+    repo_commit: str | None = None,
+    pending_count: int = 0,
+    icba_age_hours: float | None = None,
+    icba_status: str | None = None,
+    tasks_json: list[dict[str, Any]] | dict[str, Any] | None = None,
+    extra_json: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    fid = "0320013" if str(farm_id or "").strip() == "320013" else str(farm_id or "").strip()
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO bakai_farm_heartbeats (
+                    farm_id, machine_name, repo_commit, pending_count,
+                    icba_age_hours, icba_status, tasks_json, extra_json, last_heartbeat_at
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, NOW())
+                ON CONFLICT (farm_id) DO UPDATE SET
+                    machine_name = COALESCE(NULLIF(EXCLUDED.machine_name, ''), bakai_farm_heartbeats.machine_name),
+                    repo_commit = COALESCE(NULLIF(EXCLUDED.repo_commit, ''), bakai_farm_heartbeats.repo_commit),
+                    pending_count = EXCLUDED.pending_count,
+                    icba_age_hours = COALESCE(EXCLUDED.icba_age_hours, bakai_farm_heartbeats.icba_age_hours),
+                    icba_status = COALESCE(NULLIF(EXCLUDED.icba_status, ''), bakai_farm_heartbeats.icba_status),
+                    tasks_json = COALESCE(EXCLUDED.tasks_json, bakai_farm_heartbeats.tasks_json),
+                    extra_json = COALESCE(EXCLUDED.extra_json, bakai_farm_heartbeats.extra_json),
+                    last_heartbeat_at = NOW()
+                RETURNING farm_id, machine_name, repo_commit, pending_count, icba_age_hours, icba_status, last_heartbeat_at
+                """,
+                (
+                    fid,
+                    (machine_name or "").strip()[:120] or None,
+                    (repo_commit or "").strip()[:64] or None,
+                    max(0, int(pending_count or 0)),
+                    float(icba_age_hours) if icba_age_hours is not None else None,
+                    (icba_status or "").strip()[:32] or None,
+                    json.dumps(tasks_json, ensure_ascii=False, default=str) if tasks_json is not None else None,
+                    json.dumps(extra_json, ensure_ascii=False, default=str) if extra_json is not None else None,
+                ),
+            )
+            row = cur.fetchone()
+        conn.commit()
+        return dict(row) if row else {}
+    finally:
+        conn.close()
 
 
 def record_system_incident(

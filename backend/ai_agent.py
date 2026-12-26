@@ -1267,6 +1267,43 @@ def get_report_details(report_id: str, farm_id: str = "0320013") -> dict:
     }
 
 
+def get_all_farms_health(farm_id: str | None = None) -> dict:
+    """Super-admin tool: inspect live feeds, NOA/ICBA/CattleEye ingestions, and Edge Agent heartbeats across ALL active farms."""
+    from backend.fleet_health import compute_fleet_health
+    return compute_fleet_health(farm_ids=None)
+
+
+def get_system_incidents(status: str = "open", limit: int = 50, farm_id: str | None = None) -> dict:
+    """Super-admin tool: list central system incidents reported across all farms and services."""
+    from backend.auth import ensure_auth_schema, get_core_conn
+    st = (status or "open").strip().lower()
+    if st not in ("open", "acknowledged", "resolved", "all"):
+        st = "open"
+    lim = max(1, min(int(limit or 50), 100))
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            where_sql = "" if st == "all" else "WHERE i.status = %s"
+            params = [] if st == "all" else [st]
+            cur.execute(
+                f"""
+                SELECT i.source, i.farm_id, COALESCE(f.farm_name, i.farm_id, 'גלובלי') AS farm_name,
+                       i.endpoint, i.error_code, i.error_message,
+                       i.occurrence_count, i.retry_exhausted_count, i.status, i.last_seen_at
+                FROM bakai_system_incidents i
+                LEFT JOIN farms f ON f.farm_id = i.farm_id
+                {where_sql}
+                ORDER BY i.retry_exhausted_count DESC, i.occurrence_count DESC, i.last_seen_at DESC
+                LIMIT %s
+                """,
+                params + [lim],
+            )
+            return {"status_filter": st, "incidents": [dict(r) for r in cur.fetchall()]}
+    finally:
+        conn.close()
+
+
 TOOLS_MAP = {
     "get_herd_summary": get_herd_summary,
     "get_group_breakdown": get_group_breakdown,
@@ -1291,7 +1328,34 @@ TOOLS_MAP = {
     "analyze_disease_precursors": analyze_disease_precursors,
     "run_herd_cohort_analysis": run_herd_cohort_analysis,
     "search_veterinary_literature": search_veterinary_literature,
+    "get_all_farms_health": get_all_farms_health,
+    "get_system_incidents": get_system_incidents,
 }
+
+_SUPER_ADMIN_ONLY_TOOLS = {"get_all_farms_health", "get_system_incidents"}
+_SUPER_ADMIN_TOOL_DECLS = [
+    {
+        "name": "get_all_farms_health",
+        "description": (
+            "כלי מנהל-על בלבד (בקאי ראשי): בודק בזמן אמת את מצב כל הרפתות הפעילות במערכת — "
+            "עדכניות דוחות מצוקה (DISTRESS), ייחום (READY_INSEM), חריגות בריאות, אכילה ורומינציה, דוחות בוקר מנעה, ICBA, CattleEye, "
+            "דופק סוכן הקצה (Edge Agent), משימות מתוזמנות ותקלות פתוחות בכל רפת."
+        ),
+        "parameters": {"type": "OBJECT", "properties": {"farm_id": {"type": "STRING"}}},
+    },
+    {
+        "name": "get_system_incidents",
+        "description": "כלי מנהל-על בלבד: שולף את רשימת תקלות המערכת והאסקלציות הפתוחות או ההיסטוריות ממוקד בקאי ראשי.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "status": {"type": "STRING", "description": "'open' | 'acknowledged' | 'resolved' | 'all'"},
+                "limit": {"type": "INTEGER"},
+                "farm_id": {"type": "STRING"},
+            },
+        },
+    },
+]
 
 TOOL_DECLARATIONS = [{
     "functionDeclarations": [
@@ -1696,6 +1760,8 @@ _READ_DATA_TOOLS = {
     "get_reproduction_events",
     "discover_noa_research_definitions",
     "get_farm_database_overview",
+    "get_all_farms_health",
+    "get_system_incidents",
 }
 
 
@@ -2020,6 +2086,7 @@ def ask_bakai_chat(
     session_id: str | None = None,
     channel: str = "web",
     attachments: list[dict] | None = None,
+    user_role: str | None = None,
 ) -> dict:
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
@@ -2119,6 +2186,16 @@ def ask_bakai_chat(
         system_parts.append(
             "\nערוץ תגובה: WhatsApp (טלפון נייד). כתוב תשובה תמציתית וקריאה לנייד בבולטים קצרים (*כותרת:* ערך) בלי טבלאות Markdown רחבות."
         )
+    if user_role == "super_admin":
+        system_parts.append(
+            "\nהרשאת מנהל-על (בקאי ראשי): ברשותך כלים מערכתיים חוצי-רפתות (get_all_farms_health, get_system_incidents) "
+            "לניטור עדכניות כל הרפתות (מצוקה, ייחום, נעה, ICBA, CattleEye, דופק סוכן קצה) וטיפול בתקלות."
+        )
+    active_tools = (
+        [{"functionDeclarations": TOOL_DECLARATIONS[0]["functionDeclarations"] + _SUPER_ADMIN_TOOL_DECLS}]
+        if user_role == "super_admin"
+        else TOOL_DECLARATIONS
+    )
     if summary:
         system_parts.append(f"\nסיכום שיחה מוקדמת יותר באותו סשן:\n{summary}")
     full_system = "\n".join(system_parts)
@@ -2170,7 +2247,7 @@ def ask_bakai_chat(
             payload = {
                 "systemInstruction": {"parts": [{"text": full_system}]},
                 "contents": contents,
-                "tools": TOOL_DECLARATIONS,
+                "tools": active_tools,
                 "generationConfig": {"temperature": 0.15 if prefer_pro else 0.2},
             }
             data, err = _call_model_with_fallback(headers, payload, prefer_pro=prefer_pro, deadline=deadline)
@@ -2216,7 +2293,9 @@ def ask_bakai_chat(
                 fn_args = dict(fc.get("args", {}) or {})
                 fn_args["farm_id"] = farm_id
                 has_read_tool = any(t in _READ_DATA_TOOLS for t in tools_used)
-                if fn_name == "create_report_document" and is_audit_req and not has_read_tool:
+                if fn_name in _SUPER_ADMIN_ONLY_TOOLS and user_role != "super_admin":
+                    result = {"error": "Tool restricted to super_admin"}
+                elif fn_name == "create_report_document" and is_audit_req and not has_read_tool:
                     result = {
                         "error": (
                             "נחסמה יצירת דוח ללא בדיקת נתונים מקדימה! ביקשו ממך לבדוק/לעדכן/להשלים מחקר קיים. "
