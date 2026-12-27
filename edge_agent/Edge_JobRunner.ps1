@@ -53,6 +53,24 @@ $Headers = @{}
 if ($ApiKey) { $Headers["X-API-Key"] = $ApiKey }
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
+function Refresh-RunnerConfig {
+    try {
+        $prevApi = $script:ApiBaseUrl
+        $null = Resolve-BakaiPaths -ConfigPath $ConfigPath
+        $newApi = [string]$script:BakaiApiUrl
+        $newKey = [string]$script:BakaiApiKey
+        $newFarm = [string]$script:BakaiFarmId
+        if (-not [string]::IsNullOrWhiteSpace($newFarm)) { $script:FarmId = $newFarm }
+        if (-not [string]::IsNullOrWhiteSpace($newApi) -and $newApi -ne $prevApi) {
+            $script:ApiBaseUrl = $newApi
+            Write-RunnerLog "Config reloaded: api switched $prevApi -> $newApi"
+        }
+        $h = @{}
+        if ($newKey) { $h["X-API-Key"] = $newKey }
+        $script:Headers = $h
+    } catch {}
+}
+
 function Post-JobResult([string]$JobId, [byte[]]$BodyBytes) {
     $uri = "$ApiBaseUrl/api/robot/jobs/$JobId/result"
     $lastErr = $null
@@ -89,9 +107,12 @@ function Flush-PendingResults {
 }
 
 Write-RunnerLog "=== BakAI-II Edge Job Runner started farm=$FarmId api=$ApiBaseUrl session=$([System.Diagnostics.Process]::GetCurrentProcess().SessionId) ==="
+$pollIter = 0
 
 try {
     while ($true) {
+        $pollIter++
+        if (($pollIter % 30) -eq 0) { Refresh-RunnerConfig }
         try {
             Flush-PendingResults
             $resp = Invoke-RestMethod -Uri "$ApiBaseUrl/api/robot/jobs/next?farm_id=$FarmId" -Headers $Headers -Method Get -TimeoutSec 20 -ErrorAction Stop
@@ -148,6 +169,7 @@ try {
             }
         } catch {
             Write-RunnerLog "WARN polling/reporting ($ApiBaseUrl): $($_.Exception.Message)"
+            Refresh-RunnerConfig
         }
 
         Start-Sleep -Seconds 10

@@ -118,7 +118,6 @@ def _audit_single_farm_coverage(farm_row: dict[str, Any], recent_days: int = 30)
         "tables": {},
         "monthly_gaps": {},
         "recent_daily_missing": [],
-        "backfill_queue": {},
         "recent_ingestions": [],
     }
     conn = None
@@ -255,14 +254,7 @@ def _audit_single_farm_coverage(farm_row: dict[str, Any], recent_days: int = 30)
                     missing_days.append({"date": str(r["d"]), "missing": miss})
             out["recent_daily_missing"] = missing_days[-20:]
 
-            try:
-                cur.execute(
-                    "SELECT status, COUNT(*) AS cnt FROM cow_history_backfill_queue WHERE farm_id = %s GROUP BY status",
-                    (fid,),
-                )
-                out["backfill_queue"] = {str(r["status"]): int(r["cnt"]) for r in cur.fetchall()}
-            except Exception:
-                conn.rollback()
+            out["backfill_note"] = "כל השלמת נתוני עבר מנעה מתבצעת בייצוא רוחבי לפי טווח תאריכים (historical_backfill) — אין תור ייצוא פרטני פרה-פרה."
 
             cur.execute("""
                 SELECT file_type, file_name, status, records_processed, ingested_at

@@ -1381,6 +1381,16 @@ def dispatch_farm_remote_action(
     params: dict | None = None,
     farm_id: str | None = None,
 ) -> dict:
+    act = (action or "").strip().lower()
+    if act == "auto_history_backfill":
+        return {
+            "ok": False,
+            "error": (
+                "בבקאי-II אין תור השלמות פרטני (פרה-פרה) בנעה. "
+                "להשלמת כל הפערים והיסטוריית נעה יש להשתמש אך ורק ב-action='historical_backfill' "
+                "עם params={'start_date': 'YYYY-MM-DD', 'end_date': 'YYYY-MM-DD', 'chunk_months': 3, 'reports': ['DiagTreat', 'AllEvents']}."
+            ),
+        }
     from backend.cloud_ops import dispatch_farm_remote_action as _dispatch
     return _dispatch(target_farm=target_farm or farm_id or "0320013", action=action, params=params)
 
@@ -1486,9 +1496,9 @@ _SUPER_ADMIN_TOOL_DECLS = [
         "description": (
             "כלי מנהל-על בלבד: משגר משימת תפעול מרחוק ל-BakAI2-JobRunner בתחנת הרפת המבוקשת (נדגם כל 10 שניות בתחנה). "
             "בחירת פעולה מדויקת:\n"
-            "• לסגירת חורים חודשיים/תקופתיים רוחביים של כלל העדר בנעה ('DIAG_TREAT', 'NOA_EVENT'/'AllEvents', 'Calvings', 'Insem', 'DryOff', 'Exits', 'Abortions', 'MilkDaily'): "
-            "השתמש תמיד ב-action='historical_backfill' עם params={'start_date': 'YYYY-MM-DD', 'end_date': 'YYYY-MM-DD', 'chunk_months': 3, 'reports': ['DiagTreat', 'AllEvents']}!\n"
-            "• להרצת תור פרות חדשות/חוזרות מפנסיון בלבד (cow_history_backfill_queue — לא סוגר חורי חודשים אם התור ריק!): 'auto_history_backfill'.\n"
+            "• לסגירת כל חורי ההיסטוריה בנעה (טיפולים ואבחנות 'DiagTreat', אירועים 'AllEvents', המלטות 'Calvings', הזרעות 'Insem', יובשים 'DryOff', יציאות 'Exits', הפלות 'Abortions', חלב יומי 'MilkDaily'): "
+            "השתמש תמיד ורק ב-action='historical_backfill' עם params={'start_date': 'YYYY-MM-DD', 'end_date': 'YYYY-MM-DD', 'chunk_months': 3, 'reports': ['DiagTreat', 'AllEvents']}! "
+            "(כל השלמות ההיסטוריה בנעה הן רוחביות לפי טווחי תאריכים — אין תור השלמות פרטני פרה-פרה).\n"
             "• פעולות נוספות: 'inspect_logs' (משיכת לוגים וסטטוס תור), 'task_status' (מצב משימות מתוזמנות), 'auto_update' (עדכון קוד מהגיט), "
             "'edge_agent_sync', 'daily_exports', 'milk_review_sync', 'vet_visit_sync', 'cattleeye_sync'. "
             "שים לב: אין פקודת 'Force Run' מרחוק."
@@ -1529,20 +1539,6 @@ _SUPER_ADMIN_TOOL_DECLS = [
                 "resolved_note": {"type": "STRING"},
             },
             "required": ["incident_id", "status"],
-        },
-    },
-    {
-        "name": "trigger_farm_backfill_queue",
-        "description": (
-            "כלי מנהל-על בלבד: סורק רפת ומכניס לתור השלמת היסטוריה פרטנית (cow_history_backfill_queue) רק פרות חדשות / חוזרות מפנסיון. "
-            "לא סוגר חורי חודשים של העדר כולו (לכך השתמש ב-dispatch_farm_remote_action עם action='historical_backfill')."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "target_farm": {"type": "STRING"},
-            },
-            "required": ["target_farm"],
         },
     },
 ]
@@ -1945,9 +1941,9 @@ BAKAI_MAIN_GLOBAL_INSTRUCTION = """אתה **בקאי ראשי (BakAI Main)** —
 4. **תשאול קליני ומחקרי על רפת ספציפית מתוך מצב כללי**: כשנשאלת שאלה על פרה, קבוצה או דוח ברפת מסוימת — העבר במפורש את `farm_id` או `target_farm` המתאים (`0320013` גורפינקל או `155100` אבידן). אם המשתמש הזכיר רק מספר פרה בלי לציין איזו רפת ויש סיכון לבלבול — בדוק אם ניתן לזהות או שאל/בדוק בשתיהן בבירור.
 
 === תפעול השלמות היסטוריה ו־BakAI2-JobRunner (חובה להכיר במדויק!) ===
-1. **הבחנה קריטית בין שני מנגנוני השלמה**:
-   - לסגירת **חורים חודשיים/תקופתיים של העדר כולו** (כגון `DIAG_TREAT`, `NOA_EVENT` / `AllEvents`, `Calvings`, `Insem`, `Exits`, `MilkDaily`): שגר **תמיד** `historical_backfill` עם `start_date`, `end_date`, `chunk_months` ו־`reports` המתאימים (ולא `auto_history_backfill`!).
-   - **`auto_history_backfill` / `trigger_farm_backfill_queue`**: מטפלים אך ורק בתור הפרטני של פרות חדשות/חוזרות מפנסיון (`cow_history_backfill_queue`) — כשיש `0` פרות ממתינות בתור זה, הם מסתיימים מיד ולא משלימים חורים חודשיים.
+1. **שיטת השלמת ההיסטוריה היחידה בנעה**:
+   - **אין בבקאי-II ייצוא פרטני (פרה-פרה) בנעה!** כל השלמת היסטוריה בנעה (טיפולים ואבחנות `DiagTreat`, אירועים `AllEvents`, המלטות `Calvings`, הזרעות `Insem`, יובשים `DryOff`, יציאות `Exits`, הפלות `Abortions`, חלב יומי `MilkDaily`) מתבצעת אך ורק כייצוא רוחבי מתפריט הדוחות/אירועים דרך **`historical_backfill`** עם `start_date`, `end_date`, `chunk_months` ו־`reports`.
+   - אסור בתכלית להציע, להזכיר או לשגר "תור פרטני (פרה-פרה)" / `auto_history_backfill` / `cow_history_backfill_queue`!
 2. **איך `BakAI2-JobRunner` עובד באמת (ללא המצאות!)**:
    - `BakAI2-JobRunner` הוא משימת Windows מתוזמנת ברקע (לא קיים קובץ `BakAI2-JobRunner.exe` על שולחן העבודה, ואין פקודת `"Force Run"`).
    - `JobRunner` דוגם משימות `pending` כל **10 שניות ללא קשר לפעילות מקלדת או עכבר** (הוא אינו ממתין שהמשתמש יעזוב את המחשב לפני משיכת המשימה!).
@@ -2529,7 +2525,7 @@ def ask_bakai_chat(
             "• באפשרותך לבדוק, לתשאל ולתפעל **כל רפת** ('0320013' גורפינקל, '155100' אבידן או כל רפת חדשה) גם מתוך שיחה שנפתחה מרפת אחרת — פשוט העבר את `farm_id` או `target_farm` המתאים.\n"
             "• ברשותך כלי ענן מתקדמים: `get_all_farms_health`, `audit_farm_data_coverage` (איתור חורים חודשיים ויומיים בכל רפת או בכולן יחד), "
             "`run_cross_farm_sql_query` (שליפות SQL מאובטחות לקריאה מול כל רפת או 'core'), `dispatch_farm_remote_action` (שליחת משימות לתור המרוחק של תחנת הרפת: משיכת לוגים, בדיקת משימות מתוזמנות, עדכון גרסה, סנכרון, ייצוא נעה או השלמת היסטוריה), "
-            "`get_farm_robot_jobs` (צפייה בלוגים ותוצאות של משימות מרחוק), `trigger_farm_backfill_queue`, `get_system_incidents` ו־`manage_system_incident`.\n"
+            "`get_farm_robot_jobs` (צפייה בלוגים ותוצאות של משימות מרחוק), `get_system_incidents` ו־`manage_system_incident` (ולא להזכיר או לשגר תור פרטני `cow_history_backfill_queue`).\n"
             "• אמינות בתפעול: אם שיגרת משימה מרחוק (`dispatch_farm_remote_action`), ציין שהמשימה נשלחה לתור הביצוע של תחנת הרפת ואת מספר המשימה (ואם תרצה תוכל לבדוק את תוצאתה ב־`get_farm_robot_jobs`); לעולם אל תטען שפעולת תחנה הסתיימה לפני שראית זאת בפועל."
         )
     active_tools = (
