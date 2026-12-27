@@ -43,6 +43,17 @@ _SAFE_REPORT_NAMES = {
     "Exits", "Calvings", "Abortions", "DryOff", "Insem", "DiagTreat", "AllEvents", "MilkDaily"
 }
 
+_REPORT_ALIASES = {
+    "exits": "Exits", "exit": "Exits",
+    "calvings": "Calvings", "calving": "Calvings",
+    "abortions": "Abortions", "abortion": "Abortions",
+    "dryoff": "DryOff", "dry_off": "DryOff",
+    "insem": "Insem", "insem_visits": "Insem",
+    "diagtreat": "DiagTreat", "diag_treat": "DiagTreat",
+    "allevents": "AllEvents", "all_events": "AllEvents", "noa_event": "AllEvents", "noa_events": "AllEvents",
+    "milkdaily": "MilkDaily", "milk_daily": "MilkDaily", "noa_daily_milk": "MilkDaily",
+}
+
 
 def _iso(v: Any) -> str | None:
     if v is None:
@@ -468,19 +479,32 @@ def _build_remote_action_script(action: str, params: dict[str, Any] | None = Non
         return fname, script
 
     # historical_backfill
+    import calendar
     sd = str(p.get("start_date") or "").strip()
+    if re.match(r"^\d{4}-\d{2}$", sd):
+        sd = f"{sd}-01"
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", sd):
-        raise ValueError("historical_backfill requires start_date in YYYY-MM-DD format")
+        raise ValueError(
+            "historical_backfill requires params={'start_date': 'YYYY-MM-DD', 'end_date': 'YYYY-MM-DD', "
+            "'chunk_months': 3, 'reports': ['DiagTreat', 'AllEvents']}"
+        )
     ed = str(p.get("end_date") or "").strip()
+    if re.match(r"^\d{4}-\d{2}$", ed):
+        _y, _m = int(ed[:4]), int(ed[5:7])
+        ed = f"{ed}-{calendar.monthrange(_y, _m)[1]:02d}"
     if ed and not re.match(r"^\d{4}-\d{2}-\d{2}$", ed):
-        raise ValueError("end_date must be YYYY-MM-DD")
-    chunk_m = max(1, min(int(p.get("chunk_months") or 1), 6))
+        raise ValueError("end_date must be YYYY-MM-DD (or YYYY-MM)")
+    chunk_m = max(1, min(int(p.get("chunk_months") or 3), 6))
     raw_reps = p.get("reports") or ["DiagTreat", "AllEvents"]
     if isinstance(raw_reps, str):
         raw_reps = [x.strip() for x in raw_reps.split(",") if x.strip()]
-    reps = [r for r in raw_reps if r in _SAFE_REPORT_NAMES]
+    reps: list[str] = []
+    for r in raw_reps:
+        canon = _REPORT_ALIASES.get(str(r).strip().lower())
+        if canon and canon in _SAFE_REPORT_NAMES and canon not in reps:
+            reps.append(canon)
     if not reps:
-        raise ValueError(f"reports must be subset of {sorted(_SAFE_REPORT_NAMES)}")
+        raise ValueError(f"reports must map to subset of {sorted(_SAFE_REPORT_NAMES)}")
     reset_flag = " -ResetState" if bool(p.get("reset_state", True)) else ""
     ed_arg = f" -EndDate '{ed}'" if ed else ""
     reps_arg = ",".join(reps)
@@ -537,7 +561,11 @@ def dispatch_farm_remote_action(
                 "status": row["status"],
                 "created_at_il": _iso(row["created_at"]),
             },
-            "note": "המשימה נשלחה לתור הביצוע של BakAI2-JobRunner (נדגם כל 10 שניות בתחנת הרפת).",
+            "note": (
+                f"המשימה #{row['id']} ({action}) נכנסה לתור robot_jobs במצב pending עבור רפת {fid}. "
+                "BakAI2-JobRunner בתחנה דוגם כל ~10 שניות ללא תלות בפעילות עכבר/מקלדת. "
+                "אם לאחר 30 שניות הסטטוס נשאר pending — שירות BakAI2-JobRunner אינו רץ/אינו מחובר בתחנה זו (אין פקודת 'Force Run' מרחוק)."
+            ),
         }
     finally:
         conn.close()
@@ -595,12 +623,57 @@ def get_farm_robot_jobs(
                     (resolved, lim),
                 )
             jobs = []
+            now_utc = dt.datetime.now(dt.timezone.utc)
             for r in cur.fetchall():
                 d = dict(r)
-                d["created_at_il"] = _iso(d.pop("created_at", None))
+                created_raw = d.pop("created_at", None)
+                d["created_at_il"] = _iso(created_raw)
                 d["completed_at_il"] = _iso(d.pop("completed_at", None))
+                if d.get("status") == "pending" and isinstance(created_raw, dt.datetime):
+                    c_utc = created_raw.replace(tzinfo=dt.timezone.utc) if created_raw.tzinfo is None else created_raw.astimezone(dt.timezone.utc)
+                    d["pending_age_sec"] = max(0, int((now_utc - c_utc).total_seconds()))
                 jobs.append(d)
-            return {"target": resolved, "jobs": jobs}
+
+            stations: list[dict[str, Any]] = []
+            try:
+                if resolved == "ALL":
+                    cur.execute("SELECT farm_id, machine_name, repo_commit, pending_count, tasks_json, last_heartbeat_at FROM bakai_farm_heartbeats ORDER BY farm_id")
+                else:
+                    cur.execute("SELECT farm_id, machine_name, repo_commit, pending_count, tasks_json, last_heartbeat_at FROM bakai_farm_heartbeats WHERE farm_id = %s", (resolved,))
+                for hb in cur.fetchall():
+                    tasks = hb.get("tasks_json") or []
+                    jr_state = "unknown (tasks_json empty in heartbeat)"
+                    for t in (tasks if isinstance(tasks, list) else []):
+                        if isinstance(t, dict) and t.get("TaskName") == "BakAI2-JobRunner":
+                            jr_state = str(t.get("State") or "unknown")
+                            break
+                    hb_at = hb.get("last_heartbeat_at")
+                    age_min = None
+                    if isinstance(hb_at, dt.datetime):
+                        hb_utc = hb_at.replace(tzinfo=dt.timezone.utc) if hb_at.tzinfo is None else hb_at.astimezone(dt.timezone.utc)
+                        age_min = round(max(0.0, (now_utc - hb_utc).total_seconds() / 60.0), 1)
+                    farm_pending = [j for j in jobs if j.get("farm_id") == hb["farm_id"] and j.get("status") == "pending"]
+                    max_pend_sec = max((j.get("pending_age_sec") or 0) for j in farm_pending) if farm_pending else 0
+                    diag = None
+                    if max_pend_sec > 30:
+                        diag = (
+                            f"יש משימה שממתינה {max_pend_sec} שניות (מעל 30 שנ'). "
+                            f"BakAI2-JobRunner דוגם כל 10 שניות ואינו ממתין לחוסר פעילות עכבר לפני משיכת משימה — "
+                            f"לכן המתנה ממושכת מעידה ש־BakAI2-JobRunner אינו רץ כרגע בתחנה (מצב מדווח: {jr_state}), ויש לוודא שהמשימה המתוזמנת BakAI2-JobRunner פעילה במחשב הרפת."
+                        )
+                    stations.append({
+                        "farm_id": hb["farm_id"],
+                        "machine_name": hb.get("machine_name"),
+                        "repo_commit": hb.get("repo_commit"),
+                        "last_heartbeat_at_il": _iso(hb_at),
+                        "heartbeat_age_min": age_min,
+                        "jobrunner_task_state": jr_state,
+                        "pending_jobs_count": len(farm_pending),
+                        "pending_diagnosis": diag,
+                    })
+            except Exception:
+                pass
+            return {"target": resolved, "jobs": jobs, "stations": stations}
     finally:
         conn.close()
 

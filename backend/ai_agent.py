@@ -1484,24 +1484,31 @@ _SUPER_ADMIN_TOOL_DECLS = [
     {
         "name": "dispatch_farm_remote_action",
         "description": (
-            "כלי מנהל-על בלבד: משגר משימת תפעול מרחוק ל-BakAI2-JobRunner בתחנת הרפת המבוקשת (עובד תוך ~10 שניות בלי חיבור למחשב המקומי). "
-            "פעולות נתמכות: 'inspect_logs' (משיכת לוגים וסטטוס תור), 'task_status' (מצב משימות מתוזמנות), 'auto_update' (עדכון קוד מהגיט), "
-            "'edge_agent_sync' (העלאת קבצים ממתינים), 'daily_exports' (ייצוא נעה יומי), 'auto_history_backfill' (הרצת תור השלמות), "
-            "'historical_backfill' (עם start_date, end_date, chunk_months, reports), 'milk_review_sync', 'vet_visit_sync', 'cattleeye_sync'."
+            "כלי מנהל-על בלבד: משגר משימת תפעול מרחוק ל-BakAI2-JobRunner בתחנת הרפת המבוקשת (נדגם כל 10 שניות בתחנה). "
+            "בחירת פעולה מדויקת:\n"
+            "• לסגירת חורים חודשיים/תקופתיים רוחביים של כלל העדר בנעה ('DIAG_TREAT', 'NOA_EVENT'/'AllEvents', 'Calvings', 'Insem', 'DryOff', 'Exits', 'Abortions', 'MilkDaily'): "
+            "השתמש תמיד ב-action='historical_backfill' עם params={'start_date': 'YYYY-MM-DD', 'end_date': 'YYYY-MM-DD', 'chunk_months': 3, 'reports': ['DiagTreat', 'AllEvents']}!\n"
+            "• להרצת תור פרות חדשות/חוזרות מפנסיון בלבד (cow_history_backfill_queue — לא סוגר חורי חודשים אם התור ריק!): 'auto_history_backfill'.\n"
+            "• פעולות נוספות: 'inspect_logs' (משיכת לוגים וסטטוס תור), 'task_status' (מצב משימות מתוזמנות), 'auto_update' (עדכון קוד מהגיט), "
+            "'edge_agent_sync', 'daily_exports', 'milk_review_sync', 'vet_visit_sync', 'cattleeye_sync'. "
+            "שים לב: אין פקודת 'Force Run' מרחוק."
         ),
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "target_farm": {"type": "STRING", "description": "'155100' | '0320013' | שם רפת"},
                 "action": {"type": "STRING"},
-                "params": {"type": "OBJECT", "description": "פרמטרים אופציונליים למשימה (למשל start_date, end_date, chunk_months, reports, tail_lines)."},
+                "params": {
+                    "type": "OBJECT",
+                    "description": "ל-historical_backfill: start_date ('YYYY-MM-DD'), end_date ('YYYY-MM-DD'), chunk_months (1-6, מומלץ 3), reports (למשל ['DiagTreat','AllEvents']). ל-inspect_logs: tail_lines.",
+                },
             },
             "required": ["target_farm", "action"],
         },
     },
     {
         "name": "get_farm_robot_jobs",
-        "description": "כלי מנהל-על בלבד: בודק סטטוס ולוגים של משימות מרחוק (robot_jobs) שנשלחו לתחנות הרפתות.",
+        "description": "כלי מנהל-על בלבד: בודק סטטוס ולוגים של משימות מרחוק (robot_jobs) שנשלחו לתחנות הרפתות, כולל מצב תחנה (heartbeat + BakAI2-JobRunner) ואבחון עיכובים.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -1526,7 +1533,10 @@ _SUPER_ADMIN_TOOL_DECLS = [
     },
     {
         "name": "trigger_farm_backfill_queue",
-        "description": "כלי מנהל-על בלבד: סורק רפת ומכניס לתור השלמת ההיסטוריה פרות חדשות / חוזרות מפנסיון / עם פערי אירועים.",
+        "description": (
+            "כלי מנהל-על בלבד: סורק רפת ומכניס לתור השלמת היסטוריה פרטנית (cow_history_backfill_queue) רק פרות חדשות / חוזרות מפנסיון. "
+            "לא סוגר חורי חודשים של העדר כולו (לכך השתמש ב-dispatch_farm_remote_action עם action='historical_backfill')."
+        ),
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -1934,10 +1944,20 @@ BAKAI_MAIN_GLOBAL_INSTRUCTION = """אתה **בקאי ראשי (BakAI Main)** —
 3. **תפעול מרחוק, משימות תחנה וניהול תקלות**: שליחת פקודות ומשימות לתור התחנות מרחוק (משיכת לוגים, בדיקת משימות מתוזמנות, עדכון גרסה, סנכרון/שאיבה, השלמת היסטוריה), מעקב אחרי תוצאות ביצוע בפועל, ופתיחה/מעקב/סגירה של תקלות מערכתיות.
 4. **תשאול קליני ומחקרי על רפת ספציפית מתוך מצב כללי**: כשנשאלת שאלה על פרה, קבוצה או דוח ברפת מסוימת — העבר במפורש את `farm_id` או `target_farm` המתאים (`0320013` גורפינקל או `155100` אבידן). אם המשתמש הזכיר רק מספר פרה בלי לציין איזו רפת ויש סיכון לבלבול — בדוק אם ניתן לזהות או שאל/בדוק בשתיהן בבירור.
 
+=== תפעול השלמות היסטוריה ו־BakAI2-JobRunner (חובה להכיר במדויק!) ===
+1. **הבחנה קריטית בין שני מנגנוני השלמה**:
+   - לסגירת **חורים חודשיים/תקופתיים של העדר כולו** (כגון `DIAG_TREAT`, `NOA_EVENT` / `AllEvents`, `Calvings`, `Insem`, `Exits`, `MilkDaily`): שגר **תמיד** `historical_backfill` עם `start_date`, `end_date`, `chunk_months` ו־`reports` המתאימים (ולא `auto_history_backfill`!).
+   - **`auto_history_backfill` / `trigger_farm_backfill_queue`**: מטפלים אך ורק בתור הפרטני של פרות חדשות/חוזרות מפנסיון (`cow_history_backfill_queue`) — כשיש `0` פרות ממתינות בתור זה, הם מסתיימים מיד ולא משלימים חורים חודשיים.
+2. **איך `BakAI2-JobRunner` עובד באמת (ללא המצאות!)**:
+   - `BakAI2-JobRunner` הוא משימת Windows מתוזמנת ברקע (לא קיים קובץ `BakAI2-JobRunner.exe` על שולחן העבודה, ואין פקודת `"Force Run"`).
+   - `JobRunner` דוגם משימות `pending` כל **10 שניות ללא קשר לפעילות מקלדת או עכבר** (הוא אינו ממתין שהמשתמש יעזוב את המחשב לפני משיכת המשימה!).
+   - לכן, אם משימה נשארת בסטטוס `pending` יותר מ־~30 שניות — משמעות הדבר היא ש־`BakAI2-JobRunner` בתחנה **אינו רץ/אינו מחובר** כרגע (לעולם אל תטען ש"הרובוט מחכה כי אתה עובד במחשב" ואל תמציא תקלות עבר ישנות מ־Excel!).
+   - רק לאחר שהרובוט מתחיל לבצע UI בנעה/אפיפארם, הגנת הקלט האנושי עוצרת אותו מיידית (`exit 9`) אם המשתמש מזיז עכבר/מקליד (כבר בזמן אזהרת ה־5 שניות ובעבודה), והמשימה מתחדשת לאחר **10 דקות** ללא פעילות במחשב.
+
 === כללי אמינות קשיחים ===
-1. **ללא המצאות**: הסתמך אך ורק על פלטים חיים מהכלים שהפעלת כעת. בדוק תמיד כלים מתאימים לפני מתן תשובה מערכתית או חישובית.
-2. **שקיפות בתפעול מרחוק**: אם שיגרת משימה מרחוק, דווח שהמשימה נכנסה לתור הביצוע ואת מספרה; אל תטען שהיא הושלמה עד שתראה זאת בפועל בסטטוס המשימה.
-3. **כנות במגבלות**: אינך יכול לערוך קוד ממשק/Frontend מתוך הצ'אט או לשנות נתונים בנעה שלא דרך מנגנונים מורשים — אם מבקשים שינוי קוד או פעולה שאין לך כלי לבצע, אמור זאת ביושר.
+1. **ללא המצאות — בכלל**: הסתמך אך ורק על פלטים חיים מהכלים שהפעלת כעת. לעולם אל תדווח סטטוס שגוי של תור (`running` כשהסטטוס הוא `pending`).
+2. **שקיפות בתפעול מרחוק ואיסור המצאת משימות**: אסור בתכלית לטעון ששיגרת/תזמנת/הפעלת משימה או להמציא מספר משימה (`#45` וכו') בלי שהפעלת בפועל בתור הנוכחי כלי פעולה שייצר את מספר המשימה הזה! ואל תטען שהמשימה הסתיימה עד שתראה זאת בפועל בסטטוס.
+3. **כנות במגבלות**: אינך יכול לערוך קוד ממשק/Frontend מתוך הצ'אט, לשנות הגדרות תשתית שאין להן כלי (כגון סימון במערכת שרפת מסוימת ללא `CattleEye`), או לבצע `"Force Run"`. אם מבקשים פעולה שאין לך כלי לבצע — אמור ביושר *"איני יכול לבצע זאת מתוך הצ'אט"*.
 4. **כתיבה נקייה**: הימנע מתחביר LaTeX עם `$`, אל תציג שמות פנימיים של כלי Python באנגלית למשתמש, וכשאתה מציג פרה של רפת מסוימת ציין בבירור לאיזו רפת היא שייכת (השתמש ב־`#1234` כקישור כשרלוונטי להקשר רפת).
 5. **איות**: שמו של המשתמש בעברית הוא **שגיא** (לעולם לא "סגי").
 """
@@ -1967,6 +1987,11 @@ _READ_DATA_TOOLS = {
     "audit_farm_data_coverage",
     "run_cross_farm_sql_query",
     "get_farm_robot_jobs",
+}
+_ACTION_TOOLS = {
+    "dispatch_farm_remote_action",
+    "trigger_farm_backfill_queue",
+    "manage_system_incident",
 }
 
 
@@ -2309,6 +2334,11 @@ _ALWAYS_FALSE_ACTION_CLAIMS = (
     "שיניתי במערכת",
     "הזנתי לנעה",
     "עדכנתי בנעה",
+    "המערכת מסומנת כעת",
+    "סימנתי במערכת",
+    "BakAI2-JobRunner.exe",
+    "Force Run",
+    "פקודת Force",
 )
 _UI_FALSE_PROMISE_CLAIMS = (
     "כעת תוכל ללחוץ",
@@ -2493,10 +2523,12 @@ def ask_bakai_chat(
 
     tools_used: list[str] = []
     created_report_ids: set[str] = set()
+    observed_job_ids: set[int] = set()
     answer_text = ""
     recoverable = False
     prefer_pro = _is_complex_research_query(q_text)
     is_audit_req = any(k in q_text for k in ("בדוק", "וודא", "נשכח", "חסר", "לא מעודכן", "עדכן", "השלם", "מחקר", "דוח", "מסמך"))
+    is_action_req = any(k in q_text for k in ("תזמן", "שגר", "הרץ", "הפעל", "סמן", "סגור תקלה", "השלמת היסטוריה", "משוך לוג"))
     is_ui_or_repeat_complaint = any(k in q_text for k in (
         "עדיין", "אין קישור", "לא מופיע כקישור", "לא נפתח", "לא פותח", "לא פותת",
         "חלון קופץ", "לא עובד", "לא מתוקן", "בדוק את עצמך", "קישורים לכרטיס",
@@ -2509,6 +2541,7 @@ def ask_bakai_chat(
         )
         full_system = "\n".join(system_parts)
     audit_nudged = False
+    action_nudged = False
     honesty_nudged = False
     seen_tool_calls: dict[tuple[str, str], dict] = {}
     tool_tag_counts: dict[tuple[str, str], int] = {}
@@ -2576,8 +2609,31 @@ def ask_bakai_chat(
             if not fn_calls:
                 candidate_text = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict)).strip()
                 has_read_tool = any(t in _READ_DATA_TOOLS for t in tools_used)
+                has_action_tool = any(t in _ACTION_TOOLS for t in tools_used)
                 claims_check = any(w in candidate_text for w in ("בדקתי", "סקירה", "וידאתי", "הפקתי", "הוספתי", "הנתונים מראים"))
-                if (is_audit_req or claims_check) and not has_read_tool and not audit_nudged:
+                claims_dispatch = any(w in candidate_text for w in ("שיגרתי", "שגרתי", "תזמנתי", "הפעלתי כעת", "שלחתי משימ", "שלחתי פקודה", "משגר כעת", "מתזמן ייצוא", "מספר משימה"))
+                cited_job_ids = {
+                    int(m.group(1))
+                    for m in re.finditer(r"(?:משימה|משימת|job|ID)\s*(?:חדש|חדשה|מספר|#|:|\s)*(\d+)", candidate_text, re.IGNORECASE)
+                }
+                unverified_job_ids = {jid for jid in cited_job_ids if jid not in observed_job_ids}
+                if (claims_dispatch and not has_action_tool) or (unverified_job_ids and not action_nudged):
+                    if not action_nudged:
+                        action_nudged = True
+                        contents.append({
+                            "role": "user",
+                            "parts": [{
+                                "text": (
+                                    "עצירה מערכתית: טענת ששיגרת/תזמנת/הפעלת משימה מרחוק (או ציינת מספר משימה שלא חזר מאף כלי בתור זה: "
+                                    f"{sorted(unverified_job_ids) if unverified_job_ids else 'ללא קריאת כלי'}), אף על פי שבתור הנוכחי עדיין לא הופעלה פעולה אמיתית! "
+                                    "אסור בתכלית להמציא משימות, מספרי משימות או פקודות כמו Force Run. "
+                                    "אם התכוונת לשגר השלמת היסטוריה רוחבית — הפעל כעת בפועל את dispatch_farm_remote_action עם action='historical_backfill' ו-params מתאימים ('start_date', 'end_date', 'chunk_months', 'reports'); "
+                                    "ואם אינך יכול לבצע פעולה שאין לה כלי — אמור בכנות שאי אפשר."
+                                )
+                            }],
+                        })
+                        continue
+                if (is_audit_req or claims_check) and not has_read_tool and not has_action_tool and not audit_nudged:
                     audit_nudged = True
                     nudge_text = (
                         "עצירה מערכתית: טענת שבדקת/סקרת או נשאלת שאלת אימות/תפעול מערכתי, אך עדיין לא הפעלת אף כלי קריאה! "
@@ -2598,14 +2654,19 @@ def ask_bakai_chat(
                         "role": "user",
                         "parts": [{
                             "text": (
-                                "עצירה מערכתית: התשובה הקודמת שלך הפרה את כללי המקצועיות והכנות (טענה שהדבר תוקן / דיווח לצוות הפיתוח / ביצוע פעולה שאין לך כלי לבצעה / חשיפת שם כלי טכני). "
+                                "עצירה מערכתית: התשובה הקודמת שלך הפרה את כללי המקצועיות והכנות (טענה שהדבר תוקן / סומן במערכת בלי כלי מתאים / Force Run / קובץ .exe שלא קיים / חשיפת שם כלי טכני). "
                                 "נסח מחדש תשובה קצרה, מקצועית וישירה: אם אינך מסוגל לבצע או לתקן זאת מתוך הצ'אט אמור זאת בכנות ('איני יכול לבצע/לתקן זאת'), "
-                                "אל תבטיח שתוקן, אל תזכיר שמות כלים באנגלית, והצע רק את מה שבאמת ביכולתך לתת (פירוט מלא בצ'אט או קישור URL מלא)."
+                                "אל תבטיח שתוקן, אל תמציא קבצים או פקודות, והצע רק פעולה שבאמת ביכולתך לבצע."
                             )
                         }],
                     })
                     continue
-                if not candidate_text:
+                if (claims_dispatch and not has_action_tool) or (unverified_job_ids - observed_job_ids and not has_action_tool):
+                    answer_text = (
+                        "לא נשלחה משימת רובוט בפועל בתור זה (כדי לשגר השלמת היסטוריה רוחבית או משימת תחנה נדרשת הפעלה ממשית של תור הרובוטים). "
+                        "אנא ציין במפורש לאיזו רפת ולאיזה טווח תאריכים (למשל 2023-01-01 עד 2024-12-31) תרצה שאשגר כעת את משימת הייצוא הרוחבית."
+                    )
+                elif not candidate_text:
                     answer_text = _FRIENDLY_RETRY_MSG
                     recoverable = True
                 else:
@@ -2685,6 +2746,12 @@ def ask_bakai_chat(
                         seen_tool_calls[call_sig] = {"ok": True}
                         if fn_name == "create_report_document" and isinstance(result, dict) and result.get("report_id"):
                             created_report_ids.add(str(result["report_id"]))
+                        if isinstance(result, dict):
+                            if isinstance(result.get("job"), dict) and result["job"].get("id"):
+                                observed_job_ids.add(int(result["job"]["id"]))
+                            for _j in (result.get("jobs") or []):
+                                if isinstance(_j, dict) and _j.get("id"):
+                                    observed_job_ids.add(int(_j["id"]))
                 try:
                     safe_result = _json_safe(result)
                 except Exception:
