@@ -6,6 +6,9 @@
   <title>BakAI-II | סטודיו בונה טפסים, דוחות ודשבורדים</title>
   <link rel="icon" type="image/png" sizes="192x192" href="/logo-192.png?v=4" />
   <script src="/static/bakai_pin_gate.js?v=2"></script>
+  <script src="/static/bakai_cowcard_modal.js?v=3"></script>
+  <script src="/static/bakai_agent_voice.js?v=5"></script>
+  <script src="/static/bakai_chat_kit.js?v=10"></script>
   <style>
     :root {
       --bg: #F4F7FC; --surface: #ffffff; --brand: #1B365D; --brand2: #2B4C7E; --cobalt: #2563EB;
@@ -21,22 +24,32 @@
     .brand .sub { font-size: 12px; opacity: 0.88; }
     .btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 6px 11px; border-radius: 10px; font-size: 12.5px; font-weight: 800; cursor: pointer; text-decoration: none; font-family: inherit; }
     .btn-ghost { background: rgba(255,255,255,0.16); color: #fff; border-color: rgba(255,255,255,0.3); }
+    .btn-primary { background: var(--cobalt); color: #fff; border-color: var(--cobalt); }
+    .btn-mint { background: #ECFDF5; color: #047857; border-color: #6EE7B7; }
     .btn-cobalt { background: var(--cobalt); color: #fff; border-color: var(--cobalt); }
     .btn-emerald { background: #059669; color: #fff; border-color: #059669; }
     .btn-danger { background: #fef2f2; color: #b91c1c; border-color: #fca5a5; }
-    .layout { max-width: 1400px; margin: 0 auto; padding: 12px; display: grid; grid-template-columns: 440px 1fr; gap: 14px; align-items: start; }
+    .layout { max-width: 1400px; margin: 0 auto; padding: 12px; display: grid; grid-template-columns: 460px 1fr; gap: 14px; align-items: start; }
     @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
     .panel { background: var(--surface); border: 1.5px solid var(--border); border-radius: 16px; overflow: hidden; box-shadow: 0 4px 14px rgba(15,23,42,0.05); }
     .panel-hdr { background: #EFF4FA; border-bottom: 1px solid var(--border); padding: 10px 14px; font-weight: 900; color: var(--brand); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .chat-box { height: 470px; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: #FAFCFF; }
-    .msg { max-width: 92%; padding: 10px 12px; border-radius: 13px; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+    #aiDrawer[data-standalone="1"] { display: flex; flex-direction: column; height: 670px; background: #fff; }
+    .chat-toolbar { display: flex; gap: 7px; padding: 8px 10px; background: #F8FAFC; border-bottom: 1px solid var(--border); align-items: center; }
+    .chat-toolbar select { flex: 1; min-width: 0; border: 1px solid #cbd5e1; border-radius: 8px; padding: 5px 8px; font-size: 12.5px; font-family: inherit; }
+    .starter-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; border-bottom: 1px solid #eef2f7; background: #fff; }
+    .starter-chip { background: #EFF4FA; color: var(--brand); border: 1px solid #B6C7DE; border-radius: 999px; padding: 4px 10px; font-size: 11.5px; font-weight: 800; cursor: pointer; font-family: inherit; }
+    .drawer-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .chat-messages { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: #FAFCFF; }
+    .msg { max-width: 94%; padding: 10px 12px; border-radius: 13px; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
     .msg.user { align-self: flex-start; background: #DBEAFE; color: #1E3A8A; border: 1px solid #93C5FD; font-weight: 600; }
     .msg.bot { align-self: flex-end; background: #fff; border: 1px solid var(--border); width: 100%; max-width: 100%; }
-    .msg.bot a { color: var(--cobalt); font-weight: 800; }
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-top: 1px solid #eef2f7; background: #fff; }
-    .chip { background: #EFF4FA; color: var(--brand); border: 1px solid #B6C7DE; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 800; cursor: pointer; font-family: inherit; }
-    .chat-inp-row { display: flex; gap: 7px; padding: 10px 12px; border-top: 1px solid var(--border); background: #fff; }
-    .chat-inp-row textarea { flex: 1; resize: none; padding: 9px 11px; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 14px; font-family: inherit; min-height: 44px; max-height: 110px; }
+    .msg.bot a, .chat-report-link { color: var(--cobalt); font-weight: 800; }
+    .msg-num-badge { font-size: 11px; font-weight: 800; color: var(--brand); background: #EFF4FA; border: 1px solid #CBD5E1; border-radius: 999px; padding: 1px 8px; margin-bottom: 5px; }
+    .msg-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; padding-top: 6px; border-top: 1px dashed #E2E8F0; }
+    .msg-action-btn { background: #F8FAFC; border: 1px solid #CBD5E1; color: #1E293B; border-radius: 8px; padding: 3px 8px; font-size: 11.5px; font-weight: 700; cursor: pointer; font-family: inherit; }
+    .tag-link { background: #EFF6FF; color: #1D4ED8; border: 1px solid #93C5FD; border-radius: 7px; padding: 1px 6px; font-size: 12.5px; font-weight: 800; cursor: pointer; font-family: inherit; }
+    .chat-input-bar { display: flex; gap: 7px; padding: 10px 12px; border-top: 1px solid var(--border); background: #fff; align-items: flex-end; }
+    .chat-input-bar textarea { flex: 1; resize: none; padding: 9px 11px; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 14px; font-family: inherit; min-height: 42px; max-height: 112px; }
     .apps-strip { padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); background: #F8FAFC; }
     .app-pill { border: 1.5px solid var(--border); background: #fff; padding: 6px 11px; border-radius: 10px; font-size: 12.5px; font-weight: 800; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 5px; }
     .app-pill.active { border-color: var(--cobalt); background: #EFF6FF; color: var(--cobalt); }
@@ -70,19 +83,25 @@
   </div>
 
   <div class="layout hidden" id="studioMain">
-    <!-- Left: Builder AI Chat -->
+    <!-- Left: Unified BakAI Chat Kit Studio Builder -->
     <section class="panel">
-      <div class="panel-hdr">
-        <span>🤖 צ׳אט בניית דשבורדים וטפסים</span>
-        <button type="button" class="btn" style="padding:3px 9px;font-size:11.5px;" onclick="newChat()">+ שיחה חדשה</button>
-      </div>
-      <div class="chat-box" id="chatBox"></div>
-      <div class="chips" id="starterChips"></div>
-      <div class="chat-inp-row">
-        <button type="button" class="btn" id="micBtn" title="דיבור לטקסט" onclick="toggleMic()">🎤</button>
-        <textarea id="chatInp" rows="2" placeholder="כתוב כאן מה לבנות, לאחד או לתקן בדוחות ובטפסים..." onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault(); sendMsg();}"></textarea>
-        <button type="button" class="btn btn-cobalt" id="sendBtn" onclick="sendMsg()">שלח</button>
-      </div>
+      <main id="aiDrawer" data-standalone="1">
+        <div class="chat-toolbar">
+          <select id="chatSessionSelect" onchange="switchStudioSession(this.value)"><option value="">שיחה חדשה...</option></select>
+          <button type="button" class="btn btn-mint" style="padding:5px 10px;font-size:12px;" onclick="newChat()">+ שיחה חדשה</button>
+        </div>
+        <div class="starter-chips" id="starterChips"></div>
+        <div class="drawer-body">
+          <div class="chat-messages" id="chatMessages">
+            <div class="msg bot">טוען סטודיו...</div>
+          </div>
+          <div id="chatMemoryInfo" style="display:none;"></div>
+        </div>
+        <div class="chat-input-bar">
+          <textarea id="aiQuestion" rows="1" placeholder="כתוב כאן מה לבנות, לאחד או לתקן בדוחות ובטפסים..." oninput="this.style.height='auto';this.style.height=Math.min(112,this.scrollHeight)+'px';" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMsg();}"></textarea>
+          <button type="button" class="btn btn-primary" id="aiSendBtn" onclick="sendMsg()">שלח</button>
+        </div>
+      </main>
     </section>
 
     <!-- Right: Live App Preview + Templates + Controls -->
@@ -111,9 +130,9 @@ const IS_AVIDAN_PATH = window.location.pathname.includes('/app/avidan/');
 let FARM_ID = (QS.get('farm') || (IS_AVIDAN_PATH ? '155100' : '') || localStorage.getItem('bakai_active_farm') || '155100').trim();
 if (FARM_ID === '320013') FARM_ID = '0320013';
 let ACTIVE_SLUG = (QS.get('slug') || '').trim();
-let SESSION_ID = localStorage.getItem(`bakai_studio_sess_${FARM_ID}`) || null;
 let SAVED_APPS = [];
 let TEMPLATES = [];
+let _studioChatCtrl = null;
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -151,19 +170,39 @@ function showGate(msg = '') {
   }
 }
 
-function linkify(txt) {
+function renderStudioMarkdown(txt) {
+  if (window.BakaiChatKit && window.BakaiChatKit.formatInlineMarkdown) {
+    return window.BakaiChatKit.formatInlineMarkdown(txt, esc);
+  }
   let h = esc(txt);
   h = h.replace(/(\/app\/[a-zA-Z0-9_/?=&%-]+)/g, m => `<a href="${m}" target="_blank">${m}</a>`);
   h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   return h;
 }
-function appendMsg(role, text) {
-  const box = document.getElementById('chatBox');
-  const div = document.createElement('div');
-  div.className = `msg ${role === 'user' ? 'user' : 'bot'}`;
-  div.innerHTML = role === 'user' ? esc(text) : linkify(text);
-  box.appendChild(div);
-  box.scrollTop = box.scrollHeight;
+function getStudioChatCtrl() {
+  if (!_studioChatCtrl && window.BakaiChatKit) {
+    _studioChatCtrl = window.BakaiChatKit.createChatController({
+      getFarmId: () => FARM_ID,
+      chatStoragePrefix: 'bakai_studio_chat_session',
+      studioMode: true,
+      standaloneWindow: true,
+      includeHtmlExport: true,
+      getAuthHeaders: authHeaders,
+      fetchJson: api,
+      showLoginOverlay: (m) => showGate(m),
+      esc,
+      renderBotMarkdown: renderStudioMarkdown,
+      getEmptyGreeting: () => `שלום! זה הסטודיו האישי של משק ${FARM_ID}. תוכל לבקש ממני לאחד דוחות וטפסים לדף פתיחה אחד, לבנות דשבורד לעובדים, או ליצור טפסי הזנה ודוחות חדשים.`,
+      onBotSuccess: async (data) => {
+        const tools = (data && data.tools_used) || [];
+        if (tools.some(t => ['save_farm_custom_app', 'rollback_farm_custom_app', 'delete_farm_custom_app'].includes(t))) {
+          const m = String((data && data.answer) || '').match(/\/app\/custom\/[^/\s]+\/([a-z0-9_-]+)/i);
+          await refreshApps(m ? m[1] : '');
+        }
+      },
+    });
+  }
+  return _studioChatCtrl;
 }
 
 function renderStarters() {
@@ -177,11 +216,11 @@ function renderStarters() {
     'צור דוח חי של טיפולי היום והזנה פתוחה לנעה',
     'צור טופס תצפית יומי לעובדים ברפת',
   ];
-  document.getElementById('starterChips').innerHTML = chips.map(c => `<button type="button" class="chip" onclick="askPreset('${esc(c)}')">${esc(c)}</button>`).join('');
+  document.getElementById('starterChips').innerHTML = chips.map(c => `<button type="button" class="starter-chip" onclick="askPreset('${esc(c)}')">${esc(c)}</button>`).join('');
 }
 function askPreset(txt) {
-  document.getElementById('chatInp').value = txt;
-  sendMsg();
+  const inp = document.getElementById('aiQuestion');
+  if (inp) { inp.value = txt; sendMsg(); }
 }
 
 function renderAppsBar() {
@@ -242,7 +281,8 @@ async function createFromTemplate(idx) {
       body: JSON.stringify({ ...tpl, published: true, change_note: 'יצירה מתבנית מוכנה' }),
     });
     await refreshApps(res.slug);
-    appendMsg('assistant', `✓ יצרתי עבורך את הדף **"${tpl.title}"**. תוכל לראות אותו כעת בתצוגה החיה משמאל/מטה, לבקש ממני לשנות כל פרט, או לפתוח אותו ישירות: ${res.url}`);
+    const ctrl = getStudioChatCtrl();
+    if (ctrl) ctrl.appendMessage('assistant', `✓ יצרתי עבורך את הדף **"${tpl.title}"**. תוכל לראות אותו כעת בתצוגה החיה, לבקש ממני לשנות כל פרט, או לפתוח אותו ישירות: ${res.url}`);
   } catch (e) { alert(e.message); }
 }
 
@@ -290,65 +330,23 @@ async function refreshApps(preferredSlug = '') {
 }
 
 async function sendMsg() {
-  const inp = document.getElementById('chatInp');
-  const btn = document.getElementById('sendBtn');
-  const q = (inp.value || '').trim();
-  if (!q) return;
-  inp.value = '';
-  btn.disabled = true;
-  appendMsg('user', q);
-  try {
-    const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: q, session_id: SESSION_ID, channel: 'web', studio_mode: true }),
-    });
-    if (res.session_id) {
-      SESSION_ID = res.session_id;
-      localStorage.setItem(`bakai_studio_sess_${FARM_ID}`, SESSION_ID);
-    }
-    appendMsg('assistant', res.answer || 'בוצע.');
-    const tools = res.tools_used || [];
-    if (tools.some(t => ['save_farm_custom_app', 'rollback_farm_custom_app', 'delete_farm_custom_app'].includes(t))) {
-      const m = String(res.answer || '').match(/\/app\/custom\/[^/\s]+\/([a-z0-9_-]+)/i);
-      await refreshApps(m ? m[1] : '');
-    }
-  } catch (e) {
-    appendMsg('assistant', `שגיאה: ${e.message}`);
-  } finally {
-    btn.disabled = false;
-  }
+  const c = getStudioChatCtrl();
+  if (c) await c.send();
 }
 
-function newChat() {
-  SESSION_ID = null;
-  localStorage.removeItem(`bakai_studio_sess_${FARM_ID}`);
-  document.getElementById('chatBox').innerHTML = '';
-  appendMsg('assistant', `שלום! זה הסטודיו האישי של משק ${FARM_ID}. תוכל לבקש ממני לאחד דוחות וטפסים לדף פתיחה אחד, לבנות דשבורד לעובדים, או ליצור טפסי הזנה ודוחות חדשים.`);
+async function newChat() {
+  const c = getStudioChatCtrl();
+  if (c) await c.startNewSession();
 }
 
-let REC = null;
-function toggleMic() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { alert('זיהוי קולי אינו נתמך בדפדפן זה'); return; }
-  if (REC) { REC.stop(); REC = null; document.getElementById('micBtn').textContent = '🎤'; return; }
-  REC = new SR();
-  REC.lang = 'he-IL';
-  REC.interimResults = true;
-  REC.onresult = (ev) => {
-    let txt = '';
-    for (let i = 0; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
-    document.getElementById('chatInp').value = txt;
-  };
-  REC.onend = () => { REC = null; document.getElementById('micBtn').textContent = '🎤'; };
-  document.getElementById('micBtn').textContent = '⏹️';
-  REC.start();
+async function switchStudioSession(id) {
+  const c = getStudioChatCtrl();
+  if (c) await c.switchSession(id);
 }
 
 function switchFarm(fid) {
   FARM_ID = fid;
   ACTIVE_SLUG = '';
-  SESSION_ID = localStorage.getItem(`bakai_studio_sess_${FARM_ID}`) || null;
   init();
 }
 
@@ -381,17 +379,8 @@ async function init() {
     }
 
     renderStarters();
-    if (SESSION_ID) {
-      try {
-        const hist = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/chat/sessions/${encodeURIComponent(SESSION_ID)}?limit=25`);
-        const box = document.getElementById('chatBox');
-        box.innerHTML = '';
-        (hist.messages || []).forEach(m => appendMsg(m.role, m.content));
-        if (!(hist.messages || []).length) newChat();
-      } catch { newChat(); }
-    } else {
-      newChat();
-    }
+    const ctrl = getStudioChatCtrl();
+    if (ctrl) await ctrl.open();
     await refreshApps();
   } catch (e) {
     if (!String(e.message || '').includes('קוד גישה')) {

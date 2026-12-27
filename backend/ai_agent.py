@@ -2600,8 +2600,16 @@ def _maybe_refresh_summary(headers: dict, session_id: str, all_older_msgs: list[
         return prev_summary
 
 
+_FAILED_HISTORY_PREFIXES = (
+    "מצטער, העיבוד נקטע",
+    "מצטער, החיבור או עיבוד התשובה נקטעו",
+    "מצטער, לא התקבלה תשובה",
+    "לא בוצעה פעולה או שליחת משימת רובוט בפועל בתור זה",
+)
+
+
 def _build_gemini_history(rows: list[dict]) -> list[dict]:
-    """Ensure strict user/model role alternation and annotate model turns with actual executed tools."""
+    """Ensure strict user/model role alternation, skip broken turns, and annotate model turns with executed tools."""
     contents: list[dict] = []
     for r in rows:
         role = "user" if r["role"] == "user" else "model"
@@ -2609,6 +2617,8 @@ def _build_gemini_history(rows: list[dict]) -> list[dict]:
         if not text:
             continue
         if role == "model":
+            if any(text.startswith(p) for p in _FAILED_HISTORY_PREFIXES):
+                continue
             tcalls = r.get("tool_calls") or []
             if isinstance(tcalls, list) and tcalls:
                 tag = f"[ביקורת פנימית לתור זה — כלים שהופעלו בפועל: {', '.join(str(x) for x in tcalls)}]"
@@ -2616,6 +2626,8 @@ def _build_gemini_history(rows: list[dict]) -> list[dict]:
                 tag = "[ביקורת פנימית לתור זה — לא הופעל אף כלי! אין להתייחס לטקסט שלהלן כאל פעולה שבוצעה]"
             text = f"{tag}\n{text}"
         if contents and contents[-1]["role"] == role:
+            if role == "user" and contents[-1]["parts"][0]["text"] == text:
+                continue
             contents[-1]["parts"][0]["text"] += "\n\n" + text
         else:
             contents.append({"role": role, "parts": [{"text": text}]})
@@ -2722,6 +2734,34 @@ def _strip_leaked_tool_names(text: str) -> str:
     return out
 
 
+_TOOL_STATUS_LABELS: dict[str, str] = {
+    "get_avidan_reports_data": "בודק דוחות אבידן (שקילות, קולוסטרום והעברות)...",
+    "run_farm_read_sql": "שולף נתונים חיים ממסד הרפת...",
+    "list_farm_custom_apps": "בודק אפליקציות ודוחות מותאמים ברפת...",
+    "get_farm_custom_app": "טוען מבנה דף/דוח מותאם...",
+    "save_farm_custom_app": "בונה ושומר דף מותאם לרפת...",
+    "rollback_farm_custom_app": "משחזר גרסה קודמת של הדף...",
+    "delete_farm_custom_app": "מוחק דף מותאם...",
+    "get_herd_summary": "בודק תמונת מצב כללית של העדר...",
+    "get_group_breakdown": "מחשב חלוקה לקבוצות נעה וחמ\"מ...",
+    "get_daily_tasks": "בודק טיפולים ומשימות רופא יומיות...",
+    "search_animals": "מאתר פרות בעדר...",
+    "get_cow_details": "שולף כרטיס פרה מלא (נעה, אפיפארם ו-CattleEye)...",
+    "get_latest_reports": "בודק דוחות קיימים במערכת...",
+    "get_report_details": "קורא תוכן דוח קיים...",
+    "create_report_document": "מכין ומאמת קישורי דוח...",
+    "update_report_document": "מעדכן מסמך דוח...",
+    "analyze_disease_precursors": "מנתח סימנים מקדימים ורומינציה...",
+    "run_herd_cohort_analysis": "מבצע חיתוך עדר השוואתי...",
+    "get_farm_database_overview": "סורק טבלאות ונתונים זמינים במשק...",
+    "get_all_farms_health": "סורק מצב בריאות וסנכרון בכל הרפתות...",
+    "audit_farm_data_coverage": "בודק חורים וכיסוי נתונים היסטוריים...",
+    "get_farm_robot_jobs": "בודק תור משימות ותחנת JobRunner...",
+    "dispatch_farm_remote_action": "משגר משימה לתחנת הרפת...",
+    "report_farm_issue_to_main": "מתעד פנייה למוקד בקאי ראשי...",
+}
+
+
 def ask_bakai_chat(
     question: str,
     farm_id: str = "0320013",
@@ -2730,7 +2770,14 @@ def ask_bakai_chat(
     attachments: list[dict] | None = None,
     user_role: str | None = None,
     studio_mode: bool = False,
+    on_event: Any = None,
 ) -> dict:
+    def _emit(ev: dict) -> None:
+        if on_event:
+            try:
+                on_event(ev)
+            except Exception:
+                pass
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is missing in .env.local")
@@ -2834,6 +2881,13 @@ def ask_bakai_chat(
             recent_msgs = all_msgs[-MAX_HISTORY_MESSAGES:]
     finally:
         conn.close()
+
+    _emit({
+        "type": "session",
+        "session_id": session_id,
+        "user_seq": user_seq,
+        "user_created_at": user_created_at,
+    })
 
     base_prompt = (
         BAKAI_MAIN_GLOBAL_INSTRUCTION
@@ -2999,6 +3053,7 @@ def ask_bakai_chat(
                     recoverable = True
                 break
 
+            _emit({"type": "status", "text": "מנסח תשובה סופית מהממצאים..." if tools_used else "קורא ומנתח את הבקשה..."})
             gen_cfg = {"temperature": 0.05 if (is_main_global or prefer_pro) else 0.12}
             if not prefer_pro:
                 gen_cfg["thinkingConfig"] = {"thinkingBudget": 2048}
@@ -3186,6 +3241,7 @@ def ask_bakai_chat(
                     else:
                         tools_used.append(fn_name)
                         tool_tag_counts[tag_key] = prev_calls_for_tag + 1
+                        _emit({"type": "status", "text": _TOOL_STATUS_LABELS.get(fn_name, "בודק נתונים במערכת...")})
                         try:
                             fn = TOOLS_MAP.get(fn_name)
                             if fn is None:
@@ -3343,7 +3399,7 @@ def ask_bakai_chat(
     finally:
         conn.close()
 
-    return {
+    out_payload = {
         "session_id": session_id,
         "title": title_row["title"] if title_row else q_text[:60],
         "answer": answer_text,
@@ -3356,6 +3412,12 @@ def ask_bakai_chat(
         "recoverable": recoverable,
         "retry_question": q_text if recoverable else None,
     }
+    if on_event and answer_text and not recoverable:
+        step = 110
+        for i in range(0, len(answer_text), step):
+            _emit({"type": "chunk", "text": answer_text[i:i + step]})
+    _emit({"type": "done", "payload": {"farm_id": farm_id, "question": question, **out_payload}})
+    return out_payload
 
 
 def ask_bakai(question: str, farm_id: str = "0320013") -> str:

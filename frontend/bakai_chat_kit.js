@@ -1493,12 +1493,14 @@
       box.appendChild(bDiv);
       box.scrollTop = box.scrollHeight;
 
+      let liveStatusText = 'בודק נתונים ברפת...';
+      let isStreamingChunks = false;
       const sendStartedAt = Date.now();
       const waitTickId = setInterval(() => {
         const el = bDiv.querySelector('div:last-child');
-        if (el && !bDiv.dataset.done && !bDiv.dataset.recoverable) {
+        if (el && !bDiv.dataset.done && !bDiv.dataset.recoverable && !isStreamingChunks) {
           const sec = Math.max(1, Math.round((Date.now() - sendStartedAt) / 1000));
-          el.textContent = `בודק נתונים ברפת... (${sec} שנ׳)`;
+          el.textContent = `${liveStatusText} (${sec} שנ׳)`;
         }
       }, 1000);
 
@@ -1523,7 +1525,7 @@
         return null;
       }
 
-      // Ensure a session exists before /ask so even if mobile network drops mid-flight, recovery can fetch the saved reply
+      // Ensure a session exists before /chat/stream so even if mobile network drops mid-flight, recovery can fetch the saved reply
       let activeSid = getSessionId();
       if (!activeSid) {
         try {
@@ -1542,63 +1544,153 @@
       }
       const preSendMaxSeq = loadedMaxSeq;
 
+      function applyFinalPayload(data) {
+        if (data.session_id) {
+          setSessionId(data.session_id);
+          loadedSessionId = data.session_id;
+        }
+        if (data.user_seq) {
+          uDiv.dataset.seq = String(data.user_seq);
+          if (!loadedMinSeq) loadedMinSeq = Number(data.user_seq);
+          loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.user_seq));
+        }
+        if (data.user_created_at) {
+          const uBadgeEl = uDiv.querySelector('.msg-num-badge');
+          if (uBadgeEl) uBadgeEl.outerHTML = buildMsgBadgeHtml(uNum, data.user_created_at);
+        }
+        if (data.seq) {
+          loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.seq));
+        }
+        const ans = data.answer || 'מצטער, לא התקבלה תשובה. נא לשלוח את השאלה שוב.';
+        bDiv.dataset.done = '1';
+        setBotContent(bDiv, ans, bNum, data.seq, data.created_at || new Date().toISOString());
+        if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(ans, bDiv);
+        loadedMsgCount += 2;
+        totalMsgCount = Number(data.message_count || Math.max(totalMsgCount + 2, loadedMsgCount));
+        updateMemoryInfo(totalMsgCount);
+        refreshSessions(false);
+        if (typeof opts.onBotSuccess === 'function') {
+          try { opts.onBotSuccess(data); } catch (_) {}
+        }
+      }
+
       const abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const reqTimer = abortCtrl ? setTimeout(() => abortCtrl.abort(), 76000) : null;
+      const reqTimer = abortCtrl ? setTimeout(() => abortCtrl.abort(), 82000) : null;
       let handled = false;
+      const reqBody = JSON.stringify({
+        question: q,
+        session_id: activeSid || null,
+        attachments: atts,
+        studio_mode: !!opts.studioMode,
+      });
+
       try {
+        // Primary path: live SSE streaming with intermediate tool progress + progressive text
         try {
-          const res = await fetch(`/api/farms/${opts.getFarmId()}/ask`, {
+          const sRes = await fetch(`/api/farms/${opts.getFarmId()}/chat/stream`, {
             method: 'POST',
             credentials: 'same-origin',
             signal: abortCtrl ? abortCtrl.signal : undefined,
-            headers: opts.getAuthHeaders({ 'Content-Type': 'application/json' }),
-            body: JSON.stringify({
-              question: q,
-              session_id: activeSid || null,
-              attachments: atts,
-            }),
+            headers: opts.getAuthHeaders({ 'Content-Type': 'application/json', 'Accept': 'text/event-stream' }),
+            body: reqBody,
           });
-          if (res.status === 401) {
+          if (sRes.status === 401) {
             opts.showLoginOverlay('הסשן פג תוקף, נא להתחבר מחדש.');
             handled = true;
             return;
           }
-          const data = await res.json().catch(() => ({}));
-          if (res.ok && !data.recoverable) {
-            if (data.session_id) {
-              setSessionId(data.session_id);
-              loadedSessionId = data.session_id;
+          if (sRes.ok && sRes.body && typeof sRes.body.getReader === 'function') {
+            const reader = sRes.body.getReader();
+            const decoder = new TextDecoder('utf-8');
+            let buf = '';
+            let streamText = '';
+            let donePayload = null;
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buf += decoder.decode(value, { stream: true });
+              const frames = buf.split('\n\n');
+              buf = frames.pop() || '';
+              for (const frame of frames) {
+                const line = frame.split('\n').find(l => l.startsWith('data:'));
+                if (!line) continue;
+                let ev = null;
+                try { ev = JSON.parse(line.slice(5).trim()); } catch (_) { continue; }
+                if (!ev || typeof ev !== 'object') continue;
+                if (ev.type === 'session') {
+                  if (ev.session_id) {
+                    setSessionId(ev.session_id);
+                    loadedSessionId = ev.session_id;
+                  }
+                  if (ev.user_seq) {
+                    uDiv.dataset.seq = String(ev.user_seq);
+                    if (!loadedMinSeq) loadedMinSeq = Number(ev.user_seq);
+                    loadedMaxSeq = Math.max(loadedMaxSeq, Number(ev.user_seq));
+                  }
+                  if (ev.user_created_at) {
+                    const uBadgeEl = uDiv.querySelector('.msg-num-badge');
+                    if (uBadgeEl) uBadgeEl.outerHTML = buildMsgBadgeHtml(uNum, ev.user_created_at);
+                  }
+                } else if (ev.type === 'status' && ev.text && !isStreamingChunks) {
+                  liveStatusText = String(ev.text);
+                  const sec = Math.max(1, Math.round((Date.now() - sendStartedAt) / 1000));
+                  const el = bDiv.querySelector('div:last-child');
+                  if (el && !bDiv.dataset.done) el.textContent = `⏳ ${liveStatusText} (${sec} שנ׳)`;
+                } else if (ev.type === 'chunk' && ev.text) {
+                  isStreamingChunks = true;
+                  streamText += String(ev.text);
+                  const el = bDiv.querySelector('div:last-child');
+                  if (el && !bDiv.dataset.done) {
+                    el.innerHTML = opts.renderBotMarkdown ? opts.renderBotMarkdown(streamText) : opts.esc(streamText);
+                    box.scrollTop = box.scrollHeight;
+                  }
+                } else if (ev.type === 'done') {
+                  donePayload = ev.payload || {};
+                }
+              }
             }
-            if (data.user_seq) {
-              uDiv.dataset.seq = String(data.user_seq);
-              if (!loadedMinSeq) loadedMinSeq = Number(data.user_seq);
-              loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.user_seq));
+            if (donePayload) {
+              if (!donePayload.recoverable) {
+                applyFinalPayload(donePayload);
+              } else {
+                renderRecoverableRetry(bDiv, bNum, donePayload.answer, donePayload.retry_question || q, donePayload.created_at || new Date().toISOString());
+                if (global.BakaiAgentVoice && global.BakaiAgentVoice.onBotError) global.BakaiAgentVoice.onBotError();
+              }
+              handled = true;
+              return;
             }
-            if (data.user_created_at) {
-              const uBadgeEl = uDiv.querySelector('.msg-num-badge');
-              if (uBadgeEl) uBadgeEl.outerHTML = buildMsgBadgeHtml(uNum, data.user_created_at);
-            }
-            if (data.seq) {
-              loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.seq));
-            }
-            const ans = data.answer || 'מצטער, לא התקבלה תשובה. נא לשלוח את השאלה שוב.';
-            bDiv.dataset.done = '1';
-            setBotContent(bDiv, ans, bNum, data.seq, data.created_at || new Date().toISOString());
-            if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(ans, bDiv);
-            loadedMsgCount += 2;
-            totalMsgCount = Number(data.message_count || Math.max(totalMsgCount + 2, loadedMsgCount));
-            updateMemoryInfo(totalMsgCount);
-            refreshSessions(false);
-            handled = true;
-            return;
-          }
-          if (res.ok && data.recoverable) {
-            renderRecoverableRetry(bDiv, bNum, data.answer, data.retry_question || q, data.created_at || new Date().toISOString());
-            if (global.BakaiAgentVoice && global.BakaiAgentVoice.onBotError) global.BakaiAgentVoice.onBotError();
-            handled = true;
-            return;
           }
         } catch (_) {}
+
+        // Fallback path: standard synchronous JSON endpoint if streaming didn't complete
+        if (!handled) {
+          try {
+            const res = await fetch(`/api/farms/${opts.getFarmId()}/ask`, {
+              method: 'POST',
+              credentials: 'same-origin',
+              signal: abortCtrl ? abortCtrl.signal : undefined,
+              headers: opts.getAuthHeaders({ 'Content-Type': 'application/json' }),
+              body: reqBody,
+            });
+            if (res.status === 401) {
+              opts.showLoginOverlay('הסשן פג תוקף, נא להתחבר מחדש.');
+              handled = true;
+              return;
+            }
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && !data.recoverable) {
+              applyFinalPayload(data);
+              handled = true;
+              return;
+            }
+            if (res.ok && data.recoverable) {
+              renderRecoverableRetry(bDiv, bNum, data.answer, data.retry_question || q, data.created_at || new Date().toISOString());
+              if (global.BakaiAgentVoice && global.BakaiAgentVoice.onBotError) global.BakaiAgentVoice.onBotError();
+              handled = true;
+              return;
+            }
+          } catch (_) {}
+        }
 
         if (!handled) {
           const statusDiv = bDiv.querySelector('div:last-child');

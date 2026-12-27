@@ -1,6 +1,8 @@
 import hashlib
+import json
 import logging
 import os
+import queue
 import re
 import threading
 import time
@@ -12,7 +14,7 @@ import psycopg2
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
@@ -3864,6 +3866,72 @@ def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
         }
 
 
+@app.post("/api/farms/{farm_id}/chat/stream")
+@app.post("/api/farms/{farm_id}/ask/stream")
+def ask_farm_agent_stream(farm_id: str, req: AskRequest, request: Request):
+    user = require_farm_access(request, farm_id, allow_viewer=True)
+    atts = [a.model_dump() for a in (req.attachments or [])]
+    if not (req.question or "").strip() and not atts:
+        raise HTTPException(status_code=400, detail="נא להזין שאלה או לצרף תמונה.")
+
+    ev_q: queue.Queue = queue.Queue()
+    _SENTINEL = object()
+
+    def _worker() -> None:
+        try:
+            res = ask_bakai_chat(
+                question=req.question,
+                farm_id=farm_id,
+                session_id=req.session_id,
+                channel=req.channel,
+                attachments=atts,
+                user_role=user.get("role") if isinstance(user, dict) else None,
+                studio_mode=bool(req.studio_mode),
+                on_event=lambda ev: ev_q.put(ev),
+            )
+            # Fallback done if ask_bakai_chat returned before emitting done
+            if not isinstance(res, dict):
+                ev_q.put({"type": "done", "payload": {"farm_id": farm_id, "question": req.question}})
+        except Exception as exc:
+            logging.exception("Streaming chat failed for farm %s: %s", farm_id, exc)
+            ev_q.put({
+                "type": "done",
+                "payload": {
+                    "farm_id": farm_id,
+                    "question": req.question,
+                    "session_id": req.session_id,
+                    "answer": "מצטער, העיבוד נקטע זמנית לפני שהושלם. נא לשלוח את השאלה שוב ואשמח להשיב מיד.",
+                    "tools_used": [],
+                    "recoverable": True,
+                    "retry_question": req.question,
+                },
+            })
+        finally:
+            ev_q.put(_SENTINEL)
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+    def _sse_gen():
+        yield f"data: {json.dumps({'type': 'status', 'text': 'מתחבר למוח בקאי...'}, ensure_ascii=False)}\n\n"
+        while True:
+            try:
+                item = ev_q.get(timeout=8.0)
+            except queue.Empty:
+                yield ": keepalive\n\n"
+                continue
+            if item is _SENTINEL:
+                break
+            yield f"data: {json.dumps(item, ensure_ascii=False, default=str)}\n\n"
+            if isinstance(item, dict) and item.get("type") == "chunk":
+                time.sleep(0.015)
+
+    return StreamingResponse(
+        _sse_gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
+
+
 class ReportFromTextRequest(BaseModel):
     title: str = "דוח BakAI-II"
     markdown_content: str
@@ -4514,7 +4582,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v51-branding';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v52-stream';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
