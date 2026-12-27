@@ -138,7 +138,23 @@ foreach ($rep in $Reports) {
             $failed++
             Log-Backfill "[FAIL exit=$code] $key"
             if ($code -eq 9) {
-                Log-Backfill "Human input detected (exit 9). Stopping backfill safely; re-run to resume."
+                if ($env:BAKAI_PARENT_RESUME -ne "1") {
+                    $resArgs = @(
+                        "-StartDate", $startDt.ToString('yyyy-MM-dd'),
+                        "-ChunkMonths", [string]$ChunkMonths,
+                        "-Reports", ($Reports -join ","),
+                        "-StateFile", $StateFile
+                    )
+                    if ($EndDate) { $resArgs += @("-EndDate", $EndDate) }
+                    if ($FarmId) { $resArgs += @("-FarmId", $FarmId) }
+                    if ($ExportDir) { $resArgs += @("-ExportDir", $ExportDir) }
+                    if ($ConfigPath) { $resArgs += @("-ConfigPath", $ConfigPath) }
+                    if ($MaxChunks -gt 0) { $resArgs += @("-MaxChunks", [string]$MaxChunks) }
+                    [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-HistoricalBackfill" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 10)
+                    Log-Backfill "Human input detected (exit 9). Scheduled idle resume after 10m no PC activity."
+                } else {
+                    Log-Backfill "Human input detected (exit 9). Stopping backfill safely; parent handles resume."
+                }
                 exit 9
             }
         }
@@ -148,4 +164,5 @@ foreach ($rep in $Reports) {
 
 Log-Backfill "Backfill complete. Failed chunks=$failed"
 if ($failed -gt 0) { exit 1 }
+if ($env:BAKAI_PARENT_RESUME -ne "1") { Unregister-BakaiResumeTask -TaskName "BakAI2-Resume-HistoricalBackfill" }
 exit 0

@@ -267,7 +267,8 @@ function Start-BkGuardHooks {
 }
 
 function Start-BkWarning {
-    # Five seconds on screen before the robot touches the farm program.
+    # Arm human guard before warning so touching mouse/keyboard during the 5s countdown aborts immediately.
+    Enable-BkHumanGuard
     for ($i = 5; $i -ge 1; $i--) {
         Set-BkBannerStage ([string]$i)
         Wait-BkGuard 1000
@@ -276,6 +277,7 @@ function Start-BkWarning {
 }
 
 function Enable-BkHumanGuard {
+    if ($script:BkGuardArmed) { return }
     $script:BkKbMark = Get-Date
     $script:BkMouseMark = Get-Date
     $script:BkLastMouse = [System.Windows.Forms.Cursor]::Position
@@ -287,18 +289,6 @@ function Stop-BkHuman([string]$Reason) {
     if ($script:BkGuardStopping) { exit 9 }
     $script:BkGuardStopping = $true
     Write-BkGuardLog ("STOPPED: " + $Reason)
-    try {
-        if ($script:BkBannerTitle) { $script:BkBannerTitle.Text = (Join-BkGuardChars 1492,1512,1493,1489,1493,1496,32,1504,1506,1510,1512) }
-        if ($script:BkBannerStage) { $script:BkBannerStage.Text = $Reason }
-    } catch {}
-    for ($i = 5; $i -gt 0; $i--) {
-        try { if ($script:BkBannerSubject) { $script:BkBannerSubject.Text = $Reason + "  |  " + $i } } catch {}
-        $end = (Get-Date).AddSeconds(1)
-        while ((Get-Date) -lt $end) {
-            try { [System.Windows.Forms.Application]::DoEvents() } catch {}
-            Start-Sleep -Milliseconds 50
-        }
-    }
     Hide-BkBanner
     exit 9
 }

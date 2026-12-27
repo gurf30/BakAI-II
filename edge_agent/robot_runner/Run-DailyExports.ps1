@@ -44,7 +44,7 @@ if ($humanAbort) {
     $resArgs = @()
     if ($ExportDir) { $resArgs += @("-ExportDir", $ExportDir) }
     if ($ConfigPath) { $resArgs += @("-ConfigPath", $ConfigPath) }
-    [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-DailyExports" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -DelayMinutes 15)
+    [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-DailyExports" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 10)
     exit 9
 }
 $autoBfScript = Join-Path $runner "Run-AutoHistoryBackfill.ps1"

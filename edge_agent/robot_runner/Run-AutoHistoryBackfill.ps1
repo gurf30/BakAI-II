@@ -89,8 +89,14 @@ if ($ResolvedExportDir) { $bfArgs += @("-ExportDir", $ResolvedExportDir) }
 if ($script:BakaiConfigPath) { $bfArgs += @("-ConfigPath", $script:BakaiConfigPath) }
 
 Log-Auto "Running Run-HistoricalBackfill.ps1 for farm=$FarmId from=$($job.from_date) to=$($job.to_date)..."
-& powershell.exe @bfArgs 2>&1 | ForEach-Object { Add-Content -LiteralPath $LogFile -Value "$_" -Encoding UTF8 }
-$bfCode = $LASTEXITCODE
+$prevParentResume = $env:BAKAI_PARENT_RESUME
+$env:BAKAI_PARENT_RESUME = "1"
+try {
+    & powershell.exe @bfArgs 2>&1 | ForEach-Object { Add-Content -LiteralPath $LogFile -Value "$_" -Encoding UTF8 }
+    $bfCode = $LASTEXITCODE
+} finally {
+    $env:BAKAI_PARENT_RESUME = $prevParentResume
+}
 Log-Auto "Run-HistoricalBackfill exited with code=$bfCode"
 
 # Upload freshly exported historical workbooks using bakai_edge_agent.py if available
@@ -110,8 +116,8 @@ if ($bfCode -eq 9) {
     $resArgs = @()
     if ($script:BakaiConfigPath) { $resArgs += @("-ConfigPath", $script:BakaiConfigPath) }
     if ($ResolvedExportDir) { $resArgs += @("-ExportDir", $ResolvedExportDir) }
-    [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-AutoBackfill" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -DelayMinutes 15)
-    Log-Auto "Human input detected (exit 9). Auto-scheduled completion run in +15m; keeping job pending."
+    [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-AutoBackfill" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 10)
+    Log-Auto "Human input detected (exit 9). Auto-scheduled idle resume (10m no PC activity); keeping job pending."
     exit 9
 }
 

@@ -98,34 +98,37 @@ function Register-BakaiResumeTask {
         [Parameter(Mandatory = $true)][string]$TaskName,
         [Parameter(Mandatory = $true)][string]$ScriptPath,
         [string[]]$ScriptArgs = @(),
-        [int]$DelayMinutes = 15,
+        [int]$IdleMinutes = 10,
+        [int]$DelayMinutes = 0,
         [switch]$UseSTA
     )
     if ([string]::IsNullOrWhiteSpace($TaskName) -or [string]::IsNullOrWhiteSpace($ScriptPath)) { return $false }
     try {
-        $delay = [Math]::Max(1, $DelayMinutes)
-        $runAt = (Get-Date).AddMinutes($delay)
+        $waitIdleMins = if ($DelayMinutes -gt 0 -and -not $PSBoundParameters.ContainsKey("IdleMinutes")) { $DelayMinutes } else { $IdleMinutes }
+        $waitIdleMins = [Math]::Max(1, $waitIdleMins)
+        $runAt = (Get-Date).AddMinutes($waitIdleMins)
         $logDir = "C:\BakAI2_Data\logs"
         if ($script:BakaiLogDir) { $logDir = $script:BakaiLogDir }
         if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
         $resumeLog = Join-Path $logDir "robot_resume.log"
 
-        $escapedArgs = ($ScriptArgs | ForEach-Object {
-            $s = [string]$_
-            if ($s -match '[\s"]') { '"' + $s.Replace('"', '\"') + '"' } else { $s }
-        }) -join " "
-        $staFlag = if ($UseSTA) { "-STA " } else { "" }
-        $psArgs = "-NoProfile ${staFlag}-ExecutionPolicy Bypass -File `"$ScriptPath`" $escapedArgs".Trim()
+        $waiterScript = Join-Path $PSScriptRoot "Wait-BakaiIdleAndResume.ps1"
+        $cleanArgs = @($ScriptArgs | ForEach-Object { [string]$_ })
+        $argsJson = ConvertTo-Json -InputObject $cleanArgs -Compress
+        $argsB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($argsJson))
+
+        $staFlag = if ($UseSTA) { "-UseSTA " } else { "" }
+        $psArgs = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$waiterScript`" -TaskName `"$TaskName`" -ScriptPath `"$ScriptPath`" -ScriptArgsBase64 `"$argsB64`" -IdleMinutes $waitIdleMins ${staFlag}".Trim()
 
         $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $psArgs -WorkingDirectory (Split-Path -Parent $ScriptPath)
         $trigger = New-ScheduledTaskTrigger -Once -At $runAt
-        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 48)
         $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
 
         Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
         $stamp = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
-        Add-Content -LiteralPath $resumeLog -Value "[$stamp] SCHEDULED $TaskName at $($runAt.ToString('yyyy-MM-dd HH:mm:ss')) cmd=powershell.exe $psArgs" -Encoding UTF8
-        Write-Host "[RESUME] Scheduled follow-up completion task '$TaskName' for $($runAt.ToString('HH:mm:ss'))"
+        Add-Content -LiteralPath $resumeLog -Value "[$stamp] SCHEDULED $TaskName idleWait=${waitIdleMins}m earliestCheck=$($runAt.ToString('yyyy-MM-dd HH:mm:ss')) target=$ScriptPath" -Encoding UTF8
+        Write-Host "[RESUME] Scheduled idle-watcher '$TaskName' (resumes after ${waitIdleMins}m without PC input, first check $($runAt.ToString('HH:mm:ss')))"
         return $true
     } catch {
         Write-Warning "[RESUME] Failed scheduling task '$TaskName': $($_.Exception.Message)"

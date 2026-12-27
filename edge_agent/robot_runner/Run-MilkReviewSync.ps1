@@ -89,7 +89,11 @@ if ($needList) {
     if ($listCode -ne 0) {
         Log-Milk "ERROR: MilkReviews list failed with exit=$listCode"
         if ($listCode -eq 9) {
-            [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-MilkReviewSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs @("-Force") -DelayMinutes 15)
+            $resArgs = @("-Force")
+            if ($AllHistory) { $resArgs += "-AllHistory" }
+            if ($ExportDir) { $resArgs += @("-ExportDir", $ExportDir) }
+            if ($ConfigPath) { $resArgs += @("-ConfigPath", $ConfigPath) }
+            [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-MilkReviewSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 10)
         }
         exit $listCode
     }
@@ -238,8 +242,12 @@ foreach ($item in $pending) {
         $failed++
         Log-Milk "[FAIL exit=$code] $fromS .. $toS"
         if ($code -eq 9) {
-            Log-Milk "Human input detected (exit 9). Stopping and scheduling completion in +15m."
-            [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-MilkReviewSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs @("-Force") -DelayMinutes 15)
+            Log-Milk "Human input detected (exit 9). Stopping and scheduling idle resume (10m no PC activity)."
+            $resArgs = @("-Force")
+            if ($AllHistory) { $resArgs += "-AllHistory" }
+            if ($ExportDir) { $resArgs += @("-ExportDir", $ExportDir) }
+            if ($ConfigPath) { $resArgs += @("-ConfigPath", $ConfigPath) }
+            [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-MilkReviewSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 10)
             exit 9
         }
         exit 1

@@ -254,7 +254,7 @@ if ($robotExit -eq 0) {
         [void]$resumeArgs.Add("-ConfigPath")
         [void]$resumeArgs.Add($ConfigPath)
     }
-    [void](Register-BakaiResumeTask -TaskName $resumeTaskName -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs @($resumeArgs) -DelayMinutes 15 -UseSTA)
+    [void](Register-BakaiResumeTask -TaskName $resumeTaskName -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs @($resumeArgs) -IdleMinutes 10 -UseSTA)
 }
 
 Write-Output "=== AFIMILK LACTATION RUN SUMMARY ==="

@@ -362,7 +362,7 @@ function Log($m){
 function Test-Human {
   if ($script:__bk_Stopping) { return }
   if ($script:__bk_HandsOffWait) { return }
-  # The 5 second warning is not the run. Keyboard and mouse stop the robot only after that warning.
+  # Arm human stop check the moment the warning banner or run is active.
   if (-not $script:__bk_HumanGuardArmed) { return }
   # Low-level mouse hook: any non-injected move or button, outside the robot's own-input window, stops now.
   if(('BkMouse' -as [type]) -and [BkMouse]::Installed){
@@ -630,14 +630,13 @@ function Stop-Human($reason, $code){
       try { [BkTop]::TopMost($script:__bk_BannerForm.Handle) } catch {}
     }
   } catch {}
-  $secs = 5
-  if($env:NOA_STOP_SECONDS){ try { $secs = [int]$env:NOA_STOP_SECONDS } catch {} }
+  $secs = 0
+  if($env:NOA_STOP_SECONDS){ try { $secs = [Math]::Max(0, [int]$env:NOA_STOP_SECONDS) } catch {} }
   for($i=$secs; $i -gt 0; $i--){
     try { if($script:__bk_BannerForm -and -not $script:__bk_BannerForm.IsDisposed){ $script:__bk_BannerSubjectLbl.Text = $reason + '  |  ' + $i + ' ' + $script:__bk_WSec } } catch {}
     Wait-Pump 1000
   }
-  # v1.17.1 (owner 28/11/2026): after a human stop the banner comes DOWN within 5 seconds and the
-  # person gets the screen back. Never leave a topmost red band over someone who is working.
+  # Immediate banner dismissal and immediate exit when user touches mouse/keyboard.
   try { Hide-Banner } catch {}
   try { if($script:__bk_BannerForm -and -not $script:__bk_BannerForm.IsDisposed){ $script:__bk_BannerForm.Close(); $script:__bk_BannerForm.Dispose() } } catch {}
   exit $code
@@ -908,7 +907,8 @@ function Start-NoaSession($subject, $rangeText, $stages){
     try { Hide-Banner } catch {}
     exit 20
   }
-  # The warning is on screen before the human guard is armed and before NOA is touched.
+  # Arm human guard BEFORE the 5s warning so touching mouse/keyboard during warning stops immediately.
+  Enable-HumanGuard
   Wait-Pump 5000
   Set-Stage 1 $stages.Count (([char]0x05D1).ToString() + [char]0x05D3 + [char]0x05D9 + [char]0x05E7 + [char]0x05EA + ' ' + [char]0x05D6 + [char]0x05D4 + [char]0x05D5 + [char]0x05EA)
   $p = Enter-NoaReady

@@ -212,8 +212,8 @@ try {
     if (-not (Test-Path -LiteralPath $ExportDir)) { New-Item -ItemType Directory -Path $ExportDir -Force | Out-Null }
     $BannerForm = Start-Banner
     Log-Step "Milk review detail $($From.Digits)-$($To.Digits) ($SpanDays days) - waiting 5s banner lead-time"
-    Pump 5000
     Enable-HumanGuard
+    Pump 5000
 
     $proc = Connect-Noa
     if (-not $proc) { throw "Connect-Noa failed" }

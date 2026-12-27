@@ -195,7 +195,7 @@ foreach ($item in $toExport) {
             if ($AllLastYear) { $resArgs += "-AllLastYear" }
             if ($ExportDir) { $resArgs += @("-ExportDir", $ExportDir) }
             if ($ConfigPath) { $resArgs += @("-ConfigPath", $ConfigPath) }
-            [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-VetVisitSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -DelayMinutes 15)
+            [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-VetVisitSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 10)
             exit 9
         }
     }
