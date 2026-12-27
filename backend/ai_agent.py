@@ -2281,13 +2281,20 @@ def _maybe_refresh_summary(headers: dict, session_id: str, all_older_msgs: list[
 
 
 def _build_gemini_history(rows: list[dict]) -> list[dict]:
-    """Ensure strict user/model role alternation for Gemini generateContent."""
+    """Ensure strict user/model role alternation and annotate model turns with actual executed tools."""
     contents: list[dict] = []
     for r in rows:
         role = "user" if r["role"] == "user" else "model"
         text = (r["content"] or "").strip()
         if not text:
             continue
+        if role == "model":
+            tcalls = r.get("tool_calls") or []
+            if isinstance(tcalls, list) and tcalls:
+                tag = f"[ביקורת פנימית לתור זה — כלים שהופעלו בפועל: {', '.join(str(x) for x in tcalls)}]"
+            else:
+                tag = "[ביקורת פנימית לתור זה — לא הופעל אף כלי! אין להתייחס לטקסט שלהלן כאל פעולה שבוצעה]"
+            text = f"{tag}\n{text}"
         if contents and contents[-1]["role"] == role:
             contents[-1]["parts"][0]["text"] += "\n\n" + text
         else:
@@ -2348,6 +2355,27 @@ _UI_FALSE_PROMISE_CLAIMS = (
 )
 
 
+_ACTION_CLAIM_RE = re.compile(
+    r"(?:^|[\s*•,(])(?:שיגרתי|שגרתי|תזמנתי|הפעלתי|הרצתי|שלחתי(?:\s+(?:משימ|פקוד|קובץ|דוח))|סימנתי|עדכנתי|תיקנתי|ביטלתי|מחקתי|סגרתי(?:\s+תקל)|שוגר(?:ה|ו)?|תוזמנ(?:ה|ו)?|הופעל(?:ה|ו)?|נשלח(?:ה|ו)?|סומנ(?:ה|ו)?|עודכנ(?:ה|ו)?|בוצע(?:ה|ו)?\s+(?:שליח|שיגור|תזמון|הפעל|עדכון|סימון))",
+    re.UNICODE,
+)
+
+
+def _has_positive_action_claim(text: str) -> bool:
+    """Detect positive action/execution claims while ignoring explicit negations ('לא שיגרתי' / 'איני יכול')."""
+    if not text:
+        return False
+    for clause in re.split(r"[\n.!?]+", text):
+        c = clause.strip()
+        if not c:
+            continue
+        if re.search(r"(?:^|\s)(?:לא|טרם|איני|אינני|אין|בלי|מבלי|ללא|אסור|אל)\s+(?:\S+\s+){0,3}(?:שיגרתי|שגרתי|תזמנתי|הפעלתי|הרצתי|שלחתי|סימנתי|עדכנתי|תיקנתי|ביטלתי|מחקתי|סגרתי|שוגר|תוזמנ|הופעל|נשלח|סומנ|עודכנ|בוצע)", c):
+            continue
+        if _ACTION_CLAIM_RE.search(c):
+            return True
+    return False
+
+
 def _check_response_honesty(candidate_text: str, is_ui_or_repeat_complaint: bool) -> str | None:
     """Return violation reason if model pretends to fix/perform unsupported actions or leaks tool names."""
     txt = candidate_text or ""
@@ -2361,8 +2389,9 @@ def _check_response_honesty(candidate_text: str, is_ui_or_repeat_complaint: bool
 
 
 def _strip_leaked_tool_names(text: str) -> str:
-    """Clean accidental raw internal Python tool names from user-facing response."""
+    """Clean accidental raw internal Python tool names or internal audit markers from user-facing response."""
     out = text or ""
+    out = re.sub(r"\[ביקורת פנימית לתור זה[^\]]*\]\s*", "", out)
     for tn in TOOLS_MAP:
         out = re.sub(rf"\s*\(`?{re.escape(tn)}`?\)", "", out)
         out = re.sub(rf"`{re.escape(tn)}`", "מערכת הנתונים", out)
@@ -2427,7 +2456,7 @@ def ask_bakai_chat(
 
             cur.execute(
                 """
-                SELECT role, content, created_at
+                SELECT role, content, tool_calls, created_at
                 FROM chat_messages
                 WHERE session_id = %s::uuid
                 ORDER BY seq ASC, created_at ASC
@@ -2526,9 +2555,9 @@ def ask_bakai_chat(
     observed_job_ids: set[int] = set()
     answer_text = ""
     recoverable = False
-    prefer_pro = _is_complex_research_query(q_text)
     is_audit_req = any(k in q_text for k in ("בדוק", "וודא", "נשכח", "חסר", "לא מעודכן", "עדכן", "השלם", "מחקר", "דוח", "מסמך"))
     is_action_req = any(k in q_text for k in ("תזמן", "שגר", "הרץ", "הפעל", "סמן", "סגור תקלה", "השלמת היסטוריה", "משוך לוג"))
+    prefer_pro = _is_complex_research_query(q_text) or is_main_global or is_action_req
     is_ui_or_repeat_complaint = any(k in q_text for k in (
         "עדיין", "אין קישור", "לא מופיע כקישור", "לא נפתח", "לא פותח", "לא פותת",
         "חלון קופץ", "לא עובד", "לא מתוקן", "בדוק את עצמך", "קישורים לכרטיס",
@@ -2581,7 +2610,7 @@ def ask_bakai_chat(
                     recoverable = True
                 break
 
-            gen_cfg = {"temperature": 0.15 if prefer_pro else 0.2}
+            gen_cfg = {"temperature": 0.05 if (is_main_global or prefer_pro) else 0.12}
             if not prefer_pro:
                 gen_cfg["thinkingConfig"] = {"thinkingBudget": 1024}
             payload = {
@@ -2611,12 +2640,28 @@ def ask_bakai_chat(
                 has_read_tool = any(t in _READ_DATA_TOOLS for t in tools_used)
                 has_action_tool = any(t in _ACTION_TOOLS for t in tools_used)
                 claims_check = any(w in candidate_text for w in ("בדקתי", "סקירה", "וידאתי", "הפקתי", "הוספתי", "הנתונים מראים"))
-                claims_dispatch = any(w in candidate_text for w in ("שיגרתי", "שגרתי", "תזמנתי", "הפעלתי כעת", "שלחתי משימ", "שלחתי פקודה", "משגר כעת", "מתזמן ייצוא", "מספר משימה"))
+                claims_dispatch = _has_positive_action_claim(candidate_text) or any(
+                    w in candidate_text for w in ("משגר כעת", "מתזמן ייצוא", "מספר משימה")
+                )
                 cited_job_ids = {
                     int(m.group(1))
                     for m in re.finditer(r"(?:משימה|משימת|job|ID)\s*(?:חדש|חדשה|מספר|#|:|\s)*(\d+)", candidate_text, re.IGNORECASE)
                 }
                 unverified_job_ids = {jid for jid in cited_job_ids if jid not in observed_job_ids}
+                mentions_job_status = any(k in candidate_text for k in ("JobRunner", "robot_jobs", "ממתינה", "pending")) and is_main_global
+                has_job_read_tool = any(t in ("get_farm_robot_jobs", "run_cross_farm_sql_query") for t in tools_used)
+                if mentions_job_status and not has_job_read_tool and not audit_nudged:
+                    audit_nudged = True
+                    contents.append({
+                        "role": "user",
+                        "parts": [{
+                            "text": (
+                                "עצירה מערכתית: הזכרת מצב משימות או BakAI2-JobRunner בלי לשלוף נתונים חיים מהתור! "
+                                "חובה להפעיל כעת את get_farm_robot_jobs לפני כל טענה על סטטוס משימה או תחנה."
+                            )
+                        }],
+                    })
+                    continue
                 if (claims_dispatch and not has_action_tool) or (unverified_job_ids and not action_nudged):
                     if not action_nudged:
                         action_nudged = True
@@ -2624,8 +2669,8 @@ def ask_bakai_chat(
                             "role": "user",
                             "parts": [{
                                 "text": (
-                                    "עצירה מערכתית: טענת ששיגרת/תזמנת/הפעלת משימה מרחוק (או ציינת מספר משימה שלא חזר מאף כלי בתור זה: "
-                                    f"{sorted(unverified_job_ids) if unverified_job_ids else 'ללא קריאת כלי'}), אף על פי שבתור הנוכחי עדיין לא הופעלה פעולה אמיתית! "
+                                    "עצירה מערכתית: טענת שביצעת/שיגרת/תזמנת/סימנת פעולה (או ציינת מספר משימה שלא חזר מאף כלי בתור זה: "
+                                    f"{sorted(unverified_job_ids) if unverified_job_ids else 'ללא כלי פעולה'}), אף על פי שבתור הנוכחי עדיין לא הופעלה פעולה אמיתית! "
                                     "אסור בתכלית להמציא משימות, מספרי משימות או פקודות כמו Force Run. "
                                     "אם התכוונת לשגר השלמת היסטוריה רוחבית — הפעל כעת בפועל את dispatch_farm_remote_action עם action='historical_backfill' ו-params מתאימים ('start_date', 'end_date', 'chunk_months', 'reports'); "
                                     "ואם אינך יכול לבצע פעולה שאין לה כלי — אמור בכנות שאי אפשר."
@@ -2661,10 +2706,11 @@ def ask_bakai_chat(
                         }],
                     })
                     continue
-                if (claims_dispatch and not has_action_tool) or (unverified_job_ids - observed_job_ids and not has_action_tool):
+                if (claims_dispatch and not has_action_tool) or (unverified_job_ids and not has_action_tool):
                     answer_text = (
-                        "לא נשלחה משימת רובוט בפועל בתור זה (כדי לשגר השלמת היסטוריה רוחבית או משימת תחנה נדרשת הפעלה ממשית של תור הרובוטים). "
-                        "אנא ציין במפורש לאיזו רפת ולאיזה טווח תאריכים (למשל 2023-01-01 עד 2024-12-31) תרצה שאשגר כעת את משימת הייצוא הרוחבית."
+                        "לא בוצעה פעולה או שליחת משימת רובוט בפועל בתור זה — המערכת חסמה דיווח שלא מגובה בכלי פעולה מאומת. "
+                        "אם מדובר בפעולה שאינה נתמכת בצ׳אט (כגון סימון הגדרות CattleEye או תיקון קוד), איני יכול לבצע זאת; "
+                        "אם תרצה שאשגר משימת השלמת היסטוריה רוחבית (`historical_backfill`), ציין בבירור רפת וטווח תאריכים."
                     )
                 elif not candidate_text:
                     answer_text = _FRIENDLY_RETRY_MSG
