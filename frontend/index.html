@@ -1437,29 +1437,15 @@
   </div>
 </div>
 
-<!-- App Store / Sub-App Installer Modal -->
+<!-- App Store / Sub-App Launcher & Installer Modal -->
 <div class="ev-modal-backdrop" id="appInstallerModal" onclick="if(event.target===this) closeInstallerModal()">
-  <div class="ev-modal-card" role="dialog" aria-modal="true" style="max-width:820px;">
+  <div class="ev-modal-card" role="dialog" aria-modal="true" style="max-width:620px;">
     <div class="ev-modal-hdr">
-      <div>
-        <h3 style="margin:0; font-size:17px; color:var(--brand);">📲 התקנת אפליקציות BakAI-II לטלפון</h3>
-        <div style="font-size:12px; color:var(--muted); margin-top:2px;">התקן את BakAI-II הראשי ובחר אילו אפליקציות נוספות להוסיף כאייקון למסך הבית</div>
-      </div>
+      <h3 style="margin:0; font-size:17px; color:var(--brand);">📲 אפליקציות BakAI-II</h3>
       <button class="btn" style="padding:5px 11px;" onclick="closeInstallerModal()">סגור ✕</button>
     </div>
     <div class="ev-modal-body">
-      <div id="installerStandaloneNotice" class="os-guide-box hidden" style="margin-top:0;margin-bottom:12px;background:var(--warn-bg);border-color:var(--warn-border);color:var(--warn-text);">
-        <b>אתה נמצא בתוך חלון BakAI-II הראשי המותקן:</b><br>
-        דפדפן Chrome / Safari מאפשר להתקין אפליקציית־בת כאייקון נפרד רק מתוך חלון הדפדפן הרגיל (לא מתוך חלון אפליקציה פתוח).<br>
-        לחץ <b>📲 התקן</b> ליד האפליקציה הרצויה ואז לחץ למעלה <b>⋮ ← "פתח ב-Chrome"</b>, או לחץ <b>📋 העתק קישור</b> והדבק בכרום / ספארי.
-      </div>
       <div class="installer-list" id="appInstallerList"></div>
-      <div class="os-guide-box">
-        <b>איך מתקינים אפליקציה נוספת מהטלפון או מהמחשב?</b><br>
-        • <b>Android (Chrome):</b> לחיצה על <b>📲 התקן</b> תפתח את האפליקציה עם כפתור <b>התקן עכשיו</b> למעלה (או תפריט <b>⋮</b> ← <b>הוסף למסך הבית</b>). מתוך אפליקציה מותקנת: <b>⋮ ← פתח ב-Chrome</b> קודם.<br>
-        • <b>מחשב (Chrome / Edge):</b> פתח את דף האפליקציה בדפדפן רגיל ולחץ על אייקון ההתקנה שבשורת הכתובת בצד (או <b>⋮ ← שמור ושתף ← התקן...</b>).<br>
-        • <b>iPhone / iPad (Safari):</b> לחץ על כפתור השיתוף <b>↑</b> ← <b>הוסף למסך הבית</b>.
-      </div>
     </div>
   </div>
 </div>
@@ -1726,23 +1712,13 @@ function renderInstallerModalList() {
   const isAdmin = isUserAdminRole();
   const pwa = window.bakaiPwa || { isStandalone: () => false, canOneTapInstall: () => false };
   const mainInstalled = !!(pwa.isStandalone && pwa.isStandalone());
-  const notice = document.getElementById('installerStandaloneNotice');
-  if (notice) notice.classList.toggle('hidden', !mainInstalled);
   const rows = [
-    `<div class="installer-row" style="border-color:var(--mint-border);background:#EFF4FA;">
+    `<button type="button" class="installer-row" style="width:100%;text-align:right;cursor:pointer;border-color:var(--mint-border);background:#EFF4FA;font-family:inherit;" onclick="${mainInstalled ? 'closeInstallerModal()' : 'installMainAppNow()'}">
       <div class="installer-row-info">
         <img src="/logo-192.png?v=4" alt="BakAI-II">
-        <div>
-          <div class="installer-row-title">BakAI-II (אפליקציה ראשית)</div>
-          <div class="installer-row-sub">מסך הפתיחה לטלפון, דופק העדר ויועץ AI</div>
-        </div>
+        <div class="installer-row-title">BakAI-II (אפליקציה ראשית)</div>
       </div>
-      <div class="installer-row-btns">
-        ${mainInstalled
-          ? '<span class="pill active" style="cursor:default;">✓ מותקן</span>'
-          : '<button type="button" class="btn btn-primary" onclick="installMainAppNow()">📲 התקן</button>'}
-      </div>
-    </div>`
+    </button>`
   ];
   for (const a of BAKAI_APPS_CATALOG) {
     if (!a.installable) continue;
@@ -1750,23 +1726,12 @@ function renderInstallerModalList() {
     if (a.desktopOnly && window.innerWidth < 900) continue;
     if (a.farmOnly && a.farmOnly !== FARM_ID) continue;
     const openHref = appUrlForFarm(a, false);
-    const installHref = appUrlForFarm(a, true);
-    rows.push(`<div class="installer-row">
+    rows.push(`<a class="installer-row" href="${esc(openHref)}" style="text-decoration:none;color:inherit;">
       <div class="installer-row-info">
         <img src="${esc(a.icon)}" alt="${esc(a.name)}" loading="lazy">
-        <div>
-          <div class="installer-row-title">${esc(a.name)}</div>
-          <div class="installer-row-sub">${esc(a.desc)}</div>
-        </div>
+        <div class="installer-row-title">${esc(a.name)}</div>
       </div>
-      <div class="installer-row-btns">
-        <a class="btn" href="${esc(openHref)}">פתח</a>
-        ${mainInstalled
-          ? `<button type="button" class="btn" title="העתק קישור לפתיחה בדפדפן Chrome / Safari" onclick="copyInstallUrl('${esc(installHref)}', this)">📋 העתק קישור</button>`
-          : ''}
-        <a class="btn btn-mint" href="${esc(installHref)}" target="_blank" rel="noopener">📲 התקן</a>
-      </div>
-    </div>`);
+    </a>`);
   }
   host.innerHTML = rows.join('');
 }
