@@ -14,6 +14,7 @@
       '/app/hoof',
       '/app/worker',
       '/app/security',
+      '/app/bakai-main',
     ];
     for (const pre of prefixes) {
       if (p === pre || p.startsWith(pre + '/')) {

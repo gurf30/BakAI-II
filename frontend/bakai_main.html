@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>BakAI Main | מוקד ניהול-על חוצה רפתות</title>
+  <link rel="manifest" href="/app/bakai-main/manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/logo-192.png?v=4" />
+  <link rel="icon" type="image/png" sizes="512x512" href="/logo-512.png?v=4" />
+  <link rel="apple-touch-icon" href="/logo-512.png?v=4" />
+  <meta name="theme-color" content="#0F172A" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="BakAI Main" />
+  <script src="/static/bakai_pin_gate.js?v=2"></script>
+  <script src="/static/bakai_pwa.js?v=2" defer></script>
+  <script src="/static/bakai_chat_kit.js?v=7"></script>
+  <script src="/static/bakai_agent_voice.js?v=5"></script>
+  <style>
+    :root {
+      --bg: #F1F5F9;
+      --surface: #ffffff;
+      --surface-soft: #F8FAFC;
+      --brand: #0F172A;
+      --brand2: #1E293B;
+      --gold: #D97706;
+      --gold-bg: #FEF3C7;
+      --cobalt: #2563EB;
+      --border: #CBD5E1;
+      --text: #0F172A;
+      --muted: #475569;
+      --ok-bg: #ECF7F0; --ok-text: #1E5D38;
+      --warn-bg: #fffbeb; --warn-text: #92400e;
+      --danger-bg: #fef2f2; --danger-text: #b91c1c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: "Segoe UI", Arial, sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh;
+      display: flex; flex-direction: column;
+    }
+    .topbar {
+      background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+      color: #fff; padding: 10px 16px;
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+      border-bottom: 2px solid #D97706;
+      position: sticky; top: 0; z-index: 40;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand img { width: 38px; height: 38px; border-radius: 10px; background: #fff; padding: 2px; border: 1.5px solid #F59E0B; }
+    .brand h1 { margin: 0; font-size: 15.5px; font-weight: 900; display: flex; align-items: center; gap: 6px; }
+    .brand .sub { font-size: 11.5px; color: #CBD5E1; }
+    .crown-pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      background: rgba(245, 158, 11, 0.2); border: 1px solid rgba(245, 158, 11, 0.55);
+      color: #FCD34D; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px;
+    }
+    .topbar-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      border: 1px solid #cbd5e1; background: #fff; color: var(--text);
+      padding: 6px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 700;
+      cursor: pointer; font-family: inherit;
+    }
+    .btn:hover { background: #F1F5F9; }
+    .btn-primary { background: var(--cobalt); color: #fff; border-color: var(--cobalt); }
+    .btn-gold { background: #D97706; color: #fff; border-color: #D97706; }
+    .btn-ghost { background: rgba(255,255,255,0.12); color: #fff; border-color: rgba(255,255,255,0.28); }
+    .btn-ghost:hover { background: rgba(255,255,255,0.22); }
+    .btn-sm { padding: 4px 9px; font-size: 12px; }
+    .btn-danger { background: #dc2626; color: #fff; border-color: #dc2626; }
+    .wrap { max-width: 1180px; width: 100%; margin: 0 auto; padding: 12px 14px 28px; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .tab-btn {
+      border: 1px solid var(--border); background: #fff; color: var(--text);
+      padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 800; cursor: pointer; font-family: inherit;
+    }
+    .tab-btn.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .pane { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    .pane.hidden { display: none !important; }
+    .hidden { display: none !important; }
+
+    /* Chat pane */
+    #aiDrawer {
+      flex: 1; min-height: 520px; height: calc(100vh - 155px);
+      display: flex; flex-direction: column; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+    }
+    .chat-toolbar {
+      padding: 9px 14px; border-bottom: 1px solid var(--border); background: #F8FAFC;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .chat-toolbar select {
+      flex: 1; min-width: 170px; padding: 7px 10px; border: 1px solid #cbd5e1;
+      border-radius: 8px; font-size: 13px; direction: rtl; font-family: inherit;
+    }
+    .starter-chips {
+      padding: 8px 14px; border-bottom: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; gap: 6px; background: #F8FAFC;
+    }
+    .starter-chip {
+      background: #fff; color: var(--brand); border: 1px solid #CBD5E1;
+      border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 700; cursor: pointer; font-family: inherit;
+    }
+    .starter-chip:hover { background: #E2E8F0; }
+    .drawer-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; }
+    .chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .msg { padding: 11px 14px; border-radius: 12px; max-width: min(880px, 94%); line-height: 1.6; font-size: 14px; }
+    .msg.user { background: #EFF6FF; color: #1E3A8A; border: 1px solid #BFDBFE; align-self: flex-start; font-weight: 600; }
+    .msg.bot { background: #fff; color: var(--text); border: 1px solid var(--border); align-self: flex-end; }
+    .msg.bot table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12.5px; }
+    .msg.bot th, .msg.bot td { border: 1px solid var(--border); padding: 6px 8px; text-align: right; white-space: normal; }
+    .msg-num-badge { display: inline-block; font-size: 11px; font-weight: 800; color: var(--muted); background: #f8fafc; border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; margin-bottom: 5px; direction: ltr; }
+    .tag-link { display: inline-block; background: #EFF6FF; color: #1E3A8A; border: 1px solid #BFDBFE; border-radius: 7px; padding: 1px 7px; font-weight: 700; font-family: inherit; cursor: pointer; direction: ltr; }
+    .chat-report-link { display: inline-flex; align-items: center; gap: 5px; background: #EFF6FF; color: #1E3A8A; border: 1px solid #BFDBFE; border-radius: 8px; padding: 3px 9px; margin: 2px; font-size: 12.5px; font-weight: 700; text-decoration: none; }
+    .msg-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+    .msg-action-btn { background: #fff; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit; }
+    .chat-input-bar {
+      padding: 10px 14px; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+      border-top: 1px solid var(--border); background: var(--surface-soft);
+      display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+    }
+    .chat-input-bar textarea {
+      flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #cbd5e1;
+      border-radius: 8px; font-size: 14px; direction: rtl; font-family: inherit;
+      resize: none; overflow-y: auto; min-height: 42px; max-height: 112px; line-height: 1.4;
+    }
+
+    /* Cards & tables */
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 800; }
+    .p-ok { background: var(--ok-bg); color: var(--ok-text); }
+    .p-warn { background: var(--warn-bg); color: var(--warn-text); }
+    .p-bad { background: var(--danger-bg); color: var(--danger-text); }
+    .p-muted { background: #f1f5f9; color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { border-bottom: 1px solid var(--border); padding: 7px 6px; text-align: right; }
+    th { background: #f8fafc; color: var(--muted); font-weight: 800; }
+    .grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; align-items: end; }
+    label { display: block; font-size: 12px; color: var(--muted); font-weight: 700; margin-bottom: 4px; }
+    input, select { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; font-family: inherit; background: #fff; }
+    .reveal-box {
+      display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+      background: #FEF3C7; border: 1px solid #F59E0B; color: #78350F;
+    }
+    .gate-overlay {
+      position: fixed; inset: 0; z-index: 100; background: #0F172A;
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .gate-card {
+      width: min(390px, 100%); background: #fff; border-radius: 20px; padding: 26px 22px;
+      text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+      display: flex; flex-direction: column; gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div id="gateOverlay" class="gate-overlay">
+    <div class="gate-card">
+      <img src="/logo-192.png?v=4" alt="BakAI Main" style="width:72px;height:72px;border-radius:16px;margin:0 auto;border:2px solid #D97706;" />
+      <div style="font-size:19px;font-weight:900;color:#0F172A;">👑 BakAI Main — כניסת מנהל-על</div>
+      <div style="font-size:12.5px;color:#475569;line-height:1.45;">
+        אפליקציה עצמאית לניהול ענן חוצה־רפתות.<br />
+        <strong>מופרדת לחלוטין</strong> מכניסת פורטל הרפתות ואינה מתנגשת בחיבור של משק גורפינקל / אבידן.
+      </div>
+      <div id="mainPinMount"></div>
+      <div id="gateError" style="display:none;background:#fee2e2;color:#b91c1c;padding:8px;border-radius:8px;font-size:12.5px;"></div>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <img src="/logo-192.png?v=4" alt="BakAI Main" />
+      <div>
+        <h1>👑 BakAI Main <span class="crown-pill">ניהול-על מבודד</span></h1>
+        <div class="sub" id="mainUserSub">מחובר בענן · שליטה חוצת־רפתות</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button type="button" class="btn btn-gold hidden" id="installMainPwaBtn" onclick="installMainPwa()">📲 התקן BakAI Main</button>
+      <button type="button" class="btn btn-ghost" onclick="refreshAllMain()">🔄 רענן</button>
+      <button type="button" class="btn btn-ghost" onclick="logoutBakAIMain()">🚪 התנתק</button>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="tabs">
+      <button type="button" class="tab-btn active" data-tab="chat" onclick="switchTab('chat')">👑 צ׳אט בקאי ראשי</button>
+      <button type="button" class="tab-btn" data-tab="fleet" onclick="switchTab('fleet')">📡 רפתות, כיסוי ותפעול <span id="fleetTabBadge" class="pill p-ok hidden">0</span></button>
+      <button type="button" class="tab-btn" data-tab="incidents" onclick="switchTab('incidents')">🚨 תקלות <span id="incTabBadge" class="pill p-bad hidden">0</span></button>
+      <button type="button" class="tab-btn" data-tab="admin" onclick="switchTab('admin')">🔑 רפתות וקודים</button>
+    </div>
+
+    <!-- Tab 1: Cross-Farm BakAI Main Chat -->
+    <div id="pane-chat" class="pane">
+      <main id="aiDrawer" data-standalone="1">
+        <div class="chat-toolbar">
+          <select id="chatAnchorFarmSel" onchange="switchChatAnchorFarm(this.value)" title="מסד עוגן לשמירת היסטוריית שיחה">
+            <option value="0320013">עוגן שיחה: רפת גורפינקל (0320013)</option>
+          </select>
+          <select id="chatSessionSelect" onchange="switchChatSession(this.value)">
+            <option value="">שיחה חדשה...</option>
+          </select>
+          <button type="button" class="btn btn-primary btn-sm" onclick="startNewChatSession()">+ שיחה חדשה</button>
+        </div>
+        <div class="starter-chips">
+          <button type="button" class="starter-chip" onclick="askStarter('בדוק בזמן אמת את מצב כל הרפתות הפעילות (גורפינקל ואבידן): חיישנים, נעה, ICBA, דופק קצה ותקלות פתוחות')">📡 מצב כל הרפתות ותקלות</button>
+          <button type="button" class="starter-chip" onclick="askStarter('הרץ סקירת כיסוי וחורים מלאה לשתי הרפתות (גורפינקל ואבידן) ופרט איפה חסרים חודשים או ימים')">📊 כיסוי וחורים (גורפינקל + אבידן)</button>
+          <button type="button" class="starter-chip" onclick="askStarter('משוך את הלוגים ומצב המשימות המתוזמנות מתחנת הקצה של רפת אבידן')">🖥️ לוגים מתחנת אבידן</button>
+          <button type="button" class="starter-chip" onclick="askStarter('מה דורש תשומת לב דחופה היום ברפת גורפינקל וברפת אבידן?')">🚨 חריגות היום (כל הרפתות)</button>
+        </div>
+        <div class="drawer-body">
+          <div class="chat-messages" id="chatMessages">
+            <div class="msg bot">שלום שגיא! אני <strong>BakAI Main</strong> — סוכן מנהל־העל העצמאי בענן. סביבה זו מבודדת לחלוטין מפורטל הרפת ומהאפליקציות התפעוליות, ויכולה לפעול במקביל אליהן לתשאול, ניטור ותפעול של כל הרפתות.</div>
+          </div>
+          <div id="chatMemoryInfo" style="display:none;"></div>
+        </div>
+        <div class="chat-input-bar">
+          <textarea id="aiQuestion" rows="1" placeholder="פקודה או שאלה חוצת־רפתות לבקאי ראשי..." oninput="this.style.height='auto';this.style.height=Math.min(112,this.scrollHeight)+'px';" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAiQuestion();}"></textarea>
+          <button type="button" class="btn btn-primary" id="aiSendBtn" onclick="sendAiQuestion()">שלח</button>
+        </div>
+      </main>
+    </div>
+
+    <!-- Tab 2: Fleet Health, Coverage & Remote Ops -->
+    <div id="pane-fleet" class="pane hidden">
+      <div class="card">
+        <div class="toolbar">
+          <div>
+            <strong>📡 מוניטור ותפעול ענן חוצה־רפתות</strong>
+            <div id="fleetCheckedAt" style="font-size:12px;color:var(--muted);margin-top:2px;">טוען...</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" onclick="loadCoverageAudit('ALL')">📊 כיסוי וחורים (הכל)</button>
+            <button type="button" class="btn btn-sm" onclick="loadFleetJobs('ALL')">🕒 עבודות מרחוק</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="loadFleetOnly()">🔄 רענן חי</button>
+          </div>
+        </div>
+        <div id="fleetCardsHost" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(340px, 1fr));gap:12px;"></div>
+        <div id="fleetOpsPanel" class="hidden" style="margin-top:14px;border:1px solid var(--border);border-radius:12px;padding:12px;background:#F8FAFC;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+            <strong id="fleetOpsTitle">תוצאות תפעול</strong>
+            <button type="button" class="btn btn-sm" onclick="document.getElementById('fleetOpsPanel').classList.add('hidden')">סגור ✕</button>
+          </div>
+          <div id="fleetOpsBody" style="font-size:12.5px;overflow-x:auto;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 3: System Incidents -->
+    <div id="pane-incidents" class="pane hidden">
+      <div class="card">
+        <div class="toolbar">
+          <div>
+            <strong>🚨 מוקד תקלות מערכת (כל הרפתות)</strong>
+            <div id="incSummaryLine" style="font-size:12px;color:var(--muted);margin-top:2px;">—</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <select id="incStatusFilter" style="width:150px;" onchange="loadIncidentsOnly()">
+              <option value="open">תקלות פתוחות</option>
+              <option value="acknowledged">בטיפול</option>
+              <option value="resolved">טופלו</option>
+              <option value="all">הכל</option>
+            </select>
+            <button type="button" class="btn btn-sm btn-primary" onclick="loadIncidentsOnly()">🔄 רענן</button>
+          </div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr><th>מקור</th><th>רפת</th><th>נקודת קצה</th><th>שגיאה</th><th>כמות</th><th>סטטוס</th><th>פעולה</th></tr>
+            </thead>
+            <tbody id="incidentsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 4: Farms & Access Codes -->
+    <div id="pane-admin" class="pane hidden">
+      <div class="card">
+        <h3 style="margin:0 0 10px;font-size:15px;">🏡 רפתות רשומות ומפתחות סוכן</h3>
+        <div style="overflow-x:auto;margin-bottom:14px;">
+          <table>
+            <thead><tr><th>מזהה</th><th>שם רפת</th><th>משתנה DB</th><th>קודים</th><th>סטטוס</th><th>פעולות</th></tr></thead>
+            <tbody id="farmsBody"></tbody>
+          </table>
+        </div>
+        <div id="agentRevealBox" class="reveal-box">
+          <span>מפתח סוכן קצה חדש:</span>
+          <code id="agentRevealVal"></code>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px;font-size:15px;">➕ הקמת רפת חדשה</h3>
+        <div class="grid-form">
+          <div><label>מזהה משק</label><input id="nfId" placeholder="לדוגמה 155100" dir="ltr" /></div>
+          <div><label>שם רפת</label><input id="nfName" placeholder="שם הרפת" /></div>
+          <div><label>משתנה DB בענן (אופציונלי)</label><input id="nfDbEnv" placeholder="DATABASE_URL_..." dir="ltr" /></div>
+          <div><button type="button" class="btn btn-primary" onclick="createFarm()">הקם רפת</button></div>
+        </div>
+        <div id="farmRevealBox" class="reveal-box">
+          <span>פרטי הקמה:</span>
+          <code id="farmRevealVal"></code>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px;font-size:15px;">🔑 הוספת קוד גישה (לכל רפת או מנהל-על)</h3>
+        <div class="grid-form">
+          <div><label>שם / תיאור</label><input id="cLabel" placeholder="שם המשתמש" /></div>
+          <div><label>קוד אישי (או ריק לאוטומטי)</label><input id="cPlain" placeholder="6+ תווים" dir="ltr" /></div>
+          <div>
+            <label>תפקיד</label>
+            <select id="cRole" onchange="document.getElementById('cFarmWrap').style.display=this.value==='super_admin'?'none':'block';">
+              <option value="farm_admin">מנהל רפת</option>
+              <option value="farm_worker">עובד רפת</option>
+              <option value="farm_viewer_ai">צפייה וצ׳אט</option>
+              <option value="super_admin">מנהל-על (BakAI Main)</option>
+            </select>
+          </div>
+          <div id="cFarmWrap"><label>רפת</label><select id="cFarm"></select></div>
+          <div><button type="button" class="btn btn-primary" onclick="createCode()">צור קוד</button></div>
+        </div>
+        <div id="codeRevealBox" class="reveal-box">
+          <span>הקוד החדש (נשמר מוצפן):</span>
+          <code id="codeRevealVal"></code>
+        </div>
+        <div style="overflow-x:auto;margin-top:14px;">
+          <table>
+            <thead><tr><th>שם</th><th>תפקיד</th><th>רפת</th><th>רמז</th><th>סטטוס</th><th>שימוש אחרון</th><th>פעולה</th></tr></thead>
+            <tbody id="codesBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const MAIN_TOKEN_KEY = 'bakai_main_session_token';
+const MAIN_EXP_KEY = 'bakai_main_session_exp';
+let MAIN_STATE = { user: null, farms: [] };
+let CHAT_ANCHOR_FARM = localStorage.getItem('bakai_main_anchor_farm') || '0320013';
+let _pinCtrl = null;
+let _chatCtrl = null;
+let _fleetData = null;
+
+function esc(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function getMainToken() {
+  const exp = Number(localStorage.getItem(MAIN_EXP_KEY) || 0);
+  if (exp && Date.now() > exp) {
+    localStorage.removeItem(MAIN_TOKEN_KEY);
+    localStorage.removeItem(MAIN_EXP_KEY);
+    return '';
+  }
+  return localStorage.getItem(MAIN_TOKEN_KEY) || '';
+}
+function saveMainToken(tok) {
+  if (!tok) return;
+  localStorage.setItem(MAIN_TOKEN_KEY, tok);
+  localStorage.setItem(MAIN_EXP_KEY, String(Date.now() + 29 * 86400 * 1000));
+}
+function getMainAuthHeaders(extra) {
+  const h = { ...(extra || {}) };
+  const t = getMainToken();
+  if (t) h['Authorization'] = `Bearer ${t}`;
+  return h;
+}
+async function apiMain(url, opts = {}) {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    ...opts,
+    headers: getMainAuthHeaders({ 'Content-Type': 'application/json', ...(opts.headers || {}) }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(body.detail || `HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return body;
+}
+
+// Cow tags clicked inside BakAI Main ask the Main AI agent instead of leaving to /app/cowcard/
+window.openCowCard = (tag) => {
+  const inp = document.getElementById('aiQuestion');
+  if (inp) {
+    inp.value = `הצג תיק מלא ומדדי בריאות לפרה #${String(tag || '').trim()}`;
+    sendAiQuestion();
+  }
+};
+window.openBakAICowCard = window.openCowCard;
+
+function renderChatMarkdown(text) {
+  if (!text) return '';
+  const fmt = (s) => (window.BakaiChatKit && window.BakaiChatKit.formatInlineMarkdown)
+    ? window.BakaiChatKit.formatInlineMarkdown(s, esc)
+    : esc(s);
+  const lines = String(text).split('\n');
+  let html = '', inList = false, inTable = false;
+  for (const line of lines) {
+    const t = line.trim();
+    if (t.startsWith('|') && t.endsWith('|')) {
+      if (inList) { html += '</ul>'; inList = false; }
+      const cells = t.slice(1, -1).split('|').map(c => c.trim());
+      if (cells.every(c => /^[-:\s]+$/.test(c))) continue;
+      if (!inTable) { html += '<table><thead><tr>' + cells.map(c => `<th>${fmt(c)}</th>`).join('') + '</tr></thead><tbody>'; inTable = true; }
+      else { html += '<tr>' + cells.map(c => `<td>${fmt(c)}</td>`).join('') + '</tr>'; }
+    } else {
+      if (inTable) { html += '</tbody></table>'; inTable = false; }
+      if (/^[-*]\s+/.test(t)) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${fmt(t.replace(/^[-*]\s+/, ''))}</li>`; }
+      else {
+        if (inList) { html += '</ul>'; inList = false; }
+        if (/^#{1,3}\s+/.test(t)) html += `<p style="font-weight:800;margin:8px 0 4px;">${fmt(t.replace(/^#{1,3}\s+/, ''))}</p>`;
+        else if (t) html += `<p>${fmt(t)}</p>`;
+      }
+    }
+  }
+  if (inList) html += '</ul>';
+  if (inTable) html += '</tbody></table>';
+  return html || `<p>${fmt(text)}</p>`;
+}
+
+function getChatCtrl() {
+  if (!_chatCtrl && window.BakaiChatKit) {
+    _chatCtrl = window.BakaiChatKit.createChatController({
+      getFarmId: () => CHAT_ANCHOR_FARM,
+      chatStoragePrefix: 'bakai_main_chat_session',
+      getAuthHeaders: (extra) => getMainAuthHeaders(extra),
+      fetchJson: (url, opts) => apiMain(url, opts),
+      showLoginOverlay: (msg) => showGate(msg),
+      esc,
+      renderBotMarkdown: renderChatMarkdown,
+      includeHtmlExport: true,
+      standaloneWindow: true,
+    });
+  }
+  return _chatCtrl;
+}
+
+function switchTab(tab) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('hidden', p.id !== 'pane-' + tab));
+  if (tab === 'fleet') loadFleetOnly();
+  else if (tab === 'incidents') loadIncidentsOnly();
+  else if (tab === 'admin') loadAdminTab();
+}
+
+function showGate(msg = '') {
+  document.getElementById('gateOverlay').classList.remove('hidden');
+  const errEl = document.getElementById('gateError');
+  errEl.textContent = msg || '';
+  errEl.style.display = msg ? 'block' : 'none';
+  if (!_pinCtrl && window.BakaiPinGate) {
+    _pinCtrl = window.BakaiPinGate.mount('mainPinMount', {
+      initialError: msg || '',
+      submitLabel: 'כניסת מנהל-על',
+      onSubmit: async (code) => {
+        const res = await fetch('/api/admin/main/login', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: String(code || '').trim() }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.detail || 'קוד שגוי');
+        if (body.session_token) saveMainToken(body.session_token);
+        await bootstrapMain(body);
+      },
+    });
+  } else if (_pinCtrl) {
+    _pinCtrl.reset(msg || '');
+  }
+}
+
+async function logoutBakAIMain() {
+  localStorage.removeItem(MAIN_TOKEN_KEY);
+  localStorage.removeItem(MAIN_EXP_KEY);
+  await fetch('/api/admin/main/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+  showGate();
+}
+
+async function bootstrapMain(meData) {
+  MAIN_STATE = { user: meData.user, farms: meData.farms || [] };
+  document.getElementById('gateOverlay').classList.add('hidden');
+  document.getElementById('mainUserSub').textContent = `מנהל-על: ${meData.user.label || 'שגיא'} · ${MAIN_STATE.farms.length} רפתות מחוברות`;
+
+  const validIds = MAIN_STATE.farms.map(f => f.farm_id);
+  if (!validIds.includes(CHAT_ANCHOR_FARM)) CHAT_ANCHOR_FARM = meData.default_farm_id || validIds[0] || '0320013';
+  localStorage.setItem('bakai_main_anchor_farm', CHAT_ANCHOR_FARM);
+
+  const anchorSel = document.getElementById('chatAnchorFarmSel');
+  if (anchorSel) {
+    anchorSel.innerHTML = MAIN_STATE.farms.map(f =>
+      `<option value="${esc(f.farm_id)}">עוגן שיחה: ${esc(f.farm_name)} (${esc(f.farm_id)})</option>`
+    ).join('');
+    anchorSel.value = CHAT_ANCHOR_FARM;
+  }
+
+  if (window.BakaiAgentVoice) {
+    window.BakaiAgentVoice.init({
+      getFarmId: () => CHAT_ANCHOR_FARM,
+      getAuthHeaders: (extra) => getMainAuthHeaders(extra),
+      onSendQuestion: () => sendAiQuestion(),
+    });
+  }
+  const c = getChatCtrl();
+  if (c) await c.open();
+  refreshBadgesOnly();
+  const qTab = (new URLSearchParams(window.location.search).get('tab') || '').trim();
+  if (['chat', 'fleet', 'incidents', 'admin'].includes(qTab)) switchTab(qTab);
+}
+
+async function refreshBadgesOnly() {
+  try {
+    const [fl, inc] = await Promise.all([
+      apiMain('/api/admin/fleet-health').catch(() => null),
+      apiMain('/api/admin/incidents?status=open&limit=100').catch(() => null),
+    ]);
+    if (fl) { _fleetData = fl; renderFleet(); }
+    if (inc) renderIncidents(inc);
+  } catch {}
+}
+
+async function refreshAllMain() {
+  await refreshBadgesOnly();
+  const active = document.querySelector('.tab-btn.active')?.dataset?.tab;
+  if (active === 'admin') await loadAdminTab();
+}
+
+function askStarter(text) {
+  const q = document.getElementById('aiQuestion');
+  if (q) { q.value = text; sendAiQuestion(); }
+}
+async function sendAiQuestion() { const c = getChatCtrl(); if (c) await c.send(); }
+async function switchChatSession(id) { const c = getChatCtrl(); if (c) await c.switchSession(id); }
+async function startNewChatSession() { const c = getChatCtrl(); if (c) await c.startNewSession(); }
+async function switchChatAnchorFarm(fid) {
+  if (!fid || fid === CHAT_ANCHOR_FARM) return;
+  CHAT_ANCHOR_FARM = fid;
+  localStorage.setItem('bakai_main_anchor_farm', CHAT_ANCHOR_FARM);
+  const c = getChatCtrl();
+  if (c) {
+    await c.refreshSessions(true);
+    await c.loadSession(c.getSessionId());
+  }
+}
+
+function fmtAge(mins) {
+  if (mins == null) return '—';
+  if (mins < 2) return 'הרגע';
+  if (mins < 60) return `לפני ${mins} דק׳`;
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return `לפני ${h} שע׳${m ? ' ו־' + m + ' דק׳' : ''}`;
+}
+
+function renderFleet() {
+  const host = document.getElementById('fleetCardsHost');
+  const chk = document.getElementById('fleetCheckedAt');
+  const badge = document.getElementById('fleetTabBadge');
+  if (!host || !_fleetData || !Array.isArray(_fleetData.farms)) return;
+  const tot = _fleetData.totals || {};
+  const warn = Number(tot.yellow || 0) + Number(tot.red || 0);
+  if (badge) {
+    badge.textContent = warn > 0 ? `${warn} התרעות` : `${tot.green || 0} תקינות`;
+    badge.className = `pill ${tot.red > 0 ? 'p-bad' : warn > 0 ? 'p-warn' : 'p-ok'}`;
+    badge.classList.remove('hidden');
+  }
+  if (chk) chk.textContent = `נבדק: ${_fleetData.checked_at_il || ''} · תקינות: ${tot.green || 0} · עיכוב: ${tot.yellow || 0} · תקלה: ${tot.red || 0}`;
+  const meta = { green: ['p-ok', '🟢 תקין'], yellow: ['p-warn', '🟡 עיכוב'], red: ['p-bad', '🔴 תקלה'] };
+  host.innerHTML = _fleetData.farms.map((f) => {
+    const sm = meta[f.status] || meta.yellow;
+    const edge = f.edge || {};
+    const fd = f.feeds || {};
+    const ing = f.ingestions || {};
+    const alerts = (f.alerts || []).map(a => `<div class="pill ${a.level==='red'?'p-bad':'p-warn'}" style="border-radius:8px;padding:4px 8px;margin-top:4px;display:block;">${a.level==='red'?'⛔':'⚠️'} ${esc(a.text)}</div>`).join('');
+    return `<div style="border:1px solid var(--border);border-radius:12px;padding:12px;background:#fcfdff;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div>
+          <strong style="font-size:15px;">${esc(f.farm_name)} (${esc(f.farm_id)})</strong>
+          <div style="font-size:12px;color:var(--muted);">חולבות: ${f.herd?.milking_cows ?? '—'} · פעילות: ${f.herd?.active_cows ?? '—'} · חלב אחרון: ${esc(f.herd?.max_milk_date || '—')}</div>
+        </div>
+        <span class="pill ${sm[0]}">${sm[1]}</span>
+      </div>
+      <div style="display:flex;gap:5px;flex-wrap:wrap;margin:8px 0;">
+        <button type="button" class="btn btn-sm" onclick="loadCoverageAudit('${esc(f.farm_id)}')">📊 כיסוי וחורים</button>
+        <button type="button" class="btn btn-sm" onclick="dispatchFarmOp('${esc(f.farm_id)}','inspect_logs')">📋 לוגים מהקצה</button>
+        <button type="button" class="btn btn-sm" onclick="dispatchFarmOp('${esc(f.farm_id)}','edge_agent_sync')">🔄 סנכרן העלאות</button>
+        <button type="button" class="btn btn-sm" onclick="dispatchFarmOp('${esc(f.farm_id)}','auto_update')">⬆️ עדכן רובוט</button>
+        <button type="button" class="btn btn-sm" onclick="dispatchFarmOp('${esc(f.farm_id)}','auto_history_backfill')">📦 תור השלמות</button>
+        <button type="button" class="btn btn-sm" onclick="loadFleetJobs('${esc(f.farm_id)}')">🕒 עבודות</button>
+      </div>
+      ${alerts || '<span class="pill p-ok">✓ כל החיישנים תקינים</span>'}
+      <div style="font-size:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:7px 9px;margin:7px 0;">
+        🖥️ <span dir="ltr">${esc(edge.machine_name || '—')}</span> · גרסה <code dir="ltr">${esc(edge.repo_commit || '?')}</code> · דופק: <strong>${esc(fmtAge(edge.age_minutes))}</strong> · תור: <strong>${edge.pending_count ?? 0}</strong> · ICBA: ${edge.icba_age_hours != null ? edge.icba_age_hours + 'h' : '—'}
+      </div>
+      <table>
+        <thead><tr><th>זרם</th><th>גיל / שעה</th><th>פרטים</th></tr></thead>
+        <tbody>
+          <tr><td>מצוקה (DISTRESS)</td><td>${fd.DISTRESS ? esc(fmtAge(fd.DISTRESS.age_minutes)) : '—'}</td><td dir="ltr">${esc(fd.DISTRESS?.last_seen_il || '—')}</td></tr>
+          <tr><td>ייחום (READY_INSEM)</td><td>${fd.READY_INSEM ? esc(fmtAge(fd.READY_INSEM.age_minutes)) : '—'}</td><td dir="ltr">${esc(fd.READY_INSEM?.last_seen_il || '—')}</td></tr>
+          <tr><td>נעה בוקר (NOA_HERD)</td><td>${ing.NOA_HERD ? esc(fmtAge(ing.NOA_HERD.age_minutes)) : '—'}</td><td dir="ltr">${esc(ing.NOA_HERD?.last_il || '—')}</td></tr>
+          <tr><td>חליבות (ICBA_MILK)</td><td>${ing.ICBA_MILK ? esc(fmtAge(ing.ICBA_MILK.age_minutes)) : '—'}</td><td dir="ltr">${esc(ing.ICBA_MILK?.last_il || '—')}</td></tr>
+        </tbody>
+      </table>
+    </div>`;
+  }).join('');
+}
+
+async function loadFleetOnly() {
+  try { _fleetData = await apiMain('/api/admin/fleet-health'); renderFleet(); }
+  catch (e) { alert('שגיאה: ' + e.message); }
+}
+
+function showFleetOpsPanel(title, htmlContent) {
+  const p = document.getElementById('fleetOpsPanel');
+  document.getElementById('fleetOpsTitle').textContent = title;
+  document.getElementById('fleetOpsBody').innerHTML = htmlContent;
+  p.classList.remove('hidden');
+  p.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+async function loadCoverageAudit(farmId) {
+  showFleetOpsPanel(`📊 סורק כיסוי וחורים (${farmId})...`, '<div style="padding:10px;color:var(--muted);">סורק טבלאות מול Neon DB...</div>');
+  try {
+    const res = await apiMain(`/api/admin/ops/coverage?farm_id=${encodeURIComponent(farmId)}&recent_days=30`);
+    const html = (res.farms || []).map((f) => {
+      if (!f.db_accessible) return `<div class="card"><strong>${esc(f.farm_name)} (${esc(f.farm_id)})</strong> — ${esc(f.error || 'לא נגיש')}</div>`;
+      const mg = f.monthly_gaps || {};
+      const g = (lbl, arr) => `<div><strong>${esc(lbl)}:</strong> ${arr && arr.length ? `<span class="pill p-warn">${arr.length} חסרים (${esc(arr.join(', '))})</span>` : '<span class="pill p-ok">✓ תקין</span>'}</div>`;
+      const rows = Object.entries(f.tables || {}).map(([k, v]) => `<tr><td dir="ltr">${esc(k)}</td><td>${v.rows ?? '—'}</td><td dir="ltr">${esc(v.min_date || '—')} .. ${esc(v.max_date || '—')}</td><td>${v.months_covered ?? '—'}</td></tr>`).join('');
+      const miss = (f.recent_daily_missing || []).map(d => `${d.date}: ${d.missing.join('/')}`).join(' · ');
+      return `<div class="card">
+        <div style="font-weight:800;font-size:14px;margin-bottom:6px;">${esc(f.farm_name)} (${esc(f.farm_id)}) · ${esc(f.monthly_span?.start_ym || '—')}..${esc(f.monthly_span?.end_ym || '—')}</div>
+        <div style="display:flex;flex-direction:column;gap:4px;margin-bottom:8px;">
+          ${g('DIAG_TREAT (אבחנות/טיפולים)', mg.DIAG_TREAT_zero_months)}
+          ${g('NOA_EVENT (AllEvents/כניסות)', mg.NOA_EVENT_AllEvents_zero_months)}
+          ${g('INSEM (הזרעות)', mg.INSEM_zero_months)}
+          ${g('CALVING (המלטות)', mg.CALVING_zero_months)}
+          ${g('EXIT (יציאות)', mg.EXIT_zero_months)}
+          ${g('חלב יומי נעה', mg.noa_daily_milk_zero_months)}
+          ${g('חלב יומי אפימילק', mg.afimilk_lactation_zero_months)}
+          <div><strong>פערים ב-30 ימים אחרונים:</strong> ${miss ? esc(miss) : '<span class="pill p-ok">✓ אין</span>'}</div>
+        </div>
+        <table><thead><tr><th>זרם</th><th>שורות</th><th>טווח תאריכים</th><th>חודשים</th></tr></thead><tbody>${rows}</tbody></table>
+      </div>`;
+    }).join('');
+    showFleetOpsPanel(`📊 דוח כיסוי וחורים (${res.checked_at_il || ''})`, html || 'אין תוצאות');
+  } catch (e) { showFleetOpsPanel('שגיאה', `<div style="color:#b91c1c;">${esc(e.message)}</div>`); }
+}
+
+async function dispatchFarmOp(farmId, action) {
+  try {
+    const res = await apiMain('/api/admin/ops/dispatch', { method: 'POST', body: JSON.stringify({ farm_id: farmId, action }) });
+    const j = res.job || {};
+    showFleetOpsPanel(`🚀 נשלחה משימה #${j.id} לרפת ${farmId}`,
+      `<div>פעולה: <code>${esc(action)}</code> · סטטוס: <span class="pill p-warn">${esc(j.status)}</span></div>
+       <div style="margin-top:8px;"><button type="button" class="btn btn-sm btn-primary" onclick="viewSingleJobLog(${Number(j.id)})">🔄 צפה בלוג משימה #${Number(j.id)}</button></div>`);
+  } catch (e) { alert('שגיאה: ' + e.message); }
+}
+
+async function loadFleetJobs(farmId) {
+  try {
+    const res = await apiMain(`/api/admin/ops/jobs?farm_id=${encodeURIComponent(farmId)}&limit=15`);
+    const rows = (res.jobs || []).map(j => `<tr><td>#${j.id}</td><td>${esc(j.farm_id)}</td><td dir="ltr">${esc(j.script_name)}</td><td><span class="pill ${j.status==='completed'?'p-ok':(j.status==='pending'||j.status==='running'?'p-warn':'p-bad')}">${esc(j.status)}</span></td><td dir="ltr">${esc(j.created_at_il || '')}</td><td><button type="button" class="btn btn-sm" onclick="viewSingleJobLog(${Number(j.id)})">📄 לוג</button></td></tr>`).join('');
+    showFleetOpsPanel(`🕒 עבודות מרחוק (${farmId})`, rows ? `<table><thead><tr><th>#</th><th>רפת</th><th>משימה</th><th>סטטוס</th><th>זמן</th><th>לוג</th></tr></thead><tbody>${rows}</tbody></table>` : 'אין משימות');
+  } catch (e) { alert('שגיאה: ' + e.message); }
+}
+
+async function viewSingleJobLog(jobId) {
+  try {
+    const res = await apiMain(`/api/admin/ops/jobs?job_id=${Number(jobId)}`);
+    const j = res.job || {};
+    showFleetOpsPanel(`📄 לוג משימה #${j.id} (${j.farm_id}) — ${j.status}`,
+      `<div style="margin-bottom:6px;display:flex;gap:8px;"><button type="button" class="btn btn-sm" onclick="viewSingleJobLog(${Number(jobId)})">🔄 רענן</button><button type="button" class="btn btn-sm" onclick="loadFleetJobs('${esc(j.farm_id || 'ALL')}')">← רשימה</button></div>
+       <pre dir="ltr" style="background:#0f172a;color:#e2e8f0;padding:10px;border-radius:8px;max-height:420px;overflow:auto;font-size:11.5px;white-space:pre-wrap;">${esc(j.log_tail || '(ממתין לביצוע בתחנת הרפת...)')}</pre>`);
+  } catch (e) { alert('שגיאה: ' + e.message); }
+}
+
+function renderIncidents(incData) {
+  const sum = incData.summary || {};
+  const list = incData.incidents || [];
+  const openCnt = Number(sum.open_count || 0);
+  const badge = document.getElementById('incTabBadge');
+  if (badge) { badge.textContent = String(openCnt); badge.classList.toggle('hidden', openCnt === 0); }
+  const sumEl = document.getElementById('incSummaryLine');
+  if (sumEl) sumEl.textContent = `פתוחות: ${openCnt} · בטיפול: ${sum.ack_count || 0} · טופלו: ${sum.resolved_count || 0}`;
+  const tb = document.getElementById('incidentsBody');
+  if (!tb) return;
+  tb.innerHTML = list.length ? list.map(i => `<tr>
+    <td>${esc(i.source)}</td>
+    <td>${esc(i.farm_name || i.farm_id || 'גלובלי')}</td>
+    <td dir="ltr">${esc(i.endpoint)}</td>
+    <td style="max-width:260px;overflow-wrap:anywhere;">${esc(i.error_message || i.error_code)}</td>
+    <td>${i.occurrence_count}</td>
+    <td><span class="pill ${i.status==='resolved'?'p-ok':(i.status==='acknowledged'?'p-warn':'p-bad')}">${esc(i.status)}</span></td>
+    <td>
+      ${i.status !== 'resolved' ? `<button type="button" class="btn btn-sm" onclick="setIncStatus('${esc(i.incident_id)}','resolved')">✓ סמן כטופל</button>` : '—'}
+    </td>
+  </tr>`).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:16px;">אין תקלות במצב זה.</td></tr>';
+}
+
+async function loadIncidentsOnly() {
+  const st = document.getElementById('incStatusFilter')?.value || 'open';
+  try { renderIncidents(await apiMain(`/api/admin/incidents?status=${encodeURIComponent(st)}&limit=100`)); }
+  catch (e) { alert('שגיאה: ' + e.message); }
+}
+
+async function setIncStatus(id, st) {
+  try {
+    await apiMain(`/api/admin/incidents/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status: st }) });
+    await loadIncidentsOnly();
+  } catch (e) { alert('שגיאה: ' + e.message); }
+}
+
+async function loadAdminTab() {
+  try {
+    const [fRes, cRes] = await Promise.all([apiMain('/api/admin/farms'), apiMain('/api/admin/access-codes')]);
+    const farms = fRes.farms || [];
+    const codes = cRes.codes || [];
+    document.getElementById('farmsBody').innerHTML = farms.map(f => `<tr>
+      <td dir="ltr">${esc(f.farm_id)}</td>
+      <td><strong>${esc(f.farm_name)}</strong></td>
+      <td dir="ltr">${esc(f.db_env_var || 'DATABASE_URL')}</td>
+      <td>${f.access_codes_count ?? 0}</td>
+      <td><span class="pill ${f.is_active ? 'p-ok' : 'p-bad'}">${f.is_active ? 'פעילה' : 'מושבתת'}</span></td>
+      <td>
+        <button type="button" class="btn btn-sm" onclick="initFarmSchema('${esc(f.farm_id)}')">סכמת DB</button>
+        <button type="button" class="btn btn-sm" onclick="rotateAgentKey('${esc(f.farm_id)}')">מפתח סוכן</button>
+      </td>
+    </tr>`).join('');
+    document.getElementById('cFarm').innerHTML = farms.map(f => `<option value="${esc(f.farm_id)}">${esc(f.farm_name)} (${esc(f.farm_id)})</option>`).join('');
+    document.getElementById('codesBody').innerHTML = codes.map(c => `<tr>
+      <td><strong>${esc(c.label)}</strong></td>
+      <td>${esc(c.role)}</td>
+      <td>${esc(c.farm_id || 'כל הרפתות')}</td>
+      <td dir="ltr"><code>${esc(c.code_hint || '—')}</code></td>
+      <td><span class="pill ${c.is_active ? 'p-ok' : 'p-bad'}">${c.is_active ? 'פעיל' : 'מושבת'}</span></td>
+      <td dir="ltr">${c.last_used_at ? esc(String(c.last_used_at).slice(0, 16).replace('T', ' ')) : 'טרם שומש'}</td>
+      <td>${c.code_id === MAIN_STATE.user?.code_id ? 'הקוד הפעיל' : `<button type="button" class="btn btn-sm ${c.is_active?'btn-danger':'btn-primary'}" onclick="toggleCode('${esc(c.code_id)}')">${c.is_active?'השבת':'הפעל'}</button>`}</td>
+    </tr>`).join('');
+  } catch (e) { alert('שגיאה: ' + e.message); }
+}
+
+async function createFarm() {
+  const farm_id = document.getElementById('nfId').value.trim();
+  const farm_name = document.getElementById('nfName').value.trim();
+  const db_env_var = document.getElementById('nfDbEnv').value.trim();
+  if (!farm_id || !farm_name) return alert('יש להזין מזהה משק ושם רפת');
+  try {
+    const res = await apiMain('/api/admin/farms', { method: 'POST', body: JSON.stringify({ farm_id, farm_name, db_env_var: db_env_var || null }) });
+    document.getElementById('farmRevealVal').textContent = `Viewer: ${res.viewer_code?.plain_code || '—'} | Agent Key: ${res.agent_api_key || '—'}`;
+    document.getElementById('farmRevealBox').style.display = 'flex';
+    await loadAdminTab();
+  } catch (e) { alert('שגיאה: ' + e.message); }
+}
+
+async function initFarmSchema(fid) {
+  try { const r = await apiMain(`/api/admin/farms/${encodeURIComponent(fid)}/init-schema`, { method: 'POST' }); alert(`סכמת ${fid} תקינה (${r.tables_count || 0} טבלאות)`); }
+  catch (e) { alert('שגיאה: ' + e.message); }
+}
+async function rotateAgentKey(fid) {
+  if (!confirm(`להפיק מפתח סוכן חדש ל־${fid}?`)) return;
+  try {
+    const r = await apiMain(`/api/admin/farms/${encodeURIComponent(fid)}/rotate-agent-key`, { method: 'POST' });
+    document.getElementById('agentRevealVal').textContent = r.agent_api_key;
+    document.getElementById('agentRevealBox').style.display = 'flex';
+  } catch (e) { alert('שגיאה: ' + e.message); }
+}
+async function createCode() {
+  const label = document.getElementById('cLabel').value.trim();
+  const plain_code = document.getElementById('cPlain').value.trim();
+  const role = document.getElementById('cRole').value;
+  const farm_id = role === 'super_admin' ? null : document.getElementById('cFarm').value;
+  if (!label) return alert('יש להזין שם');
+  try {
+    const r = await apiMain('/api/admin/access-codes', { method: 'POST', body: JSON.stringify({ label, role, farm_id, plain_code: plain_code || null }) });
+    document.getElementById('codeRevealVal').textContent = r.code.plain_code;
+    document.getElementById('codeRevealBox').style.display = 'flex';
+    document.getElementById('cLabel').value = '';
+    document.getElementById('cPlain').value = '';
+    await loadAdminTab();
+  } catch (e) { alert('שגיאה: ' + e.message); }
+}
+async function toggleCode(cid) {
+  try { await apiMain(`/api/admin/access-codes/${encodeURIComponent(cid)}/toggle`, { method: 'PATCH' }); await loadAdminTab(); }
+  catch (e) { alert('שגיאה: ' + e.message); }
+}
+
+function installMainPwa() {
+  if (window.BakaiPwa && typeof window.BakaiPwa.triggerInstall === 'function') window.BakaiPwa.triggerInstall();
+  else if (window.BakaiPwa && typeof window.BakaiPwa.showInstallHelp === 'function') window.BakaiPwa.showInstallHelp();
+}
+window.addEventListener('bakai:pwa-state', (e) => {
+  const det = e.detail || {};
+  const b = document.getElementById('installMainPwaBtn');
+  if (b) b.classList.toggle('hidden', !!det.standalone);
+});
+
+window.addEventListener('DOMContentLoaded', async () => {
+  const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  if (!standalone) {
+    const b = document.getElementById('installMainPwaBtn');
+    if (b) b.classList.remove('hidden');
+  }
+  try {
+    const me = await apiMain('/api/admin/main/me');
+    if (me.session_token) saveMainToken(me.session_token);
+    await bootstrapMain(me);
+  } catch {
+    showGate();
+  }
+});
+</script>
+</body>
+</html>

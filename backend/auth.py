@@ -21,6 +21,7 @@ load_dotenv(".env.local")
 load_dotenv()
 
 COOKIE_NAME = "bakai_session"
+MAIN_COOKIE_NAME = "bakai_main_session"
 SESSION_TTL_SECONDS = 30 * 24 * 3600  # 30 days
 ALLOWED_ROLES = ("super_admin", "farm_admin", "farm_worker", "farm_viewer_ai")
 SAFE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
@@ -628,6 +629,9 @@ def extract_token_from_request(request: Request) -> str | None:
     auth_hdr = request.headers.get("authorization", "")
     if auth_hdr.lower().startswith("bearer "):
         return auth_hdr[7:].strip()
+    path = str(request.url.path or "")
+    if path.startswith("/api/admin/main"):
+        return request.cookies.get(MAIN_COOKIE_NAME)
     return request.cookies.get(COOKIE_NAME)
 
 

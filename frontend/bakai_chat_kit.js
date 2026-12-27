@@ -604,7 +604,7 @@
     let isSending = false;
     let lastFarmId = opts.getFarmId();
 
-    function storageKey() { return `bakai_chat_session_${opts.getFarmId()}`; }
+    function storageKey() { return `${opts.chatStoragePrefix || 'bakai_chat_session'}_${opts.getFarmId()}`; }
     function manualKey() { return `bakai_chat_manual_${opts.getFarmId()}`; }
 
     function getSessionId() { return localStorage.getItem(storageKey()) || ''; }

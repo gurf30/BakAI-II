@@ -46,6 +46,7 @@ from backend.reports import (
 )
 from backend.auth import (
     COOKIE_NAME,
+    MAIN_COOKIE_NAME,
     SESSION_TTL_SECONDS,
     create_access_code_record,
     ensure_auth_schema,
@@ -339,6 +340,80 @@ def auth_status(request: Request):
         return {"authenticated": True, "user": user}
     except HTTPException:
         return {"authenticated": False, "user": None}
+
+
+def _require_super_admin(request: Request) -> dict:
+    user = get_current_user(request)
+    if user["role"] != "super_admin":
+        raise HTTPException(status_code=403, detail="אפליקציה זו מיועדת למנהל-על (BakAI Main) בלבד")
+    return user
+
+
+@app.post("/api/admin/main/login")
+def admin_main_login(req: LoginRequest, request: Request, response: Response):
+    """Isolated BakAI Main (super_admin-only) login that never overwrites farm portal cookies."""
+    info = verify_plain_code(req.code)
+    if not info:
+        raise HTTPException(status_code=401, detail="קוד גישה שגוי או לא פעיל")
+    if info["role"] != "super_admin":
+        raise HTTPException(status_code=403, detail="אפליקציה זו מיועדת למנהל-על (BakAI Main) בלבד")
+    token = sign_session_token(info)
+    response.set_cookie(
+        key=MAIN_COOKIE_NAME,
+        value=token,
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
+    farms = get_accessible_farms(info)
+    return {
+        "user": {
+            "code_id": info["code_id"],
+            "label": info["label"],
+            "role": info["role"],
+            "farm_id": None,
+            "allowed_apps": None,
+        },
+        "farms": farms,
+        "default_farm_id": farms[0]["farm_id"] if farms else "0320013",
+        "session_token": token,
+    }
+
+
+@app.get("/api/admin/main/me")
+def admin_main_me(request: Request, response: Response):
+    user = _require_super_admin(request)
+    token = sign_session_token(user)
+    response.set_cookie(
+        key=MAIN_COOKIE_NAME,
+        value=token,
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
+    farms = get_accessible_farms(user)
+    return {
+        "user": {
+            "code_id": user["code_id"],
+            "label": user["label"],
+            "role": user["role"],
+            "farm_id": None,
+            "allowed_apps": None,
+        },
+        "farms": farms,
+        "default_farm_id": farms[0]["farm_id"] if farms else "0320013",
+        "session_token": token,
+    }
+
+
+@app.post("/api/admin/main/logout")
+def admin_main_logout(response: Response):
+    response.delete_cookie(MAIN_COOKIE_NAME, path="/")
+    return {"status": "logged_out"}
 
 
 def _require_security_admin(request: Request) -> dict:
@@ -4374,7 +4449,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v46-mainchat';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v47-bakaimain';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -4920,6 +4995,37 @@ def milk_tests_pwa_manifest():
         "icons": [
             {"src": "/app/milk-tests/icon-192.png?v=5", "sizes": "192x192", "type": "image/png", "purpose": "any"},
             {"src": "/app/milk-tests/icon-512.png?v=5", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        ],
+    })
+
+
+@app.get("/app/bakai-main")
+@app.get("/app/bakai-main/")
+def serve_bakai_main_app():
+    return FileResponse("frontend/bakai_main.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/app/bakai-main/sw.js")
+def sw_bakai_main():
+    return _sw_response("/app/bakai-main/")
+
+
+@app.get("/app/bakai-main/manifest.json")
+def bakai_main_manifest():
+    return _manifest_json({
+        "id": "/app/bakai-main/",
+        "name": "BakAI Main | ניהול על",
+        "short_name": "BakAI Main",
+        "start_url": "/app/bakai-main/",
+        "scope": "/app/bakai-main/",
+        "display": "standalone",
+        "background_color": "#0F172A",
+        "theme_color": "#0F172A",
+        "dir": "rtl",
+        "lang": "he",
+        "icons": [
+            {"src": "/logo-192.png?v=4", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/logo-512.png?v=4", "sizes": "512x512", "type": "image/png", "purpose": "any"},
         ],
     })
 
