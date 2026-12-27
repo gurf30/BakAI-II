@@ -1237,6 +1237,7 @@ def add_candidates(farm_id: str, body: AddCandidatesBody, request: Request):
 class ScanBody(BaseModel):
     tube_barcode: str
     force: bool = False
+    confirm_replace: bool = False
 
 
 @router.post("/candidates/{candidate_id}/scan")
@@ -1248,7 +1249,7 @@ def assign_barcode(farm_id: str, candidate_id: str, body: ScanBody, request: Req
         _ensure_milk_schema(conn)
         cur = conn.cursor()
         cur.execute(
-            "SELECT candidate_id::text AS id, test_date, cow_number, status, result FROM milk_sample_candidates WHERE farm_id=%s AND candidate_id=%s::uuid;",
+            "SELECT candidate_id::text AS id, test_date, cow_number, tube_barcode, status, result FROM milk_sample_candidates WHERE farm_id=%s AND candidate_id=%s::uuid;",
             (farm_id, candidate_id),
         )
         cand = cur.fetchone()
@@ -1327,6 +1328,18 @@ def assign_barcode(farm_id: str, candidate_id: str, body: ScanBody, request: Req
                 "conflict_cow": first_cow["cow_number"],
                 "tube_barcode": "",
                 "detail": f"ברקוד {bc} כבר משויך לפרה {first_cow['cow_number']} — השיוך נשאר לפרה הראשונה בלבד!",
+            }
+
+        existing_bc = _clean(cand.get("tube_barcode"))
+        if existing_bc and _norm_id(existing_bc) != _norm_id(bc) and not body.confirm_replace and not body.force:
+            return {
+                "ok": False,
+                "conflict": False,
+                "already_assigned": True,
+                "existing_barcode": existing_bc,
+                "cow_number": cand["cow_number"],
+                "tube_barcode": existing_bc,
+                "detail": f"לפרה {cand['cow_number']} כבר שויכה מבחנה {existing_bc}. יש לאשר החלפת ברקוד או לעבור לפרה אחרת.",
             }
 
         cur.execute(
