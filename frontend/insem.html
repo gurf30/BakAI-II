@@ -981,8 +981,8 @@
 
     /* ================= STEP 4: ZERO-TRAINING FAST INSEMINATOR FIELD SCREEN ================= */
     function getActiveInseminator() {
-      return localStorage.getItem('bakai_last_ins_' + COMPANY)
-        || (OVERVIEW.active_visit && OVERVIEW.active_visit.inseminator_name)
+      return (OVERVIEW.active_visit && OVERVIEW.active_visit.inseminator_name)
+        || localStorage.getItem('bakai_last_ins_' + COMPANY)
         || '';
     }
     function setActiveInseminator(nm) {

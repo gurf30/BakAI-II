@@ -2263,6 +2263,7 @@ def assign_visit_inseminator(farm_id: str, visit_date: str, body: AssignInsemina
         _ensure_insem_schema(conn)
         cur = conn.cursor()
         _ensure_visit_row(cur, farm_id, vdate, comp, actor, ins_name)
+        resolved_noa_code, _ = resolve_inseminator_noa_code(cur, farm_id, ins_name)
         cur.execute("""
             UPDATE insem_visits
             SET inseminator_name = %s, company = %s, updated_at = NOW()
@@ -2272,15 +2273,18 @@ def assign_visit_inseminator(farm_id: str, visit_date: str, body: AssignInsemina
         if body.overwrite_existing:
             cur.execute("""
                 UPDATE insem_executions
-                SET inseminator_name = %s
+                SET inseminator_name = %s,
+                    inseminator_noa_code = NULLIF(%s, '')
                 WHERE farm_id = %s AND work_date = %s AND company = %s;
-            """, (ins_name, farm_id, vdate, comp))
+            """, (ins_name, resolved_noa_code or "", farm_id, vdate, comp))
             updated_cnt = cur.rowcount
             cur.execute("""
                 UPDATE noa_insem_outbox
-                SET inseminator_name = %s, updated_at = NOW()
-                WHERE farm_id = %s AND work_date = %s AND company = %s AND status = 'pending';
-            """, (ins_name, farm_id, vdate, comp))
+                SET inseminator_name = %s,
+                    inseminator_noa_code = NULLIF(%s, ''),
+                    updated_at = NOW()
+                WHERE farm_id = %s AND work_date = %s AND company = %s AND status IN ('pending', 'needs_review');
+            """, (ins_name, resolved_noa_code or "", farm_id, vdate, comp))
             cur.execute("""
                 UPDATE insem_candidates
                 SET recorded_by = %s, updated_at = NOW()

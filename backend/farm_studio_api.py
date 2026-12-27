@@ -138,7 +138,7 @@ def run_farm_read_sql(farm_id: str, sql: str, limit: int = 80) -> dict[str, Any]
     try:
         with conn.cursor() as cur:
             cur.execute("SET LOCAL statement_timeout = '8000'")
-            cur.execute(f"SELECT * FROM ({cleaned}) _q LIMIT %s", (lim,))
+            cur.execute(f"SELECT * FROM ({cleaned}) _q LIMIT {int(lim)}")
             rows = [dict(r) for r in cur.fetchall()]
         cols = list(rows[0].keys()) if rows else []
         return json.loads(json.dumps({

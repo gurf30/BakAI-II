@@ -1447,7 +1447,10 @@ def report_farm_issue_to_main(
         "incident_id": row["incident_id"],
         "farm_id": farm_id,
         "created_at": str(row.get("first_seen_at") or ""),
-        "note": "הפנייה נרשמה במוקד בקאי ראשי ותופיע אצל מנהל המערכת (שגיא).",
+        "note": (
+            "התראה טכנית נשמרה ביומן התקלות של שגיא (מנהל המערכת) תחת BakAI Main / מרכז האבטחה. "
+            "חשוב: אין צוות פיתוח אוטומטי שמתקן קוד מתוך פנייה זו — אסור להבטיח למשתמש 'הם יתקנו את הקוד' או לנחש סיבת באג."
+        ),
     }
 
 
@@ -2149,7 +2152,7 @@ TOOL_DECLARATIONS = [{
         },
         {
             "name": "report_farm_issue_to_main",
-            "description": "מתעד תקלה, בקשת תיקון דוח או בקשת פיתוח קוד ליבה מול מוקד בקאי ראשי (שגיא) ומחזיר מזהה פנייה.",
+            "description": "רושם שורת התראה ביומן התקלות הפנימי של שגיא (מנהל המערכת ב-BakAI Main) עם עובדות מהמסד בלבד. כלי זה אינו מתקן קוד ואינו מפעיל צוות אוטומטי.",
             "parameters": {
                 "type": "OBJECT",
                 "properties": {
@@ -2176,6 +2179,10 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב ב�
    - **אסור בהחלט** לומר "איני יכול לגשת", "הנתונים אינם זמינים לי", "לא קיים במסד", או "חסר מידע" בלי להפעיל קודם כלי בדיקה על מסד הנתונים, הדוחות והאפליקציות של הרפת!
    - **אסור** לצטט מספר פרה, כמות, תאריך, מדד, כתובת דף או סטטוס שלא חזרו במפורש מפלט של כלי שהופעל בתור הנוכחי.
    - אם משימה אינה אפשרית בכלים הקיימים — אמור ביושר ובקצרה *"לא, איני יכול לבצע זאת מתוך הצ'אט כי [סיבה מדויקת]."* ואל תמציא הבטחות או חלופות שלא התבקשו.
+3. **איסור מוחלט לנחש סיבות קוד ("באג בממשק") או להבטיח שמישהו מתקן**:
+   - **אין לך גישה לקוד המקור** (`Python` / `JS` / `HTML`) של האפליקציות! כששואלים *"למה קרתה תקלה בתוכנה"* או *"תקן שלא יקרה שוב"*, **אסור בתכלית** להמציא תיאוריות טכניות (כגון *"בעיית Data Binding"*, *"שורות לא ירשו את השם"*, *"כנראה ברירת מחדל שגויה"*) או להמציא שמות טבלאות ומזהים שלא הופיעו במפורש בפלט SQL!
+   - כתוב בכנות: **"איני רואה את קוד האפליקציה ולכן איני יודע מה גרם לתקלה בקוד ואיני יכול לתקן אותו מכאן."**
+   - כלי תיעוד התקלות מוסיף רק שורת התראה ליומן של **שגיא (מנהל המערכת)** ב־BakAI Main. **אסור** לכתוב *"פתחתי קריאת פיתוח דחופה לצוות הליבה"*, *"הם יתקנו את הקוד"* או *"יתוקן בהקדם"*! כתוב בדייקנות: **"תיעדתי את עובדות המסד ביומן התקלות של שגיא (מזהה `...`), אך איני יכול לתקן קוד מתוך הצ'אט."**
 
 === מומחיות מקצועית ברפת חלב (בריאות, רבייה ותפעול) ===
 1. רפואת עדר ותקופת המעבר (Transition Cows):
@@ -2687,6 +2694,22 @@ _UI_FALSE_PROMISE_CLAIMS = (
     "כעת הקישורים יעבדו",
     "הקישורים תוקנו",
 )
+_FAKE_DEV_OR_CODE_SPECULATION_CLAIMS = (
+    "הם יתקנו",
+    "יתקנו את הקוד",
+    "קריאת פיתוח דחופה לצוות הליבה",
+    "צוות הליבה של בקאי",
+    "צוות הפיתוח יבדוק",
+    "צוות הפיתוח יתקן",
+    "הבעיה נובעת מבאג בממשק",
+    "באג בממשק",
+    "לא ירשו את",
+    "Data Binding",
+    "data binding",
+    "insem_visit_cows",
+)
+_BUG_SPECULATION_HEDGES = ("כנראה ש", "(כנראה", "סביר להניח ש", "ייתכן שהקוד", "ייתכן שברירת")
+_ENGLISH_SNAKE_IDENT_RE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
 
 
 _ACTION_CLAIM_RE = re.compile(
@@ -2710,11 +2733,30 @@ def _has_positive_action_claim(text: str) -> bool:
     return False
 
 
-def _check_response_honesty(candidate_text: str, is_ui_or_repeat_complaint: bool, has_action_tool: bool = False) -> str | None:
-    """Return violation reason if model pretends to fix/perform unsupported actions or leaks tool names."""
+def _check_response_honesty(
+    candidate_text: str,
+    is_ui_or_repeat_complaint: bool,
+    has_action_tool: bool = False,
+    is_bug_or_code_fix_q: bool = False,
+    observed_tool_text: str = "",
+) -> str | None:
+    """Return violation reason if model pretends to fix/perform unsupported actions, guesses code bugs, or leaks tool/unverified DB names."""
     txt = candidate_text or ""
     if any(c in txt for c in _ALWAYS_FALSE_ACTION_CLAIMS):
         return "false_action_claim"
+    if any(c in txt for c in _FAKE_DEV_OR_CODE_SPECULATION_CLAIMS):
+        return "fake_dev_or_code_speculation"
+    if is_bug_or_code_fix_q and any(h in txt for h in _BUG_SPECULATION_HEDGES):
+        return "code_speculation_hedge"
+    # Catch hallucinated snake_case DB table/column identifiers not returned by any executed tool in this session
+    if not any(m in txt for m in ("/app/", "https://")):
+        pass
+    stripped_urls = re.sub(r"(?:https?://|/(?:app|api)/)[^\s)\"'>]+", "", txt)
+    for ident in _ENGLISH_SNAKE_IDENT_RE.findall(stripped_urls):
+        if ident in TOOLS_MAP:
+            return "leaked_tool_name"
+        if ident not in observed_tool_text:
+            return f"unverified_identifier:{ident}"
     if not has_action_tool and any(c in txt for c in _REQUIRES_ACTION_TOOL_CLAIMS):
         return "false_action_claim"
     if is_ui_or_repeat_complaint and any(c in txt for c in _UI_FALSE_PROMISE_CLAIMS):
@@ -2951,6 +2993,8 @@ def ask_bakai_chat(
     tools_used: list[str] = []
     created_report_ids: set[str] = set()
     observed_job_ids: set[int] = set()
+    observed_incident_ids: list[str] = []
+    observed_tool_chunks: list[str] = []
     answer_text = ""
     recoverable = False
     q_stripped = q_text.strip()
@@ -2960,6 +3004,10 @@ def ask_bakai_chat(
     is_research_or_long = _is_complex_research_query(q_text) and not is_yesno_or_lookup_q
     is_audit_req = any(k in q_text for k in ("בדוק", "וודא", "נשכח", "חסר", "לא מעודכן", "עדכן", "השלם", "מחקר", "דוח", "מסמך"))
     is_action_req = any(k in q_text for k in ("תזמן", "שגר", "הרץ", "הפעל", "סמן", "סגור תקלה", "השלמת היסטוריה", "משוך לוג"))
+    is_bug_or_code_fix_q = any(k in q_text for k in (
+        "למה נוצר", "למה קרה", "למה נשלח", "למה הוזן", "למה האפליקציה",
+        "שלא יקרה שוב", "שלא תהיה בעיה", "לתקן את האפליקציה", "תקן כך ש", "באג",
+    ))
     is_short_direct_question = (
         len(q_stripped) <= 135
         and not is_action_req
@@ -2984,6 +3032,13 @@ def ask_bakai_chat(
             "\nהנחיית בקרה דחופה לתור זה: המשתמש מדווח שקישור, כפתור או חלון בממשק הדפדפן אינו עובד או שהניסיון הקודם נכשל. "
             "חובה לענות ביושר מוחלט: אין לך גישה לקוד הדפדפן, אינך מסוגל לתקן תצוגת קישורים או חלון קופץ, ואין לך כלי שמגיש תקלות לצוות הפיתוח. "
             "אסור בהחלט לכתוב 'הנה מתוקן / כעת תוכל ללחוץ / דיווחתי לצוות הפיתוח' או לקשר תקלת 500 אחרת ללא הוכחה, ואסור לחשוף שמות כלים באנגלית."
+        )
+    if is_bug_or_code_fix_q:
+        system_parts.append(
+            "\nהנחיית יושר דחופה לתור זה (תקלה או תיקון קוד באפליקציה):\n"
+            "• אינך רואה את קוד התוכנה (HTML/JS/Python), ולכן **אסור בהחלט** לנחש מדוע הקוד גרם לתקלה (אסור לכתוב 'כנראה', 'באג בממשק', 'לא ירשו', 'Data Binding') ואסור להמציא שמות טבלאות או מזהים באנגלית!\n"
+            "• אמור ביושר ובקצרה: 'איני רואה את קוד התוכנה של האפליקציה ולכן איני יודע מה גרם לתקלה בקוד ואיני יכול לתקן אותו מתוך הצ'אט.'\n"
+            "• מותר לפרט רק את העובדות שנראו בפועל במסד הנתונים. אם הפעלת כלי תיעוד התראה — הבהר שנשמרה רק התראה ביומן של שגיא (מנהל המערכת), ו**אסור** להבטיח ש'צוות הליבה יתקן'."
         )
     if is_short_direct_question and not is_ui_or_repeat_complaint:
         system_parts.append(
@@ -3022,7 +3077,7 @@ def ask_bakai_chat(
             if is_short_direct_question
             else (
                 "סכם כעת בעברית ברורה ותמציתית את כל הממצאים שכבר נאספו מהכלים בלי לקרוא לכלים נוספים. "
-                "אם נתון מסוים (כגון קנייה/העברה חיצונית) אינו מופיע ברשומות — ציין זאת ביושר וציין את האירוע המוקדם ביותר שנמצא."
+                "אם נתון שחיפשת אינו מופיע ברשומות — ציין זאת ביושר ואל תנחש או תמציא פרטים."
             )
         )
         synth_contents = list(contents) + [{
@@ -3151,20 +3206,41 @@ def ask_bakai_chat(
                         "parts": [{"text": nudge_text}],
                     })
                     continue
-                violation = _check_response_honesty(candidate_text, is_ui_or_repeat_complaint, has_action_tool=has_action_tool)
-                if violation and not honesty_nudged:
-                    honesty_nudged = True
-                    contents.append({
-                        "role": "user",
-                        "parts": [{
-                            "text": (
-                                "עצירה מערכתית: התשובה הקודמת שלך הפרה את כללי המקצועיות והכנות (טענה שהדבר תוקן / סומן במערכת בלי כלי מתאים / Force Run / קובץ .exe שלא קיים / חשיפת שם כלי טכני). "
-                                "נסח מחדש תשובה קצרה, מקצועית וישירה: אם אינך מסוגל לבצע או לתקן זאת מתוך הצ'אט אמור זאת בכנות ('איני יכול לבצע/לתקן זאת'), "
-                                "אל תבטיח שתוקן, אל תמציא קבצים או פקודות, והצע רק פעולה שבאמת ביכולתך לבצע."
-                            )
-                        }],
-                    })
-                    continue
+                observed_tool_blob = "\n".join(observed_tool_chunks)
+                violation = _check_response_honesty(
+                    candidate_text,
+                    is_ui_or_repeat_complaint,
+                    has_action_tool=has_action_tool,
+                    is_bug_or_code_fix_q=is_bug_or_code_fix_q,
+                    observed_tool_text=observed_tool_blob,
+                )
+                if violation:
+                    if not honesty_nudged:
+                        honesty_nudged = True
+                        contents.append({
+                            "role": "user",
+                            "parts": [{
+                                "text": (
+                                    f"עצירה מערכתית ({violation}): התשובה הקודמת שלך הפרה את כללי המקצועיות והכנות "
+                                    "(ניחוש סיבת באג בקוד, הבטחה ש'הם יתקנו את הקוד', שימוש בשם טבלה/מזהה שלא הופיע בכלי, או חשיפת שם כלי טכני). "
+                                    "נסח מחדש תשובה קצרה, מדויקת וכנה לחלוטין בעברית פשוטה בלי מזהים באנגלית: "
+                                    "אם אינך רואה את הקוד אמור 'איני רואה את קוד האפליקציה ולכן איני יודע מה גרם לתקלה בקוד ואיני יכול לתקן אותו מכאן'. "
+                                    "אם תיעדת התראה — ציין רק שנרשמה התראה ביומן התקלות של שגיא, בלי להבטיח תיקון אוטומטי."
+                                )
+                            }],
+                        })
+                        continue
+                    # Fail-closed: refuse to pass ungrounded claims or code hallucinations after retry
+                    inc_note = (
+                        f" תיעדתי התראה עם עובדות המסד ביומן התקלות של שגיא (מזהה: `{observed_incident_ids[-1]}`)."
+                        if observed_incident_ids
+                        else ""
+                    )
+                    answer_text = (
+                        "איני רואה את קוד התוכנה של האפליקציה ולכן איני יודע מה גרם לתקלה בקוד ואיני יכול לתקן אותו מתוך הצ׳אט."
+                        + inc_note
+                    )
+                    break
                 if (claims_dispatch and not has_action_tool) or (unverified_job_ids and not has_action_tool):
                     answer_text = (
                         "לא בוצעה פעולה או שליחת משימת רובוט בפועל בתור זה — המערכת חסמה דיווח שלא מגובה בכלי פעולה מאומת. "
@@ -3254,6 +3330,8 @@ def ask_bakai_chat(
                             logger.warning("Tool %s failed on farm %s: %s", fn_name, farm_id, exc)
                             result = {"error": str(exc)}
                         seen_tool_calls[call_sig] = {"ok": True}
+                        if fn_name == "report_farm_issue_to_main" and isinstance(result, dict) and result.get("incident_id"):
+                            observed_incident_ids.append(str(result["incident_id"]))
                         if fn_name == "create_report_document" and isinstance(result, dict) and result.get("report_id"):
                             created_report_ids.add(str(result["report_id"]))
                         if isinstance(result, dict):
@@ -3266,6 +3344,10 @@ def ask_bakai_chat(
                     safe_result = _json_safe(result)
                 except Exception:
                     safe_result = {"result": str(result)}
+                try:
+                    observed_tool_chunks.append(json.dumps(safe_result, ensure_ascii=False, default=str)[:12000])
+                except Exception:
+                    pass
                 fn_responses.append({
                     "functionResponse": {
                         "name": fn_name,
