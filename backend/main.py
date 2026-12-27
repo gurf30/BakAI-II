@@ -4374,7 +4374,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v45-cloudops';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v46-mainchat';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(

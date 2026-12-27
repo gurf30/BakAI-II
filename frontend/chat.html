@@ -153,6 +153,7 @@
     </div>
     <div class="topbar-actions">
       <select id="farmSwitcher" class="farm-select" style="display:none;" onchange="switchFarm(this.value)"></select>
+      <a class="btn" id="fleetMonitorBtn" href="/app/security/?tab=fleet" style="display:none;">📡 מוניטור רפתות</a>
       <a class="btn" id="portalBackLink" href="/">🏠 פתח פורטל</a>
     </div>
   </header>
@@ -164,7 +165,7 @@
       </select>
       <button class="btn btn-mint" onclick="startNewChatSession()">+ שיחה חדשה</button>
     </div>
-    <div class="starter-chips">
+    <div class="starter-chips" id="starterChipsBox">
       <button class="starter-chip" onclick="askStarter('בוקר טוב, מה המצב בעדר היום ומה דורש תשומת לב?')">מה דורש תשומת לב היום?</button>
       <button class="starter-chip" onclick="askStarter('תן לי סיכום קבוצות עם חמ&quot;מ שבועי')">סיכום קבוצות וחמ"מ</button>
       <button class="starter-chip" onclick="askStarter('תן לי נתוני יציאות, תמותה והמלטות שנתיים החל מ-2021')">יציאות והמלטות מ-2021</button>
@@ -185,6 +186,7 @@
 const _qs = new URLSearchParams(window.location.search);
 let _qFarm = (_qs.get('farm') || '').trim();
 if (_qFarm === '320013') _qFarm = '0320013';
+let _fleetScope = (_qs.get('scope') || '').trim().toLowerCase() === 'fleet' || !_qFarm;
 let FARM_ID = _qFarm || localStorage.getItem('bakai_active_farm') || '0320013';
 if (_qFarm) localStorage.setItem('bakai_active_farm', FARM_ID);
 let authState = { user: null, farms: [] };
@@ -311,10 +313,20 @@ function getChatCtrl() {
   return _ctrl;
 }
 function updateFarmTitle() {
+  const isSuper = authState.user && authState.user.role === 'super_admin';
   const f = (authState.farms || []).find(x => x.farm_id === FARM_ID);
   const name = f ? f.farm_name : `משק ${FARM_ID}`;
-  document.getElementById('topbarTitle').textContent = `BakAI — ${name} (${FARM_ID})`;
-  document.title = `BakAI Chat | ${name} (${FARM_ID})`;
+  if (isSuper && _fleetScope) {
+    document.getElementById('topbarTitle').textContent = '👑 בקאי ראשי — כל הרפתות (בקרת ענן)';
+    document.title = 'BakAI Main | כל הרפתות';
+    const mem = document.getElementById('chatMemoryInfo');
+    if (mem) mem.textContent = 'מצב תפעול ענן חוצה־רפתות · גישה ישירה לכל הרפתות הפעילות';
+  } else {
+    document.getElementById('topbarTitle').textContent = `BakAI — ${name} (${FARM_ID})`;
+    document.title = `BakAI Chat | ${name} (${FARM_ID})`;
+    const mem = document.getElementById('chatMemoryInfo');
+    if (mem) mem.textContent = 'שיחה אינסופית בחלון נפרד · מסונכרנת בזמן אמת';
+  }
   document.getElementById('portalBackLink').href = `/?farm=${encodeURIComponent(FARM_ID)}`;
 }
 function applyAuthUi(data) {
@@ -335,15 +347,33 @@ function applyAuthUi(data) {
   const qSess = (_qs.get('session') || '').trim();
   if (qSess) localStorage.setItem(`bakai_chat_session_${FARM_ID}`, qSess);
 
+  const isSuper = data.user.role === 'super_admin';
+  if (!isSuper) _fleetScope = false;
+
   const switcher = document.getElementById('farmSwitcher');
-  if (data.user.role === 'super_admin' && authState.farms.length >= 1) {
-    switcher.innerHTML = authState.farms.map(f =>
-      `<option value="${esc(f.farm_id)}">${esc(f.farm_name)} (${esc(f.farm_id)})</option>`
-    ).join('');
-    switcher.value = FARM_ID;
+  const fleetBtn = document.getElementById('fleetMonitorBtn');
+  if (fleetBtn) fleetBtn.style.display = isSuper ? 'inline-flex' : 'none';
+  if (isSuper && authState.farms.length >= 1) {
+    switcher.innerHTML =
+      `<option value="__ALL__">👑 כל הרפתות (בקאי ראשי)</option>` +
+      authState.farms.map(f =>
+        `<option value="${esc(f.farm_id)}">${esc(f.farm_name)} (${esc(f.farm_id)})</option>`
+      ).join('');
+    switcher.value = _fleetScope ? '__ALL__' : FARM_ID;
     switcher.style.display = 'inline-block';
   } else {
     switcher.style.display = 'none';
+  }
+  const chipsBox = document.getElementById('starterChipsBox');
+  if (chipsBox) {
+    if (isSuper) {
+      chipsBox.innerHTML = `
+        <button class="starter-chip" onclick="askStarter('בדוק בזמן אמת את מצב כל הרפתות הפעילות (גורפינקל ואבידן): חיישנים, נעה, ICBA, דופק קצה ותקלות פתוחות')">📡 מצב כל הרפתות ותקלות</button>
+        <button class="starter-chip" onclick="askStarter('הרץ סקירת כיסוי וחורים מלאה לשתי הרפתות (גורפינקל ואבידן) ופרט איפה חסרים חודשים או ימים')">📊 כיסוי וחורים (גורפינקל + אבידן)</button>
+        <button class="starter-chip" onclick="askStarter('משוך את הלוגים ומצב המשימות המתוזמנות מתחנת הקצה של רפת אבידן')">🖥️ לוגים מתחנת אבידן</button>
+        <button class="starter-chip" onclick="askStarter('מה דורש תשומת לב דחופה היום ברפת גורפינקל וברפת אבידן?')">🚨 חריגות היום (כל הרפתות)</button>
+      `;
+    }
   }
   updateFarmTitle();
   return true;
@@ -376,7 +406,15 @@ async function startChatUi() {
   document.getElementById('aiQuestion').focus();
 }
 async function switchFarm(newFarmId) {
-  if (!newFarmId || newFarmId === FARM_ID) return;
+  if (!newFarmId) return;
+  if (newFarmId === '__ALL__') {
+    _fleetScope = true;
+    _qFarm = '';
+    updateFarmTitle();
+    return;
+  }
+  _fleetScope = false;
+  if (newFarmId === FARM_ID) { updateFarmTitle(); return; }
   FARM_ID = newFarmId;
   _qFarm = newFarmId;
   localStorage.setItem('bakai_active_farm', FARM_ID);

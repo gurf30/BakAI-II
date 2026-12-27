@@ -479,6 +479,8 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
         localStorage.setItem('bakai_active_farm', FARM_ID);
         document.getElementById('gateView').classList.add('hidden');
         document.getElementById('mainView').classList.remove('hidden');
+        const urlTab = (QS.get('tab') || window.location.hash.replace('#', '') || '').trim();
+        if (['codes', 'farms', 'fleet', 'incidents', 'policy'].includes(urlTab)) switchSecTab(urlTab);
         document.getElementById('secUserBadge').textContent = `${roleLabel(role)} · ${me.user.label || ''}`;
 
         const isSuper = role === 'super_admin';
@@ -513,8 +515,6 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
         renderFarms();
         renderFleet();
         renderIncidents();
-        const urlTab = (QS.get('tab') || window.location.hash.replace('#', '') || '').trim();
-        if (['codes', 'farms', 'fleet', 'incidents', 'policy'].includes(urlTab)) switchSecTab(urlTab);
       } catch (e) {
         showGate(e.status === 401 || e.status === 403 ? '' : e.message);
       }
