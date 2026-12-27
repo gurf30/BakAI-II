@@ -1209,6 +1209,10 @@ def handle_farm_data(farm_id: str, body: FarmDataReq, request: Request):
                 (farm_id, target_ids),
             )
             deleted = cur.rowcount
+            cur.execute(
+                "DELETE FROM noa_treatment_outbox WHERE farm_id = %s AND task_id = ANY(%s::uuid[]) AND status IN ('pending', 'needs_review')",
+                (farm_id, target_ids),
+            )
             _bump_version(cur, farm_id)
             conn.commit()
             return {"deleted": deleted}

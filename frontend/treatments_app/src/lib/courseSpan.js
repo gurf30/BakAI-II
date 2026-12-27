@@ -62,19 +62,24 @@ export function loadDrugCourseInfo() {
  */
 export function courseSpan(row, catalog = {}) {
   const inj = d10(row?.injection_date);
-  const start = inj || d10(row?.start_date);
+  const rowStart = d10(row?.start_date);
+  const start = inj || rowStart;
   if (!start) return null;
   const recorded = d10(row?.end_date);
   const drug = catalog[normalizeDrugName(row?.drug)] || {};
   const days = drug.days || 0;
 
   let total = 1;
-  if (days > 1) {
+  if (row?.source === "manual" && recorded && recorded >= start) {
+    total = diffDays(start, recorded) + 1;
+  } else if (days > 1) {
     total = days;
     // a shorter course recorded on the row wins over the drug's default length
     if (recorded && recorded >= start && diffDays(start, recorded) + 1 < total) {
       total = diffDays(start, recorded) + 1;
     }
+  } else if (recorded && recorded > start) {
+    total = diffDays(start, recorded) + 1;
   }
 
   const end = addDays(start, total - 1);

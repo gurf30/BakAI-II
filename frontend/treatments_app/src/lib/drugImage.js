@@ -13,12 +13,17 @@ let catalogPromise = null;
 function loadCatalog() {
   if (!catalogPromise) {
     catalogPromise = base44.entities.DrugCatalog.list()
-      .then((list) =>
-        (Array.isArray(list) ? list : []).map((d) => ({
-          key: normalizeDrugName(d.name),
-          url: d.info_url,
-        }))
-      )
+      .then((list) => {
+        const entries = [];
+        for (const d of Array.isArray(list) ? list : []) {
+          if (!d || !d.info_url) continue;
+          const k1 = normalizeDrugName(d.name);
+          if (k1) entries.push({ key: k1, url: d.info_url });
+          const k2 = normalizeDrugName(d.noa_name);
+          if (k2 && k2 !== k1) entries.push({ key: k2, url: d.info_url });
+        }
+        return entries;
+      })
       .catch(() => []);
   }
   return catalogPromise;

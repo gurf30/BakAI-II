@@ -104,6 +104,7 @@ export default function EditTreatmentDialog({ task, open, onOpenChange, onSaved 
 
   const [cows, setCows] = useState([]);
   const [drugs, setDrugs] = useState([]);
+  const [allDrugs, setAllDrugs] = useState([]);
   const [methods, setMethods] = useState([]);
   const [diagnoses, setDiagnoses] = useState([]);
   const [course, setCourse] = useState([]);
@@ -149,7 +150,9 @@ export default function EditTreatmentDialog({ task, open, onOpenChange, onSaved 
             .filter(Boolean)
             .sort((a, b) => a.localeCompare(b, "he", { numeric: true }))
         );
-        setDrugs(sortedDrugs);
+        const matchedId = matchDrugId(sortedDrugs, task.drug);
+        setAllDrugs(sortedDrugs);
+        setDrugs(sortedDrugs.filter((d) => d.in_picker !== false || d.id === matchedId));
         setMethods((methodList || []).map((m) => m.name).filter(Boolean));
         setDiagnoses(
           (diagList || [])
@@ -195,7 +198,7 @@ export default function EditTreatmentDialog({ task, open, onOpenChange, onSaved 
   const validate = () => {
     const e = {};
     if (!form.cow_number || !cows.includes(form.cow_number)) e.cow_number = ERROR.cow;
-    if (!form.drugId || !drugs.some((d) => d.id === form.drugId)) e.drugId = ERROR.drug;
+    if (!form.drugId || !allDrugs.some((d) => d.id === form.drugId)) e.drugId = ERROR.drug;
     if (!moment(form.injection_date, "YYYY-MM-DD", true).isValid())
       e.injection_date = ERROR.injectionDate;
     if (!moment(form.start_date, "YYYY-MM-DD", true).isValid()) e.start_date = ERROR.startDate;
@@ -211,7 +214,7 @@ export default function EditTreatmentDialog({ task, open, onOpenChange, onSaved 
     if (!form || !task) return;
     if (!validate()) return;
 
-    const drug = drugs.find((d) => d.id === form.drugId);
+    const drug = allDrugs.find((d) => d.id === form.drugId) || drugs.find((d) => d.id === form.drugId);
     const drugLabel = drugLabelFor(drug, form.treatment_type, form.dose || drug.dose);
     const reasonMeta = resolveReason(form.reason, form.leg, form.diag);
     const milkUntil = form.milk_required ? form.milk_until || null : null;

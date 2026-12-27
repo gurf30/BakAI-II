@@ -4449,7 +4449,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v48-mainctx';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v49-treatments';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -4617,7 +4617,7 @@ def serve_treatments_spa(full_path: str = ""):
             return FileResponse(candidate)
     idx = dist_dir / "index.html"
     if idx.exists():
-        return FileResponse(idx)
+        return FileResponse(idx, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
     raise HTTPException(status_code=503, detail="Treatments UI build missing (frontend/treatments_dist/index.html)")
 
 

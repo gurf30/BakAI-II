@@ -1,10 +1,16 @@
+import { normalizeDrugName } from "@/lib/drugImage";
+
 // Hides duplicate rows in a day's task list, so screens and counters agree.
 // Display only: no record is ever deleted — the database keeps every row.
-// - an app-added (manual) treatment the excel already covers — hidden, and its
-//   id returned in removedIds (informational; never used to delete)
-// - an app-added treatment overlapping an excel treatment of the same cow — hidden
-//   (the excel row always wins)
+// - an app-added (manual) treatment the excel/vet already covers for the SAME cow + drug — hidden
 // - identical rows (same cow, drug, method and course dates) — shown once
+const sameDrug = (a, b) => {
+  const na = normalizeDrugName(a);
+  const nb = normalizeDrugName(b);
+  if (na && nb) return na === nb;
+  return String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+};
+
 export function dedupeTasks(input) {
   const list = Array.isArray(input) ? input : [];
   const d10 = (v) => (v ? String(v).slice(0, 10) : "");
@@ -37,7 +43,7 @@ export function dedupeTasks(input) {
   rest = rest.filter(
     (t) =>
       t.source !== "manual" ||
-      !fromExcel.some((e) => e.cow_number === t.cow_number && rangesOverlap(e, t))
+      !fromExcel.some((e) => e.cow_number === t.cow_number && sameDrug(e.drug, t.drug) && rangesOverlap(e, t))
   );
 
   // a course's days are separate rows — the day is part of the identity
