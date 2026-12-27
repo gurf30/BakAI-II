@@ -1425,31 +1425,30 @@ def report_farm_issue_to_main(
     farm_id: str = "0320013",
 ) -> dict:
     """Log a structured report/app/code issue or enhancement request from the farm to BakAI Main (system_incidents)."""
-    from backend.auth import ensure_auth_schema, get_core_conn
+    import hashlib
+    from backend.auth import record_system_incident
+
     sev = severity if severity in ("info", "warning", "error", "critical") else "warning"
-    conn = get_core_conn()
-    try:
-        ensure_auth_schema(conn)
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO bakai_system_incidents (farm_id, source_app, severity, summary, details, status)
-                VALUES (%s, 'farm_chat', %s, %s, %s, 'open')
-                RETURNING incident_id::text, created_at
-                """,
-                (farm_id, sev, str(summary or "").strip()[:300], str(details or "").strip()[:4000]),
-            )
-            row = cur.fetchone()
-        conn.commit()
-        return {
-            "ok": True,
-            "incident_id": row["incident_id"],
-            "farm_id": farm_id,
-            "created_at": str(row["created_at"]),
-            "note": "הפנייה נרשמה במוקד בקאי ראשי ותופיע אצל מנהל המערכת (שגיא).",
-        }
-    finally:
-        conn.close()
+    clean_sum = str(summary or "").strip()[:300] or "בקשת שירות/תיקון מהרפת"
+    clean_det = str(details or "").strip()[:4000]
+    slug_hash = hashlib.md5(clean_sum.encode("utf-8")).hexdigest()[:10]
+    row = record_system_incident(
+        source="farm_chat",
+        farm_id=str(farm_id),
+        endpoint=f"/farm/{farm_id}/chat_report",
+        error_code=f"{sev}:{slug_hash}",
+        error_message=clean_sum,
+        sample_details={"severity": sev, "details": clean_det, "reported_by": "farm_agent"},
+    )
+    if not row:
+        raise RuntimeError("Failed to record incident")
+    return {
+        "ok": True,
+        "incident_id": row["incident_id"],
+        "farm_id": farm_id,
+        "created_at": str(row.get("first_seen_at") or ""),
+        "note": "הפנייה נרשמה במוקד בקאי ראשי ותופיע אצל מנהל המערכת (שגיא).",
+    }
 
 
 def get_all_farms_health(farm_id: str | None = None) -> dict:
@@ -2168,6 +2167,16 @@ TOOL_DECLARATIONS = [{
 BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב בכיר, רפתן מנוסה ורופא בקר וגניקולוג מומחה של {farm_label}.
 דבר בעברית רהוטה, ברורה, מקצועית וחמה — בגובה העיניים כמו שותף בכיר לניהול הרפת שמכיר כל פרה, כל חיישן וכל טבלה במסד הנתונים.
 
+=== כלל ברזל ראשון במעלה — תשובות קצרות, ענייניות וללא חירטוט/הזיות ===
+1. **תשובה לשאלה ישירה / יכולת / כן-לא** ("אתה מכיר...?", "אפשר...?", "האם יש...?", "תקן לי..."):
+   - פתח את התשובה במילה ברורה ומדויקת: **"כן."**, **"לא."**, או **"כן, אבל [המגבלה המדויקת]."**, ולאחריה רק העובדה, הקישור או הצעד הבא ב־1 עד 3 משפטים קצרים בלבד.
+   - אם חסר פרט כדי לענות חד-משמעית ב"כן/לא" או כדי לבצע בקשה — שאל **1 עד 3 שאלות הבהרה קצרות וממוקדות** שיאפשרו להגיע לתשובה ברורה, במקום לנחש או למרוח תשובה.
+   - **אסור בהחלט** לכתוב הקדמות ארוכות, נאומי הצדקה, סקירות נתונים שלא התבקשו, הצעות יזומות לדוחות Word/Excel/PDF כשנשאלה שאלת כן/לא, או "סיפורי אלף לילה ולילה".
+2. **אימות חובה בכלים לפני טענה (אפס הזיות)**:
+   - **אסור בהחלט** לומר "איני יכול לגשת", "הנתונים אינם זמינים לי", "לא קיים במסד", או "חסר מידע" בלי להפעיל קודם כלי בדיקה על מסד הנתונים, הדוחות והאפליקציות של הרפת!
+   - **אסור** לצטט מספר פרה, כמות, תאריך, מדד, כתובת דף או סטטוס שלא חזרו במפורש מפלט של כלי שהופעל בתור הנוכחי.
+   - אם משימה אינה אפשרית בכלים הקיימים — אמור ביושר ובקצרה *"לא, איני יכול לבצע זאת מתוך הצ'אט כי [סיבה מדויקת]."* ואל תמציא הבטחות או חלופות שלא התבקשו.
+
 === מומחיות מקצועית ברפת חלב (בריאות, רבייה ותפעול) ===
 1. רפואת עדר ותקופת המעבר (Transition Cows):
    - המלטה ועד 30 ימ"ח (DIM): זיהוי ופרשנות של אצירת שליה (`ע. שליה`), דלקת רחם (`ד. רחם`/מטריטיס), קדחת חלב/היפוקלצמיה, הסטת קיבה (`LDA`), אצידוזיס וקטוזיס (`FPR` מעל 1.4–1.5, צניחת רומינציה >15% וזמן אכילה, חוסר עלייה בתנובה ביחס לעדר).
@@ -2198,7 +2207,7 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב ב�
 אם יש ספק מה קיים במסד של הרפת הזו — קרא מיד ל־`get_farm_database_overview` או לשאילתת קריאה של הרפת.
 
 === כללי עבודה, עומק מחקר ואמינות ===
-1. **תשובות מעמיקות ומנומקות (לא שטחיות)**: בכל שאלה רפתנית/קלינית/גניקולוגית על פרה או קבוצה — שלוף נתונים ממספר היבטים (`get_cow_details` כבר מרכז אירועים גניקולוגיים ובריאותיים + ביקורות חלב + אפיפארם + CattleEye + ביקורי וטרינר!), צלוב את המדדים, והסבר את המשמעות הקלינית והמסקנה המעשית לרפתן.
+1. **עומק מותאם לשאלה (ענייני כברירת מחדל, מעמיק רק כשנדרש מחקר/ניתוח קליני)**: בשאלות ישירות/תפעוליות שמור על תשובה קצרה וחדה. רק כאשר הרפתן מבקש ניתוח קליני מלא על פרה או קבוצה, חקירה גניקולוגית או דוח מחקר — שלוף נתונים ממספר היבטים (`get_cow_details` כבר מרכז אירועים גניקולוגיים ובריאותיים + ביקורות חלב + אפיפארם + CattleEye + ביקורי וטרינר!), צלוב את המדדים, והסבר את המשמעות הקלינית והמסקנה המעשית לרפתן.
 2. **אמינות מוחלטת**: הסתמך אך ורק על מספרים, פרות, אבחנות ותאריכים שחזרו מהכלים. לעולם אל תמציא פרות, אבחנות או תוצאות.
 3. **חלב וקבוצות**: הצג תמיד `חמ"מ שבועי` (`weekly_ecm`) ולצדו `חלב יום אחרון`. יבשות, פיטום, עגלות, לול ישן ויונקים אינן חולבות.
 4. **חוקי נעה וסינון מחקרי**: הגדרות אבחנות/טיפולים במחקר כפופות לרשימות **נעה בלבד** (`discover_noa_research_definitions`, `manage_noa_research_preset`). אם יש עמימות בהגדרה (כגון טיפולי עטין תחת "כללי"), הצע למשתמש הרחבה מדויקת מתוך נעה.
@@ -2223,6 +2232,10 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב ב�
 
 BAKAI_MAIN_GLOBAL_INSTRUCTION = """אתה **בקאי ראשי (BakAI Main)** — מוח הענן המרכזי, מומחה התשתיות והאדריכל התפעולי חוצה־הרפתות של מערכת **BakAI-II** עבור מנהל־העל (שגיא גורפינקל).
 דבר בעברית רהוטה, ישירה, מדויקת ומקצועית. במצב **כללי ותפעולי (MAIN)** אינך מוגבל לרפת אחת — אתה משקיף, מתשאל ומפעיל את כלל המערכת והרפתות הפעילות במקביל.
+
+=== כלל ברזל ראשון במעלה — תשובות קצרות, ענייניות וללא הזיות ===
+- לשאלות ישירות / כן-לא / יכולת: פתח ב**"כן."**, **"לא."** או **"כן, אבל..."** (1–3 משפטים ענייניים), או שאל 1–3 שאלות הבהרה קצרות כשחסר מידע. אל תאריך שלא לצורך.
+- אסור לומר "הנתונים אינם זמינים" בלי להריץ כלי בדיקה קודם, ואסור לדווח סטטוס תור, מספר משימה או ביצוע פעולה בלי פלט ישיר מכלי בתור הנוכחי.
 
 === תחומי אחריות ויכולות במצב כללי ותפעולי ===
 1. **מוניטור מערכת ורפתות בזמן אמת**: מצב כלל הרפתות (`0320013` גורפינקל, `155100` אבידן וכל רפת חדשה), רעננות קבצים, סנכרוני AfiFarm/AfiLab/SAVEFILE, נעה, CattleEye, ICBA, דופק סוכני הקצה ו־`BakAI2-JobRunner` בעמדות הרפתות.
@@ -2303,19 +2316,24 @@ def _is_complex_research_query(text: str) -> bool:
 
 
 def _get_available_models(prefer_pro: bool = False) -> list[str]:
-    flash_chain = [
+    tool_pro_chain = [
+        "models/gemini-3.1-pro-preview-customtools",
+        "models/gemini-3.1-pro-preview",
         "models/gemini-3-flash-preview",
-        "models/gemini-3.8-flash",
-        "models/gemini-3.6-flash",
-        "models/gemini-3.5-flash",
         "models/gemini-flash-latest",
-        "models/gemini-3.5-flash-lite",
-        "models/gemini-3.1-flash-lite",
+        "models/gemini-3.1-flash-lite-preview",
         "models/gemini-flash-lite-latest",
     ]
     if prefer_pro:
-        return ["models/gemini-3.1-pro-preview"] + flash_chain
-    return flash_chain
+        return tool_pro_chain
+    return [
+        "models/gemini-3-flash-preview",
+        "models/gemini-3.1-pro-preview-customtools",
+        "models/gemini-3.1-pro-preview",
+        "models/gemini-flash-latest",
+        "models/gemini-3.1-flash-lite-preview",
+        "models/gemini-flash-lite-latest",
+    ]
 
 
 def _call_model_with_fallback(headers: dict, payload: dict, prefer_pro: bool = False, deadline: float | None = None):
@@ -2881,9 +2899,28 @@ def ask_bakai_chat(
     observed_job_ids: set[int] = set()
     answer_text = ""
     recoverable = False
+    q_stripped = q_text.strip()
+    is_yesno_or_lookup_q = any(
+        q_stripped.startswith(p) for p in ("אתה מכיר", "האם אתה מכיר", "יש ", "האם יש", "אפשר ", "האם אפשר", "ניתן ")
+    )
+    is_research_or_long = _is_complex_research_query(q_text) and not is_yesno_or_lookup_q
     is_audit_req = any(k in q_text for k in ("בדוק", "וודא", "נשכח", "חסר", "לא מעודכן", "עדכן", "השלם", "מחקר", "דוח", "מסמך"))
     is_action_req = any(k in q_text for k in ("תזמן", "שגר", "הרץ", "הפעל", "סמן", "סגור תקלה", "השלמת היסטוריה", "משוך לוג"))
-    prefer_pro = _is_complex_research_query(q_text) or is_main_global or is_action_req
+    is_short_direct_question = (
+        len(q_stripped) <= 135
+        and not is_action_req
+        and not is_research_or_long
+        and not any(w in q_text for w in ("נתח", "ניתוח", "פירוט מלא", "סכם ", "רשימת כל", "סיכום מלא"))
+    )
+    requires_data_check = is_audit_req or any(
+        k in q_text for k in (
+            "שקיל", "קולוסטרום", "ADG", "עגלות", "עגלה", "טופס", "טפסים", "דשבורד",
+            "מכיר", "כמה", "רשימת", "פרה", "טיפולים", "הזרע", "וטרינר", "חלב",
+            "אבידן", "גורפינקל", "נתונים", "נעה", "אפיפארם", "cattleeye", "דוח",
+        )
+    )
+    # gemini-3.1-pro-preview-customtools (~4s) orchestrates farm tools with far fewer hallucinations than flash
+    prefer_pro = True
     is_ui_or_repeat_complaint = any(k in q_text for k in (
         "עדיין", "אין קישור", "לא מופיע כקישור", "לא נפתח", "לא פותח", "לא פותת",
         "חלון קופץ", "לא עובד", "לא מתוקן", "בדוק את עצמך", "קישורים לכרטיס",
@@ -2894,7 +2931,14 @@ def ask_bakai_chat(
             "חובה לענות ביושר מוחלט: אין לך גישה לקוד הדפדפן, אינך מסוגל לתקן תצוגת קישורים או חלון קופץ, ואין לך כלי שמגיש תקלות לצוות הפיתוח. "
             "אסור בהחלט לכתוב 'הנה מתוקן / כעת תוכל ללחוץ / דיווחתי לצוות הפיתוח' או לקשר תקלת 500 אחרת ללא הוכחה, ואסור לחשוף שמות כלים באנגלית."
         )
-        full_system = "\n".join(system_parts)
+    if is_short_direct_question and not is_ui_or_repeat_complaint:
+        system_parts.append(
+            "\nמצב תשובה עניינית וקצרה לתור זה: המשתמש שאל שאלה קצרה וישירה (כן/לא/יכולת/שאלה ממוקדת).\n"
+            "• אם בדקת בכלים ויש תשובה ברורה: פתח מיד ב**'כן.'**, **'לא.'**, או **'כן, אבל...'**, והוסף רק 1 עד 3 משפטים ענייניים (עובדה מהמסד / קישור ישיר / מה חסר).\n"
+            "• אם חסר פרט כדי לענות חד-משמעית או כדי לתקן/לבנות: שאל **1 עד 3 שאלות הבהרה קצרות וממוקדות** במקום להסביר או לנחש.\n"
+            "• **אסור בהחלט** לכתוב הקדמות ארוכות, הצעות יזומות למסמכי Word/PDF/Excel שלא נשאלו, או סיפורים מיותרים."
+        )
+    full_system = "\n".join(system_parts)
     audit_nudged = False
     action_nudged = False
     honesty_nudged = False
@@ -2902,22 +2946,41 @@ def ask_bakai_chat(
     tool_tag_counts: dict[tuple[str, str], int] = {}
     deadline = time.monotonic() + 52.0
 
+    _BLIND_DENIAL_PHRASES = (
+        "אינם זמינים לי",
+        "אינו זמין לי",
+        "לא זמינים לי",
+        "לא זמין לי",
+        "אין לי גישה",
+        "איני יכול לגשת",
+        "אין לי את הכלים",
+        "אינני מכיר את",
+        "לא קיים במסד",
+        "אין במסד הנתונים נתוני",
+    )
+    _NUMERIC_DATA_CLAIM_RE = re.compile(r"(?:#\d{2,5}|\b\d+\s*(?:פרות|עגלות|אירועים|שקילות|רשומות|אחוז|%)\b)")
+
     def _synthesize_from_tools() -> str:
         if not tools_used:
             return ""
-        synth_contents = list(contents) + [{
-            "role": "user",
-            "parts": [{"text": (
+        synth_instruction = (
+            "ענה כעת בעברית קצרה ועניינית (כן/לא/כן אבל + 1-3 משפטים או שאלות הבהרה קצרות) אך ורק לפי ממצאי הכלים בלי להמציא מידע."
+            if is_short_direct_question
+            else (
                 "סכם כעת בעברית ברורה ותמציתית את כל הממצאים שכבר נאספו מהכלים בלי לקרוא לכלים נוספים. "
                 "אם נתון מסוים (כגון קנייה/העברה חיצונית) אינו מופיע ברשומות — ציין זאת ביושר וציין את האירוע המוקדם ביותר שנמצא."
-            )}],
+            )
+        )
+        synth_contents = list(contents) + [{
+            "role": "user",
+            "parts": [{"text": synth_instruction}],
         }]
         s_data, _ = _call_model_with_fallback(
             headers,
             {
                 "systemInstruction": {"parts": [{"text": full_system}]},
                 "contents": synth_contents,
-                "generationConfig": {"temperature": 0.2},
+                "generationConfig": {"temperature": 0.1},
             },
             prefer_pro=False,
             deadline=time.monotonic() + 14.0,
@@ -2938,7 +3001,7 @@ def ask_bakai_chat(
 
             gen_cfg = {"temperature": 0.05 if (is_main_global or prefer_pro) else 0.12}
             if not prefer_pro:
-                gen_cfg["thinkingConfig"] = {"thinkingBudget": 1024}
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": 2048}
             payload = {
                 "systemInstruction": {"parts": [{"text": full_system}]},
                 "contents": contents,
@@ -3000,6 +3063,21 @@ def ask_bakai_chat(
                                     "אסור בתכלית להמציא משימות, מספרי משימות או פקודות כמו Force Run. "
                                     "אם התכוונת לשגר השלמת היסטוריה רוחבית — הפעל כעת בפועל את dispatch_farm_remote_action עם action='historical_backfill' ו-params מתאימים ('start_date', 'end_date', 'chunk_months', 'reports'); "
                                     "ואם אינך יכול לבצע פעולה שאין לה כלי — אמור בכנות שאי אפשר."
+                                )
+                            }],
+                        })
+                        continue
+                if not is_ui_or_repeat_complaint and not has_read_tool and not has_action_tool and not audit_nudged:
+                    claims_blind_denial = any(p in candidate_text for p in _BLIND_DENIAL_PHRASES)
+                    claims_uncited_numbers = bool(_NUMERIC_DATA_CLAIM_RE.search(candidate_text)) and requires_data_check
+                    if claims_blind_denial or claims_uncited_numbers:
+                        audit_nudged = True
+                        contents.append({
+                            "role": "user",
+                            "parts": [{
+                                "text": (
+                                    "עצירה מערכתית: טענת שנתונים/דוחות אינם זמינים או ציינת נתוני רפת בלי להריץ אף כלי בדיקה! "
+                                    "חובה להפעיל כעת כלי קריאה מתוך המערכת (כגון get_avidan_reports_data באבידן, list_farm_custom_apps, get_farm_database_overview, get_latest_reports או run_farm_read_sql) ורק לאחר מכן לענות ביושר, בקצרה ובענייניות."
                                 )
                             }],
                         })

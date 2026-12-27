@@ -1644,7 +1644,7 @@ function renderHomeAppsGrid() {
   const dict = UI_I18N[lang] || UI_I18N.he;
   const noaN = Number(window.__noaPendingCount || 0);
   const visible = BAKAI_APPS_CATALOG.filter(a => (!a.adminOnly || isAdmin) && (!a.farmOnly || a.farmOnly === FARM_ID));
-  grid.innerHTML = visible.map(a => {
+  const builtinHtml = visible.map(a => {
     const label = (a.i18n && dict[a.i18n]) ? dict[a.i18n] : a.name;
     const href = appUrlForFarm(a, false);
     const targetAttr = a.target === '_blank' ? ' target="_blank" rel="noopener"' : '';
@@ -1659,6 +1659,46 @@ function renderHomeAppsGrid() {
       <div class="app-tile-desc">${esc(a.desc)}</div>
     </a>`;
   }).join('');
+
+  const customMap = window.__farmCustomAppsByFarm || {};
+  const customList = Array.isArray(customMap[FARM_ID]) ? customMap[FARM_ID] : [];
+  const customVisible = customList.filter(ca => ca && ca.published && ca.slug && (isAdmin || ca.audience !== 'admin'));
+  const customHtml = customVisible.map(ca => {
+    const href = `/app/custom/${encodeURIComponent(FARM_ID)}/${encodeURIComponent(ca.slug)}`;
+    const iconTxt = String(ca.icon || '📊').slice(0, 4);
+    const title = String(ca.title || ca.slug);
+    const desc = String(ca.description || 'אפליקציה ודוח מותאם למשק');
+    return `<a class="app-tile" href="${esc(href)}">
+      <div class="app-tile-icon" style="display:flex;align-items:center;justify-content:center;border-radius:14px;background:linear-gradient(135deg,#ECFDF5,#D1FAE5);color:#047857;font-size:24px;">${esc(iconTxt)}</div>
+      <div class="app-tile-name">${esc(title)}</div>
+      <div class="app-tile-desc">${esc(desc)}</div>
+    </a>`;
+  }).join('');
+
+  grid.innerHTML = builtinHtml + customHtml;
+}
+
+async function loadFarmCustomAppsForHome(farmId) {
+  const f = String(farmId || '').trim();
+  if (!f || !authState?.user) return;
+  window.__farmCustomAppsByFarm = window.__farmCustomAppsByFarm || {};
+  window.__farmCustomAppsLoading = window.__farmCustomAppsLoading || {};
+  if (window.__farmCustomAppsLoading[f]) return;
+  window.__farmCustomAppsLoading[f] = true;
+  try {
+    const r = await fetch(`/api/farms/${encodeURIComponent(f)}/custom-apps?published=true`, { credentials: 'include' });
+    if (!r.ok) return;
+    const d = await r.json();
+    if (d && Array.isArray(d.apps)) {
+      const prev = JSON.stringify(window.__farmCustomAppsByFarm[f] || []);
+      const next = JSON.stringify(d.apps);
+      window.__farmCustomAppsByFarm[f] = d.apps;
+      if (prev !== next && f === FARM_ID) renderHomeAppsGrid();
+    }
+  } catch (_) {
+  } finally {
+    window.__farmCustomAppsLoading[f] = false;
+  }
 }
 
 function copyInstallUrl(relHref, btn) {
@@ -1820,6 +1860,7 @@ function syncAppLinks() {
   const avidanTab = document.getElementById('tileAvidanLink');
   if (avidanTab) avidanTab.classList.toggle('hidden', FARM_ID !== '155100');
   renderHomeAppsGrid();
+  loadFarmCustomAppsForHome(FARM_ID);
   if (document.getElementById('appInstallerModal')?.classList.contains('open')) renderInstallerModalList();
 }
 
