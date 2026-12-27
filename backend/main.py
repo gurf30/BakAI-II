@@ -936,6 +936,43 @@ def admin_fleet_health(request: Request):
     return compute_fleet_health(farm_ids=farm_scope)
 
 
+class OpsDispatchRequest(BaseModel):
+    farm_id: str
+    action: str
+    params: dict | None = None
+
+
+@app.get("/api/admin/ops/coverage")
+def admin_ops_coverage(request: Request, farm_id: str = "ALL", recent_days: int = 30):
+    """Cross-farm coverage & date-gap audit (super_admin sees all farms, farm_admin sees own farm)."""
+    user = _require_security_admin(request)
+    target = farm_id if user["role"] == "super_admin" else user["farm_id"]
+    from backend.cloud_ops import audit_farm_coverage
+    return audit_farm_coverage(target_farm=target, recent_days=recent_days)
+
+
+@app.post("/api/admin/ops/dispatch")
+def admin_ops_dispatch(req: OpsDispatchRequest, request: Request):
+    """Queue a remote operational job on any farm's BakAI2-JobRunner (super_admin)."""
+    user = _require_security_admin(request)
+    if user["role"] != "super_admin" and req.farm_id != user["farm_id"]:
+        raise HTTPException(status_code=403, detail="Super admin access required for cross-farm dispatch")
+    from backend.cloud_ops import dispatch_farm_remote_action
+    try:
+        return dispatch_farm_remote_action(target_farm=req.farm_id, action=req.action, params=req.params)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/admin/ops/jobs")
+def admin_ops_jobs(request: Request, farm_id: str = "ALL", job_id: int | None = None, limit: int = 15):
+    """Inspect remote robot_jobs status and logs across farms."""
+    user = _require_security_admin(request)
+    target = farm_id if user["role"] == "super_admin" else user["farm_id"]
+    from backend.cloud_ops import get_farm_robot_jobs
+    return get_farm_robot_jobs(target_farm=target, job_id=job_id, limit=limit)
+
+
 @app.get("/api/farms/{farm_id}/summary")
 def get_herd_summary(farm_id: str, request: Request):
     require_farm_access(request, farm_id, allow_viewer=True)
@@ -4337,7 +4374,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v44-chatfix';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v45-cloudops';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(

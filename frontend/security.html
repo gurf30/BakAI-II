@@ -274,9 +274,20 @@
               <strong>📡 מוניטור רפתות חי (בקאי ראשי)</strong>
               <div id="fleetCheckedAt" style="font-size:12px;color:var(--muted);margin-top:2px;">טוען סטטוס חי מכל הרפתות...</div>
             </div>
-            <button class="btn btn-mint btn-sm" onclick="loadFleetOnly()">🔄 רענן סטטוס חי</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <button class="btn btn-sm" onclick="loadCoverageAudit('ALL')">📊 בדוק כיסוי וחורים (הכל)</button>
+              <button class="btn btn-sm" onclick="loadFleetJobs('ALL')">🕒 עבודות מרחוק</button>
+              <button class="btn btn-mint btn-sm" onclick="loadFleetOnly()">🔄 רענן סטטוס חי</button>
+            </div>
           </div>
           <div id="fleetCardsHost" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(360px, 1fr));gap:12px;"></div>
+          <div id="fleetOpsPanel" class="hidden" style="margin-top:14px;border:1px solid var(--border);border-radius:12px;padding:12px;background:#f8fafc;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+              <strong id="fleetOpsTitle">תוצאות תפעול וכיסוי ענן</strong>
+              <button class="btn btn-sm" onclick="document.getElementById('fleetOpsPanel').classList.add('hidden')">סגור ✕</button>
+            </div>
+            <div id="fleetOpsBody" style="font-size:12.5px;overflow-x:auto;"></div>
+          </div>
         </div>
       </div>
 
@@ -622,10 +633,18 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
                 <strong style="font-size:15px;color:var(--brand);">${esc(f.farm_name)} (${esc(f.farm_id)})</strong>
                 <div style="font-size:11.5px;color:var(--muted);">חולבות: ${f.herd?.milking_cows ?? '—'} · פעילות: ${f.herd?.active_cows ?? '—'} · חלב אחרון: ${esc(f.herd?.max_milk_date || '—')}</div>
               </div>
-              <div style="display:flex;gap:6px;align-items:center;">
+              <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
                 <span class="pill ${sm.pill}">${sm.txt}</span>
                 <a class="btn btn-sm" href="/?farm=${encodeURIComponent(f.farm_id)}">↗ פורטל</a>
+                <a class="btn btn-sm" href="/app/chat/?farm=${encodeURIComponent(f.farm_id)}" target="_blank" rel="noopener">✨ צ׳אט</a>
               </div>
+            </div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin:6px 0 2px;">
+              <button class="btn btn-sm" onclick="loadCoverageAudit('${esc(f.farm_id)}')">📊 כיסוי וחורים</button>
+              <button class="btn btn-sm" onclick="dispatchFarmOp('${esc(f.farm_id)}','inspect_logs')">📋 לוגים מהקצה</button>
+              <button class="btn btn-sm" onclick="dispatchFarmOp('${esc(f.farm_id)}','edge_agent_sync')">🔄 סנכרן העלאות</button>
+              <button class="btn btn-sm" onclick="dispatchFarmOp('${esc(f.farm_id)}','auto_update')">⬆️ עדכן רובוט</button>
+              <button class="btn btn-sm" onclick="loadFleetJobs('${esc(f.farm_id)}')">🕒 עבודות</button>
             </div>
             ${alertsHtml}
             <div style="font-size:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:7px 9px;margin:6px 0;">
@@ -658,6 +677,110 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
         renderFleet();
       } catch (e) {
         alert('שגיאה בטעינת מוניטור רפתות: ' + e.message);
+      }
+    }
+
+    function showFleetOpsPanel(title, htmlContent) {
+      const panel = document.getElementById('fleetOpsPanel');
+      const t = document.getElementById('fleetOpsTitle');
+      const b = document.getElementById('fleetOpsBody');
+      if (!panel || !t || !b) return;
+      t.textContent = title;
+      b.innerHTML = htmlContent;
+      panel.classList.remove('hidden');
+      panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    async function loadCoverageAudit(farmId) {
+      showFleetOpsPanel(`📊 בודק כיסוי וחורים (${farmId})...`, '<div style="padding:10px;color:var(--muted);">סורק טבלאות וחודשים מול Neon DB...</div>');
+      try {
+        const res = await api(`/api/admin/ops/coverage?farm_id=${encodeURIComponent(farmId)}&recent_days=30`);
+        const html = (res.farms || []).map((f) => {
+          if (!f.db_accessible) {
+            return `<div style="margin-bottom:10px;padding:10px;border:1px solid #fecaca;background:#fef2f2;border-radius:10px;">
+              <strong>${esc(f.farm_name)} (${esc(f.farm_id)})</strong> — אין גישת DB: ${esc(f.error || 'לא מוגדר')}
+            </div>`;
+          }
+          const mg = f.monthly_gaps || {};
+          const gapLine = (lbl, arr) => `<div><strong>${esc(lbl)}:</strong> ${arr && arr.length ? `<span class="pill p-warn">${arr.length} חודשים חסרים (${esc(arr.join(', '))})</span>` : '<span class="pill p-ok">✓ ללא חודשים ריקים</span>'}</div>`;
+          const tblRows = Object.entries(f.tables || {}).map(([k, v]) =>
+            `<tr><td dir="ltr">${esc(k)}</td><td>${v.rows ?? '—'}</td><td dir="ltr">${esc(v.min_date || '—')} .. ${esc(v.max_date || '—')}</td><td>${v.months_covered ?? '—'}</td></tr>`
+          ).join('');
+          const missDays = (f.recent_daily_missing || []).map((d) => `${d.date}: ${d.missing.join('/')}`).join(' · ');
+          return `<div style="margin-bottom:14px;padding:10px;border:1px solid var(--border);background:#fff;border-radius:10px;">
+            <div style="font-weight:800;font-size:14px;color:var(--brand);margin-bottom:6px;">${esc(f.farm_name)} (${esc(f.farm_id)}) · טווח חודשי נבדק: ${esc(f.monthly_span?.start_ym || '—')}..${esc(f.monthly_span?.end_ym || '—')}</div>
+            <div style="display:flex;flex-direction:column;gap:4px;margin-bottom:8px;">
+              ${gapLine('DIAG_TREAT (אבחנות/טיפולים)', mg.DIAG_TREAT_zero_months)}
+              ${gapLine('NOA_EVENT (AllEvents / כניסות)', mg.NOA_EVENT_AllEvents_zero_months)}
+              ${gapLine('INSEM (הזרעות)', mg.INSEM_zero_months)}
+              ${gapLine('CALVING (המלטות)', mg.CALVING_zero_months)}
+              ${gapLine('EXIT (יציאות)', mg.EXIT_zero_months)}
+              ${gapLine('חלב יומי נעה', mg.noa_daily_milk_zero_months)}
+              ${gapLine('חלב יומי אפימילק', mg.afimilk_lactation_zero_months)}
+              <div><strong>פערים ב-30 ימים אחרונים:</strong> ${missDays ? esc(missDays) : '<span class="pill p-ok">✓ אין</span>'}</div>
+            </div>
+            <table><thead><tr><th>זרם/טבלה</th><th>שורות</th><th>טווח תאריכים</th><th>חודשים</th></tr></thead><tbody>${tblRows}</tbody></table>
+          </div>`;
+        }).join('');
+        showFleetOpsPanel(`📊 דוח כיסוי וחורים (${res.checked_at_il || ''})`, html || 'אין תוצאות');
+      } catch (e) {
+        showFleetOpsPanel('שגיאה בבדיקת כיסוי', `<div style="color:#b91c1c;">${esc(e.message)}</div>`);
+      }
+    }
+
+    async function dispatchFarmOp(farmId, action) {
+      try {
+        const res = await api('/api/admin/ops/dispatch', {
+          method: 'POST',
+          body: JSON.stringify({ farm_id: farmId, action }),
+        });
+        const j = res.job || {};
+        showFleetOpsPanel(
+          `🚀 נשלחה משימה #${j.id} לרפת ${farmId}`,
+          `<div>פעולה: <code>${esc(action)}</code> · סטטוס: <span class="pill p-warn">${esc(j.status)}</span></div>
+           <div style="margin-top:8px;"><button class="btn btn-sm btn-primary" onclick="viewSingleJobLog(${Number(j.id)})">🔄 בדוק לוג ותוצאה של משימה #${Number(j.id)}</button></div>`
+        );
+      } catch (e) {
+        alert('שגיאה בשיגור משימה: ' + e.message);
+      }
+    }
+
+    async function loadFleetJobs(farmId) {
+      try {
+        const res = await api(`/api/admin/ops/jobs?farm_id=${encodeURIComponent(farmId)}&limit=15`);
+        const rows = (res.jobs || []).map((j) =>
+          `<tr>
+            <td>#${j.id}</td>
+            <td>${esc(j.farm_id)}</td>
+            <td dir="ltr">${esc(j.script_name)}</td>
+            <td><span class="pill ${j.status === 'completed' ? 'p-ok' : (j.status === 'pending' || j.status === 'running' ? 'p-warn' : 'p-bad')}">${esc(j.status)}</span></td>
+            <td dir="ltr">${esc(j.created_at_il || '')}</td>
+            <td><button class="btn btn-sm" onclick="viewSingleJobLog(${Number(j.id)})">📄 לוג מלא</button></td>
+          </tr>`
+        ).join('');
+        showFleetOpsPanel(
+          `🕒 עבודות מרחוק (${farmId})`,
+          rows ? `<table><thead><tr><th>מזהה</th><th>רפת</th><th>משימה</th><th>סטטוס</th><th>נוצר</th><th>לוג</th></tr></thead><tbody>${rows}</tbody></table>` : 'אין משימות עדיין'
+        );
+      } catch (e) {
+        alert('שגיאה בטעינת משימות: ' + e.message);
+      }
+    }
+
+    async function viewSingleJobLog(jobId) {
+      try {
+        const res = await api(`/api/admin/ops/jobs?job_id=${Number(jobId)}`);
+        const j = res.job || {};
+        showFleetOpsPanel(
+          `📄 לוג משימה #${j.id} (רפת ${j.farm_id}) — ${j.status}`,
+          `<div style="margin-bottom:6px;display:flex;gap:8px;align-items:center;">
+             <button class="btn btn-sm" onclick="viewSingleJobLog(${Number(jobId)})">🔄 רענן לוג</button>
+             <button class="btn btn-sm" onclick="loadFleetJobs('${esc(j.farm_id || 'ALL')}')">← חזרה לרשימה</button>
+           </div>
+           <pre dir="ltr" style="background:#0f172a;color:#e2e8f0;padding:10px;border-radius:8px;max-height:420px;overflow:auto;font-size:11.5px;white-space:pre-wrap;">${esc(j.log_tail || '(ממתין לביצוע בתחנת הרפת...)')}</pre>`
+        );
+      } catch (e) {
+        alert('שגיאה בטעינת לוג: ' + e.message);
       }
     }
 

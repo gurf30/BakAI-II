@@ -1320,7 +1320,7 @@ def get_system_incidents(status: str = "open", limit: int = 50, farm_id: str | N
             params = [] if st == "all" else [st]
             cur.execute(
                 f"""
-                SELECT i.source, i.farm_id, COALESCE(f.farm_name, i.farm_id, 'גלובלי') AS farm_name,
+                SELECT i.incident_id::text AS incident_id, i.source, i.farm_id, COALESCE(f.farm_name, i.farm_id, 'גלובלי') AS farm_name,
                        i.endpoint, i.error_code, i.error_message,
                        i.occurrence_count, i.retry_exhausted_count, i.status, i.last_seen_at
                 FROM bakai_system_incidents i
@@ -1364,7 +1364,71 @@ TOOLS_MAP = {
     "get_system_incidents": get_system_incidents,
 }
 
-_SUPER_ADMIN_ONLY_TOOLS = {"get_all_farms_health", "get_system_incidents"}
+# Cross-farm Cloud Operations wrappers (super_admin)
+def audit_farm_data_coverage(target_farm: str = "ALL", recent_days: int = 30, farm_id: str | None = None) -> dict:
+    from backend.cloud_ops import audit_farm_coverage
+    return audit_farm_coverage(target_farm=target_farm or farm_id or "ALL", recent_days=recent_days)
+
+
+def run_cross_farm_sql_query(target_farm: str, sql: str, limit: int = 80, farm_id: str | None = None) -> dict:
+    from backend.cloud_ops import run_cross_farm_readonly_sql
+    return run_cross_farm_readonly_sql(target_farm=target_farm or farm_id or "0320013", sql=sql, limit=limit)
+
+
+def dispatch_farm_remote_action(
+    target_farm: str,
+    action: str,
+    params: dict | None = None,
+    farm_id: str | None = None,
+) -> dict:
+    from backend.cloud_ops import dispatch_farm_remote_action as _dispatch
+    return _dispatch(target_farm=target_farm or farm_id or "0320013", action=action, params=params)
+
+
+def get_farm_robot_jobs(
+    target_farm: str = "ALL",
+    job_id: int | None = None,
+    limit: int = 12,
+    farm_id: str | None = None,
+) -> dict:
+    from backend.cloud_ops import get_farm_robot_jobs as _jobs
+    return _jobs(target_farm=target_farm or farm_id or "ALL", job_id=job_id, limit=limit)
+
+
+def manage_system_incident(
+    incident_id: str,
+    status: str,
+    resolved_note: str = "",
+    farm_id: str | None = None,
+) -> dict:
+    from backend.cloud_ops import manage_system_incident_cloud
+    return manage_system_incident_cloud(incident_id=incident_id, status=status, resolved_note=resolved_note)
+
+
+def trigger_farm_backfill_queue(target_farm: str, farm_id: str | None = None) -> dict:
+    from backend.cloud_ops import trigger_farm_backfill_queue as _trig
+    return _trig(target_farm=target_farm or farm_id or "0320013")
+
+
+TOOLS_MAP.update({
+    "audit_farm_data_coverage": audit_farm_data_coverage,
+    "run_cross_farm_sql_query": run_cross_farm_sql_query,
+    "dispatch_farm_remote_action": dispatch_farm_remote_action,
+    "get_farm_robot_jobs": get_farm_robot_jobs,
+    "manage_system_incident": manage_system_incident,
+    "trigger_farm_backfill_queue": trigger_farm_backfill_queue,
+})
+
+_SUPER_ADMIN_ONLY_TOOLS = {
+    "get_all_farms_health",
+    "get_system_incidents",
+    "audit_farm_data_coverage",
+    "run_cross_farm_sql_query",
+    "dispatch_farm_remote_action",
+    "get_farm_robot_jobs",
+    "manage_system_incident",
+    "trigger_farm_backfill_queue",
+}
 _SUPER_ADMIN_TOOL_DECLS = [
     {
         "name": "get_all_farms_health",
@@ -1377,7 +1441,7 @@ _SUPER_ADMIN_TOOL_DECLS = [
     },
     {
         "name": "get_system_incidents",
-        "description": "כלי מנהל-על בלבד: שולף את רשימת תקלות המערכת והאסקלציות הפתוחות או ההיסטוריות ממוקד בקאי ראשי.",
+        "description": "כלי מנהל-על בלבד: שולף את רשימת תקלות המערכת והאסקלציות הפתוחות או ההיסטוריות ממוקד בקאי ראשי (כולל incident_id).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -1385,6 +1449,90 @@ _SUPER_ADMIN_TOOL_DECLS = [
                 "limit": {"type": "INTEGER"},
                 "farm_id": {"type": "STRING"},
             },
+        },
+    },
+    {
+        "name": "audit_farm_data_coverage",
+        "description": (
+            "כלי מנהל-על בלבד: סורק לעומק את הכיסוי ההיסטורי והחורים (חודשים ריקים וימים חסרים ב-30 ימים אחרונים) "
+            "בטבלאות events_ledger, DIAG_TREAT, NOA_EVENT/כניסות, INSEM, CALVING, EXIT, חלב יומי נעה/אפימילק, רומינציה, CattleEye "
+            "ותור cow_history_backfill_queue עבור רפת מסוימת ('155100', '0320013', 'אבידן', 'גורפינקל') או 'ALL' לכל הרפתות יחד."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "target_farm": {"type": "STRING", "description": "'ALL' | '155100' | '0320013' | שם רפת"},
+                "recent_days": {"type": "INTEGER"},
+            },
+        },
+    },
+    {
+        "name": "run_cross_farm_sql_query",
+        "description": (
+            "כלי מנהל-על בלבד: מריץ שאילתת SQL לקריאה בלבד (SELECT / WITH, ללא שינויים) מול מסד הנתונים של כל רפת ('155100', '0320013', 'אבידן', 'גורפינקל') או 'core' (טבלאות ניהול, Heartbeats, תקלות ו-robot_jobs)."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "target_farm": {"type": "STRING", "description": "'core' | '155100' | '0320013' | שם רפת"},
+                "sql": {"type": "STRING", "description": "שאילתת SELECT / WITH תקנית לקריאה בלבד."},
+                "limit": {"type": "INTEGER"},
+            },
+            "required": ["target_farm", "sql"],
+        },
+    },
+    {
+        "name": "dispatch_farm_remote_action",
+        "description": (
+            "כלי מנהל-על בלבד: משגר משימת תפעול מרחוק ל-BakAI2-JobRunner בתחנת הרפת המבוקשת (עובד תוך ~10 שניות בלי חיבור למחשב המקומי). "
+            "פעולות נתמכות: 'inspect_logs' (משיכת לוגים וסטטוס תור), 'task_status' (מצב משימות מתוזמנות), 'auto_update' (עדכון קוד מהגיט), "
+            "'edge_agent_sync' (העלאת קבצים ממתינים), 'daily_exports' (ייצוא נעה יומי), 'auto_history_backfill' (הרצת תור השלמות), "
+            "'historical_backfill' (עם start_date, end_date, chunk_months, reports), 'milk_review_sync', 'vet_visit_sync', 'cattleeye_sync'."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "target_farm": {"type": "STRING", "description": "'155100' | '0320013' | שם רפת"},
+                "action": {"type": "STRING"},
+                "params": {"type": "OBJECT", "description": "פרמטרים אופציונליים למשימה (למשל start_date, end_date, chunk_months, reports, tail_lines)."},
+            },
+            "required": ["target_farm", "action"],
+        },
+    },
+    {
+        "name": "get_farm_robot_jobs",
+        "description": "כלי מנהל-על בלבד: בודק סטטוס ולוגים של משימות מרחוק (robot_jobs) שנשלחו לתחנות הרפתות.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "target_farm": {"type": "STRING"},
+                "job_id": {"type": "INTEGER"},
+                "limit": {"type": "INTEGER"},
+            },
+        },
+    },
+    {
+        "name": "manage_system_incident",
+        "description": "כלי מנהל-על בלבד: מעדכן סטטוס של תקלה מערכתית ב-bakai_system_incidents ('acknowledged' | 'resolved' | 'open').",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "incident_id": {"type": "STRING"},
+                "status": {"type": "STRING"},
+                "resolved_note": {"type": "STRING"},
+            },
+            "required": ["incident_id", "status"],
+        },
+    },
+    {
+        "name": "trigger_farm_backfill_queue",
+        "description": "כלי מנהל-על בלבד: סורק רפת ומכניס לתור השלמת ההיסטוריה פרות חדשות / חוזרות מפנסיון / עם פערי אירועים.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "target_farm": {"type": "STRING"},
+            },
+            "required": ["target_farm"],
         },
     },
 ]
@@ -1781,8 +1929,7 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב ב�
 _EXHAUSTED_MODELS_UNTIL: dict[str, float] = {}
 
 _COMPLEX_RESEARCH_MARKERS = (
-    "מחקר", "דוח", "מסמך", "בדוק", "וודא", "נשכח", "חסר", "עדכן",
-    "השלם", "תקן", "התראות שווא", "סימנים מקדימים", "רוחבי", "מילון",
+    "מחקר", "דוח", "מסמך", "התראות שווא", "סימנים מקדימים", "רוחבי", "מילון",
 )
 _READ_DATA_TOOLS = {
     "get_report_details",
@@ -1800,6 +1947,9 @@ _READ_DATA_TOOLS = {
     "get_farm_database_overview",
     "get_all_farms_health",
     "get_system_incidents",
+    "audit_farm_data_coverage",
+    "run_cross_farm_sql_query",
+    "get_farm_robot_jobs",
 }
 
 
@@ -2276,8 +2426,12 @@ def ask_bakai_chat(
         )
     if user_role == "super_admin":
         system_parts.append(
-            "\nהרשאת מנהל-על (בקאי ראשי): ברשותך כלים מערכתיים חוצי-רפתות (get_all_farms_health, get_system_incidents) "
-            "לניטור עדכניות כל הרפתות (מצוקה, ייחום, נעה, ICBA, CattleEye, דופק סוכן קצה) וטיפול בתקלות."
+            "\nהרשאת מנהל-על (בקאי ראשי — תפעול ענן חוצה רפתות): אתה רץ בענן ללא תלות במחשב ספציפי ומחובר ישירות לכל מסדי הרפתות הפעילות ול־BakAI2-JobRunner בכל תחנות הרפתות.\n"
+            "• באפשרותך לבדוק, לתשאל ולתפעל **כל רפת** ('0320013' גורפינקל, '155100' אבידן או כל רפת חדשה) גם מתוך שיחה שנפתחה מרפת אחרת — פשוט העבר את `farm_id` או `target_farm` המתאים.\n"
+            "• ברשותך כלי ענן מתקדמים: `get_all_farms_health`, `audit_farm_data_coverage` (איתור חורים חודשיים ויומיים בכל רפת או בכולן יחד), "
+            "`run_cross_farm_sql_query` (שליפות SQL מאובטחות לקריאה מול כל רפת או 'core'), `dispatch_farm_remote_action` (שליחת משימות לתור המרוחק של תחנת הרפת: משיכת לוגים, בדיקת משימות מתוזמנות, עדכון גרסה, סנכרון, ייצוא נעה או השלמת היסטוריה), "
+            "`get_farm_robot_jobs` (צפייה בלוגים ותוצאות של משימות מרחוק), `trigger_farm_backfill_queue`, `get_system_incidents` ו־`manage_system_incident`.\n"
+            "• אמינות בתפעול: אם שיגרת משימה מרחוק (`dispatch_farm_remote_action`), ציין שהמשימה נשלחה לתור הביצוע של תחנת הרפת ואת מספר המשימה (ואם תרצה תוכל לבדוק את תוצאתה ב־`get_farm_robot_jobs`); לעולם אל תטען שפעולת תחנה הסתיימה לפני שראית זאת בפועל."
         )
     active_tools = (
         [{"functionDeclarations": TOOL_DECLARATIONS[0]["functionDeclarations"] + _SUPER_ADMIN_TOOL_DECLS}]
@@ -2420,7 +2574,18 @@ def ask_bakai_chat(
             for fc in fn_calls:
                 fn_name = str(fc.get("name") or "")
                 fn_args = dict(fc.get("args", {}) or {})
-                fn_args["farm_id"] = farm_id
+                if user_role == "super_admin":
+                    req_farm = fn_args.get("farm_id") or fn_args.get("target_farm")
+                    if req_farm and fn_name not in _SUPER_ADMIN_ONLY_TOOLS:
+                        try:
+                            from backend.cloud_ops import resolve_target_farm
+                            fn_args["farm_id"] = resolve_target_farm(str(req_farm), default_farm_id=farm_id)
+                        except Exception:
+                            fn_args["farm_id"] = farm_id
+                    elif "farm_id" not in fn_args or not fn_args["farm_id"]:
+                        fn_args["farm_id"] = farm_id
+                else:
+                    fn_args["farm_id"] = farm_id
                 has_read_tool = any(t in _READ_DATA_TOOLS for t in tools_used)
                 if fn_name in _SUPER_ADMIN_ONLY_TOOLS and user_role != "super_admin":
                     result = {"error": "Tool restricted to super_admin"}
