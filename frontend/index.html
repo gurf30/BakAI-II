@@ -63,6 +63,9 @@
     min-height: 100vh;
   }
   .hidden { display: none !important; }
+  @media (max-width: 899px) {
+    .desktop-only-nav, #moreManageBtn, #tileManageLink { display: none !important; }
+  }
 
   /* Clean Slim Topbar */
   .topbar {
@@ -1619,7 +1622,7 @@ const BAKAI_APPS_CATALOG = [
   { key: 'noa-outbox', name: 'הזנה לנעה', desc: 'ממתינים לדיווח בנעה', icon: '/app/noa-outbox/icon-192.png?v=4', path: '/app/noa-outbox/', installable: true, badgeId: 'gridNoaBadge' },
   { key: 'cowcard', i18n: 'tab_cowcard', name: 'כרטיס פרה', desc: 'איתור מהיר והיסטוריה', icon: '/app/cowcard/icon-192.png?v=4', path: '/app/cowcard/', installable: true },
   { key: 'hoof', i18n: 'tab_hoof', name: 'טילוף ומעקב', desc: 'תור טילוף, 4 רגליים, סבבים ו־CattleEye', icon: '/app/hoof/icon-192.png?v=4', path: '/app/hoof/', installable: true },
-  { key: 'treatments-manage', name: 'ניהול טיפולים', desc: 'פרוטוקולים ותרופות', icon: '/app/treatments/icon-192.png?v=4', path: '/app/treatments/manage', installable: true, adminOnly: true },
+  { key: 'treatments-manage', name: 'ניהול טיפולים', desc: 'פרוטוקולים ותרופות', icon: '/app/treatments/icon-192.png?v=4', path: '/app/treatments/manage', installable: true, adminOnly: true, desktopOnly: true },
   { key: 'studio', name: 'סטודיו דוחות ודשבורדים', desc: 'בניית טפסים ודפי פתיחה בצ׳אט', icon: '/logo-192.png?v=4', path: '/app/studio/', installable: false, adminOnly: true },
   { key: 'security', name: 'אבטחה וקודים', desc: 'קודי גישה לעובדים', icon: '/logo-192.png?v=4', path: '/app/security/', installable: true, adminOnly: true },
 ];
@@ -1643,7 +1646,8 @@ function renderHomeAppsGrid() {
   const lang = localStorage.getItem('bakai_ui_lang') || 'he';
   const dict = UI_I18N[lang] || UI_I18N.he;
   const noaN = Number(window.__noaPendingCount || 0);
-  const visible = BAKAI_APPS_CATALOG.filter(a => (!a.adminOnly || isAdmin) && (!a.farmOnly || a.farmOnly === FARM_ID));
+  const isDesktop = window.innerWidth >= 900;
+  const visible = BAKAI_APPS_CATALOG.filter(a => (!a.adminOnly || isAdmin) && (!a.farmOnly || a.farmOnly === FARM_ID) && (!a.desktopOnly || isDesktop));
   const builtinHtml = visible.map(a => {
     const label = (a.i18n && dict[a.i18n]) ? dict[a.i18n] : a.name;
     const href = appUrlForFarm(a, false);
@@ -1743,6 +1747,7 @@ function renderInstallerModalList() {
   for (const a of BAKAI_APPS_CATALOG) {
     if (!a.installable) continue;
     if (a.adminOnly && !isAdmin) continue;
+    if (a.desktopOnly && window.innerWidth < 900) continue;
     if (a.farmOnly && a.farmOnly !== FARM_ID) continue;
     const openHref = appUrlForFarm(a, false);
     const installHref = appUrlForFarm(a, true);

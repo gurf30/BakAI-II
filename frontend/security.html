@@ -1207,6 +1207,9 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
     loadSecurityAll();
 
     window.addEventListener('DOMContentLoaded', () => {
+      if (window.innerWidth < 900) {
+        document.querySelectorAll('option[value="/app/treatments/manage"]').forEach(o => o.remove());
+      }
       if (window.initBakaiFabs) {
         window.initBakaiFabs({
           isHome: true,
