@@ -1186,6 +1186,7 @@
       setManualPick(false);
       if (!hasOverride) {
         input.value = '';
+        input.style.height = 'auto';
         if (mgr) mgr.clear();
       }
       btn.disabled = true;
@@ -1204,11 +1205,20 @@
       box.appendChild(bDiv);
       box.scrollTop = box.scrollHeight;
 
+      const sendStartedAt = Date.now();
+      const waitTickId = setInterval(() => {
+        const el = bDiv.querySelector('div:last-child');
+        if (el && !bDiv.dataset.done && !bDiv.dataset.recoverable) {
+          const sec = Math.max(1, Math.round((Date.now() - sendStartedAt) / 1000));
+          el.textContent = `בודק נתונים ברפת... (${sec} שנ׳)`;
+        }
+      }, 1000);
+
       const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
       async function recoverSavedReply(sid, afterSeq) {
         if (!sid) return null;
-        for (let attempt = 0; attempt < 22; attempt++) {
-          if (attempt > 0) await sleepMs(2000);
+        for (let attempt = 0; attempt < 5; attempt++) {
+          if (attempt > 0) await sleepMs(1500);
           try {
             const sd = await opts.fetchJson(
               `/api/farms/${opts.getFarmId()}/chat/sessions/${encodeURIComponent(sid)}?days=0&limit=40&after_seq=${Number(afterSeq || 0)}`
@@ -1245,91 +1255,97 @@
       const preSendMaxSeq = loadedMaxSeq;
 
       const abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const reqTimer = abortCtrl ? setTimeout(() => abortCtrl.abort(), 115000) : null;
+      const reqTimer = abortCtrl ? setTimeout(() => abortCtrl.abort(), 76000) : null;
       let handled = false;
       try {
-        const res = await fetch(`/api/farms/${opts.getFarmId()}/ask`, {
-          method: 'POST',
-          credentials: 'same-origin',
-          signal: abortCtrl ? abortCtrl.signal : undefined,
-          headers: opts.getAuthHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({
-            question: q,
-            session_id: activeSid || null,
-            attachments: atts,
-          }),
-        });
-        if (res.status === 401) {
-          opts.showLoginOverlay('הסשן פג תוקף, נא להתחבר מחדש.');
-          handled = true;
-          return;
-        }
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && !data.recoverable) {
-          if (data.session_id) {
-            setSessionId(data.session_id);
-            loadedSessionId = data.session_id;
+        try {
+          const res = await fetch(`/api/farms/${opts.getFarmId()}/ask`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            signal: abortCtrl ? abortCtrl.signal : undefined,
+            headers: opts.getAuthHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({
+              question: q,
+              session_id: activeSid || null,
+              attachments: atts,
+            }),
+          });
+          if (res.status === 401) {
+            opts.showLoginOverlay('הסשן פג תוקף, נא להתחבר מחדש.');
+            handled = true;
+            return;
           }
-          if (data.user_seq) {
-            uDiv.dataset.seq = String(data.user_seq);
-            if (!loadedMinSeq) loadedMinSeq = Number(data.user_seq);
-            loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.user_seq));
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && !data.recoverable) {
+            if (data.session_id) {
+              setSessionId(data.session_id);
+              loadedSessionId = data.session_id;
+            }
+            if (data.user_seq) {
+              uDiv.dataset.seq = String(data.user_seq);
+              if (!loadedMinSeq) loadedMinSeq = Number(data.user_seq);
+              loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.user_seq));
+            }
+            if (data.seq) {
+              loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.seq));
+            }
+            const ans = data.answer || 'מצטער, לא התקבלה תשובה. נא לשלוח את השאלה שוב.';
+            bDiv.dataset.done = '1';
+            setBotContent(bDiv, ans, bNum, data.seq);
+            if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(ans, bDiv);
+            loadedMsgCount += 2;
+            totalMsgCount = Number(data.message_count || Math.max(totalMsgCount + 2, loadedMsgCount));
+            updateMemoryInfo(totalMsgCount);
+            refreshSessions(false);
+            handled = true;
+            return;
           }
-          if (data.seq) {
-            loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.seq));
+          if (res.ok && data.recoverable) {
+            renderRecoverableRetry(bDiv, bNum, data.answer, data.retry_question || q);
+            if (global.BakaiAgentVoice && global.BakaiAgentVoice.onBotError) global.BakaiAgentVoice.onBotError();
+            handled = true;
+            return;
           }
-          const ans = data.answer || 'מצטער, לא התקבלה תשובה. נא לשלוח את השאלה שוב.';
-          setBotContent(bDiv, ans, bNum, data.seq);
-          if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(ans, bDiv);
-          loadedMsgCount += 2;
-          totalMsgCount = Number(data.message_count || Math.max(totalMsgCount + 2, loadedMsgCount));
-          updateMemoryInfo(totalMsgCount);
-          refreshSessions(false);
-          handled = true;
-          return;
-        }
-        if (res.ok && data.recoverable) {
-          renderRecoverableRetry(bDiv, bNum, data.answer, data.retry_question || q);
-          if (global.BakaiAgentVoice && global.BakaiAgentVoice.onBotError) global.BakaiAgentVoice.onBotError();
-          handled = true;
-          return;
-        }
-      } catch (_) {}
+        } catch (_) {}
 
-      if (!handled) {
-        const statusDiv = bDiv.querySelector('div:last-child');
-        if (statusDiv) statusDiv.textContent = 'בודק השלמת תשובה מהשרת...';
-        const rec = await recoverSavedReply(activeSid || getSessionId(), preSendMaxSeq);
-        if (rec && rec.botMsg) {
-          if (rec.userMsg && rec.userMsg.seq) {
-            uDiv.dataset.seq = String(rec.userMsg.seq);
-            if (!loadedMinSeq) loadedMinSeq = Number(rec.userMsg.seq);
-            loadedMaxSeq = Math.max(loadedMaxSeq, Number(rec.userMsg.seq));
+        if (!handled) {
+          const statusDiv = bDiv.querySelector('div:last-child');
+          if (statusDiv) statusDiv.textContent = 'בודק השלמת תשובה מהשרת...';
+          const rec = await recoverSavedReply(activeSid || getSessionId(), preSendMaxSeq);
+          if (rec && rec.botMsg) {
+            if (rec.userMsg && rec.userMsg.seq) {
+              uDiv.dataset.seq = String(rec.userMsg.seq);
+              if (!loadedMinSeq) loadedMinSeq = Number(rec.userMsg.seq);
+              loadedMaxSeq = Math.max(loadedMaxSeq, Number(rec.userMsg.seq));
+            }
+            const bSeq = Number(rec.botMsg.seq || 0);
+            if (bSeq) loadedMaxSeq = Math.max(loadedMaxSeq, bSeq);
+            const ans = String(rec.botMsg.content || '');
+            bDiv.dataset.done = '1';
+            setBotContent(bDiv, ans, bNum, bSeq);
+            if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(ans, bDiv);
+            loadedMsgCount += 2;
+            totalMsgCount = Number(rec.totalCount || Math.max(totalMsgCount + 2, loadedMsgCount));
+            updateMemoryInfo(totalMsgCount);
+            refreshSessions(false);
+          } else {
+            renderRecoverableRetry(
+              bDiv,
+              bNum,
+              'מצטער, החיבור או עיבוד התשובה נקטעו לפני שהסתיימו. אפשר לשלוח את השאלה שוב בלחיצה אחת.',
+              q
+            );
+            if (global.BakaiAgentVoice && global.BakaiAgentVoice.onBotError) global.BakaiAgentVoice.onBotError();
           }
-          const bSeq = Number(rec.botMsg.seq || 0);
-          if (bSeq) loadedMaxSeq = Math.max(loadedMaxSeq, bSeq);
-          const ans = String(rec.botMsg.content || '');
-          setBotContent(bDiv, ans, bNum, bSeq);
-          if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(ans, bDiv);
-          loadedMsgCount += 2;
-          totalMsgCount = Number(rec.totalCount || Math.max(totalMsgCount + 2, loadedMsgCount));
-          updateMemoryInfo(totalMsgCount);
-          refreshSessions(false);
-        } else {
-          renderRecoverableRetry(
-            bDiv,
-            bNum,
-            'מצטער, החיבור או עיבוד התשובה נקטעו לפני שהסתיימו. אפשר לשלוח את השאלה שוב בלחיצה אחת.',
-            q
-          );
-          if (global.BakaiAgentVoice && global.BakaiAgentVoice.onBotError) global.BakaiAgentVoice.onBotError();
         }
+      } finally {
+        clearInterval(waitTickId);
+        if (reqTimer) clearTimeout(reqTimer);
+        isSending = false;
+        global.__bakaiChatSending = false;
+        btn.disabled = false;
+        box.scrollTop = box.scrollHeight;
       }
-      if (reqTimer) clearTimeout(reqTimer);
-      isSending = false;
-      global.__bakaiChatSending = false;
-      btn.disabled = false;
-      box.scrollTop = box.scrollHeight;
     }
 
     async function sendWrapped(overrideQuestion) {
@@ -1338,7 +1354,8 @@
       } finally {
         isSending = false;
         global.__bakaiChatSending = false;
-        if (btn) btn.disabled = false;
+        const sendBtn = document.getElementById('aiSendBtn');
+        if (sendBtn) sendBtn.disabled = false;
       }
     }
 

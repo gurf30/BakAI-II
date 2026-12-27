@@ -210,11 +210,18 @@
     if (!inp) return;
     inp.value = val;
     try {
+      if (inp.tagName === 'TEXTAREA') {
+        inp.style.height = 'auto';
+        inp.style.height = Math.min(112, inp.scrollHeight || 42) + 'px';
+        inp.scrollTop = inp.scrollHeight;
+      } else {
+        const isRtl = getComputedStyle(inp).direction === 'rtl';
+        inp.scrollLeft = isRtl ? -inp.scrollWidth : inp.scrollWidth;
+      }
       const len = inp.value.length;
       if (document.activeElement === inp && typeof inp.setSelectionRange === 'function') {
         inp.setSelectionRange(len, len);
       }
-      inp.scrollLeft = inp.scrollWidth;
     } catch {}
   }
 
@@ -247,6 +254,12 @@
     }
     const stopSpkBtn = document.getElementById('bavStopSpeakBtn');
     if (stopSpkBtn) stopSpkBtn.style.display = isSpeaking ? 'inline-flex' : 'none';
+
+    const quickSendBtn = document.getElementById('bavQuickSendBtn');
+    if (quickSendBtn) {
+      const hasTxt = Boolean((livePreviewText || (document.getElementById('aiQuestion') && document.getElementById('aiQuestion').value) || '').trim());
+      quickSendBtn.style.display = (recState === 'listening' && !callMode && hasTxt) ? 'inline-flex' : 'none';
+    }
 
     const cancelBtn = document.getElementById('bavCancelStatusBtn');
     if (cancelBtn) {
@@ -457,6 +470,7 @@
 
     const detachHandlers = (r) => {
       if (!r) return;
+      r.onstart = null;
       r.onresult = null;
       r.onerror = null;
       r.onend = null;
@@ -515,8 +529,15 @@
       rec.interimResults = true;
       rec.maxAlternatives = 1;
 
+      rec.onstart = () => {
+        if (stopped || rec !== activeRec) return;
+        recState = 'listening';
+        updateUi();
+      };
+
       rec.onresult = (ev) => {
         if (stopped || rec !== activeRec) return;
+        recState = 'listening';
         restartErrors = 0;
         lastActivityAt = Date.now();
         let f = '';
@@ -528,9 +549,11 @@
           if (res.isFinal) f = f ? (f + ' ' + t) : t;
           else inter = inter ? (inter + ' ' + t) : t;
         }
-        currentFinal = f;
-        currentInterim = inter;
-        refreshInputLive();
+        if (f || inter) {
+          currentFinal = f;
+          currentInterim = inter;
+          refreshInputLive();
+        }
         updateUi();
 
         clearSilenceTimer();
@@ -614,9 +637,9 @@
       };
 
       try {
-        rec.start();
-        recState = 'listening';
+        recState = 'starting';
         updateUi();
+        rec.start();
         if (pttAbortOnRelease) {
           pttAbortOnRelease = false;
           setTimeout(() => finish(false), 120);
@@ -876,9 +899,17 @@
       statusBar.className = 'bav-status-bar';
       statusBar.innerHTML = `
         <span id="bavStatusTxt"></span>
-        <button type="button" class="bav-btn" id="bavCancelStatusBtn" style="padding:2px 9px;font-size:11.5px;flex-shrink:0;">עצור</button>
+        <div style="display:flex;gap:5px;flex-shrink:0;align-items:center;">
+          <button type="button" class="bav-btn active" id="bavQuickSendBtn" style="display:none;padding:2px 9px;font-size:11.5px;">📤 שלח עכשיו</button>
+          <button type="button" class="bav-btn" id="bavCancelStatusBtn" style="padding:2px 9px;font-size:11.5px;">עצור</button>
+        </div>
       `;
       inputBar.parentNode.insertBefore(statusBar, inputBar);
+      statusBar.querySelector('#bavQuickSendBtn').addEventListener('click', () => {
+        flushDictationBeforeSend();
+        if (typeof opts.onSendQuestion === 'function') opts.onSendQuestion();
+        updateUi();
+      });
       statusBar.querySelector('#bavCancelStatusBtn').addEventListener('click', () => {
         if (recState === 'listening' && !callMode) {
           stopListening();

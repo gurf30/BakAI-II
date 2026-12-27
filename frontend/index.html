@@ -13,8 +13,8 @@
 <script src="/static/bakai_pwa.js?v=2" defer></script>
 <script src="/static/bakai_herd_table.js?v=2" defer></script>
 <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
-<script src="/static/bakai_agent_voice.js?v=4" defer></script>
-<script src="/static/bakai_chat_kit.js?v=6" defer></script>
+<script src="/static/bakai_agent_voice.js?v=5" defer></script>
+<script src="/static/bakai_chat_kit.js?v=7" defer></script>
 <meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -771,7 +771,7 @@
   .msg-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--mint-border); }
   .msg-action-btn { background: #fff; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
   .chat-input-bar { padding: 12px 16px; border-top: 1px solid var(--border); background: var(--surface-soft); display: flex; align-items: center; gap: 8px; }
-  .chat-input-bar input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; direction: rtl; }
+  .chat-input-bar input, .chat-input-bar textarea { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; direction: rtl; font-family: inherit; resize: none; overflow-y: auto; min-height: 42px; max-height: 112px; line-height: 1.4; }
 
   /* Login Overlay */
   .login-overlay {
@@ -1487,7 +1487,7 @@
     </div>
   </div>
   <div class="chat-input-bar">
-    <input type="text" id="aiQuestion" placeholder="שאל כל שאלה בעברית (למשל: מה מצב #1462?)..." onkeypress="if(event.key==='Enter') sendAiQuestion()">
+    <textarea id="aiQuestion" rows="1" placeholder="שאל כל שאלה בעברית (למשל: מה מצב #1462?)..." oninput="this.style.height='auto';this.style.height=Math.min(112,this.scrollHeight)+'px';" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAiQuestion();}"></textarea>
     <button class="btn btn-primary" id="aiSendBtn" onclick="sendAiQuestion()">שלח</button>
   </div>
 </aside>

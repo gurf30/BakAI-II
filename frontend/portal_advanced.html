@@ -12,8 +12,8 @@
 <script src="/static/bakai_chart_kit.js?v=3"></script>
 <script src="/static/bakai_pwa.js?v=2" defer></script>
 <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
-<script src="/static/bakai_agent_voice.js?v=4" defer></script>
-<script src="/static/bakai_chat_kit.js?v=6" defer></script>
+<script src="/static/bakai_agent_voice.js?v=5" defer></script>
+<script src="/static/bakai_chat_kit.js?v=7" defer></script>
 <meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -782,7 +782,7 @@
     align-items: center;
     gap: 8px;
   }
-  .chat-input-bar input {
+  .chat-input-bar input, .chat-input-bar textarea {
     flex: 1;
     min-width: 0;
     padding: 10px 12px;
@@ -790,6 +790,12 @@
     border-radius: 8px;
     font-size: 14px;
     direction: rtl;
+    font-family: inherit;
+    resize: none;
+    overflow-y: auto;
+    min-height: 42px;
+    max-height: 112px;
+    line-height: 1.4;
   }
 
   @media (max-width: 1024px) {
@@ -1318,7 +1324,7 @@
     </div>
   </div>
   <div class="chat-input-bar">
-    <input type="text" id="aiQuestion" placeholder="שאל כל שאלה בעברית (למשל: מה מצב #9827?)..." onkeypress="if(event.key==='Enter') sendAiQuestion()">
+    <textarea id="aiQuestion" rows="1" placeholder="שאל כל שאלה בעברית (למשל: מה מצב #9827?)..." oninput="this.style.height='auto';this.style.height=Math.min(112,this.scrollHeight)+'px';" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAiQuestion();}"></textarea>
     <button class="btn btn-primary" id="aiSendBtn" onclick="sendAiQuestion()">שלח</button>
   </div>
 </aside>

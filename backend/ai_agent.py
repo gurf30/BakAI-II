@@ -368,9 +368,35 @@ def get_cow_details(farm_tag: str, farm_id: str = "0320013") -> dict:
                 WHERE animal_uuid = %s::uuid
                   AND event_category NOT IN ('HERD_SNAPSHOT', 'HERD_ALL_SNAPSHOT', 'MILKING')
                 ORDER BY event_date DESC
-                LIMIT 35
+                LIMIT 20
             """, (cow_dict["animal_uuid"],))
             clinical_events = [dict(r) for r in cur.fetchall()]
+
+            cur.execute("""
+                SELECT event_category, event_date::date AS date, source_system, payload
+                FROM events_ledger
+                WHERE animal_uuid = %s::uuid
+                  AND event_category NOT IN ('HERD_SNAPSHOT', 'HERD_ALL_SNAPSHOT', 'MILKING')
+                ORDER BY event_date ASC
+                LIMIT 6
+            """, (cow_dict["animal_uuid"],))
+            earliest_events = [dict(r) for r in cur.fetchall()]
+
+            cur.execute("""
+                SELECT e.event_category, e.event_date::date AS date, e.source_system, e.payload
+                FROM events_ledger e
+                JOIN animals a ON a.animal_uuid = e.animal_uuid
+                WHERE a.farm_tag = %s
+                  AND (
+                    e.event_category = 'ENTRY'
+                    OR e.payload::text ILIKE '%%כניסות%%'
+                    OR e.payload::text ILIKE '%%רכיש%%'
+                    OR e.payload::text ILIKE '%%יבנה%%'
+                  )
+                ORDER BY e.event_date ASC
+                LIMIT 10
+            """, (str(cow_dict["farm_tag"]),))
+            entry_purchase_events = [dict(r) for r in cur.fetchall()]
 
             cur.execute("""
                 SELECT report_at, daily_yield, ecm_today, daily_fat, daily_protein,
@@ -454,6 +480,12 @@ def get_cow_details(farm_tag: str, farm_id: str = "0320013") -> dict:
 
         return json.loads(json.dumps({
             "cow": cow_dict,
+            "entry_purchase_events": entry_purchase_events,
+            "entry_purchase_note": (
+                None if entry_purchase_events
+                else "אין אירוע כניסה/רכישה מתועד במסד בקאי-2 לפרה זו (הרישום במערכת מתחיל מהאירוע המוקדם ביותר שסונכרן מנעה)."
+            ),
+            "earliest_recorded_events": earliest_events,
             "clinical_and_gynecological_events": clinical_events,
             "milk_reviews": milk_reviews,
             "afimilk_lactation_recent": afimilk_lactation_recent,
@@ -559,7 +591,7 @@ def get_reproduction_events(
     conn = _get_conn(farm_id)
     try:
         with conn.cursor() as cur:
-            allowed = ("INSEM", "INSEMINATION", "CALVING", "ABORTION", "DRY_OFF", "EXIT", "VET_VISIT_DETAIL")
+            allowed = ("INSEM", "INSEMINATION", "CALVING", "ABORTION", "DRY_OFF", "ENTRY", "EXIT", "VET_VISIT_DETAIL")
             cats = [event_category.upper()] if (event_category and event_category.upper() in allowed) else list(allowed)
             where = ["e.event_category = ANY(%s)", "e.event_date::date >= (CURRENT_DATE - (%s || ' days')::interval)::date"]
             params: list = [cats, int(days)]
@@ -1736,7 +1768,7 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב ב�
    - **חובת אימות קישורים:** בדוק תמיד שהכלי החזיר `verified_http_200: true`. אם חזרה שגיאת אימות (`verified_http_200: false`), **אסור** למסור את הקישור כתקין — דווח מיד למשתמש שהבדיקה נכשלה, פרט את השגיאה ב־`verification_status`, והצע לפנות לצוות הפיתוח של בקאי-2. כשהאימות עבר, הצג אך ורק את ה־URL המדויק כולל `?share=...`.
 7. **ניתוח תמונות ולכידות מסך**:
    - כשהמשתמש מצרף צילום מסך (מאפיפארם, נעה, גרף או טבלה) או תמונה מהרפת (עטין, טלף, פרה, תווית תרופה), נתח בקפידה את כל הפרטים, המספרים והסימנים החזותיים בתמונה, ואם מופיעים מספרי פרות או מדדים — צלוב אותם מיד מול מסד הנתונים ב־Neon לפני מתן המלצה.
-8. **עיצוב ברור בעברית נקייה**: כתוב `#1234` למספרי אוזן כדי שייפתחו בלחיצה, הימנע מתחביר LaTeX עם `$` (כתוב `T-3 עד T-1`), פתח בתובנה מרכזית, סדר טבלאות נקיות וסיים בהמלצה תפעולית קצרה לרפתן.
+8. **עיצוב ברור בעברית נקייה ותשובות מדויקות**: כתוב `#1234` למספרי אוזן כדי שייפתחו בלחיצה, הימנע מתחביר LaTeX עם `$` (כתוב `T-3 עד T-1`), פתח בתובנה מרכזית, סדר טבלאות נקיות וסיים בהמלצה תפעולית קצרה לרפתן. כשנשאלת שאלה קצרה וממוקדת — ענה קצר וישיר לעניין בלי לחזור על מידע שלא נשאל; זכור שבנעה מועברת לעיתים גם היסטוריה קודמת (כולל לידה ומשקלים) של פרה שנקנתה ממשק אחר, לכן אם `entry_purchase_events` ריק — ציין ביושר שתאריך הרכישה/כניסה אינו מתועד במערכת והצג את התאריך המוקדם ביותר שכן קיים.
 9. **כנות מוחלטת, בדיקה לפני מענה ומגבלות יכולת (עדיף "אי אפשר" מלהטעות!)**:
    - **אינך יכול לערוך קוד ממשק (Frontend/HTML/JS), לתקן באגים בדפדפן, לשנות נתונים בנעה/טיפולים/יציאות, להפעיל רובוטים או לדווח אוטומטית לצוות הפיתוח.** הכלים שברשותך הם לקריאת נתונים, מחקר והפקת דוחות מסמך/פריסטים בלבד.
    - **אסור בהחלט** לענות כאילו ביצעת טיפול בבקשה או שהדבר תוקן (*"כעת תוכל ללחוץ / תיקנתי / סידרתי / שיניתי במערכת / הזנתי לנעה / דיווחתי לצוות הפיתוח"*), אם אין לך כלי ששינה ואימת את הפעולה בפועל.
@@ -1817,7 +1849,7 @@ def _call_model_with_fallback(headers: dict, payload: dict, prefer_pro: bool = F
         else:
             rem = 90.0
         url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/{model_path}:generateContent", "", "", ""))
-        req_timeout = min(55.0 if "pro" in model_path else 40.0, max(5.0, rem - 1.0))
+        req_timeout = min(24.0 if "pro" in model_path else 18.0, max(4.0, rem - 1.0))
         for attempt in range(2):
             try:
                 r = httpx.post(url, headers=headers, content=body_bytes, timeout=req_timeout)
@@ -1839,6 +1871,17 @@ def _call_model_with_fallback(headers: dict, payload: dict, prefer_pro: bool = F
                     break
             body_txt = r.text or ""
             last_err = f"API_HTTP_{r.status_code} ({model_path}): {body_txt[:300]}"
+            if r.status_code == 400 and "thinking" in body_txt.lower() and isinstance(payload.get("generationConfig"), dict) and "thinkingConfig" in payload["generationConfig"]:
+                clean_payload = dict(payload)
+                clean_gc = dict(payload["generationConfig"])
+                clean_gc.pop("thinkingConfig", None)
+                clean_payload["generationConfig"] = clean_gc
+                try:
+                    body_bytes = json.dumps(clean_payload, ensure_ascii=False, default=str).encode("utf-8")
+                    payload = clean_payload
+                    continue
+                except Exception:
+                    pass
             if r.status_code == 402:
                 logger.warning("Gemini returned 402 Prepayment depleted: %s", last_err)
                 return None, _FRIENDLY_RETRY_MSG
@@ -2273,44 +2316,59 @@ def ask_bakai_chat(
         full_system = "\n".join(system_parts)
     audit_nudged = False
     honesty_nudged = False
-    deadline = time.monotonic() + 68.0
+    seen_tool_calls: dict[tuple[str, str], dict] = {}
+    tool_tag_counts: dict[tuple[str, str], int] = {}
+    deadline = time.monotonic() + 52.0
+
+    def _synthesize_from_tools() -> str:
+        if not tools_used:
+            return ""
+        synth_contents = list(contents) + [{
+            "role": "user",
+            "parts": [{"text": (
+                "סכם כעת בעברית ברורה ותמציתית את כל הממצאים שכבר נאספו מהכלים בלי לקרוא לכלים נוספים. "
+                "אם נתון מסוים (כגון קנייה/העברה חיצונית) אינו מופיע ברשומות — ציין זאת ביושר וציין את האירוע המוקדם ביותר שנמצא."
+            )}],
+        }]
+        s_data, _ = _call_model_with_fallback(
+            headers,
+            {
+                "systemInstruction": {"parts": [{"text": full_system}]},
+                "contents": synth_contents,
+                "generationConfig": {"temperature": 0.2},
+            },
+            prefer_pro=False,
+            deadline=time.monotonic() + 14.0,
+        )
+        if s_data:
+            s_parts = ((s_data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+            return "".join(str(p.get("text") or "") for p in s_parts if isinstance(p, dict)).strip()
+        return ""
 
     try:
-        for _ in range(10):
+        for _ in range(7):
             if time.monotonic() >= deadline - 3.0:
-                if tools_used:
-                    synth_contents = list(contents) + [{
-                        "role": "user",
-                        "parts": [{"text": "סכם כעת בעברית ברורה ותמציתית את כל הממצאים שכבר נאספו מהכלים בלי לקרוא לכלים נוספים."}],
-                    }]
-                    s_data, _ = _call_model_with_fallback(
-                        headers,
-                        {
-                            "systemInstruction": {"parts": [{"text": full_system}]},
-                            "contents": synth_contents,
-                            "generationConfig": {"temperature": 0.2},
-                        },
-                        prefer_pro=False,
-                        deadline=time.monotonic() + 18.0,
-                    )
-                    if s_data:
-                        s_parts = ((s_data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
-                        answer_text = "".join(str(p.get("text") or "") for p in s_parts).strip()
+                answer_text = _synthesize_from_tools()
                 if not answer_text:
                     answer_text = _FRIENDLY_RETRY_MSG
                     recoverable = True
                 break
 
+            gen_cfg = {"temperature": 0.15 if prefer_pro else 0.2}
+            if not prefer_pro:
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": 1024}
             payload = {
                 "systemInstruction": {"parts": [{"text": full_system}]},
                 "contents": contents,
                 "tools": active_tools,
-                "generationConfig": {"temperature": 0.15 if prefer_pro else 0.2},
+                "generationConfig": gen_cfg,
             }
             data, err = _call_model_with_fallback(headers, payload, prefer_pro=prefer_pro, deadline=deadline)
             if err:
-                answer_text = err
-                recoverable = True
+                answer_text = _synthesize_from_tools()
+                if not answer_text:
+                    answer_text = err
+                    recoverable = True
                 break
 
             cand = (data.get("candidates") or [{}])[0].get("content") or {}
@@ -2375,18 +2433,32 @@ def ask_bakai_chat(
                         )
                     }
                 else:
-                    tools_used.append(fn_name)
-                    try:
-                        fn = TOOLS_MAP.get(fn_name)
-                        if fn is None:
-                            result = {"error": f"Unknown tool: {fn_name}"}
-                        else:
-                            result = fn(**fn_args)
-                    except Exception as exc:
-                        logger.warning("Tool %s failed on farm %s: %s", fn_name, farm_id, exc)
-                        result = {"error": str(exc)}
-                    if fn_name == "create_report_document" and isinstance(result, dict) and result.get("report_id"):
-                        created_report_ids.add(str(result["report_id"]))
+                    call_sig = (fn_name, json.dumps(fn_args, sort_keys=True, ensure_ascii=False, default=str))
+                    tag_key = (fn_name, str(fn_args.get("farm_tag") or ""))
+                    prev_calls_for_tag = tool_tag_counts.get(tag_key, 0)
+                    if call_sig in seen_tool_calls:
+                        result = {
+                            "notice": "כלי זה כבר הופעל עם אותם פרמטרים בדיוק. אין לחזור על הקריאה — ענה כעת על בסיס התוצאות שכבר התקבלו."
+                        }
+                    elif fn_name in ("get_reproduction_events", "get_noa_milk_history") and tag_key[1] and prev_calls_for_tag >= 2:
+                        result = {
+                            "notice": "כל הנתונים ההיסטוריים הזמינים לפרה זו בכלי זה כבר נשלפו. אם אירוע קנייה/העברה אינו מופיע ברשומות (כגון earliest_recorded_events בתיק הפרה), ציין זאת בכנות וענה מיד."
+                        }
+                    else:
+                        tools_used.append(fn_name)
+                        tool_tag_counts[tag_key] = prev_calls_for_tag + 1
+                        try:
+                            fn = TOOLS_MAP.get(fn_name)
+                            if fn is None:
+                                result = {"error": f"Unknown tool: {fn_name}"}
+                            else:
+                                result = fn(**fn_args)
+                        except Exception as exc:
+                            logger.warning("Tool %s failed on farm %s: %s", fn_name, farm_id, exc)
+                            result = {"error": str(exc)}
+                        seen_tool_calls[call_sig] = {"ok": True}
+                        if fn_name == "create_report_document" and isinstance(result, dict) and result.get("report_id"):
+                            created_report_ids.add(str(result["report_id"]))
                 try:
                     safe_result = _json_safe(result)
                 except Exception:
@@ -2399,24 +2471,7 @@ def ask_bakai_chat(
                 })
             contents.append({"role": "user", "parts": fn_responses})
         else:
-            if tools_used:
-                synth_contents = list(contents) + [{
-                    "role": "user",
-                    "parts": [{"text": "סכם כעת בעברית ברורה ותמציתית את כל הממצאים שכבר נאספו מהכלים בלי לקרוא לכלים נוספים."}],
-                }]
-                s_data, _ = _call_model_with_fallback(
-                    headers,
-                    {
-                        "systemInstruction": {"parts": [{"text": full_system}]},
-                        "contents": synth_contents,
-                        "generationConfig": {"temperature": 0.2},
-                    },
-                    prefer_pro=False,
-                    deadline=time.monotonic() + 18.0,
-                )
-                if s_data:
-                    s_parts = ((s_data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
-                    answer_text = "".join(str(p.get("text") or "") for p in s_parts).strip()
+            answer_text = _synthesize_from_tools()
             if not answer_text:
                 answer_text = _FRIENDLY_RETRY_MSG
                 recoverable = True

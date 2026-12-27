@@ -111,9 +111,10 @@
       border-top: 1px solid var(--border); background: var(--surface-soft);
       display: flex; align-items: center; gap: 8px; flex-shrink: 0;
     }
-    .chat-input-bar input {
+    .chat-input-bar input, .chat-input-bar textarea {
       flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #cbd5e1;
       border-radius: 8px; font-size: 14px; direction: rtl; font-family: inherit;
+      resize: none; overflow-y: auto; min-height: 42px; max-height: 112px; line-height: 1.4;
     }
     .login-overlay {
       position: fixed; inset: 0; z-index: 100; background: var(--bg);
@@ -128,9 +129,9 @@
     .login-error { color: #b91c1c; background: #fee2e2; border: 1px solid #fecaca; border-radius: 8px; padding: 8px; font-size: 13px; display: none; }
   </style>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
-  <script src="/static/bakai_chat_kit.js?v=6"></script>
+  <script src="/static/bakai_chat_kit.js?v=7"></script>
   <script src="/static/bakai_cowcard_modal.js?v=3"></script>
-  <script src="/static/bakai_agent_voice.js?v=4"></script>
+  <script src="/static/bakai_agent_voice.js?v=5"></script>
 </head>
 <body>
   <div class="login-overlay hidden" id="loginOverlay">
@@ -175,7 +176,7 @@
       </div>
     </div>
     <div class="chat-input-bar">
-      <input type="text" id="aiQuestion" placeholder="שאל כל שאלה בעברית..." onkeypress="if(event.key==='Enter') sendAiQuestion()">
+      <textarea id="aiQuestion" rows="1" placeholder="שאל כל שאלה בעברית..." oninput="this.style.height='auto';this.style.height=Math.min(112,this.scrollHeight)+'px';" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAiQuestion();}"></textarea>
       <button class="btn btn-primary" id="aiSendBtn" onclick="sendAiQuestion()">שלח</button>
     </div>
   </main>
