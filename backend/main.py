@@ -29,6 +29,7 @@ from backend.afimilk_lactation_api import router as afimilk_lactation_router
 from backend.avidan_apps_api import router as avidan_apps_router
 from backend.farm_studio_api import router as farm_studio_router
 from backend.hoof_api import router as hoof_router
+from backend.whatsapp_api import router as whatsapp_router
 from backend.history_backfill import router as history_backfill_router, sync_farm_backfill_queue
 
 from backend.ai_agent import (
@@ -189,6 +190,7 @@ app.include_router(afimilk_lactation_router)
 app.include_router(avidan_apps_router)
 app.include_router(farm_studio_router)
 app.include_router(hoof_router)
+app.include_router(whatsapp_router)
 
 
 def get_db_conn(farm_id: str):
@@ -4582,7 +4584,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v52-stream';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v53-whatsapp';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(

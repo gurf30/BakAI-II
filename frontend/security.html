@@ -138,6 +138,7 @@
       <div class="tabs">
         <button class="tab-btn active" data-tab="codes" onclick="switchSecTab('codes')">🔑 קודי גישה ועובדים</button>
         <button class="tab-btn" data-tab="farms" onclick="switchSecTab('farms')">🏡 רפתות ומפתחות סוכן</button>
+        <button class="tab-btn" data-tab="whatsapp" onclick="switchSecTab('whatsapp')">💬 ווטסאפ (Meta)</button>
         <button class="tab-btn" data-tab="fleet" onclick="switchSecTab('fleet')">📡 ניטור רפתות חי <span id="fleetTabBadge" class="pill p-ok hidden">0</span></button>
         <button class="tab-btn" data-tab="incidents" onclick="switchSecTab('incidents')">🚨 תקלות מערכת <span id="incTabBadge" class="pill p-bad hidden">0</span></button>
         <button class="tab-btn" data-tab="policy" onclick="switchSecTab('policy')">🛡️ מדיניות ואבטחת מערכת</button>
@@ -356,6 +357,118 @@
           </div>
         </div>
       </div>
+
+      <!-- Tab 6: WhatsApp Cloud API Multi-Farm Manager -->
+      <div id="sec-tab-whatsapp" class="sec-pane hidden">
+        <div class="card">
+          <h3 style="margin:0 0 8px;font-size:15.5px;">💬 חיבור Meta WhatsApp Cloud API הרשמי</h3>
+          <div style="font-size:13px;color:var(--muted);line-height:1.55;margin-bottom:10px;">
+            תומך במספר ייעודי לכל רפת (או במספר Test משותף לפיילוט), בהודעות טקסט, הקלטות קוליות (תמלול אוטומטי) ותמונות מהשטח.
+          </div>
+          <div class="grid-form" style="margin-bottom:10px;">
+            <div>
+              <label>Webhook URL להדבקה ב־Meta Developers</label>
+              <div style="display:flex;gap:6px;">
+                <input id="waWebhookUrl" readonly dir="ltr" style="font-family:monospace;font-size:12px;background:#F8FAFC;" />
+                <button type="button" class="btn btn-sm" onclick="copyText(document.getElementById('waWebhookUrl').value)">📋</button>
+              </div>
+            </div>
+            <div>
+              <label>Verify Token להדבקה ב־Meta</label>
+              <div style="display:flex;gap:6px;">
+                <input id="waVerifyTok" readonly dir="ltr" style="font-family:monospace;font-size:12px;background:#F8FAFC;" />
+                <button type="button" class="btn btn-sm" onclick="copyText(document.getElementById('waVerifyTok').value)">📋</button>
+              </div>
+            </div>
+          </div>
+          <details style="font-size:12.5px;color:#334155;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:8px 12px;">
+            <summary style="cursor:pointer;font-weight:800;color:var(--brand);">📖 הוראות חיבור מהירות ב־Meta Developers</summary>
+            <ol style="margin:8px 0 0;padding-right:18px;line-height:1.6;">
+              <li>היכנס אל <span dir="ltr">developers.facebook.com</span> ← צור אפליקציה מסוג <b>Business</b> ← הוסף מוצר <b>WhatsApp</b>.</li>
+              <li>תחת <b>Configuration / Webhook</b> הדבק את ה־<b>Webhook URL</b> ואת ה־<b>Verify Token</b> למעלה, וסמן Subscribe לשדה <b>messages</b>.</li>
+              <li>תחת <b>Business Settings → System Users</b> צור System User עם הרשאות <code>whatsapp_business_messaging</code> ו־<code>whatsapp_business_management</code> והפק Token קבוע.</li>
+              <li>הזן כאן למטה את ה־<b>Phone Number ID</b> ואת ה־<b>Token</b>, ולחץ <b>בדוק חיבור</b>. לאחר מכן הוסף את מספרי הטלפון המורשים בטבלה למטה.</li>
+            </ol>
+          </details>
+        </div>
+
+        <div class="card">
+          <h3 style="margin:0 0 10px;font-size:15px;">1. ערוצי ומספרי ווטסאפ (לפי רפת)</h3>
+          <div class="grid-form">
+            <div><label>Phone Number ID (מ־Meta)</label><input id="waChPid" placeholder="למשל 543210987654321" dir="ltr" /></div>
+            <div>
+              <label>שיוך רפת למספר</label>
+              <select id="waChFarm"></select>
+            </div>
+            <div><label>מספר תצוגה (אופציונלי)</label><input id="waChPhone" placeholder="+972-50-..." dir="ltr" /></div>
+            <div><label>תיאור ערוץ</label><input id="waChLabel" placeholder="ווטסאפ גורפינקל / בדיקה" /></div>
+            <div><label>System User Access Token (מ־Meta)</label><input id="waChToken" type="password" placeholder="EAA..." dir="ltr" /></div>
+            <div style="display:flex;align-items:center;gap:6px;padding-top:18px;">
+              <input id="waChIsTest" type="checkbox" style="width:auto;" />
+              <label for="waChIsTest" style="margin:0;">מספר Test Sandbox (+1 555)</label>
+            </div>
+            <div><button type="button" class="btn btn-primary" style="width:100%;justify-content:center;" onclick="saveWaChannel()">➕ שמור ערוץ</button></div>
+          </div>
+          <div class="table-wrap" style="margin-top:10px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Phone Number ID</th>
+                  <th>רפת</th>
+                  <th>מספר תצוגה / תיאור</th>
+                  <th>Token</th>
+                  <th>מצב</th>
+                  <th>פעולות</th>
+                </tr>
+              </thead>
+              <tbody id="waChannelsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin:0 0 10px;font-size:15px;">2. מספרי טלפון מורשים לשיחה בצ׳אט (Whitelist)</h3>
+          <div class="grid-form">
+            <div><label>שם איש קשר</label><input id="waCtName" placeholder="לדוגמה: שגיא / יובל" /></div>
+            <div><label>טלפון נייד (050... או 972...)</label><input id="waCtPhone" placeholder="0501234567" dir="ltr" /></div>
+            <div><label>רפת משויכת</label><select id="waCtFarm"></select></div>
+            <div>
+              <label>תפקיד</label>
+              <select id="waCtRole">
+                <option value="farm_worker">עובד רפת</option>
+                <option value="farm_admin">מנהל רפת</option>
+                <option value="farm_viewer_ai">צפייה ושאלות בלבד</option>
+                <option value="super_admin">מנהל-על (מעבר בין רפתות)</option>
+              </select>
+            </div>
+            <div>
+              <label>שפה</label>
+              <select id="waCtLang">
+                <option value="he">עברית</option>
+                <option value="en">English</option>
+                <option value="th">תאילנדית (ไทย)</option>
+              </select>
+            </div>
+            <div><button type="button" class="btn btn-primary" style="width:100%;justify-content:center;" onclick="saveWaContact()">➕ הוסף טלפון מורשה</button></div>
+          </div>
+          <div class="table-wrap" style="margin-top:10px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>שם</th>
+                  <th>טלפון (E.164)</th>
+                  <th>רפת</th>
+                  <th>תפקיד</th>
+                  <th>שפה</th>
+                  <th>נראה לאחרונה</th>
+                  <th>פעולה</th>
+                </tr>
+              </thead>
+              <tbody id="waContactsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -480,7 +593,7 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
         document.getElementById('gateView').classList.add('hidden');
         document.getElementById('mainView').classList.remove('hidden');
         const urlTab = (QS.get('tab') || window.location.hash.replace('#', '') || '').trim();
-        if (['codes', 'farms', 'fleet', 'incidents', 'policy'].includes(urlTab)) switchSecTab(urlTab);
+        if (['codes', 'farms', 'whatsapp', 'fleet', 'incidents', 'policy'].includes(urlTab)) switchSecTab(urlTab);
         document.getElementById('secUserBadge').textContent = `${roleLabel(role)} · ${me.user.label || ''}`;
 
         const isSuper = role === 'super_admin';
@@ -515,6 +628,7 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
         renderFarms();
         renderFleet();
         renderIncidents();
+        await loadWhatsAppConfig();
       } catch (e) {
         showGate(e.status === 401 || e.status === 403 ? '' : e.message);
       }
@@ -953,6 +1067,141 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
       } catch (e) {
         alert('שגיאה: ' + e.message);
       }
+    }
+
+    let WA_CFG = null;
+    async function loadWhatsAppConfig() {
+      try {
+        const isSuper = ME?.user?.role === 'super_admin';
+        const q = !isSuper && FARM_ID ? `?farm_id=${encodeURIComponent(FARM_ID)}` : '';
+        WA_CFG = await api(`/api/whatsapp/config${q}`);
+        const wh = document.getElementById('waWebhookUrl');
+        const vt = document.getElementById('waVerifyTok');
+        if (wh) wh.value = WA_CFG.webhook_url || '';
+        if (vt) vt.value = WA_CFG.default_verify_token || '';
+
+        const chFarm = document.getElementById('waChFarm');
+        const ctFarm = document.getElementById('waCtFarm');
+        const farmOpts = (isSuper ? [{ farm_id: 'SHARED', farm_name: '🌐 משותף (מנתב לפי טלפון הפונה)' }] : [])
+          .concat(FARMS.map(f => ({ farm_id: f.farm_id, farm_name: `${f.farm_name} (${f.farm_id})` })));
+        if (chFarm) {
+          chFarm.innerHTML = farmOpts.map(f => `<option value="${esc(f.farm_id)}">${esc(f.farm_name)}</option>`).join('');
+          if (!isSuper && FARM_ID) { chFarm.value = FARM_ID; chFarm.disabled = true; }
+        }
+        if (ctFarm) {
+          const ctOpts = (isSuper ? [{ farm_id: 'MAIN', farm_name: '👑 כל הרפתות (MAIN / החלפה בצ׳אט)' }] : [])
+            .concat(FARMS.map(f => ({ farm_id: f.farm_id, farm_name: `${f.farm_name} (${f.farm_id})` })));
+          ctFarm.innerHTML = ctOpts.map(f => `<option value="${esc(f.farm_id)}">${esc(f.farm_name)}</option>`).join('');
+          if (!isSuper && FARM_ID) { ctFarm.value = FARM_ID; ctFarm.disabled = true; }
+        }
+        const ctRole = document.getElementById('waCtRole');
+        if (ctRole) {
+          const sOpt = ctRole.querySelector('option[value="super_admin"]');
+          if (sOpt) sOpt.style.display = isSuper ? '' : 'none';
+        }
+        renderWhatsAppTables();
+      } catch (e) {
+        console.warn('WA config error:', e);
+      }
+    }
+
+    function renderWhatsAppTables() {
+      const chBody = document.getElementById('waChannelsBody');
+      const ctBody = document.getElementById('waContactsBody');
+      if (!WA_CFG || !chBody || !ctBody) return;
+      const chs = WA_CFG.channels || [];
+      chBody.innerHTML = chs.length ? chs.map(c => `
+        <tr>
+          <td dir="ltr" style="font-family:monospace;">${esc(c.phone_number_id)}</td>
+          <td><b>${esc(c.farm_id)}</b>${c.is_test_number ? ' <span class="pill p-warn">Test</span>' : ''}</td>
+          <td>${esc(c.display_phone || '—')} ${c.label ? `· ${esc(c.label)}` : ''}</td>
+          <td dir="ltr" style="font-family:monospace;font-size:11.5px;">${c.has_token ? esc(c.token_preview || '✓') : '<span class="pill p-bad">חסר Token</span>'}</td>
+          <td>${c.is_active ? '<span class="pill p-ok">פעיל</span>' : '<span class="pill p-muted">מושבת</span>'}</td>
+          <td style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" onclick="testWaChannel('${esc(c.phone_number_id)}')">📡 בדוק</button>
+            <button type="button" class="btn btn-sm btn-bad" onclick="deleteWaChannel('${esc(c.phone_number_id)}')">🗑️</button>
+          </td>
+        </tr>
+      `).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:14px;">טרם הוגדרו ערוצי Meta WhatsApp.</td></tr>';
+
+      const cts = WA_CFG.contacts || [];
+      ctBody.innerHTML = cts.length ? cts.map(ct => `
+        <tr>
+          <td><b>${esc(ct.contact_name || '—')}</b></td>
+          <td dir="ltr" style="font-family:monospace;">${esc(ct.wa_phone)}</td>
+          <td>${esc(ct.active_farm_id && ct.active_farm_id !== ct.farm_id ? `${ct.farm_id} → ${ct.active_farm_id}` : ct.farm_id)}</td>
+          <td><span class="pill ${roleBadgeClass(ct.role)}">${esc(roleLabel(ct.role))}</span></td>
+          <td>${esc(ct.lang || 'he')}</td>
+          <td dir="ltr" style="font-size:11.5px;">${ct.last_seen_at ? esc(String(ct.last_seen_at).slice(0, 16).replace('T', ' ')) : 'טרם שלח'}</td>
+          <td><button type="button" class="btn btn-sm btn-bad" onclick="deleteWaContact('${esc(ct.wa_phone)}')">🗑️</button></td>
+        </tr>
+      `).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:14px;">אין עדיין מספרי טלפון מורשים.</td></tr>';
+    }
+
+    async function saveWaChannel() {
+      const pid = (document.getElementById('waChPid').value || '').trim();
+      const farm_id = document.getElementById('waChFarm').value;
+      const display_phone = (document.getElementById('waChPhone').value || '').trim();
+      const label = (document.getElementById('waChLabel').value || '').trim();
+      const access_token = (document.getElementById('waChToken').value || '').trim() || null;
+      const is_test_number = !!document.getElementById('waChIsTest').checked;
+      if (!pid) { alert('נא להזין Phone Number ID מלוח Meta'); return; }
+      try {
+        await api('/api/whatsapp/channels', {
+          method: 'POST',
+          body: JSON.stringify({ phone_number_id: pid, farm_id, display_phone, label, access_token, is_test_number, is_active: true }),
+        });
+        document.getElementById('waChPid').value = '';
+        document.getElementById('waChPhone').value = '';
+        document.getElementById('waChLabel').value = '';
+        document.getElementById('waChToken').value = '';
+        await loadWhatsAppConfig();
+      } catch (e) { alert('שגיאה בשמירת ערוץ: ' + e.message); }
+    }
+
+    async function testWaChannel(pid) {
+      try {
+        const res = await api(`/api/whatsapp/channels/${encodeURIComponent(pid)}/test`, { method: 'POST' });
+        if (res.ok && res.meta) {
+          alert(`✓ החיבור למספר Meta תקין!\nשם מאומת: ${res.meta.verified_name || '—'}\nמספר: ${res.meta.display_phone_number || '—'}\nדירוג איכות: ${res.meta.quality_rating || '—'}`);
+        } else {
+          alert(`✗ בדיקת החיבור נכשלה:\n${res.error || 'שגיאה לא ידועה'}`);
+        }
+      } catch (e) { alert('שגיאה בבדיקה: ' + e.message); }
+    }
+
+    async function deleteWaChannel(pid) {
+      if (!confirm(`למחוק את ערוץ הווטסאפ ${pid}?`)) return;
+      try {
+        await api(`/api/whatsapp/channels/${encodeURIComponent(pid)}`, { method: 'DELETE' });
+        await loadWhatsAppConfig();
+      } catch (e) { alert('שגיאה: ' + e.message); }
+    }
+
+    async function saveWaContact() {
+      const contact_name = (document.getElementById('waCtName').value || '').trim();
+      const wa_phone = (document.getElementById('waCtPhone').value || '').trim();
+      const farm_id = document.getElementById('waCtFarm').value;
+      const role = document.getElementById('waCtRole').value;
+      const lang = document.getElementById('waCtLang').value;
+      if (!wa_phone) { alert('נא להזין מספר טלפון'); return; }
+      try {
+        await api('/api/whatsapp/contacts', {
+          method: 'POST',
+          body: JSON.stringify({ wa_phone, contact_name: contact_name || wa_phone, farm_id, role, lang, is_active: true }),
+        });
+        document.getElementById('waCtName').value = '';
+        document.getElementById('waCtPhone').value = '';
+        await loadWhatsAppConfig();
+      } catch (e) { alert('שגיאה בשמירת איש קשר: ' + e.message); }
+    }
+
+    async function deleteWaContact(phone) {
+      if (!confirm(`להסיר את ${phone} מרשימת המורשים לווטסאפ?`)) return;
+      try {
+        await api(`/api/whatsapp/contacts/${encodeURIComponent(phone)}`, { method: 'DELETE' });
+        await loadWhatsAppConfig();
+      } catch (e) { alert('שגיאה: ' + e.message); }
     }
 
     loadSecurityAll();
