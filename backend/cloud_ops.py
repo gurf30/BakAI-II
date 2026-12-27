@@ -32,6 +32,7 @@ ALLOWED_REMOTE_ACTIONS = (
     "milk_review_sync",
     "vet_visit_sync",
     "cattleeye_sync",
+    "insem_entry",
 )
 
 _FORBIDDEN_SQL_RE = re.compile(
@@ -453,6 +454,35 @@ def _build_remote_action_script(action: str, params: dict[str, Any] | None = Non
             "exit $LASTEXITCODE\r\n"
         )
         return "cloud_cattleeye_sync.ps1", script
+
+    if act == "insem_entry":
+        wd = str(p.get("work_date") or "").strip()
+        if wd and not re.match(r"^\d{4}-\d{2}-\d{2}$", wd):
+            raise ValueError("work_date must be YYYY-MM-DD")
+        raw_ids = p.get("outbox_ids") or []
+        if isinstance(raw_ids, str):
+            raw_ids = [x.strip() for x in raw_ids.split(",") if x.strip()]
+        clean_ids: list[str] = []
+        for oid in raw_ids:
+            s_oid = str(oid).strip()
+            if not re.match(r"^[0-9a-fA-F-]{16,40}$", s_oid):
+                raise ValueError(f"Invalid outbox_id: {s_oid}")
+            clean_ids.append(s_oid)
+        args_list = ["-ConfigPath $CfgPath"]
+        if wd:
+            args_list.append(f"-WorkDate '{wd}'")
+        if clean_ids:
+            args_list.append(f"-OutboxIds '{','.join(clean_ids)}'")
+        if bool(p.get("test_one", False)):
+            args_list.append("-TestOne")
+        args_str = " ".join(args_list)
+        script = hdr + (
+            "$s = Join-Path $RepoRoot 'edge_agent\\robot_runner\\Bakai2_InsemEntry.ps1'\r\n"
+            "if (-not (Test-Path -LiteralPath $s)) { Write-Error \"Missing $s\"; exit 1 }\r\n"
+            f"& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $s {args_str}\r\n"
+            "exit $LASTEXITCODE\r\n"
+        )
+        return "cloud_insem_entry.ps1", script
 
     runner_map = {
         "daily_exports": ("cloud_daily_exports.ps1", "edge_agent\\robot_runner\\Run-DailyExports.ps1"),

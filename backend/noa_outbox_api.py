@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import io
+import re
 import threading
 import time
 from typing import Any
@@ -17,9 +18,11 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
+from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel
 
-from backend.auth import require_farm_access, resolve_farm_db_conn
+from backend.auth import get_core_conn, require_farm_access, resolve_farm_db_conn
+from backend.cloud_ops import _iso, dispatch_farm_remote_action
 from backend.insem_api import resolve_inseminator_noa_code, resolve_submission_reason_code
 from backend.treatments_api import _enqueue_noa_outbox
 
@@ -899,3 +902,156 @@ def export_outbox_csv(farm_id: str, queue: str, request: Request, status_filter:
         )
     finally:
         conn.close()
+
+
+class RunInsemRobotBody(BaseModel):
+    work_date: str | None = None
+    outbox_ids: list[str] = []
+    test_one: bool = False
+
+
+@router.post("/run-insem-robot")
+def run_insem_robot_endpoint(farm_id: str, body: RunInsemRobotBody, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=False, allow_worker=True)
+
+    clean_wd = (body.work_date or "").strip()[:10] or None
+    if clean_wd and not re.match(r"^\d{4}-\d{2}-\d{2}$", clean_wd):
+        raise HTTPException(status_code=400, detail="תאריך לא תקין (נדרש YYYY-MM-DD)")
+
+    selected_ids = {str(x).strip() for x in (body.outbox_ids or []) if str(x).strip()}
+    for oid in selected_ids:
+        if not re.match(r"^[0-9a-fA-F-]{16,40}$", oid):
+            raise HTTPException(status_code=400, detail=f"מזהה שורה לא תקין: {oid}")
+
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        insem_rows = _fetch_all_queues(cur, farm_id).get("insem", [])
+    finally:
+        conn.close()
+
+    candidates = [r for r in insem_rows if r.get("status") == "pending"]
+    if clean_wd:
+        candidates = [r for r in candidates if str(r.get("work_date") or "")[:10] == clean_wd]
+    if selected_ids:
+        candidates = [r for r in candidates if str(r.get("outbox_id") or "") in selected_ids]
+
+    ready_rows = [
+        r for r in candidates
+        if str(r.get("bull_id") or "").strip() and str(r.get("inseminator_noa_code") or "").strip()
+    ]
+    unmapped_rows = [r for r in candidates if r not in ready_rows]
+
+    if not ready_rows:
+        if unmapped_rows:
+            raise HTTPException(
+                status_code=400,
+                detail="לרשומות הממתינות חסר קוד מזריע בנעה או קוד פר — יש להשלים מיפוי לפני הרצת הרובוט.",
+            )
+        raise HTTPException(status_code=400, detail="אין הזרעות ממתינות ומוכנות להזנה עבור הסינון שנבחר.")
+
+    core = get_core_conn()
+    try:
+        with core.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT id, farm_id, script_name, status, created_at
+                FROM robot_jobs
+                WHERE farm_id = %s
+                  AND script_name = 'cloud_insem_entry.ps1'
+                  AND status IN ('pending', 'running')
+                  AND created_at > NOW() - INTERVAL '2 hours'
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (farm_id,),
+            )
+            active_row = cur.fetchone()
+        if active_row:
+            return {
+                "ok": True,
+                "already_running": True,
+                "job": {
+                    "id": active_row["id"],
+                    "farm_id": active_row["farm_id"],
+                    "action": "insem_entry",
+                    "script_name": active_row["script_name"],
+                    "status": active_row["status"],
+                    "created_at_il": _iso(active_row["created_at"]),
+                },
+                "ready_count": len(ready_rows),
+                "skipped_unmapped": len(unmapped_rows),
+                "cows": [r.get("cow_number") for r in ready_rows],
+            }
+    finally:
+        core.close()
+
+    dispatch_res = dispatch_farm_remote_action(
+        farm_id,
+        "insem_entry",
+        params={
+            "work_date": clean_wd,
+            "outbox_ids": [str(r["outbox_id"]) for r in ready_rows],
+            "test_one": bool(body.test_one),
+        },
+    )
+    return {
+        "ok": True,
+        "already_running": False,
+        "job": dispatch_res["job"],
+        "ready_count": len(ready_rows),
+        "skipped_unmapped": len(unmapped_rows),
+        "cows": [r.get("cow_number") for r in ready_rows],
+    }
+
+
+@router.get("/robot-job/{job_id}")
+def get_outbox_robot_job(farm_id: str, job_id: int, request: Request):
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    core = get_core_conn()
+    try:
+        with core.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT id, farm_id, script_name, status,
+                       RIGHT(COALESCE(log_output, ''), 4000) AS log_tail,
+                       created_at, completed_at
+                FROM robot_jobs
+                WHERE id = %s AND farm_id = %s
+                """,
+                (job_id, farm_id),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="משימת רובוט לא נמצאה")
+
+            cur.execute(
+                """
+                SELECT service_name, status, last_seen_at,
+                       EXTRACT(EPOCH FROM (NOW() - last_seen_at))::int AS age_sec
+                FROM bakai_farm_heartbeats
+                WHERE farm_id = %s
+                  AND (service_name = 'BakAI2-JobRunner' OR service_name LIKE 'BakAI2-Resume%%')
+                ORDER BY last_seen_at DESC
+                LIMIT 1
+                """,
+                (farm_id,),
+            )
+            hb = cur.fetchone()
+        return {
+            "ok": True,
+            "job": {
+                "id": row["id"],
+                "farm_id": row["farm_id"],
+                "script_name": row["script_name"],
+                "status": row["status"],
+                "log_tail": row["log_tail"] or "",
+                "created_at_il": _iso(row["created_at"]),
+                "completed_at_il": _iso(row["completed_at"]),
+            },
+            "runner_online": bool(hb and (hb.get("age_sec") or 9999) < 300),
+            "runner_last_seen_il": _iso(hb["last_seen_at"]) if hb else None,
+            "runner_age_sec": hb.get("age_sec") if hb else None,
+        }
+    finally:
+        core.close()

@@ -107,8 +107,23 @@
             <option value="all">כל הרשומות (כולל שהוזנו)</option>
           </select>
           <button id="insemMapBtn" class="btn" style="display:none;" onclick="openInsemMapModal()">⚙️ מיפוי מזריעים לנעה</button>
+          <button id="runInsemBtn" class="btn btn-mint" style="display:none;" onclick="openInsemConfirmModal()">🤖 אשר והפעל רובוט לנעה</button>
           <button class="btn" onclick="exportCsv()">📥 ייצא לאקסל / CSV</button>
         </div>
+      </div>
+
+      <div id="insemRobotBar" style="display:none;background:linear-gradient(135deg,#ecfdf5,#eff6ff);border:1px solid #86efac;border-radius:14px;padding:12px 14px;margin-bottom:12px;box-shadow:0 2px 6px rgba(15,23,42,0.05);">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div>
+            <div style="font-weight:900;color:#065f46;font-size:15px;">🤖 טבלת אישור להזנה אוטומטית בנעה — הזרעות</div>
+            <div id="insemRobotSummary" style="font-size:12.5px;color:#1e293b;margin-top:3px;font-weight:700;">טוען נתונים...</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button id="insemBarFixBtn" type="button" class="btn" style="display:none;background:#fef3c7;border-color:#f59e0b;color:#92400e;" onclick="openInsemMapModal()">🔗 השלם קודי מזריעים חסרים</button>
+            <button id="insemBarRunBtn" type="button" class="btn btn-mint" style="padding:8px 14px;font-size:13.5px;" onclick="openInsemConfirmModal()">▶ אשר והפעל רובוט הזרעות לנעה</button>
+          </div>
+        </div>
+        <div id="insemRobotJobStatus" style="display:none;margin-top:10px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;font-size:12.5px;"></div>
       </div>
 
       <div class="card">
@@ -130,6 +145,17 @@
     </div>
   </div>
 
+  <!-- Confirm NOA Insemination Robot Modal -->
+  <div id="insemConfirmModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.62);z-index:85;align-items:center;justify-content:center;padding:14px;" onclick="if(event.target===this) closeInsemConfirmModal()">
+    <div style="background:#fff;border-radius:14px;max-width:860px;width:100%;padding:16px;max-height:88vh;overflow:auto;box-shadow:0 20px 45px rgba(15,23,42,0.28);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;color:#065f46;">🤖 אישור הזנת הזרעות לנעה (הרצה מיידית)</h3>
+        <button class="btn" onclick="closeInsemConfirmModal()">✕</button>
+      </div>
+      <div id="insemConfirmBody" style="font-size:13px;"></div>
+    </div>
+  </div>
+
   <script>
     const QS = new URLSearchParams(window.location.search);
     const URL_FARM = (() => {
@@ -142,6 +168,10 @@
     let DATA = { counts: {}, treatments: [], vet: [], insem: [] };
     let BACKFILL_ITEMS = [];
     let ACTIVE_Q = ['treatments', 'vet', 'insem', 'backfill'].includes(INIT_Q) ? INIT_Q : 'treatments';
+    const UNCHECKED_INSEM_IDS = new Set();
+    let ACTIVE_INSEM_JOB = null;
+    let INSEM_POLL_TIMER = null;
+    let LAST_RUNNER_HB = null;
 
     function esc(s) {
       return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -207,6 +237,232 @@
       if (wrap) wrap.style.display = (DATE_FILTER || ACTIVE_Q === 'insem') ? 'inline-flex' : 'none';
       const mb = document.getElementById('insemMapBtn');
       if (mb) mb.style.display = (ACTIVE_Q === 'insem') ? 'inline-flex' : 'none';
+      const rb = document.getElementById('runInsemBtn');
+      if (rb) rb.style.display = (ACTIVE_Q === 'insem') ? 'inline-flex' : 'none';
+      const bar = document.getElementById('insemRobotBar');
+      if (bar) bar.style.display = (ACTIVE_Q === 'insem') ? 'block' : 'none';
+      if (ACTIVE_Q === 'insem') updateInsemRobotBar();
+    }
+
+    function getFilteredInsemCandidates() {
+      let rows = DATA.insem || [];
+      if (DATE_FILTER) rows = rows.filter(r => String(r.work_date || '').slice(0, 10) === DATE_FILTER);
+      return rows.filter(r => r.status === 'pending');
+    }
+
+    function isInsemRowReady(r) {
+      return r && r.status === 'pending' && Boolean(String(r.bull_id || '').trim()) && Boolean(String(r.inseminator_noa_code || '').trim());
+    }
+
+    function getSelectedReadyInsemRows() {
+      return getFilteredInsemCandidates().filter(r => isInsemRowReady(r) && !UNCHECKED_INSEM_IDS.has(String(r.outbox_id)));
+    }
+
+    function toggleInsemSelect(outboxId, checked) {
+      const id = String(outboxId);
+      if (checked) UNCHECKED_INSEM_IDS.delete(id);
+      else UNCHECKED_INSEM_IDS.add(id);
+      updateInsemRobotBar();
+    }
+
+    function toggleAllInsemSelect(checked) {
+      for (const r of getFilteredInsemCandidates()) {
+        if (!isInsemRowReady(r)) continue;
+        const id = String(r.outbox_id);
+        if (checked) UNCHECKED_INSEM_IDS.delete(id);
+        else UNCHECKED_INSEM_IDS.add(id);
+      }
+      renderTable();
+      updateInsemRobotBar();
+    }
+
+    function updateInsemRobotBar() {
+      const sumEl = document.getElementById('insemRobotSummary');
+      const runBtn = document.getElementById('insemBarRunBtn');
+      const topBtn = document.getElementById('runInsemBtn');
+      const fixBtn = document.getElementById('insemBarFixBtn');
+      if (!sumEl || !runBtn) return;
+
+      const cand = getFilteredInsemCandidates();
+      const ready = cand.filter(isInsemRowReady);
+      const selected = getSelectedReadyInsemRows();
+      const unmapped = cand.filter(r => !String(r.inseminator_noa_code || '').trim());
+      const missingBull = cand.filter(r => !String(r.bull_id || '').trim());
+      const dateNote = DATE_FILTER ? ` לתאריך ${DATE_FILTER}` : '';
+
+      let txt = `סה"כ ממתינות${dateNote}: <strong>${cand.length}</strong> · מוכנות לרובוט: <strong>${ready.length}</strong> · מסומנות להרצה: <strong style="color:#065f46;">${selected.length}</strong>`;
+      if (unmapped.length) txt += ` · <span style="color:#b45309;">⚠ ${unmapped.length} חסרות קוד מזריע בנעה</span>`;
+      if (missingBull.length) txt += ` · <span style="color:#b91c1c;">⚠ ${missingBull.length} חסרות קוד פר</span>`;
+      sumEl.innerHTML = txt;
+
+      if (fixBtn) fixBtn.style.display = unmapped.length ? 'inline-flex' : 'none';
+
+      const jobActive = ACTIVE_INSEM_JOB && (ACTIVE_INSEM_JOB.status === 'pending' || ACTIVE_INSEM_JOB.status === 'running');
+      const label = jobActive
+        ? `🔄 רובוט רץ/ממתין (#${ACTIVE_INSEM_JOB.id})`
+        : `▶ אשר והפעל רובוט הזרעות לנעה (${selected.length})`;
+      runBtn.textContent = label;
+      runBtn.disabled = jobActive || selected.length === 0;
+      runBtn.style.opacity = runBtn.disabled ? '0.6' : '1';
+      if (topBtn) {
+        topBtn.textContent = jobActive ? `🔄 משימה #${ACTIVE_INSEM_JOB.id}` : `🤖 אשר והפעל רובוט (${selected.length})`;
+        topBtn.disabled = runBtn.disabled;
+      }
+      renderInsemJobBox();
+    }
+
+    function renderInsemJobBox() {
+      const box = document.getElementById('insemRobotJobStatus');
+      if (!box) return;
+      if (!ACTIVE_INSEM_JOB) { box.style.display = 'none'; return; }
+      const j = ACTIVE_INSEM_JOB;
+      const st = j.status || 'pending';
+      let badgeHtml = '<span class="badge b-pending">⏳ ממתין ל-JobRunner בתחנה...</span>';
+      let hint = LAST_RUNNER_HB && !LAST_RUNNER_HB.runner_online
+        ? '<span style="color:#b91c1c;font-weight:800;"> · שים לב: נראה ש-BakAI2-JobRunner לא שלח דופק לאחרונה בתחנת הרפת</span>'
+        : ' · מתחיל תוך כ-10 שניות (בכפוף לאישור 10 שניות בתחנה אם יש תנועת עכבר)';
+      if (st === 'running') {
+        badgeHtml = '<span class="badge b-pending">🔄 הרובוט מזין כעת לתוך תוכנת נעה...</span>';
+        hint = ' · התור יתעדכן אוטומטית עם סיום ההזנה';
+      } else if (st === 'completed') {
+        badgeHtml = '<span class="badge b-sent">✅ הרובוט השלים את הזנת ההזרעות בנעה</span>';
+        hint = j.completed_at_il ? ` · הסתיים ב-${esc(j.completed_at_il)}` : '';
+      } else if (st === 'human_aborted') {
+        badgeHtml = '<span class="badge" style="background:#fef3c7;color:#92400e;">⏸️ נעצר עקב פעילות משתמש בתחנה</span>';
+        hint = ' · יתחדש אוטומטית לאחר 5 דקות ללא פעילות בתחנה (או שלח מחדש כאן)';
+      } else if (st === 'failed') {
+        badgeHtml = '<span class="badge" style="background:#fef2f2;color:#b91c1c;">❌ הרצת הרובוט נכשלה</span>';
+        hint = '';
+      }
+      const logTail = (j.log_tail || '').trim();
+      box.style.display = 'block';
+      box.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+          <div><strong>משימה #${esc(j.id)}</strong> · ${badgeHtml}<span style="color:#475569;">${hint}</span></div>
+          ${st !== 'pending' && st !== 'running' ? `<button type="button" class="btn" style="padding:2px 8px;font-size:11px;" onclick="ACTIVE_INSEM_JOB=null;renderInsemJobBox();">הסתר</button>` : ''}
+        </div>
+        ${logTail ? `<details style="margin-top:6px;"><summary style="cursor:pointer;font-weight:800;color:#1B365D;">יומן ביצוע רובוט</summary><pre dir="ltr" style="margin:6px 0 0;background:#0f172a;color:#e2e8f0;padding:8px;border-radius:8px;max-height:180px;overflow:auto;font-size:11px;white-space:pre-wrap;">${esc(logTail)}</pre></details>` : ''}
+      `;
+    }
+
+    function closeInsemConfirmModal() {
+      document.getElementById('insemConfirmModal').style.display = 'none';
+    }
+
+    function openInsemConfirmModal() {
+      const m = document.getElementById('insemConfirmModal');
+      const body = document.getElementById('insemConfirmBody');
+      const cand = getFilteredInsemCandidates();
+      const ready = getSelectedReadyInsemRows();
+      const unmapped = cand.filter(r => !isInsemRowReady(r));
+
+      if (!ready.length) {
+        body.innerHTML = `
+          <div style="background:#fef3c7;border:1px solid #f59e0b;border-radius:10px;padding:12px;color:#92400e;font-weight:700;margin-bottom:12px;">
+            אין כרגע הזרעות מסומנות ומוכנות להזנה${DATE_FILTER ? ` לתאריך ${esc(DATE_FILTER)}` : ''}.
+            ${unmapped.length ? `<br>קיימות ${unmapped.length} רשומות שדורשות השלמת קוד מזריע בנעה או קוד פר לפני הפעלת הרובוט.` : ''}
+          </div>
+          ${unmapped.length ? `<button type="button" class="btn btn-mint" onclick="closeInsemConfirmModal();openInsemMapModal();">⚙️ פתח מיפוי מזריעים</button>` : ''}
+        `;
+        m.style.display = 'flex';
+        return;
+      }
+
+      body.innerHTML = `
+        <div style="background:#ecfdf5;border:1px solid #86efac;border-radius:10px;padding:10px 12px;margin-bottom:12px;color:#065f46;font-weight:700;">
+          להלן הרשומות שיישלחו כעת להזנה מיידית בנעה (${ready.length} פרות${DATE_FILTER ? ` · תאריך ${esc(DATE_FILTER)}` : ''}).
+          בדוק שכל הערכים מדויקים ואשר להפעלה:
+        </div>
+        ${unmapped.length ? `<div style="background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:8px 10px;margin-bottom:10px;color:#92400e;font-size:12px;font-weight:700;">⚠ ${unmapped.length} הזרעות נוספות חסרות קוד מזריע/פר ולכן לא יוזנו בריצה זו.</div>` : ''}
+        <div style="overflow:auto;max-height:48vh;border:1px solid #e2e8f0;border-radius:10px;">
+          <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+            <thead><tr style="background:#EFF4FA;color:#1B365D;">
+              <th style="padding:7px;">#</th>
+              <th style="padding:7px;">תאריך</th>
+              <th style="padding:7px;">שעה</th>
+              <th style="padding:7px;">פרה</th>
+              <th style="padding:7px;">חברה</th>
+              <th style="padding:7px;">קוד פר</th>
+              <th style="padding:7px;">שם פר</th>
+              <th style="padding:7px;">ממוינת</th>
+              <th style="padding:7px;">מזריע (קוד נעה)</th>
+              <th style="padding:7px;">סיבת הגשה (808)</th>
+            </tr></thead>
+            <tbody>${ready.map((r, idx) => `
+              <tr>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;">${idx + 1}</td>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;white-space:nowrap;">${esc(r.work_date)}</td>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;">${esc(r.insem_time || '07:00')}</td>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;font-weight:900;color:#1B365D;">${esc(r.cow_number)}</td>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;">${esc(r.company || 'שיאון')}</td>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;font-weight:800;" dir="ltr">${esc(r.bull_id)}</td>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;">${esc(r.bull_name || '—')}</td>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;">${r.is_sexed ? '✓ ממוינת' : 'רגילה'}</td>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;">${esc(r.inseminator_name || '—')} (<strong dir="ltr">${esc(r.inseminator_noa_code)}</strong>)</td>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;"><strong dir="ltr">${esc(r.submission_reason_code || '24')}</strong> · ${esc(r.submission_reason || 'פדומטר')}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:14px;">
+          <span style="font-size:12px;color:#475569;">הרובוט יישמר בתוכנת נעה ויעדכן את השורות כאן ל־"הוזן בנעה" עם השלמתן.</span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn" onclick="closeInsemConfirmModal()">ביטול</button>
+            <button id="confirmLaunchInsemBtn" type="button" class="btn btn-mint" style="padding:8px 16px;font-size:14px;" onclick="confirmAndRunInsemRobot()">✓ אשר והפעל רובוט הזרעות עכשיו</button>
+          </div>
+        </div>
+      `;
+      m.style.display = 'flex';
+    }
+
+    async function confirmAndRunInsemRobot() {
+      const btn = document.getElementById('confirmLaunchInsemBtn');
+      const ready = getSelectedReadyInsemRows();
+      if (!ready.length) { closeInsemConfirmModal(); return; }
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ משגר רובוט...'; }
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/run-insem-robot`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            work_date: DATE_FILTER || null,
+            outbox_ids: ready.map(r => r.outbox_id),
+          }),
+        });
+        ACTIVE_INSEM_JOB = res.job;
+        closeInsemConfirmModal();
+        updateInsemRobotBar();
+        startInsemJobPolling(res.job.id);
+      } catch (e) {
+        alert(e.message);
+        if (btn) { btn.disabled = false; btn.textContent = '✓ אשר והפעל רובוט הזרעות עכשיו'; }
+      }
+    }
+
+    function startInsemJobPolling(jobId) {
+      if (INSEM_POLL_TIMER) { clearTimeout(INSEM_POLL_TIMER); INSEM_POLL_TIMER = null; }
+      let tick = 0;
+      async function pollOnce() {
+        try {
+          const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/robot-job/${encodeURIComponent(jobId)}`);
+          ACTIVE_INSEM_JOB = res.job;
+          LAST_RUNNER_HB = { runner_online: res.runner_online, runner_last_seen_il: res.runner_last_seen_il };
+          updateInsemRobotBar();
+          const st = res.job && res.job.status;
+          tick++;
+          if (st === 'running' && tick % 4 === 0) {
+            await loadQueues();
+          }
+          if (st === 'pending' || st === 'running') {
+            INSEM_POLL_TIMER = setTimeout(pollOnce, 2500);
+          } else {
+            await loadQueues();
+          }
+        } catch (e) {
+          INSEM_POLL_TIMER = setTimeout(pollOnce, 4000);
+        }
+      }
+      pollOnce();
     }
 
     function setDateFilter(val) {
@@ -378,17 +634,30 @@
             <td style="white-space:nowrap;">${actionBtns(qSingular, r)}</td>
           </tr>`).join('')}</tbody>`;
       } else {
+        const candReadyCount = rows.filter(isInsemRowReady).length;
+        const allSelected = candReadyCount > 0 && rows.filter(isInsemRowReady).every(r => !UNCHECKED_INSEM_IDS.has(String(r.outbox_id)));
         tbl.innerHTML = `
           <thead><tr>
+            <th style="width:34px;text-align:center;" title="בחר להזנה אוטומטית"><input type="checkbox" ${allSelected ? 'checked' : ''} ${candReadyCount === 0 ? 'disabled' : ''} onchange="toggleAllInsemSelect(this.checked)" /></th>
             <th>תאריך הזרעה</th><th>שעה</th><th>פרה</th><th>חברה</th><th>קוד פר</th>
-            <th>שם פר</th><th>ממוינת</th><th>מזריע (קוד נעה)</th><th>סיבת הגשה</th><th>חמ"מ עובר / שארות</th><th>סטטוס</th><th>פעולה</th>
+            <th>שם פר</th><th>ממוינת</th><th>מזריע (קוד נעה)</th><th>סיבת הגשה</th><th>חמ"מ עובר / שארות</th><th>מוכנות לרובוט</th><th>סטטוס</th><th>פעולה</th>
           </tr></thead>
           <tbody>${rows.map(r => {
+            const ready = isInsemRowReady(r);
+            const checked = ready && !UNCHECKED_INSEM_IDS.has(String(r.outbox_id));
             const iCode = r.inseminator_noa_code
               ? `<span style="background:#EFF4FA;color:#1B365D;border:1px solid #B6C7DE;border-radius:6px;padding:1px 6px;font-weight:800;font-size:11.5px;" dir="ltr">${esc(r.inseminator_noa_code)}</span>`
               : `<button type="button" class="btn" style="padding:2px 6px;font-size:11px;background:#fef3c7;border-color:#f59e0b;color:#92400e;" onclick="openInsemMapModal('${esc(r.inseminator_name || '')}')">🔗 שייך קוד</button>`;
             const sibaHtml = `${r.submission_reason_code ? `<strong dir="ltr">${esc(r.submission_reason_code)}</strong> · ` : ''}${esc(r.submission_reason || 'פדומטר')}`;
+            const readyBadge = ready
+              ? '<span class="badge b-sent">✓ מוכן</span>'
+              : (r.status !== 'pending'
+                ? '<span style="color:#94a3b8;font-size:11px;">—</span>'
+                : (!String(r.inseminator_noa_code || '').trim()
+                  ? '<span class="badge" style="background:#fef3c7;color:#92400e;">⚠ חסר קוד מזריע</span>'
+                  : '<span class="badge" style="background:#fef2f2;color:#b91c1c;">⚠ חסר פר</span>'));
             return `<tr>
+              <td style="text-align:center;">${r.status === 'pending' ? `<input type="checkbox" ${checked ? 'checked' : ''} ${ready ? '' : 'disabled'} onchange="toggleInsemSelect('${esc(r.outbox_id)}', this.checked)" />` : ''}</td>
               <td>${esc(r.work_date)}</td>
               <td>${esc(r.insem_time || '—')}</td>
               <td>${cowBtn(r.cow_number)}</td>
@@ -399,11 +668,13 @@
               <td>${esc(r.inseminator_name || '—')} ${iCode}</td>
               <td style="font-size:12px;">${sibaHtml}</td>
               <td style="font-size:12px;">${r.embryo_ecm_bv ?? '—'} / ${r.inbreeding_pct ?? '—'}%</td>
+              <td>${readyBadge}</td>
               <td>${statusBadge(r.status, r.error_message)}</td>
               <td style="white-space:nowrap;">${actionBtns(qSingular, r)}</td>
             </tr>`;
           }).join('')}</tbody>`;
       }
+      if (ACTIVE_Q === 'insem') updateInsemRobotBar();
     }
 
     let INSEM_MAP_DATA = null;
