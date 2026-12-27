@@ -886,6 +886,7 @@
       <a class="more-item" id="moreIncidentsBtn" href="/app/security/?tab=incidents" style="display:none;color:var(--danger-text);"><span>🚨 תקלות מערכת (בקאי ראשי)</span></a>
       <a class="more-item" id="moreInstallBtn" href="/app/install/" style="display:none;"><span>🚀 אשף התקנת רפת</span></a>
       <a class="more-item" id="moreManageBtn" href="/app/treatments/manage" style="display:none;"><span>🗂️ ניהול טיפולים ותרופות</span></a>
+      <a class="more-item" id="moreStudioBtn" href="/app/studio/" style="display:none;"><span>🎨 סטודיו בונה טפסים ודשבורדים</span></a>
       <a class="more-item" id="moreWorkerBtn" href="/app/worker/"><span>👷 פורטל עובדים</span></a>
       <a class="more-item" id="moreAdvancedBtn" href="/portal-advanced/"><span>📊 פורטל מתקדם (מפורט)</span></a>
       <div class="more-item" style="cursor:default;">
@@ -1619,6 +1620,7 @@ const BAKAI_APPS_CATALOG = [
   { key: 'cowcard', i18n: 'tab_cowcard', name: 'כרטיס פרה', desc: 'איתור מהיר והיסטוריה', icon: '/app/cowcard/icon-192.png?v=4', path: '/app/cowcard/', installable: true },
   { key: 'hoof', i18n: 'tab_hoof', name: 'טילוף ומעקב', desc: 'תור טילוף, 4 רגליים, סבבים ו־CattleEye', icon: '/app/hoof/icon-192.png?v=4', path: '/app/hoof/', installable: true },
   { key: 'treatments-manage', name: 'ניהול טיפולים', desc: 'פרוטוקולים ותרופות', icon: '/app/treatments/icon-192.png?v=4', path: '/app/treatments/manage', installable: true, adminOnly: true },
+  { key: 'studio', name: 'סטודיו דוחות ודשבורדים', desc: 'בניית טפסים ודפי פתיחה בצ׳אט', icon: '/logo-192.png?v=4', path: '/app/studio/', installable: false, adminOnly: true },
   { key: 'security', name: 'אבטחה וקודים', desc: 'קודי גישה לעובדים', icon: '/logo-192.png?v=4', path: '/app/security/', installable: true, adminOnly: true },
 ];
 
@@ -1811,6 +1813,8 @@ function syncAppLinks() {
   if (mInst) mInst.href = `/app/install/?farm=${f}`;
   const mng = document.getElementById('moreManageBtn');
   if (mng) mng.href = `/app/treatments/manage?farm=${f}`;
+  const mStu = document.getElementById('moreStudioBtn');
+  if (mStu) mStu.href = `/app/studio/?farm=${f}`;
   const wrk = document.getElementById('moreWorkerBtn');
   if (wrk) wrk.href = `/app/worker/?farm=${f}`;
   const avidanTab = document.getElementById('tileAvidanLink');
@@ -1851,6 +1855,8 @@ function applyAuthUi(data) {
   document.getElementById('securityBtn').style.display = isAdmin ? 'inline-flex' : 'none';
   const mSec = document.getElementById('moreSecurityBtn');
   if (mSec) mSec.style.display = isAdmin ? 'flex' : 'none';
+  const mStu = document.getElementById('moreStudioBtn');
+  if (mStu) mStu.style.display = isAdmin ? 'flex' : 'none';
   const incBtn = document.getElementById('superIncidentsBtn');
   const mInc = document.getElementById('moreIncidentsBtn');
   const fltBtn = document.getElementById('superFleetBtn');

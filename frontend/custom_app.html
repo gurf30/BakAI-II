@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>BakAI-II | אפליקציית רפת מותאמת</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="/logo-192.png?v=4" />
+  <script src="/static/bakai_pin_gate.js?v=2"></script>
+  <script src="/static/bakai_cowcard_modal.js?v=3" defer></script>
+  <style>
+    :root {
+      --bg: #F4F7FC; --surface: #ffffff; --brand: #1B365D; --brand2: #2B4C7E; --cobalt: #2563EB;
+      --border: #D6DFEA; --text: #111C2D; --muted: #52627A;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: var(--bg); color: var(--text); }
+    .topbar { background: linear-gradient(135deg, #1B365D 0%, #2B4C7E 100%); color: #fff; padding: 10px 14px; position: sticky; top: 0; z-index: 40; box-shadow: 0 3px 10px rgba(15,23,42,0.16); }
+    .topbar-inner, .wrap { max-width: 1120px; margin: 0 auto; }
+    .topbar-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .brand h1 { margin: 0; font-size: 17px; font-weight: 900; }
+    .brand .sub { font-size: 12px; opacity: 0.88; }
+    .btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 6px 12px; border-radius: 10px; font-size: 13px; font-weight: 800; cursor: pointer; text-decoration: none; font-family: inherit; }
+    .btn-ghost { background: rgba(255,255,255,0.16); color: #fff; border-color: rgba(255,255,255,0.3); }
+    .btn-cobalt { background: var(--cobalt); color: #fff; border-color: var(--cobalt); }
+    .wrap { padding: 14px 12px 44px; display: flex; flex-direction: column; gap: 14px; }
+    .card { background: var(--surface); border: 1.5px solid var(--border); border-radius: 16px; padding: 14px; box-shadow: 0 3px 10px rgba(15,23,42,0.04); }
+    .card h2 { margin: 0 0 10px; font-size: 15.5px; color: var(--brand); font-weight: 900; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; }
+    .kpi { background: #F8FAFC; border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; text-align: center; }
+    .kpi .v { font-size: 24px; font-weight: 900; color: var(--brand); }
+    .kpi .l { font-size: 12px; font-weight: 700; color: var(--muted); margin-top: 2px; }
+    .tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+    .tile { display: flex; flex-direction: column; gap: 4px; padding: 13px; border: 1.5px solid var(--border); border-radius: 14px; text-decoration: none; color: var(--text); background: #fff; transition: 0.14s; }
+    .tile:hover { border-color: var(--cobalt); transform: translateY(-2px); box-shadow: 0 6px 16px rgba(37,99,235,0.12); }
+    .tile .em { font-size: 24px; }
+    .tile .tt { font-size: 14.5px; font-weight: 900; color: var(--brand); }
+    .tile .dd { font-size: 12px; color: var(--muted); }
+    .tabs-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .tab-pill { border: 1.5px solid var(--border); background: #F8FAFC; color: var(--brand); padding: 8px 13px; border-radius: 11px; font-size: 13.5px; font-weight: 800; cursor: pointer; font-family: inherit; }
+    .tab-pill.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .embed-frame { width: 100%; border: 1.5px solid var(--border); border-radius: 12px; background: #fff; }
+    .tbl-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 7px; border-bottom: 1px solid #eef2f7; text-align: right; }
+    th { background: #EFF4FA; color: var(--brand); font-weight: 800; white-space: nowrap; }
+    .cow-btn { background: #EFF4FA; color: var(--brand); border: 1px solid #B6C7DE; border-radius: 8px; padding: 2px 8px; font-weight: 800; cursor: pointer; font-family: inherit; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+    .fld label { display: block; font-size: 12.5px; font-weight: 800; color: var(--muted); margin-bottom: 4px; }
+    .fld input, .fld select, .fld textarea { width: 100%; padding: 9px 10px; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 14px; font-family: inherit; }
+    .note-box { border-radius: 12px; padding: 12px 14px; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; border: 1px solid #BFDBFE; background: #EFF6FF; color: #1E3A8A; }
+    .note-box.warn { border-color: #FCD34D; background: #FFFBEB; color: #92400E; }
+    .note-box.ok { border-color: #86EFAC; background: #ECFDF5; color: #065F46; }
+    .gate-box { max-width: 400px; margin: 40px auto; background: #fff; border: 1px solid var(--border); border-radius: 20px; padding: 24px 18px; text-align: center; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-row">
+        <div class="brand">
+          <span id="hdrIcon" style="font-size:26px;">📊</span>
+          <div>
+            <h1 id="hdrTitle">טוען...</h1>
+            <div class="sub" id="hdrSub">BakAI-II</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:7px;flex-wrap:wrap;" id="hdrActions">
+          <button type="button" class="btn btn-ghost" onclick="loadApp()">🔄 רענן</button>
+          <a class="btn btn-ghost" id="studioEditLink" href="#" style="display:none;">🎨 ערוך בסטודיו</a>
+          <a class="btn btn-ghost" id="portalBackLink" href="/">🏠 פורטל</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="gate-box hidden" id="gateBox">
+    <img src="/logo-192.png?v=4" alt="BakAI-II" style="width:68px;height:68px;border-radius:16px;margin-bottom:8px;" />
+    <h2 style="margin:0 0 8px;color:var(--brand);">כניסה למסך הרפת</h2>
+    <div id="pinMount"></div>
+  </div>
+
+  <main class="wrap hidden" id="mainWrap"></main>
+
+<script>
+const PARTS = window.location.pathname.split('/').filter(Boolean);
+// /app/custom/{farm_id}/{slug}
+const URL_FARM = decodeURIComponent(PARTS[2] || '0320013');
+const SLUG = decodeURIComponent(PARTS[3] || '');
+const QS = new URLSearchParams(window.location.search);
+const IS_EMBED = QS.get('embed') === '1';
+const K_TOKEN = (QS.get('k') || '').trim();
+if (IS_EMBED) document.getElementById('topbar').classList.add('hidden');
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function authHeaders(extra = {}) {
+  const tok = localStorage.getItem('bakai_session_token') || '';
+  return tok ? { ...extra, Authorization: `Bearer ${tok}` } : extra;
+}
+async function api(url, opts = {}) {
+  const res = await fetch(url, { credentials: 'same-origin', ...opts, headers: authHeaders(opts.headers || {}) });
+  if (res.status === 401) {
+    showGate();
+    throw new Error('נדרש קוד גישה');
+  }
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.detail || `שגיאה (${res.status})`);
+  return d;
+}
+function showGate(msg = '') {
+  document.getElementById('mainWrap').classList.add('hidden');
+  const gb = document.getElementById('gateBox');
+  gb.classList.remove('hidden');
+  if (window.renderBakaiPinGate) {
+    window.renderBakaiPinGate('pinMount', {
+      title: msg || `כניסה למשק ${URL_FARM}`,
+      onSubmit: async (payload) => {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST', credentials: 'same-origin',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify(payload),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.detail || 'קוד שגוי');
+        if (d.session_token) localStorage.setItem('bakai_session_token', d.session_token);
+        await init();
+      }
+    });
+  }
+}
+
+function appendContextToUrl(rawUrl) {
+  if (!rawUrl) return rawUrl;
+  const u = new URL(rawUrl, window.location.origin);
+  if (K_TOKEN && !u.searchParams.has('k') && u.pathname.startsWith('/app/avidan/')) u.searchParams.set('k', K_TOKEN);
+  if (!u.searchParams.has('farm') && !u.pathname.startsWith('/app/avidan/')) u.searchParams.set('farm', URL_FARM);
+  return u.pathname + u.search;
+}
+
+function formatCell(v) {
+  const s = String(v ?? '');
+  if (/^#\d{1,6}$/.test(s.trim())) {
+    const tag = s.trim().slice(1);
+    return `<button type="button" class="cow-btn" onclick="openCow('${esc(tag)}')">#${esc(tag)}</button>`;
+  }
+  return esc(s);
+}
+function openCow(tag) {
+  if (window.openBakAICowCard) window.openBakAICowCard(tag, { farmId: URL_FARM, mode: 'full' });
+  else window.open(`/app/cowcard/?farm=${encodeURIComponent(URL_FARM)}&cow=${encodeURIComponent(tag)}`, '_blank');
+}
+
+const TAB_STATE = {};
+function selectEmbedTab(blockId, idx) {
+  TAB_STATE[blockId] = idx;
+  const btns = document.querySelectorAll(`[data-tab-btn="${blockId}"]`);
+  btns.forEach((b, i) => b.classList.toggle('active', i === idx));
+  const fr = document.getElementById(`frame_${blockId}`);
+  const openBtn = document.getElementById(`open_${blockId}`);
+  const item = (window.__EMBED_ITEMS?.[blockId] || [])[idx];
+  if (fr && item) {
+    const targetUrl = appendContextToUrl(item.url);
+    fr.src = targetUrl;
+    fr.style.height = (item.height || 640) + 'px';
+    if (openBtn) openBtn.href = targetUrl;
+  }
+}
+
+async function submitCustomForm(blockId, formEl) {
+  const fd = new FormData(formEl);
+  const data = {};
+  for (const [k, v] of fd.entries()) data[k] = v;
+  formEl.querySelectorAll('input[type="checkbox"]').forEach(cb => { data[cb.name] = cb.checked; });
+  const btn = formEl.querySelector('button[type="submit"]');
+  const msg = document.getElementById(`fmsg_${blockId}`);
+  if (btn) btn.disabled = true;
+  if (msg) msg.textContent = 'שומר...';
+  try {
+    await api(`/api/farms/${encodeURIComponent(URL_FARM)}/custom-apps/${encodeURIComponent(SLUG)}/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cow_number: String(data.cow_number || data.calf_number || ''), data }),
+    });
+    if (msg) { msg.style.color = '#065F46'; msg.textContent = '✓ נשמר בהצלחה!'; }
+    formEl.reset();
+    await loadApp();
+  } catch (e) {
+    if (msg) { msg.style.color = '#B91C1C'; msg.textContent = e.message; }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function renderBlocks(appObj) {
+  const wrap = document.getElementById('mainWrap');
+  window.__EMBED_ITEMS = {};
+  const blocks = (appObj.spec && appObj.spec.blocks) || [];
+  if (!blocks.length) {
+    wrap.innerHTML = '<div class="card">אין רכיבים מוגדרים בדף זה עדיין.</div>';
+    return;
+  }
+
+  wrap.innerHTML = blocks.map((b, bi) => {
+    const bid = b.id || `b${bi}`;
+    if (b.type === 'kpi_row') {
+      const kpis = b.kpis || [];
+      return `<section class="card">${b.title ? `<h2>${esc(b.title)}</h2>` : ''}<div class="kpi-grid">${
+        kpis.map(k => `<div class="kpi"><div class="v">${esc(k.value)}</div><div class="l">${esc(k.label)}</div></div>`).join('')
+      }</div></section>`;
+    }
+    if (b.type === 'app_grid') {
+      const items = b.items || [];
+      return `<section class="card">${b.title ? `<h2>${esc(b.title)}</h2>` : ''}<div class="tile-grid">${
+        items.map(it => `<a class="tile" href="${esc(appendContextToUrl(it.url))}"><span class="em">${esc(it.emoji || '📱')}</span><span class="tt">${esc(it.title)}</span>${it.desc ? `<span class="dd">${esc(it.desc)}</span>` : ''}</a>`).join('')
+      }</div></section>`;
+    }
+    if (b.type === 'embed_tabs') {
+      const items = b.items || [];
+      window.__EMBED_ITEMS[bid] = items;
+      const curIdx = TAB_STATE[bid] || 0;
+      const first = items[curIdx] || items[0];
+      const firstUrl = first ? appendContextToUrl(first.url) : '';
+      return `<section class="card">
+        <h2><span>${esc(b.title || 'עבודה מאוחדת')}</span>${first ? `<a id="open_${esc(bid)}" class="btn" href="${esc(firstUrl)}" target="_blank">↗ פתח במסך מלא</a>` : ''}</h2>
+        <div class="tabs-bar">${items.map((it, idx) => `<button type="button" class="tab-pill ${idx===curIdx?'active':''}" data-tab-btn="${esc(bid)}" onclick="selectEmbedTab('${esc(bid)}', ${idx})">${esc(it.label)}</button>`).join('')}</div>
+        ${first ? `<iframe id="frame_${esc(bid)}" class="embed-frame" style="height:${first.height || 640}px;" src="${esc(firstUrl)}"></iframe>` : ''}
+      </section>`;
+    }
+    if (b.type === 'embed_panels') {
+      const items = b.items || [];
+      return items.map(it => {
+        const u = appendContextToUrl(it.url);
+        return `<section class="card"><h2><span>${esc(it.label)}</span><a class="btn" href="${esc(u)}" target="_blank">↗ פתח בנפרד</a></h2><iframe class="embed-frame" style="height:${it.height || 580}px;" src="${esc(u)}"></iframe></section>`;
+      }).join('');
+    }
+    if (b.type === 'data_table') {
+      const cols = b.columns || [];
+      const rows = b.rows || [];
+      return `<section class="card">
+        <h2><span>${esc(b.title || 'דוח נתונים')}</span><span style="font-size:12px;color:var(--muted);">${rows.length} שורות</span></h2>
+        ${b.error ? `<div class="note-box warn">${esc(b.error)}</div>` : (rows.length ? `<div class="tbl-wrap"><table><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(v => `<td>${formatCell(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div style="color:var(--muted);font-size:13px;">אין רשומות להצגה כרגע.</div>')}
+      </section>`;
+    }
+    if (b.type === 'custom_form') {
+      const fields = b.fields || [];
+      const subs = b.recent_submissions;
+      return `<section class="card">
+        <h2>${esc(b.title || 'טופס הזנה')}</h2>
+        <form onsubmit="event.preventDefault(); submitCustomForm('${esc(bid)}', this);">
+          <div class="form-grid">${fields.map(f => {
+            const req = f.required ? 'required' : '';
+            if (f.type === 'select') {
+              return `<div class="fld"><label>${esc(f.label)}${f.required?' *':''}</label><select name="${esc(f.name)}" ${req}>${(f.options||[]).map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select></div>`;
+            }
+            if (f.type === 'textarea') {
+              return `<div class="fld" style="grid-column:1/-1;"><label>${esc(f.label)}${f.required?' *':''}</label><textarea name="${esc(f.name)}" rows="2" placeholder="${esc(f.placeholder||'')}" ${req}>${esc(f.default||'')}</textarea></div>`;
+            }
+            if (f.type === 'checkbox') {
+              return `<div class="fld" style="display:flex;align-items:center;gap:8px;padding-top:20px;"><input type="checkbox" name="${esc(f.name)}" style="width:20px;height:20px;" ${f.default?'checked':''}/><label style="margin:0;">${esc(f.label)}</label></div>`;
+            }
+            const itype = f.type === 'number' ? 'number' : (f.type === 'date' ? 'date' : 'text');
+            const step = f.type === 'number' ? 'step="any"' : '';
+            const imode = f.type === 'cow' ? 'inputmode="numeric"' : '';
+            return `<div class="fld"><label>${esc(f.label)}${f.required?' *':''}</label><input type="${itype}" ${step} ${imode} name="${esc(f.name)}" value="${esc(f.default||'')}" placeholder="${esc(f.placeholder||'')}" ${req} /></div>`;
+          }).join('')}</div>
+          <div style="margin-top:12px;display:flex;gap:10px;align-items:center;">
+            <button type="submit" class="btn btn-cobalt" style="padding:10px 18px;font-size:14px;">${esc(b.submit_label || 'שמור רשומה')}</button>
+            <span id="fmsg_${esc(bid)}" style="font-size:13px;font-weight:700;"></span>
+          </div>
+        </form>
+        ${subs && subs.rows && subs.rows.length ? `<div style="margin-top:16px;"><div style="font-weight:800;font-size:13px;color:var(--brand);margin-bottom:6px;">הזנות אחרונות (${subs.rows.length})</div><div class="tbl-wrap"><table><thead><tr>${subs.columns.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${subs.rows.map(r=>`<tr>${r.map(v=>`<td>${formatCell(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>` : ''}
+      </section>`;
+    }
+    if (b.type === 'markdown_note') {
+      return `<section class="card">${b.title ? `<h2>${esc(b.title)}</h2>` : ''}<div class="note-box ${esc(b.tone || 'info')}">${esc(b.text || '')}</div></section>`;
+    }
+    return '';
+  }).join('');
+}
+
+async function loadApp() {
+  const d = await api(`/api/farms/${encodeURIComponent(URL_FARM)}/custom-apps/${encodeURIComponent(SLUG)}`);
+  const a = d.app;
+  document.title = `${a.title} | BakAI-II`;
+  document.getElementById('hdrIcon').textContent = a.icon_emoji || '📊';
+  document.getElementById('hdrTitle').textContent = a.title;
+  document.getElementById('hdrSub').textContent = `${a.subtitle || ''} · משק ${URL_FARM} · גרסה ${a.version}`;
+  document.getElementById('portalBackLink').href = URL_FARM === '155100' ? '/app/avidan/' : `/?farm=${encodeURIComponent(URL_FARM)}`;
+  renderBlocks(a);
+}
+
+async function init() {
+  try {
+    const me = await api('/api/auth/me');
+    document.getElementById('gateBox').classList.add('hidden');
+    document.getElementById('mainWrap').classList.remove('hidden');
+    const isAdmin = me && (me.role === 'super_admin' || me.role === 'farm_admin');
+    const stBtn = document.getElementById('studioEditLink');
+    if (stBtn && isAdmin) {
+      stBtn.style.display = 'inline-flex';
+      stBtn.href = `/app/studio/?farm=${encodeURIComponent(URL_FARM)}&slug=${encodeURIComponent(SLUG)}`;
+    }
+    await loadApp();
+  } catch (e) {
+    if (!String(e.message || '').includes('קוד גישה')) {
+      document.getElementById('mainWrap').classList.remove('hidden');
+      document.getElementById('mainWrap').innerHTML = `<div class="card"><div class="note-box warn">${esc(e.message)}</div></div>`;
+    }
+  }
+}
+init();
+</script>
+</body>
+</html>

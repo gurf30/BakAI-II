@@ -614,6 +614,18 @@ def avidan_hub(request: Request):
     tok = _get_token(request)
     tok_q = f"?k={quote(tok)}" if tok else ""
     tok_amp = f"&k={quote(tok)}" if tok else ""
+    custom_cards = ""
+    try:
+        from backend.farm_studio_api import studio_list_apps
+        capps = studio_list_apps(AVIDAN_FARM_ID, published_only=True)
+        if capps:
+            cards_html = "".join(
+                f'<a class="card" href="{_esc(a["url"])}{_esc(tok_q)}"><div><div class="t">{_esc(a.get("icon_emoji") or "📊")} {_esc(a["title"])}</div><div class="d">{_esc(a.get("subtitle") or "דף מותאם שנבנה בסטודיו אבידן")}</div></div><span class="arr">←</span></a>'
+                for a in capps
+            )
+            custom_cards = f'<div class="sec">דשבורדים ודפים מותאמים (נבנו בסטודיו) · แดชบอร์ดส่วนตัว</div><div class="grid">{cards_html}</div>'
+    except Exception:
+        custom_cards = ""
     body = f"""<!DOCTYPE html>
 <html lang="he" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
@@ -629,6 +641,7 @@ h1{{font-size:24px;margin:0 0 4px;color:#12362c}}
 .grid{{display:grid;gap:10px}}
 a.card{{display:flex;justify-content:space-between;align-items:center;gap:12px;text-decoration:none;background:#fff;border:2px solid #dfe8e3;border-radius:14px;padding:15px 16px;color:#12211c}}
 a.card:hover{{border-color:#1d5c47;background:#f8fcf9}}
+a.studio-card{{background:linear-gradient(135deg,#eff6ff,#ecfdf5);border-color:#93c5fd}}
 .t{{font-size:18px;font-weight:800}}.th{{font-size:14px;color:#2f6f57;font-weight:700;margin-top:2px}}
 .d{{font-size:12.5px;color:#5c6b78;margin-top:3px}}
 .arr{{font-size:22px;font-weight:900;color:#1d5c47}}
@@ -639,6 +652,12 @@ a.card:hover{{border-color:#1d5c47;background:#f8fcf9}}
 </style></head><body><div class="wrap">
 <h1>אפליקציות שטח · רפת אבידן</h1>
 <div class="sub">BakAI-II · {AVIDAN_FARM_LABEL} · ฟาร์ม 155100</div>
+
+<div class="grid" style="margin-bottom:6px">
+  <a class="card studio-card" href="/app/avidan/studio/"><div><div class="t">🎨 סטודיו בונה טפסים, דוחות ודשבורדים (צ׳אט יובל)</div><div class="d">איחוד דוחות וטפסים לדף פתיחה אחד, בניית דשבורד עובדים ויצירת טפסים בשיחה</div></div><span class="arr">←</span></a>
+</div>
+
+{custom_cards}
 
 <div class="sec">שקילת עגלות ותמ״י · ชั่งน้ำหนักลูกวัว</div>
 <div class="grid">

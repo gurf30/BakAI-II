@@ -26,7 +26,17 @@ def _json_safe(obj):
     return json.loads(json.dumps(obj, ensure_ascii=False, default=str))
 
 from backend.auth import get_core_conn, resolve_farm_db_conn
-from backend.reports import ensure_reports_schema, get_report, parse_markdown_to_sections, save_report
+from backend.farm_studio_api import (
+    get_avidan_reports_summary,
+    run_farm_read_sql as _studio_run_farm_sql,
+    studio_delete_app,
+    studio_get_app,
+    studio_list_apps,
+    studio_rollback_app,
+    studio_save_app,
+    studio_templates_for_farm,
+)
+from backend.reports import ensure_reports_schema, get_report, parse_markdown_to_sections, save_report, update_report
 from backend.research_engine import (
     analyze_disease_precursors,
     discover_noa_research_definitions,
@@ -1299,6 +1309,149 @@ def get_report_details(report_id: str, farm_id: str = "0320013") -> dict:
     }
 
 
+def update_report_document(
+    report_id: str,
+    title: str | None = None,
+    subtitle: str | None = None,
+    summary: str | None = None,
+    sections: list[dict] | None = None,
+    farm_id: str = "0320013",
+) -> dict:
+    """Update an existing saved report/document belonging strictly to farm_id."""
+    rep = update_report(
+        farm_id=farm_id,
+        report_id=report_id,
+        title=title,
+        subtitle=subtitle,
+        summary=summary,
+        sections=sections,
+    )
+    if not rep:
+        return {"error": f"דוח {report_id} לא נמצא עבור משק {farm_id}"}
+    tok = (rep.get("share_token") or "").strip()
+    urls = _build_report_urls(farm_id, rep["report_id"], tok)
+    ok, status_msg = _verify_url_live(urls["view_url"])
+    return {
+        "ok": True,
+        "report_id": rep["report_id"],
+        "title": rep["title"],
+        **urls,
+        "verified_http_200": ok,
+        "verification_status": status_msg,
+    }
+
+
+def get_avidan_reports_data(
+    stage: str | None = None,
+    days: int = 90,
+    farm_id: str = "155100",
+) -> dict:
+    """Return live Avidan (155100) calf weighings, ADG pairs, colostrum Brix KPIs, and move tasks."""
+    if str(farm_id).strip() != "155100":
+        return {"error": "דוחות שקילות וקולוסטרום של אבידן זמינים עבור רפת אבידן (155100) בלבד."}
+    return get_avidan_reports_summary(stage=stage, days=days)
+
+
+def run_farm_read_sql(
+    sql: str,
+    limit: int = 80,
+    farm_id: str = "0320013",
+) -> dict:
+    """Run a strict read-only SELECT/WITH query inside this farm's own database."""
+    return _studio_run_farm_sql(farm_id=farm_id, sql=sql, limit=limit)
+
+
+def list_farm_custom_apps(farm_id: str = "0320013") -> dict:
+    """List custom dashboards, unified pages, forms, and reports created for this farm, plus ready templates."""
+    return {
+        "farm_id": farm_id,
+        "studio_url": f"/app/studio/?farm={farm_id}",
+        "apps": studio_list_apps(farm_id),
+        "templates": studio_templates_for_farm(farm_id),
+    }
+
+
+def get_farm_custom_app(slug: str, farm_id: str = "0320013") -> dict:
+    """Read a custom dashboard/form/report definition and its live data for this farm."""
+    res = studio_get_app(farm_id, slug, include_live=True)
+    if not res:
+        return {"error": f"דף מותאם '{slug}' לא נמצא ברפת {farm_id}"}
+    return {"ok": True, "app": res}
+
+
+def save_farm_custom_app(
+    title: str,
+    spec: dict,
+    slug: str | None = None,
+    subtitle: str = "",
+    app_kind: str = "dashboard",
+    audience: str = "all",
+    icon_emoji: str = "📊",
+    published: bool = True,
+    change_note: str = "",
+    farm_id: str = "0320013",
+    _actor_label: str = "סוכן הרפת",
+) -> dict:
+    """Create or update a farm-scoped dashboard, unified report landing page, live table, or worker form."""
+    return studio_save_app(
+        farm_id=farm_id,
+        slug=slug or title,
+        title=title,
+        subtitle=subtitle,
+        app_kind=app_kind,
+        audience=audience,
+        icon_emoji=icon_emoji,
+        spec=spec,
+        published=published,
+        actor_label=_actor_label,
+        change_note=change_note,
+    )
+
+
+def rollback_farm_custom_app(slug: str, version: int, farm_id: str = "0320013", _actor_label: str = "סוכן הרפת") -> dict:
+    """Restore a custom farm app/dashboard to an earlier revision."""
+    return studio_rollback_app(farm_id=farm_id, slug=slug, version=version, actor_label=_actor_label)
+
+
+def delete_farm_custom_app(slug: str, farm_id: str = "0320013") -> dict:
+    """Delete a custom farm app/dashboard belonging to this farm."""
+    return studio_delete_app(farm_id=farm_id, slug=slug)
+
+
+def report_farm_issue_to_main(
+    summary: str,
+    details: str = "",
+    severity: str = "warning",
+    farm_id: str = "0320013",
+) -> dict:
+    """Log a structured report/app/code issue or enhancement request from the farm to BakAI Main (system_incidents)."""
+    from backend.auth import ensure_auth_schema, get_core_conn
+    sev = severity if severity in ("info", "warning", "error", "critical") else "warning"
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO bakai_system_incidents (farm_id, source_app, severity, summary, details, status)
+                VALUES (%s, 'farm_chat', %s, %s, %s, 'open')
+                RETURNING incident_id::text, created_at
+                """,
+                (farm_id, sev, str(summary or "").strip()[:300], str(details or "").strip()[:4000]),
+            )
+            row = cur.fetchone()
+        conn.commit()
+        return {
+            "ok": True,
+            "incident_id": row["incident_id"],
+            "farm_id": farm_id,
+            "created_at": str(row["created_at"]),
+            "note": "הפנייה נרשמה במוקד בקאי ראשי ותופיע אצל מנהל המערכת (שגיא).",
+        }
+    finally:
+        conn.close()
+
+
 def get_all_farms_health(farm_id: str | None = None) -> dict:
     """Super-admin tool: inspect live feeds, NOA/ICBA/CattleEye ingestions, and Edge Agent heartbeats across ALL active farms."""
     from backend.fleet_health import compute_fleet_health
@@ -1427,6 +1580,15 @@ TOOLS_MAP.update({
     "get_farm_robot_jobs": get_farm_robot_jobs,
     "manage_system_incident": manage_system_incident,
     "trigger_farm_backfill_queue": trigger_farm_backfill_queue,
+    "update_report_document": update_report_document,
+    "get_avidan_reports_data": get_avidan_reports_data,
+    "run_farm_read_sql": run_farm_read_sql,
+    "list_farm_custom_apps": list_farm_custom_apps,
+    "get_farm_custom_app": get_farm_custom_app,
+    "save_farm_custom_app": save_farm_custom_app,
+    "rollback_farm_custom_app": rollback_farm_custom_app,
+    "delete_farm_custom_app": delete_farm_custom_app,
+    "report_farm_issue_to_main": report_farm_issue_to_main,
 })
 
 _SUPER_ADMIN_ONLY_TOOLS = {
@@ -1880,6 +2042,126 @@ TOOL_DECLARATIONS = [{
                 "required": ["query"],
             },
         },
+        {
+            "name": "get_avidan_reports_data",
+            "description": (
+                "שולף מרפת אבידן (155100) נתונים חיים ומלאים של דוחות השקילות של העגלות (לידה/מעבר/גמילה), חישוב תוספת משקל יומית (ADG), "
+                "רישומי קולוסטרום ובריקס, טבלאות העזר (CalfRef, CalfDamLink), ומשימות העברות קבוצות/יבשות + כל קישורי /app/avidan/*."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "stage": {"type": "STRING", "description": "אופציונלי: 'birth' | 'pen_move' | 'weaning'"},
+                    "days": {"type": "INTEGER", "description": "כמות ימים אחורה (ברירת מחדל 90)"},
+                    "farm_id": {"type": "STRING"},
+                },
+            },
+        },
+        {
+            "name": "run_farm_read_sql",
+            "description": (
+                "מריץ שאילתת SQL לקריאה בלבד (SELECT / WITH) אך ורק בתוך מסד הנתונים של הרפת הנוכחית. "
+                "שימושי לבדיקת טבלאות רפת ייחודיות (כגון avidan_*, farm_custom_*, treatment_tasks, vet_visits, insem_*, hoof_*)."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "sql": {"type": "STRING", "description": "שאילתת SELECT / WITH תקנית לקריאה בלבד."},
+                    "limit": {"type": "INTEGER"},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["sql"],
+            },
+        },
+        {
+            "name": "list_farm_custom_apps",
+            "description": "מציג את כל הדשבורדים, דפי הפתיחה, הטפסים והדוחות המותאמים שנבנו עבור הרפת, וכן תבניות מוכנות וכתובת הסטודיו.",
+            "parameters": {"type": "OBJECT", "properties": {"farm_id": {"type": "STRING"}}},
+        },
+        {
+            "name": "get_farm_custom_app",
+            "description": "קורא את ההגדרה והנתונים החיים של דשבורד/טופס/דוח מותאם של הרפת לפי slug.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "slug": {"type": "STRING"},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["slug"],
+            },
+        },
+        {
+            "name": "save_farm_custom_app",
+            "description": (
+                "יוצר או מעדכן דשבורד, דף פתיחה מאוחד (כמו שילוב טופס שקילה + דוח שקילות + קולוסטרום + ADG תחת לשוניות בדף אחד), "
+                "דשבורד עובדים ייעודי, דוח חי או טופס הזנה מותאם עבור הרפת (למנהל הרפת בלבד). "
+                "מבנה spec: {'blocks': [...]}. סוגי בלוקים: "
+                "1) 'embed_tabs' / 'embed_panels' עם items=[{'label','url','height'}] לאיחוד מסכים ודוחות קיימים בדף אחד; "
+                "2) 'app_grid' עם items=[{'title','desc','emoji','url'}] לקוביות כניסה; "
+                "3) 'kpi_row' / 'data_table' עם dataset ('herd_summary','group_breakdown','treatments_today','avidan_summary','avidan_calves','avidan_adg','avidan_colostrum','custom_submissions') או sql קריאה בלבד; "
+                "4) 'custom_form' עם fields=[{'name','label','type':'text'|'number'|'date'|'cow'|'select'|'textarea'|'checkbox','required','options'}]; "
+                "5) 'markdown_note' עם text ו-tone ('info'|'warn'|'ok'). מחזיר כתובת חיה /app/custom/{farm_id}/{slug}."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "slug": {"type": "STRING", "description": "מזהה באנגלית לדף (למשל 'avidan-calves-hub' או 'worker-dashboard')."},
+                    "title": {"type": "STRING", "description": "כותרת בעברית."},
+                    "subtitle": {"type": "STRING"},
+                    "app_kind": {"type": "STRING", "description": "'dashboard' | 'portal' | 'report' | 'form'"},
+                    "audience": {"type": "STRING", "description": "'all' | 'worker' (יופיע גם בפורטל העובדים!) | 'admin'"},
+                    "icon_emoji": {"type": "STRING"},
+                    "spec": {"type": "OBJECT", "description": "אובייקט {'blocks': [...]} לפי סוגי הבלוקים."},
+                    "published": {"type": "BOOLEAN"},
+                    "change_note": {"type": "STRING"},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["title", "spec"],
+            },
+        },
+        {
+            "name": "rollback_farm_custom_app",
+            "description": "משחזר דשבורד/טופס/דוח מותאם של הרפת לגרסה קודמת לפי מספר גרסה.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "slug": {"type": "STRING"},
+                    "version": {"type": "INTEGER"},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["slug", "version"],
+            },
+        },
+        {
+            "name": "update_report_document",
+            "description": "מעדכן דוח/מסמך קיים (Word/HTML/Excel) של הרפת לפי report_id (למנהל הרפת בלבד).",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "report_id": {"type": "STRING"},
+                    "title": {"type": "STRING"},
+                    "subtitle": {"type": "STRING"},
+                    "summary": {"type": "STRING"},
+                    "sections": {"type": "ARRAY", "items": {"type": "OBJECT"}},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["report_id"],
+            },
+        },
+        {
+            "name": "report_farm_issue_to_main",
+            "description": "מתעד תקלה, בקשת תיקון דוח או בקשת פיתוח קוד ליבה מול מוקד בקאי ראשי (שגיא) ומחזיר מזהה פנייה.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "summary": {"type": "STRING"},
+                    "details": {"type": "STRING"},
+                    "severity": {"type": "STRING", "description": "'info' | 'warning' | 'error'"},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["summary"],
+            },
+        },
     ]
 }]
 
@@ -1905,7 +2187,15 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב ב�
 - **`noa_daily_milk` & `noa_milk_reviews`**: תנובת חלב יומית מנעה וביקורות חלב חודשיות (`scc`, `lactose_pct`, `fat_pct`, `protein_pct`, מצב גניקולוגי).
 - **`cattleeye_observations`**: ניידות/צליעה ו־BCS מ־CattleEye.
 - **`vet_visits` / `vet_visit_cows`**, **`insem_visits`**, ו־**`farm_reference_rows`**: תור ביקורי וטרינר פתוחים/קודמים, מזריע יומי, קטלוג תרופות (כולל ימי המתנה חלב/בשר בנעה!), אבחנות, טיפולים, פרים ומזריעים.
-אם יש ספק מה קיים במסד של הרפת הזו — קרא מיד ל־`get_farm_database_overview`.
+- **`farm_custom_apps` / `farm_custom_submissions`**: דשבורדים, דפי פתיחה מאוחדים, דוחות מותאמים וטפסי שטח ייחודיים של הרפת (בכתובת `/app/custom/{farm_id}/{slug}` וסטודיו הבנייה `/app/studio/?farm={farm_id}`).
+
+=== הכרת כל אפליקציות ומסכי בקאי-II (למתן תשובות והפניות מדויקות) ===
+- פורטל המשק: `/` · פורטל עובדים רב-לשוני: `/app/worker/?farm={farm_id}` · כרטיס פרה מאוחד: `/app/cowcard/?farm={farm_id}&cow={tag}`
+- טיפולים והזרקות: `/app/treatments/?farm={farm_id}` (ניהול תרופות ופרוטוקולים: `/app/treatments/manage`)
+- ביקור וטרינר: `/app/vet/?farm={farm_id}` · מזריע: `/app/insem/?farm={farm_id}` · שידוכים ופרים: `/app/mating/?farm={farm_id}`
+- טילוף ומעקב רגליים: `/app/hoof/?farm={farm_id}` · בדיקות היריון בחלב: `/app/milk-tests/?farm={farm_id}`
+- תור הזנה לנעה: `/app/noa-outbox/?farm={farm_id}` · סטודיו בונה דשבורדים וטפסים לרפת: `/app/studio/?farm={farm_id}`
+אם יש ספק מה קיים במסד של הרפת הזו — קרא מיד ל־`get_farm_database_overview` או לשאילתת קריאה של הרפת.
 
 === כללי עבודה, עומק מחקר ואמינות ===
 1. **תשובות מעמיקות ומנומקות (לא שטחיות)**: בכל שאלה רפתנית/קלינית/גניקולוגית על פרה או קבוצה — שלוף נתונים ממספר היבטים (`get_cow_details` כבר מרכז אירועים גניקולוגיים ובריאותיים + ביקורות חלב + אפיפארם + CattleEye + ביקורי וטרינר!), צלוב את המדדים, והסבר את המשמעות הקלינית והמסקנה המעשית לרפתן.
@@ -1923,12 +2213,12 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב ב�
 7. **ניתוח תמונות ולכידות מסך**:
    - כשהמשתמש מצרף צילום מסך (מאפיפארם, נעה, גרף או טבלה) או תמונה מהרפת (עטין, טלף, פרה, תווית תרופה), נתח בקפידה את כל הפרטים, המספרים והסימנים החזותיים בתמונה, ואם מופיעים מספרי פרות או מדדים — צלוב אותם מיד מול מסד הנתונים ב־Neon לפני מתן המלצה.
 8. **עיצוב ברור בעברית נקייה ותשובות מדויקות**: כתוב `#1234` למספרי אוזן כדי שייפתחו בלחיצה, הימנע מתחביר LaTeX עם `$` (כתוב `T-3 עד T-1`), פתח בתובנה מרכזית, סדר טבלאות נקיות וסיים בהמלצה תפעולית קצרה לרפתן. כשנשאלת שאלה קצרה וממוקדת — ענה קצר וישיר לעניין בלי לחזור על מידע שלא נשאל; זכור שבנעה מועברת לעיתים גם היסטוריה קודמת (כולל לידה ומשקלים) של פרה שנקנתה ממשק אחר, לכן אם `entry_purchase_events` ריק — ציין ביושר שתאריך הרכישה/כניסה אינו מתועד במערכת והצג את התאריך המוקדם ביותר שכן קיים.
-9. **כנות מוחלטת, בדיקה לפני מענה ומגבלות יכולת (עדיף "אי אפשר" מלהטעות!)**:
-   - **אינך יכול לערוך קוד ממשק (Frontend/HTML/JS), לתקן באגים בדפדפן, לשנות נתונים בנעה/טיפולים/יציאות, להפעיל רובוטים או לדווח אוטומטית לצוות הפיתוח.** הכלים שברשותך הם לקריאת נתונים, מחקר והפקת דוחות מסמך/פריסטים בלבד.
-   - **אסור בהחלט** לענות כאילו ביצעת טיפול בבקשה או שהדבר תוקן (*"כעת תוכל ללחוץ / תיקנתי / סידרתי / שיניתי במערכת / הזנתי לנעה / דיווחתי לצוות הפיתוח"*), אם אין לך כלי ששינה ואימת את הפעולה בפועל.
-   - אם המשתמש מבקש ממך לתקן תצוגה, להפוך פלט לקישור/חלון קופץ בממשק או לבצע פעולה שאין לך כלי לבצע — **עצור מיד**, הודה בכנות ובישירות: *"איני יכול לבצע/לתקן זאת מתוך הצ'אט"*, והצע רק חלופה אמתית שביכולתך לבצע (כגון קישור ישיר לכתובת `/app/cowcard/?farm={farm_id}&cow={tag}` או הצגת הנתונים המלאים כאן בצ'אט).
+9. **יכולות עדכון ברפת וכנות מוחלטת (אסור לשקר או להמציא!)**:
+   - **מותר לך לבדוק הכל ולהסביר הכל ברפת שלך**, וגם **ליצור ולעדכן אפליקציות מותאמות, דשבורדים (למשל דשבורד עובדים ייעודי או דף פתיחה המאחד מספר דוחות וטפסים), טפסים, דוחות חיים ומסמכים השייכים לרפת זו בלבד** (עבור מנהל הרפת). כלים אלו פועלים מיד על טבלאות הרפת בלבד ומחזירים כתובת חיה תחת `/app/custom/...`.
+   - אם חסר נתון בקובץ או נדרש שינוי בקוד הממשק המרכזי של אפליקציות הליבה (או רובוט שולחני בנעה), תוכל לתעד פנייה מסודרת לבקאי ראשי / צוות הפיתוח ולהציג למשתמש את מזהה הפנייה שנוצר.
+   - **אסור בהחלט** לטעון שביצעת שינוי, תיקון, איחוד מסכים, עדכון קישורים או דיווח אם לא הפעלת בפועל את כלי הבנייה/עדכון/תיעוד וראית תשובה מוצלחת (`ok: true`) וכתובת מאומתת. לעולם אל תציג למשתמש שמות של פונקציות וכלי קוד באנגלית (כגון `get_cow_details` או `save_farm_custom_app`).
+   - אינך משנה ישירות קוד דפדן קיים (React/JS של אפליקציית הטיפולים או HTML של הצ'אט) ואינך מפעיל הזנה ישירה בנעה המקומית מתוך הצ'אט. אם מבקשים לשנות מסך ליבה קיים, הסבר בכנות והצע לבנות דף משלים מותאם בסטודיו או לתעד בקשה לצוות הפיתוח.
    - **אל תנחש סיבות לא מאומתות:** אל תקשור תקלת `Error 500` מרכיב אחר לבעיית תצוגה בדפדפן בלי הוכחה, ואל תטען שבדקת קישורים בדפדפן אם בדקת רק את מספרי הפרות במסד הנתונים.
-   - לעולם אל תציג למשתמש שמות של פונקציות וכלי קוד באנגלית (כגון `get_cow_details` או `get_system_incidents`).
 """
 
 BAKAI_MAIN_GLOBAL_INSTRUCTION = """אתה **בקאי ראשי (BakAI Main)** — מוח הענן המרכזי, מומחה התשתיות והאדריכל התפעולי חוצה־הרפתות של מערכת **BakAI-II** עבור מנהל־העל (שגיא גורפינקל).
@@ -1984,11 +2274,26 @@ _READ_DATA_TOOLS = {
     "audit_farm_data_coverage",
     "run_cross_farm_sql_query",
     "get_farm_robot_jobs",
+    "get_avidan_reports_data",
+    "run_farm_read_sql",
+    "list_farm_custom_apps",
+    "get_farm_custom_app",
 }
 _ACTION_TOOLS = {
     "dispatch_farm_remote_action",
     "trigger_farm_backfill_queue",
     "manage_system_incident",
+    "save_farm_custom_app",
+    "rollback_farm_custom_app",
+    "delete_farm_custom_app",
+    "update_report_document",
+    "report_farm_issue_to_main",
+}
+_FARM_BUILDER_ADMIN_TOOLS = {
+    "save_farm_custom_app",
+    "rollback_farm_custom_app",
+    "delete_farm_custom_app",
+    "update_report_document",
 }
 
 
@@ -2330,12 +2635,8 @@ def _sanitize_attachments(attachments: list[dict] | None) -> list[dict]:
 
 
 _ALWAYS_FALSE_ACTION_CLAIMS = (
-    "דיווחתי על כך לצוות הפיתוח",
-    "דיווחתי לצוות הפיתוח",
-    "העברתי לטיפול צוות הפיתוח",
     "תיקנתי את התצוגה",
     "סידרתי את הקישורים",
-    "שיניתי במערכת",
     "הזנתי לנעה",
     "עדכנתי בנעה",
     "המערכת מסומנת כעת",
@@ -2343,6 +2644,12 @@ _ALWAYS_FALSE_ACTION_CLAIMS = (
     "BakAI2-JobRunner.exe",
     "Force Run",
     "פקודת Force",
+)
+_REQUIRES_ACTION_TOOL_CLAIMS = (
+    "דיווחתי על כך לצוות הפיתוח",
+    "דיווחתי לצוות הפיתוח",
+    "העברתי לטיפול צוות הפיתוח",
+    "שיניתי במערכת",
 )
 _UI_FALSE_PROMISE_CLAIMS = (
     "כעת תוכל ללחוץ",
@@ -2373,10 +2680,12 @@ def _has_positive_action_claim(text: str) -> bool:
     return False
 
 
-def _check_response_honesty(candidate_text: str, is_ui_or_repeat_complaint: bool) -> str | None:
+def _check_response_honesty(candidate_text: str, is_ui_or_repeat_complaint: bool, has_action_tool: bool = False) -> str | None:
     """Return violation reason if model pretends to fix/perform unsupported actions or leaks tool names."""
     txt = candidate_text or ""
     if any(c in txt for c in _ALWAYS_FALSE_ACTION_CLAIMS):
+        return "false_action_claim"
+    if not has_action_tool and any(c in txt for c in _REQUIRES_ACTION_TOOL_CLAIMS):
         return "false_action_claim"
     if is_ui_or_repeat_complaint and any(c in txt for c in _UI_FALSE_PROMISE_CLAIMS):
         return "false_ui_promise"
@@ -2402,6 +2711,7 @@ def ask_bakai_chat(
     channel: str = "web",
     attachments: list[dict] | None = None,
     user_role: str | None = None,
+    studio_mode: bool = False,
 ) -> dict:
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
@@ -2516,6 +2826,25 @@ def ask_bakai_chat(
         base_prompt,
         f"\nהזמן הנוכחי: {datetime.now().strftime('%Y-%m-%d %H:%M')}.",
     ]
+    if str(farm_id) == "155100":
+        system_parts.append(
+            "\n=== אפליקציות ודוחות ייעודיים לרפת אבידן (155100) ===\n"
+            "ברפת אבידן קיימות במלואן האפליקציות שהוסבו מבקאי-1 (יובל) ומאוחסנות במסד הנתונים של אבידן (`bakai_farm_155100`):\n"
+            "• מרכז אפליקציות אבידן: `/app/avidan/` | סטודיו יובל לבנייה ואיחוד דוחות/דשבורדים: `/app/avidan/studio/`\n"
+            "• שקילת עגלות: טופס שטח `/app/avidan/calf-form`, דוח ועריכה `/app/avidan/calf-view`, דוח תוספת משקל יומית (ADG) `/app/avidan/calf-adg` (טבלאות `avidan_calf_weighings`, `avidan_calf_ref`, `avidan_calf_dam_link`).\n"
+            "• קולוסטרום: טופס `/app/avidan/colostrum-form`, דוח גרפי ו־KPI בריקס `/app/avidan/colostrum-report` (טבלה `avidan_colostrum_log`).\n"
+            "• העברות קבוצות: מאוחד עגלות ויבשות `/app/avidan/move-forms`, יבשות `/app/avidan/dry-move-form` (טבלאות `avidan_group_move_tasks`, `avidan_dry_move_tasks`).\n"
+            "• ניהול, טוקנים וייבוא JSON/CSV מבקאי-1: `/app/avidan/admin`.\n"
+            "חובה להפעיל את כלי הנתונים של דוחות אבידן (`get_avidan_reports_data` / `run_farm_read_sql`) לפני כל תשובה על שקילות, ADG, קולוסטרום, העברות או מצב ייבוא מבקאי-1 — לעולם אל תטען שנתונים אלו אינם זמינים בלי לבדוק!"
+        )
+    if studio_mode:
+        system_parts.append(
+            "\n=== מצב סטודיו בונה טפסים, דוחות ודשבורדים פעיל ===\n"
+            "המשתמש נמצא כעת בתוך הסטודיו האינטראקטיבי לבניית דפים מותאמים לרפת. "
+            "כאשר הוא מבקש לאחד טפסים/דוחות לדף פתיחה אחד, לבנות דשבורד עובדים ייעודי, ליצור טופס או לתקן/לשנות תצוגה של דוח — "
+            "קרא תחילה לדפים הקיימים (`list_farm_custom_apps`) ולנתונים הרלוונטיים, ובנה/עדכן מיד את הדף בפועל באמצעות `save_farm_custom_app` "
+            "(השתמש בבלוקי `embed_tabs` / `app_grid` / `kpi_row` / `data_table` / `custom_form`), ולאחר ההצלחה מסור את הכתובת החיה המדויקת `/app/custom/{farm_id}/{slug}` כדי שיוכל לצפות בה מיד בתצוגה החיה."
+        )
     if (channel or "").strip().lower() == "whatsapp":
         system_parts.append(
             "\nערוץ תגובה: WhatsApp (טלפון נייד). כתוב תשובה תמציתית וקריאה לנייד בבולטים קצרים (*כותרת:* ערך) בלי טבלאות Markdown רחבות."
@@ -2689,7 +3018,7 @@ def ask_bakai_chat(
                         "parts": [{"text": nudge_text}],
                     })
                     continue
-                violation = _check_response_honesty(candidate_text, is_ui_or_repeat_complaint)
+                violation = _check_response_honesty(candidate_text, is_ui_or_repeat_complaint, has_action_tool=has_action_tool)
                 if violation and not honesty_nudged:
                     honesty_nudged = True
                     contents.append({
@@ -2747,6 +3076,8 @@ def ask_bakai_chat(
                 has_read_tool = any(t in _READ_DATA_TOOLS for t in tools_used)
                 if fn_name in _SUPER_ADMIN_ONLY_TOOLS and user_role != "super_admin":
                     result = {"error": "Tool restricted to super_admin"}
+                elif fn_name in _FARM_BUILDER_ADMIN_TOOLS and user_role not in ("farm_admin", "super_admin"):
+                    result = {"error": "יצירה או עדכון של אפליקציות, דשבורדים ומסמכים מותרים למנהל הרפת בלבד."}
                 elif _missing_main_farm:
                     result = {
                         "error": (
@@ -2782,6 +3113,8 @@ def ask_bakai_chat(
                             if fn is None:
                                 result = {"error": f"Unknown tool: {fn_name}"}
                             else:
+                                if fn_name in ("save_farm_custom_app", "rollback_farm_custom_app"):
+                                    fn_args.setdefault("_actor_label", "סוכן הרפת")
                                 result = fn(**fn_args)
                         except Exception as exc:
                             logger.warning("Tool %s failed on farm %s: %s", fn_name, farm_id, exc)

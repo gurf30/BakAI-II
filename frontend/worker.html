@@ -276,6 +276,11 @@
       </div>
     </section>
 
+    <section id="customWorkerSec" class="hidden">
+      <h2 class="sec-hdr"><span>דשבורדים וטפסים מותאמים לרפת</span></h2>
+      <div class="apps-grid" id="customWorkerAppsGrid"></div>
+    </section>
+
     <!-- Simple Herd Overview -->
     <section>
       <h2 class="sec-hdr">
@@ -552,14 +557,34 @@ function openSearchedCow() {
 
 async function loadHerdQuickInfo() {
   try {
-    const [summary, tasks, alerts] = await Promise.all([
+    const [summary, tasks, alerts, customRes] = await Promise.all([
       fetchJson(`/api/farms/${FARM_ID}/herd/summary`),
       fetchJson(`/api/farms/${FARM_ID}/daily-tasks?days=7`).catch(() => null),
       fetchJson(`/api/farms/${FARM_ID}/afimilk-alerts`).catch(() => null),
+      fetchJson(`/api/farms/${FARM_ID}/custom-apps?published=true&audience=worker`).catch(() => ({ apps: [] })),
     ]);
     _lastData = { summary, tasks, alerts };
+    renderCustomWorkerApps((customRes && customRes.apps) || []);
     renderHerdInfo();
   } catch {}
+}
+
+function renderCustomWorkerApps(apps) {
+  const sec = document.getElementById('customWorkerSec');
+  const grid = document.getElementById('customWorkerAppsGrid');
+  if (!sec || !grid) return;
+  if (!apps || !apps.length) {
+    sec.classList.add('hidden');
+    return;
+  }
+  sec.classList.remove('hidden');
+  grid.innerHTML = apps.map(a => `
+    <a class="app-card" href="${esc(a.url)}">
+      <span style="font-size:36px;line-height:1;">${esc(a.icon_emoji || '📊')}</span>
+      <span class="name">${esc(a.title)}</span>
+      <span class="desc">${esc(a.subtitle || '')}</span>
+    </a>
+  `).join('');
 }
 
 function renderHerdInfo() {

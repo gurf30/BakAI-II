@@ -25,6 +25,7 @@ from backend.robot_insem_api import router as robot_insem_router
 from backend.milk_tests_api import router as milk_tests_router
 from backend.afimilk_lactation_api import router as afimilk_lactation_router
 from backend.avidan_apps_api import router as avidan_apps_router
+from backend.farm_studio_api import router as farm_studio_router
 from backend.hoof_api import router as hoof_router
 from backend.history_backfill import router as history_backfill_router, sync_farm_backfill_queue
 
@@ -183,6 +184,7 @@ app.include_router(milk_tests_router)
 app.include_router(history_backfill_router)
 app.include_router(afimilk_lactation_router)
 app.include_router(avidan_apps_router)
+app.include_router(farm_studio_router)
 app.include_router(hoof_router)
 
 
@@ -3659,6 +3661,7 @@ class AskRequest(BaseModel):
     session_id: str | None = None
     channel: str = "web"
     attachments: list[ChatAttachment] = []
+    studio_mode: bool = False
 
 
 class CreateSessionRequest(BaseModel):
@@ -3784,6 +3787,7 @@ def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
             channel=req.channel,
             attachments=atts,
             user_role=user.get("role") if isinstance(user, dict) else None,
+            studio_mode=bool(req.studio_mode),
         )
         return {"farm_id": farm_id, "question": req.question, **result}
     except Exception as exc:
@@ -4449,7 +4453,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v49-treatments';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v50-studio';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(

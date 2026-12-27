@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>BakAI-II | סטודיו בונה טפסים, דוחות ודשבורדים</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="/logo-192.png?v=4" />
+  <script src="/static/bakai_pin_gate.js?v=2"></script>
+  <style>
+    :root {
+      --bg: #F4F7FC; --surface: #ffffff; --brand: #1B365D; --brand2: #2B4C7E; --cobalt: #2563EB;
+      --border: #D6DFEA; --text: #111C2D; --muted: #52627A;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: var(--bg); color: var(--text); }
+    .topbar { background: linear-gradient(135deg, #1B365D 0%, #2B4C7E 100%); color: #fff; padding: 10px 14px; position: sticky; top: 0; z-index: 40; box-shadow: 0 3px 10px rgba(15,23,42,0.16); }
+    .topbar-inner { max-width: 1400px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand img { width: 38px; height: 38px; border-radius: 10px; background: #fff; padding: 2px; }
+    .brand h1 { margin: 0; font-size: 16.5px; font-weight: 900; }
+    .brand .sub { font-size: 12px; opacity: 0.88; }
+    .btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 6px 11px; border-radius: 10px; font-size: 12.5px; font-weight: 800; cursor: pointer; text-decoration: none; font-family: inherit; }
+    .btn-ghost { background: rgba(255,255,255,0.16); color: #fff; border-color: rgba(255,255,255,0.3); }
+    .btn-cobalt { background: var(--cobalt); color: #fff; border-color: var(--cobalt); }
+    .btn-emerald { background: #059669; color: #fff; border-color: #059669; }
+    .btn-danger { background: #fef2f2; color: #b91c1c; border-color: #fca5a5; }
+    .layout { max-width: 1400px; margin: 0 auto; padding: 12px; display: grid; grid-template-columns: 440px 1fr; gap: 14px; align-items: start; }
+    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+    .panel { background: var(--surface); border: 1.5px solid var(--border); border-radius: 16px; overflow: hidden; box-shadow: 0 4px 14px rgba(15,23,42,0.05); }
+    .panel-hdr { background: #EFF4FA; border-bottom: 1px solid var(--border); padding: 10px 14px; font-weight: 900; color: var(--brand); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .chat-box { height: 470px; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: #FAFCFF; }
+    .msg { max-width: 92%; padding: 10px 12px; border-radius: 13px; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+    .msg.user { align-self: flex-start; background: #DBEAFE; color: #1E3A8A; border: 1px solid #93C5FD; font-weight: 600; }
+    .msg.bot { align-self: flex-end; background: #fff; border: 1px solid var(--border); width: 100%; max-width: 100%; }
+    .msg.bot a { color: var(--cobalt); font-weight: 800; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-top: 1px solid #eef2f7; background: #fff; }
+    .chip { background: #EFF4FA; color: var(--brand); border: 1px solid #B6C7DE; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 800; cursor: pointer; font-family: inherit; }
+    .chat-inp-row { display: flex; gap: 7px; padding: 10px 12px; border-top: 1px solid var(--border); background: #fff; }
+    .chat-inp-row textarea { flex: 1; resize: none; padding: 9px 11px; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 14px; font-family: inherit; min-height: 44px; max-height: 110px; }
+    .apps-strip { padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); background: #F8FAFC; }
+    .app-pill { border: 1.5px solid var(--border); background: #fff; padding: 6px 11px; border-radius: 10px; font-size: 12.5px; font-weight: 800; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 5px; }
+    .app-pill.active { border-color: var(--cobalt); background: #EFF6FF; color: var(--cobalt); }
+    .preview-frame { width: 100%; height: 670px; border: 0; background: #F4F7FC; }
+    .gate-box { max-width: 400px; margin: 40px auto; background: #fff; border: 1px solid var(--border); border-radius: 20px; padding: 24px 18px; text-align: center; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img src="/logo-192.png?v=4" alt="BakAI-II" />
+        <div>
+          <h1 id="hdrTitle">סטודיו בונה טפסים, דוחות ודשבורדים</h1>
+          <div class="sub" id="hdrSub">טוען משק...</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
+        <select id="farmSel" class="btn btn-ghost hidden" style="color:#fff;background:#102442;" onchange="switchFarm(this.value)"></select>
+        <a class="btn btn-ghost" id="avidanBack" href="/app/avidan/" style="display:none;">🐮 חזרה לאפליקציות אבידן</a>
+        <a class="btn btn-ghost" id="portalBack" href="/">🏠 חזרה לפורטל</a>
+      </div>
+    </div>
+  </header>
+
+  <div class="gate-box hidden" id="gateBox">
+    <img src="/logo-192.png?v=4" alt="BakAI-II" style="width:68px;height:68px;border-radius:16px;margin-bottom:8px;" />
+    <h2 style="margin:0 0 8px;color:var(--brand);">כניסה לסטודיו הרפת (מנהל בלבד)</h2>
+    <div id="pinMount"></div>
+  </div>
+
+  <div class="layout hidden" id="studioMain">
+    <!-- Left: Builder AI Chat -->
+    <section class="panel">
+      <div class="panel-hdr">
+        <span>🤖 צ׳אט בניית דשבורדים וטפסים</span>
+        <button type="button" class="btn" style="padding:3px 9px;font-size:11.5px;" onclick="newChat()">+ שיחה חדשה</button>
+      </div>
+      <div class="chat-box" id="chatBox"></div>
+      <div class="chips" id="starterChips"></div>
+      <div class="chat-inp-row">
+        <button type="button" class="btn" id="micBtn" title="דיבור לטקסט" onclick="toggleMic()">🎤</button>
+        <textarea id="chatInp" rows="2" placeholder="כתוב כאן מה לבנות, לאחד או לתקן בדוחות ובטפסים..." onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault(); sendMsg();}"></textarea>
+        <button type="button" class="btn btn-cobalt" id="sendBtn" onclick="sendMsg()">שלח</button>
+      </div>
+    </section>
+
+    <!-- Right: Live App Preview + Templates + Controls -->
+    <section class="panel">
+      <div class="panel-hdr">
+        <span>📺 תצוגה חיה, תבניות וניהול דפים מותאמים</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <a id="openFullBtn" class="btn btn-emerald hidden" href="#" target="_blank">↗ פתח דף מלא</a>
+          <button type="button" id="copyUrlBtn" class="btn hidden" onclick="copyAppUrl()">🔗 העתק קישור</button>
+          <button type="button" id="delAppBtn" class="btn btn-danger hidden" onclick="deleteActiveApp()">🗑️</button>
+        </div>
+      </div>
+
+      <div class="apps-strip" id="appsStrip">טוען דפים ותבניות...</div>
+      <div id="revBar" class="apps-strip hidden" style="background:#fff;justify-content:space-between;align-items:center;"></div>
+      <div id="previewEmpty" style="padding:48px 20px;text-align:center;color:var(--muted);font-size:14px;">
+        בחר תבנית מהרשימה למעלה או בקש מהסוכן בצ׳אט ליצור עבורך דף עבודה, דוח או טופס מותאם — ותראה כאן תצוגה חיה מיד.
+      </div>
+      <iframe id="previewFrame" class="preview-frame hidden"></iframe>
+    </section>
+  </div>
+
+<script>
+const QS = new URLSearchParams(window.location.search);
+const IS_AVIDAN_PATH = window.location.pathname.includes('/app/avidan/');
+let FARM_ID = (QS.get('farm') || (IS_AVIDAN_PATH ? '155100' : '') || localStorage.getItem('bakai_active_farm') || '155100').trim();
+if (FARM_ID === '320013') FARM_ID = '0320013';
+let ACTIVE_SLUG = (QS.get('slug') || '').trim();
+let SESSION_ID = localStorage.getItem(`bakai_studio_sess_${FARM_ID}`) || null;
+let SAVED_APPS = [];
+let TEMPLATES = [];
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function authHeaders(extra = {}) {
+  const tok = localStorage.getItem('bakai_session_token') || '';
+  return tok ? { ...extra, Authorization: `Bearer ${tok}` } : extra;
+}
+async function api(url, opts = {}) {
+  const res = await fetch(url, { credentials: 'same-origin', ...opts, headers: authHeaders(opts.headers || {}) });
+  if (res.status === 401) { showGate(); throw new Error('נדרש קוד גישה'); }
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.detail || `שגיאה (${res.status})`);
+  return d;
+}
+function showGate(msg = '') {
+  document.getElementById('studioMain').classList.add('hidden');
+  const gb = document.getElementById('gateBox');
+  gb.classList.remove('hidden');
+  if (window.renderBakaiPinGate) {
+    window.renderBakaiPinGate('pinMount', {
+      title: msg || `כניסת מנהל לסטודיו · משק ${FARM_ID}`,
+      onSubmit: async (payload) => {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST', credentials: 'same-origin',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify(payload),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.detail || 'קוד שגוי');
+        if (d.session_token) localStorage.setItem('bakai_session_token', d.session_token);
+        await init();
+      }
+    });
+  }
+}
+
+function linkify(txt) {
+  let h = esc(txt);
+  h = h.replace(/(\/app\/[a-zA-Z0-9_/?=&%-]+)/g, m => `<a href="${m}" target="_blank">${m}</a>`);
+  h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  return h;
+}
+function appendMsg(role, text) {
+  const box = document.getElementById('chatBox');
+  const div = document.createElement('div');
+  div.className = `msg ${role === 'user' ? 'user' : 'bot'}`;
+  div.innerHTML = role === 'user' ? esc(text) : linkify(text);
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+function renderStarters() {
+  const chips = FARM_ID === '155100' ? [
+    'אחד את טופס שקילת העגלות, דוח השקילות, קולוסטרום ודוח ADG לדף פתיחה אחד',
+    'בנה דשבורד עובדים ייעודי לרפת אבידן עם הדוחות של אבידן',
+    'מה מצב נתוני השקילות והקולוסטרום במסד של אבידן כרגע?',
+    'צור טופס קצר לבדיקת בוקר ביונקייה ושמור היסטוריה',
+  ] : [
+    'בנה דשבורד עובדים יומי עם קישורים לטיפולים, וטרינר, מזריע וטבלה להיום',
+    'צור דוח חי של טיפולי היום והזנה פתוחה לנעה',
+    'צור טופס תצפית יומי לעובדים ברפת',
+  ];
+  document.getElementById('starterChips').innerHTML = chips.map(c => `<button type="button" class="chip" onclick="askPreset('${esc(c)}')">${esc(c)}</button>`).join('');
+}
+function askPreset(txt) {
+  document.getElementById('chatInp').value = txt;
+  sendMsg();
+}
+
+function renderAppsBar() {
+  const strip = document.getElementById('appsStrip');
+  const parts = [];
+  SAVED_APPS.forEach(a => {
+    const act = a.slug === ACTIVE_SLUG ? 'active' : '';
+    const badge = a.audience === 'worker' ? ' · 👷' : '';
+    parts.push(`<button type="button" class="app-pill ${act}" onclick="selectApp('${esc(a.slug)}')">${esc(a.icon_emoji || '📊')} ${esc(a.title)}${badge}</button>`);
+  });
+  TEMPLATES.forEach((t, idx) => {
+    if (!SAVED_APPS.some(a => a.slug === t.slug)) {
+      parts.push(`<button type="button" class="app-pill" style="border-style:dashed;" onclick="createFromTemplate(${idx})">+ תבנית מוכנה: ${esc(t.title)}</button>`);
+    }
+  });
+  strip.innerHTML = parts.join('') || '<span style="font-size:12.5px;color:var(--muted);">אין דפים שמורים עדיין — בקש מהצ׳אט ליצור דשבורד או טופס.</span>';
+}
+
+async function selectApp(slug) {
+  ACTIVE_SLUG = slug;
+  renderAppsBar();
+  const fr = document.getElementById('previewFrame');
+  const empty = document.getElementById('previewEmpty');
+  const fullBtn = document.getElementById('openFullBtn');
+  const copyBtn = document.getElementById('copyUrlBtn');
+  const delBtn = document.getElementById('delAppBtn');
+  const revBar = document.getElementById('revBar');
+  const url = `/app/custom/${encodeURIComponent(FARM_ID)}/${encodeURIComponent(slug)}`;
+  fr.src = `${url}?embed=1&_t=${Date.now()}`;
+  fr.classList.remove('hidden');
+  empty.classList.add('hidden');
+  fullBtn.href = url;
+  fullBtn.classList.remove('hidden');
+  copyBtn.classList.remove('hidden');
+  delBtn.classList.remove('hidden');
+
+  try {
+    const d = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/custom-apps/${encodeURIComponent(slug)}`);
+    const app = d.app;
+    const revs = app.revisions || [];
+    revBar.classList.remove('hidden');
+    revBar.innerHTML = `
+      <span style="font-size:12px;font-weight:800;color:var(--brand);">גרסה ${app.version} · קהל: ${app.audience === 'worker' ? 'עובדים + מנהלים' : 'כולם'} · <code dir="ltr">${esc(url)}</code></span>
+      <div style="display:flex;gap:6px;align-items:center;">
+        ${revs.length > 1 ? `<select id="rbVer" style="padding:3px 6px;border-radius:8px;border:1px solid #cbd5e1;font-size:12px;">${revs.slice(1).map(r=>`<option value="${r.version}">גרסה ${r.version} (${esc(r.change_note||'')})</option>`).join('')}</select><button type="button" class="btn" style="padding:3px 8px;font-size:12px;" onclick="rollbackActive()">↩ שחזר</button>` : ''}
+      </div>
+    `;
+  } catch {}
+}
+
+async function createFromTemplate(idx) {
+  const tpl = TEMPLATES[idx];
+  if (!tpl) return;
+  try {
+    const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/custom-apps`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...tpl, published: true, change_note: 'יצירה מתבנית מוכנה' }),
+    });
+    await refreshApps(res.slug);
+    appendMsg('assistant', `✓ יצרתי עבורך את הדף **"${tpl.title}"**. תוכל לראות אותו כעת בתצוגה החיה משמאל/מטה, לבקש ממני לשנות כל פרט, או לפתוח אותו ישירות: ${res.url}`);
+  } catch (e) { alert(e.message); }
+}
+
+async function rollbackActive() {
+  const sel = document.getElementById('rbVer');
+  if (!sel || !ACTIVE_SLUG) return;
+  const ver = Number(sel.value);
+  await api(`/api/farms/${encodeURIComponent(FARM_ID)}/custom-apps/${encodeURIComponent(ACTIVE_SLUG)}/rollback`, {
+    method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ version: ver }),
+  });
+  await refreshApps(ACTIVE_SLUG);
+}
+
+async function deleteActiveApp() {
+  if (!ACTIVE_SLUG || !confirm('למחוק את הדף המותאם הזה?')) return;
+  await api(`/api/farms/${encodeURIComponent(FARM_ID)}/custom-apps/${encodeURIComponent(ACTIVE_SLUG)}`, { method: 'DELETE' });
+  ACTIVE_SLUG = '';
+  document.getElementById('previewFrame').classList.add('hidden');
+  document.getElementById('previewEmpty').classList.remove('hidden');
+  document.getElementById('revBar').classList.add('hidden');
+  document.getElementById('openFullBtn').classList.add('hidden');
+  document.getElementById('copyUrlBtn').classList.add('hidden');
+  document.getElementById('delAppBtn').classList.add('hidden');
+  await refreshApps();
+}
+
+function copyAppUrl() {
+  if (!ACTIVE_SLUG) return;
+  const full = `${window.location.origin}/app/custom/${encodeURIComponent(FARM_ID)}/${encodeURIComponent(ACTIVE_SLUG)}`;
+  navigator.clipboard?.writeText(full).then(() => alert('הקישור הועתק:\n' + full));
+}
+
+async function refreshApps(preferredSlug = '') {
+  const [appsRes, tplRes] = await Promise.all([
+    api(`/api/farms/${encodeURIComponent(FARM_ID)}/custom-apps`),
+    api(`/api/farms/${encodeURIComponent(FARM_ID)}/custom-apps/templates`).catch(() => ({ templates: [] })),
+  ]);
+  SAVED_APPS = appsRes.apps || [];
+  TEMPLATES = tplRes.templates || [];
+  renderAppsBar();
+  const target = preferredSlug || ACTIVE_SLUG || (SAVED_APPS[0] && SAVED_APPS[0].slug) || '';
+  if (target && SAVED_APPS.some(a => a.slug === target)) {
+    await selectApp(target);
+  }
+}
+
+async function sendMsg() {
+  const inp = document.getElementById('chatInp');
+  const btn = document.getElementById('sendBtn');
+  const q = (inp.value || '').trim();
+  if (!q) return;
+  inp.value = '';
+  btn.disabled = true;
+  appendMsg('user', q);
+  try {
+    const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: q, session_id: SESSION_ID, channel: 'web', studio_mode: true }),
+    });
+    if (res.session_id) {
+      SESSION_ID = res.session_id;
+      localStorage.setItem(`bakai_studio_sess_${FARM_ID}`, SESSION_ID);
+    }
+    appendMsg('assistant', res.answer || 'בוצע.');
+    const tools = res.tools_used || [];
+    if (tools.some(t => ['save_farm_custom_app', 'rollback_farm_custom_app', 'delete_farm_custom_app'].includes(t))) {
+      const m = String(res.answer || '').match(/\/app\/custom\/[^/\s]+\/([a-z0-9_-]+)/i);
+      await refreshApps(m ? m[1] : '');
+    }
+  } catch (e) {
+    appendMsg('assistant', `שגיאה: ${e.message}`);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function newChat() {
+  SESSION_ID = null;
+  localStorage.removeItem(`bakai_studio_sess_${FARM_ID}`);
+  document.getElementById('chatBox').innerHTML = '';
+  appendMsg('assistant', `שלום! זה הסטודיו האישי של משק ${FARM_ID}. תוכל לבקש ממני לאחד דוחות וטפסים לדף פתיחה אחד, לבנות דשבורד לעובדים, או ליצור טפסי הזנה ודוחות חדשים.`);
+}
+
+let REC = null;
+function toggleMic() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { alert('זיהוי קולי אינו נתמך בדפדפן זה'); return; }
+  if (REC) { REC.stop(); REC = null; document.getElementById('micBtn').textContent = '🎤'; return; }
+  REC = new SR();
+  REC.lang = 'he-IL';
+  REC.interimResults = true;
+  REC.onresult = (ev) => {
+    let txt = '';
+    for (let i = 0; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
+    document.getElementById('chatInp').value = txt;
+  };
+  REC.onend = () => { REC = null; document.getElementById('micBtn').textContent = '🎤'; };
+  document.getElementById('micBtn').textContent = '⏹️';
+  REC.start();
+}
+
+function switchFarm(fid) {
+  FARM_ID = fid;
+  ACTIVE_SLUG = '';
+  SESSION_ID = localStorage.getItem(`bakai_studio_sess_${FARM_ID}`) || null;
+  init();
+}
+
+async function init() {
+  try {
+    const me = await api('/api/auth/me');
+    if (me.role !== 'super_admin' && me.role !== 'farm_admin') {
+      showGate('הסטודיו זמין למנהלי משק בלבד (יש להזין קוד מנהל).');
+      return;
+    }
+    if (me.role !== 'super_admin' && me.farm_id) FARM_ID = me.farm_id;
+    document.getElementById('gateBox').classList.add('hidden');
+    document.getElementById('studioMain').classList.remove('hidden');
+    document.getElementById('hdrSub').textContent = `רפת ${FARM_ID} · בניית דשבורדים, טפסים ודוחות בזמן אמת`;
+    document.getElementById('portalBack').href = `/?farm=${encodeURIComponent(FARM_ID)}`;
+    const av = document.getElementById('avidanBack');
+    if (av) av.style.display = FARM_ID === '155100' ? 'inline-flex' : 'none';
+
+    if (me.role === 'super_admin' && Array.isArray(me.farms) && me.farms.length > 1) {
+      const sel = document.getElementById('farmSel');
+      sel.innerHTML = me.farms.map(f => `<option value="${esc(f.farm_id)}" ${f.farm_id===FARM_ID?'selected':''}>${esc(f.farm_name)} (${esc(f.farm_id)})</option>`).join('');
+      sel.classList.remove('hidden');
+    }
+
+    renderStarters();
+    if (SESSION_ID) {
+      try {
+        const hist = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/chat/sessions/${encodeURIComponent(SESSION_ID)}?limit=25`);
+        const box = document.getElementById('chatBox');
+        box.innerHTML = '';
+        (hist.messages || []).forEach(m => appendMsg(m.role, m.content));
+        if (!(hist.messages || []).length) newChat();
+      } catch { newChat(); }
+    } else {
+      newChat();
+    }
+    await refreshApps();
+  } catch (e) {
+    if (!String(e.message || '').includes('קוד גישה')) {
+      alert(e.message);
+    }
+  }
+}
+init();
+</script>
+</body>
+</html>

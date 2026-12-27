@@ -78,6 +78,50 @@ def save_report(
         conn.close()
 
 
+def update_report(
+    farm_id: str,
+    report_id: str,
+    title: str | None = None,
+    subtitle: str | None = None,
+    summary: str | None = None,
+    sections: list[dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """Update an existing generated report strictly scoped to farm_id."""
+    conn = get_core_conn()
+    try:
+        ensure_reports_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT report_id::text AS report_id, title, subtitle, summary, sections
+                FROM generated_reports
+                WHERE report_id = %s::uuid AND farm_id = %s
+                """,
+                (report_id, farm_id),
+            )
+            cur_row = cur.fetchone()
+            if not cur_row:
+                return None
+            new_title = (title if title is not None else cur_row["title"] or "דוח בקאי").strip()
+            new_sub = (subtitle if subtitle is not None else cur_row["subtitle"] or "").strip()
+            new_sum = (summary if summary is not None else cur_row["summary"] or "").strip()
+            new_sec = sections if sections is not None else (cur_row["sections"] or [])
+            cur.execute(
+                """
+                UPDATE generated_reports
+                SET title = %s, subtitle = %s, summary = %s, sections = %s::jsonb
+                WHERE report_id = %s::uuid AND farm_id = %s
+                RETURNING report_id::text AS report_id, farm_id, title, subtitle, summary, sections, share_token, report_kind, created_at
+                """,
+                (new_title, new_sub, new_sum, json.dumps(new_sec, ensure_ascii=False), report_id, farm_id),
+            )
+            row = dict(cur.fetchone())
+        conn.commit()
+        return row
+    finally:
+        conn.close()
+
+
 def get_report(farm_id: str, report_id: str) -> dict[str, Any] | None:
     conn = get_core_conn()
     try:
