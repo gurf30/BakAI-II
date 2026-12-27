@@ -5475,6 +5475,10 @@ def get_next_robot_job(request: Request, farm_id: str = "0320013", x_api_key: st
 def submit_robot_job_result(job_id: int, res: RobotJobResult, request: Request, x_api_key: str = Header(default=None)):
     conn = _get_robot_db()
     try:
+        clean_status = (res.status or "failed").replace("\x00", "").strip()[:40] or "failed"
+        clean_log = (res.log_output or "").replace("\x00", "")
+        if len(clean_log) > 200000:
+            clean_log = "...[TRUNCATED HEADER]...\n" + clean_log[-195000:]
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute("SELECT farm_id FROM robot_jobs WHERE id = %s;", (job_id,))
             existing = cur.fetchone()
@@ -5483,7 +5487,7 @@ def submit_robot_job_result(job_id: int, res: RobotJobResult, request: Request, 
             _verify_robot_or_admin(request, existing["farm_id"], x_api_key)
             cur.execute(
                 "UPDATE robot_jobs SET status = %s, log_output = %s, completed_at = NOW() WHERE id = %s RETURNING id, farm_id, status, completed_at;",
-                (res.status, res.log_output, job_id),
+                (clean_status, clean_log, job_id),
             )
             row = cur.fetchone()
         conn.commit()

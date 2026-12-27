@@ -22,6 +22,7 @@ $DataRoot = if ($script:BakaiDataRoot) { [string]$script:BakaiDataRoot } else { 
 $env:BAKAI_REPO_ROOT = $RepoRoot
 $env:BAKAI_DATA_ROOT = $DataRoot
 $JobsDir = Join-Path $DataRoot "jobs"
+$PendingResDir = Join-Path $JobsDir "pending_results"
 $LogDir = Join-Path $DataRoot "logs"
 $RunnerLog = Join-Path $LogDir "job_runner.log"
 
@@ -31,6 +32,7 @@ if ([string]::IsNullOrWhiteSpace($FarmId)) {
 }
 
 New-Item -ItemType Directory -Path $JobsDir -Force | Out-Null
+New-Item -ItemType Directory -Path $PendingResDir -Force | Out-Null
 New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
 
 # Single-instance mutex per farm so scheduled/manual launches never collide
@@ -51,11 +53,47 @@ $Headers = @{}
 if ($ApiKey) { $Headers["X-API-Key"] = $ApiKey }
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
+function Post-JobResult([string]$JobId, [byte[]]$BodyBytes) {
+    $uri = "$ApiBaseUrl/api/robot/jobs/$JobId/result"
+    $lastErr = $null
+    foreach ($waitSec in @(0, 2, 5)) {
+        if ($waitSec -gt 0) { Start-Sleep -Seconds $waitSec }
+        try {
+            Invoke-RestMethod -Uri $uri -Headers $Headers -Method Post -Body $BodyBytes -ContentType "application/json; charset=utf-8" -TimeoutSec 30 | Out-Null
+            return $true
+        } catch {
+            $lastErr = $_.Exception.Message
+            if ($lastErr -like "*(404)*") { return $true }
+        }
+    }
+    Write-RunnerLog "WARN failed posting result for job ${JobId}: $lastErr"
+    return $false
+}
+
+function Flush-PendingResults {
+    Get-ChildItem -LiteralPath $PendingResDir -Filter "job_*.json" -File -ErrorAction SilentlyContinue | Sort-Object CreationTime | ForEach-Object {
+        $f = $_
+        if ($f.BaseName -match '^job_(\d+)$') {
+            $jid = $Matches[1]
+            try {
+                $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
+                if (Post-JobResult -JobId $jid -BodyBytes $bytes) {
+                    Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
+                    Write-RunnerLog "Flushed buffered result for job $jid"
+                }
+            } catch {
+                Write-RunnerLog "WARN flushing $($f.Name): $($_.Exception.Message)"
+            }
+        }
+    }
+}
+
 Write-RunnerLog "=== BakAI-II Edge Job Runner started farm=$FarmId api=$ApiBaseUrl session=$([System.Diagnostics.Process]::GetCurrentProcess().SessionId) ==="
 
 try {
     while ($true) {
         try {
+            Flush-PendingResults
             $resp = Invoke-RestMethod -Uri "$ApiBaseUrl/api/robot/jobs/next?farm_id=$FarmId" -Headers $Headers -Method Get -TimeoutSec 20 -ErrorAction Stop
             $job = $resp.job
 
@@ -92,6 +130,7 @@ try {
                 }
 
                 $fullLog = "[EXITCODE=$jobExit]`n[STATION=$env:COMPUTERNAME SESSION=$([System.Diagnostics.Process]::GetCurrentProcess().SessionId) REPO=$RepoRoot]`n" + $output
+                $fullLog = $fullLog -replace "`0", ""
                 if ($fullLog.Length -gt 65000) {
                     $fullLog = "...[TRUNCATED HEADER]...`n" + $fullLog.Substring($fullLog.Length - 64000)
                 }
@@ -99,8 +138,12 @@ try {
                 $bodyObj = @{ status = $status; log_output = $fullLog }
                 $bodyJson = $bodyObj | ConvertTo-Json -Depth 3 -Compress
                 $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($bodyJson)
+                $pendingFile = Join-Path $PendingResDir ("job_" + $job.id + ".json")
+                [System.IO.File]::WriteAllBytes($pendingFile, $bodyBytes)
 
-                Invoke-RestMethod -Uri "$ApiBaseUrl/api/robot/jobs/$($job.id)/result" -Headers $Headers -Method Post -Body $bodyBytes -ContentType "application/json; charset=utf-8" -TimeoutSec 30 | Out-Null
+                if (Post-JobResult -JobId ([string]$job.id) -BodyBytes $bodyBytes) {
+                    Remove-Item -LiteralPath $pendingFile -Force -ErrorAction SilentlyContinue
+                }
                 Write-RunnerLog "Finished job $($job.id): status=$status exit=$jobExit"
             }
         } catch {
