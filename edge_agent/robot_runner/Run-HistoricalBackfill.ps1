@@ -2,8 +2,9 @@
     [string]$StartDate = "2021-01-01",
     [string]$EndDate = "",
     [int]$YearsBack = 0,
-    [int]$ChunkMonths = 6,
+    [int]$ChunkMonths = 1,
     [string[]]$Reports = @('Exits','Calvings','Abortions','DryOff','Insem','DiagTreat','AllEvents'),
+    [string[]]$Months = @(),
     [string]$ExportDir = "",
     [string]$ConfigPath = "",
     [string]$FarmId = "",
@@ -15,6 +16,7 @@
 
 $ErrorActionPreference = "Stop"
 $Reports = @($Reports | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$Months = @($Months | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\d{4}-\d{2}$' } | Select-Object -Unique)
 $RunnerDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ExportScript = Join-Path $RunnerDir "Bakai2_Export.ps1"
 $MilkDailyScript = Join-Path $RunnerDir "Bakai2_MilkDaily.ps1"
@@ -80,19 +82,34 @@ if ($YearsBack -gt 0) {
 }
 
 $chunks = New-Object System.Collections.Generic.List[object]
-$cursor = $startDt
-while ($cursor -lt $endDt) {
-    $next = $cursor.AddMonths($ChunkMonths).AddDays(-1)
-    if ($next -gt $endDt) { $next = $endDt }
-    $chunks.Add([pscustomobject]@{
-        From = $cursor.ToString('ddMMyy')
-        To   = $next.ToString('ddMMyy')
-        Label = "$($cursor.ToString('yyyy-MM-dd'))..$($next.ToString('yyyy-MM-dd'))"
-    })
-    $cursor = $next.AddDays(1)
+if ($Months.Count -gt 0) {
+    foreach ($ym in $Months) {
+        $mStart = [datetime]::ParseExact("$ym-01", 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture).Date
+        $mEnd = $mStart.AddMonths(1).AddDays(-1)
+        if ($mEnd -gt $endDt) { $mEnd = $endDt }
+        if ($mStart -le $mEnd) {
+            $chunks.Add([pscustomobject]@{
+                From  = $mStart.ToString('ddMMyy')
+                To    = $mEnd.ToString('ddMMyy')
+                Label = "$($mStart.ToString('yyyy-MM-dd'))..$($mEnd.ToString('yyyy-MM-dd'))"
+            })
+        }
+    }
+    Log-Backfill "Starting targeted month backfill ($($chunks.Count) months x $($Reports.Count) reports, maxChunks=$MaxChunks)"
+} else {
+    $cursor = $startDt
+    while ($cursor -lt $endDt) {
+        $next = $cursor.AddMonths($ChunkMonths).AddDays(-1)
+        if ($next -gt $endDt) { $next = $endDt }
+        $chunks.Add([pscustomobject]@{
+            From = $cursor.ToString('ddMMyy')
+            To   = $next.ToString('ddMMyy')
+            Label = "$($cursor.ToString('yyyy-MM-dd'))..$($next.ToString('yyyy-MM-dd'))"
+        })
+        $cursor = $next.AddDays(1)
+    }
+    Log-Backfill "Starting historical backfill from $($startDt.ToString('yyyy-MM-dd')) ($($chunks.Count) chunks x $($Reports.Count) reports, maxChunks=$MaxChunks)"
 }
-
-Log-Backfill "Starting historical backfill from $($startDt.ToString('yyyy-MM-dd')) ($($chunks.Count) chunks x $($Reports.Count) reports, maxChunks=$MaxChunks)"
 $ran = 0
 $failed = 0
 
@@ -145,6 +162,7 @@ foreach ($rep in $Reports) {
                         "-Reports", ($Reports -join ","),
                         "-StateFile", $StateFile
                     )
+                    if ($Months.Count -gt 0) { $resArgs += @("-Months", ($Months -join ",")) }
                     if ($EndDate) { $resArgs += @("-EndDate", $EndDate) }
                     if ($FarmId) { $resArgs += @("-FarmId", $FarmId) }
                     if ($ExportDir) { $resArgs += @("-ExportDir", $ExportDir) }

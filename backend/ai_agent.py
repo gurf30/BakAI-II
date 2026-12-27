@@ -1388,7 +1388,7 @@ def dispatch_farm_remote_action(
             "error": (
                 "בבקאי-II אין תור השלמות פרטני (פרה-פרה) בנעה. "
                 "להשלמת כל הפערים והיסטוריית נעה יש להשתמש אך ורק ב-action='historical_backfill' "
-                "עם params={'start_date': 'YYYY-MM-DD', 'end_date': 'YYYY-MM-DD', 'chunk_months': 3, 'reports': ['DiagTreat', 'AllEvents']}."
+                "עם params={'start_date': 'YYYY-MM-DD', 'end_date': 'YYYY-MM-DD', 'chunk_months': 1, 'reports': ['DiagTreat', 'AllEvents']} (או 'months': ['YYYY-MM', ...])."
             ),
         }
     from backend.cloud_ops import dispatch_farm_remote_action as _dispatch
@@ -1497,7 +1497,7 @@ _SUPER_ADMIN_TOOL_DECLS = [
             "כלי מנהל-על בלבד: משגר משימת תפעול מרחוק ל-BakAI2-JobRunner בתחנת הרפת המבוקשת (נדגם כל 10 שניות בתחנה). "
             "בחירת פעולה מדויקת:\n"
             "• לסגירת כל חורי ההיסטוריה בנעה (טיפולים ואבחנות 'DiagTreat', אירועים 'AllEvents', המלטות 'Calvings', הזרעות 'Insem', יובשים 'DryOff', יציאות 'Exits', הפלות 'Abortions', חלב יומי 'MilkDaily'): "
-            "השתמש תמיד ורק ב-action='historical_backfill' עם params={'start_date': 'YYYY-MM-DD', 'end_date': 'YYYY-MM-DD', 'chunk_months': 3, 'reports': ['DiagTreat', 'AllEvents']}! "
+            "השתמש תמיד ורק ב-action='historical_backfill' עם chunk_months=1 (חודש בכל ייצוא, כדי למנוע קטיעת שורות בנעה!) — params={'start_date': 'YYYY-MM-DD', 'end_date': 'YYYY-MM-DD', 'chunk_months': 1, 'reports': ['DiagTreat', 'AllEvents']} או 'months': ['YYYY-MM', ...] לחודשים חסרים ממוקדים! "
             "(כל השלמות ההיסטוריה בנעה הן רוחביות לפי טווחי תאריכים — אין תור השלמות פרטני פרה-פרה).\n"
             "• פעולות נוספות: 'inspect_logs' (משיכת לוגים וסטטוס תור), 'task_status' (מצב משימות מתוזמנות), 'auto_update' (עדכון קוד מהגיט), "
             "'edge_agent_sync', 'daily_exports', 'milk_review_sync', 'vet_visit_sync', 'cattleeye_sync'. "
@@ -1510,7 +1510,7 @@ _SUPER_ADMIN_TOOL_DECLS = [
                 "action": {"type": "STRING"},
                 "params": {
                     "type": "OBJECT",
-                    "description": "ל-historical_backfill: start_date ('YYYY-MM-DD'), end_date ('YYYY-MM-DD'), chunk_months (1-6, מומלץ 3), reports (למשל ['DiagTreat','AllEvents']). ל-inspect_logs: tail_lines.",
+                    "description": "ל-historical_backfill: start_date ('YYYY-MM-DD'), end_date ('YYYY-MM-DD'), chunk_months (ברירת מחדל 1 — מומלץ 1 כדי שנעה לא תקטע שורות!), reports (למשל ['DiagTreat','AllEvents']), או months (['YYYY-MM',...]). ל-inspect_logs: tail_lines.",
                 },
             },
             "required": ["target_farm", "action"],
@@ -1942,7 +1942,7 @@ BAKAI_MAIN_GLOBAL_INSTRUCTION = """אתה **בקאי ראשי (BakAI Main)** —
 
 === תפעול השלמות היסטוריה ו־BakAI2-JobRunner (חובה להכיר במדויק!) ===
 1. **שיטת השלמת ההיסטוריה היחידה בנעה**:
-   - **אין בבקאי-II ייצוא פרטני (פרה-פרה) בנעה!** כל השלמת היסטוריה בנעה (טיפולים ואבחנות `DiagTreat`, אירועים `AllEvents`, המלטות `Calvings`, הזרעות `Insem`, יובשים `DryOff`, יציאות `Exits`, הפלות `Abortions`, חלב יומי `MilkDaily`) מתבצעת אך ורק כייצוא רוחבי מתפריט הדוחות/אירועים דרך **`historical_backfill`** עם `start_date`, `end_date`, `chunk_months` ו־`reports`.
+   - **אין בבקאי-II ייצוא פרטני (פרה-פרה) בנעה!** כל השלמת היסטוריה בנעה (טיפולים ואבחנות `DiagTreat`, אירועים `AllEvents`, המלטות `Calvings`, הזרעות `Insem`, יובשים `DryOff`, יציאות `Exits`, הפלות `Abortions`, חלב יומי `MilkDaily`) מתבצעת אך ורק כייצוא רוחבי מתפריט הדוחות/אירועים דרך **`historical_backfill`** בקפיצות של **חודש אחד (`chunk_months=1`)** או ברשימת `months` ממוקדת — כי נעה קוטעת טווחים ארוכים יותר (~350 שורות ב־`DiagTreat`, ~1,000 ב־`AllEvents`)!
    - אסור בתכלית להציע, להזכיר או לשגר "תור פרטני (פרה-פרה)" / `auto_history_backfill` / `cow_history_backfill_queue`!
 2. **איך `BakAI2-JobRunner` עובד באמת (ללא המצאות!)**:
    - `BakAI2-JobRunner` הוא משימת Windows מתוזמנת ברקע (לא קיים קובץ `BakAI2-JobRunner.exe` על שולחן העבודה, ואין פקודת `"Force Run"`).

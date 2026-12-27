@@ -472,13 +472,20 @@ def _build_remote_action_script(action: str, params: dict[str, Any] | None = Non
 
     # historical_backfill
     import calendar
+    raw_months = p.get("months") or []
+    if isinstance(raw_months, str):
+        raw_months = [x.strip() for x in raw_months.split(",") if x.strip()]
+    months_clean = [str(m).strip() for m in raw_months if re.match(r"^\d{4}-\d{2}$", str(m).strip())]
+
     sd = str(p.get("start_date") or "").strip()
+    if not sd and months_clean:
+        sd = f"{sorted(months_clean)[0]}-01"
     if re.match(r"^\d{4}-\d{2}$", sd):
         sd = f"{sd}-01"
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", sd):
         raise ValueError(
             "historical_backfill requires params={'start_date': 'YYYY-MM-DD', 'end_date': 'YYYY-MM-DD', "
-            "'chunk_months': 3, 'reports': ['DiagTreat', 'AllEvents']}"
+            "'chunk_months': 1, 'reports': ['DiagTreat', 'AllEvents']} (or 'months': ['YYYY-MM', ...])"
         )
     ed = str(p.get("end_date") or "").strip()
     if re.match(r"^\d{4}-\d{2}$", ed):
@@ -486,7 +493,7 @@ def _build_remote_action_script(action: str, params: dict[str, Any] | None = Non
         ed = f"{ed}-{calendar.monthrange(_y, _m)[1]:02d}"
     if ed and not re.match(r"^\d{4}-\d{2}-\d{2}$", ed):
         raise ValueError("end_date must be YYYY-MM-DD (or YYYY-MM)")
-    chunk_m = max(1, min(int(p.get("chunk_months") or 3), 6))
+    chunk_m = max(1, min(int(p.get("chunk_months") or 1), 6))
     raw_reps = p.get("reports") or ["DiagTreat", "AllEvents"]
     if isinstance(raw_reps, str):
         raw_reps = [x.strip() for x in raw_reps.split(",") if x.strip()]
@@ -499,11 +506,12 @@ def _build_remote_action_script(action: str, params: dict[str, Any] | None = Non
         raise ValueError(f"reports must map to subset of {sorted(_SAFE_REPORT_NAMES)}")
     reset_flag = " -ResetState" if bool(p.get("reset_state", True)) else ""
     ed_arg = f" -EndDate '{ed}'" if ed else ""
+    months_arg = f" -Months '{','.join(months_clean)}'" if months_clean else ""
     reps_arg = ",".join(reps)
     script = hdr + (
         "$s = Join-Path $RepoRoot 'edge_agent\\robot_runner\\Run-HistoricalBackfill.ps1'\r\n"
         "if (-not (Test-Path -LiteralPath $s)) { Write-Error \"Missing $s\"; exit 1 }\r\n"
-        f"& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $s -StartDate '{sd}'{ed_arg} -ChunkMonths {chunk_m} -Reports '{reps_arg}' -ConfigPath $CfgPath{reset_flag}\r\n"
+        f"& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $s -StartDate '{sd}'{ed_arg} -ChunkMonths {chunk_m} -Reports '{reps_arg}'{months_arg} -ConfigPath $CfgPath{reset_flag}\r\n"
         "exit $LASTEXITCODE\r\n"
     )
     return "cloud_historical_backfill.ps1", script
