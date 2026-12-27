@@ -362,7 +362,14 @@ async function init() {
     if (me.role !== 'super_admin' && me.farm_id) FARM_ID = me.farm_id;
     document.getElementById('gateBox').classList.add('hidden');
     document.getElementById('studioMain').classList.remove('hidden');
-    document.getElementById('hdrSub').textContent = `רפת ${FARM_ID} · בניית דשבורדים, טפסים ודוחות בזמן אמת`;
+    const farmObj = (Array.isArray(me.farms) ? me.farms : []).find(f => String(f.farm_id) === String(FARM_ID));
+    const farmTitle = (farmObj && farmObj.farm_name) ? `${farmObj.farm_name} (${FARM_ID})` : `רפת ${FARM_ID}`;
+    const brandImg = document.querySelector('.topbar .brand img');
+    if (brandImg) {
+      brandImg.src = (farmObj && farmObj.logo_data_url) ? farmObj.logo_data_url : '/logo-192.png?v=4';
+      brandImg.style.objectFit = 'cover';
+    }
+    document.getElementById('hdrSub').textContent = `${farmTitle} · בניית דשבורדים, טפסים ודוחות בזמן אמת`;
     document.getElementById('portalBack').href = `/?farm=${encodeURIComponent(FARM_ID)}`;
     const av = document.getElementById('avidanBack');
     if (av) av.style.display = FARM_ID === '155100' ? 'inline-flex' : 'none';

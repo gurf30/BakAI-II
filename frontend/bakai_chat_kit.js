@@ -152,6 +152,44 @@
         padding-left: 6px; border-left: 1px solid #CBD5E1;
         font-variant-numeric: tabular-nums;
       }
+      .bck-farm-bar {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 9px 14px; border-bottom: 2px solid #93C5FD;
+        background: linear-gradient(135deg, #DBEAFE 0%, #EFF6FF 100%);
+        color: #1E3A8A; flex-shrink: 0; flex-wrap: wrap;
+      }
+      .bck-farm-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+      .bck-farm-avatar {
+        width: 44px; height: 44px; border-radius: 12px; flex-shrink: 0;
+        overflow: hidden; background: #fff; border: 2px solid currentColor;
+        display: flex; align-items: center; justify-content: center;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+      }
+      .bck-farm-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; cursor: zoom-in; }
+      .bck-farm-avatar-fallback { font-size: 20px; font-weight: 900; line-height: 1; }
+      .bck-farm-meta { min-width: 0; }
+      .bck-farm-title-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+      .bck-farm-name { font-size: 15.5px; font-weight: 900; letter-spacing: -0.01em; }
+      .bck-farm-code-pill {
+        font-size: 11px; font-weight: 800; color: #fff; background: #1D4ED8;
+        padding: 2px 8px; border-radius: 999px; font-variant-numeric: tabular-nums;
+      }
+      .bck-farm-sub { font-size: 11.5px; opacity: 0.85; font-weight: 600; margin-top: 1px; }
+      .bck-farm-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+      .bck-farm-logo-cta {
+        display: inline-flex; align-items: center; gap: 5px;
+        background: #fff; border: 1.5px dashed currentColor; border-radius: 10px;
+        padding: 6px 10px; font-size: 12px; font-weight: 800; color: inherit;
+        cursor: pointer; font-family: inherit; box-shadow: 0 2px 6px rgba(15,23,42,0.06);
+      }
+      .bck-farm-logo-cta:hover { filter: brightness(0.97); }
+      .bck-farm-logo-edit {
+        display: inline-flex; align-items: center; gap: 4px;
+        background: rgba(255,255,255,0.86); border: 1px solid rgba(15,23,42,0.18);
+        border-radius: 8px; padding: 4px 8px; font-size: 11.5px; font-weight: 700;
+        color: #1E293B; cursor: pointer; font-family: inherit;
+      }
+      .bck-farm-logo-edit:hover { background: #fff; }
     `;
     document.head.appendChild(st);
   }
@@ -633,6 +671,205 @@
     let knownUpdatedAt = '';
     let isSending = false;
     let lastFarmId = opts.getFarmId();
+    const brandingCache = {};
+    let logoInputEl = null;
+
+    function getFarmTheme(fid) {
+      const id = String(fid || '').trim();
+      if (id === '0320013') {
+        return {
+          bg: 'linear-gradient(135deg, #DBEAFE 0%, #EFF6FF 100%)',
+          border: '#3B82F6', text: '#1E3A8A', pillBg: '#1D4ED8', emoji: '🐄',
+        };
+      }
+      if (id === '155100') {
+        return {
+          bg: 'linear-gradient(135deg, #D1FAE5 0%, #ECFDF5 100%)',
+          border: '#10B981', text: '#064E3B', pillBg: '#047857', emoji: '🌿',
+        };
+      }
+      if (id.toUpperCase() === 'MAIN') {
+        return {
+          bg: 'linear-gradient(135deg, #FEF3C7 0%, #FFFBEB 100%)',
+          border: '#D97706', text: '#78350F', pillBg: '#B45309', emoji: '👑',
+        };
+      }
+      const pool = [
+        { bg: 'linear-gradient(135deg, #EDE9FE 0%, #F5F3FF 100%)', border: '#8B5CF6', text: '#4C1D95', pillBg: '#6D28D9', emoji: '🐮' },
+        { bg: 'linear-gradient(135deg, #CCFBF1 0%, #F0FDFA 100%)', border: '#14B8A6', text: '#134E4A', pillBg: '#0F766E', emoji: '🐄' },
+        { bg: 'linear-gradient(135deg, #FCE7F3 0%, #FDF2F8 100%)', border: '#EC4899', text: '#831843', pillBg: '#BE185D', emoji: '🐄' },
+      ];
+      let h = 0;
+      for (let i = 0; i < id.length; i++) h = ((h * 31) + id.charCodeAt(i)) >>> 0;
+      return pool[h % pool.length];
+    }
+
+    function resizeBrandImage(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('שגיאה בקריאת הקובץ'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('קובץ תמונה לא תקין'));
+          img.onload = () => {
+            const maxDim = 220;
+            const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+            const w = Math.max(1, Math.round((img.width || 1) * scale));
+            const h = Math.max(1, Math.round((img.height || 1) * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) { reject(new Error('Canvas unavailable')); return; }
+            ctx.drawImage(img, 0, 0, w, h);
+            const isPng = String(file.type || '').toLowerCase().includes('png');
+            let out = canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.86);
+            if (out.length > 420000) out = canvas.toDataURL('image/jpeg', 0.8);
+            resolve(out);
+          };
+          img.src = String(reader.result || '');
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function ensureLogoInput(onPickFile) {
+      if (!logoInputEl) {
+        logoInputEl = document.createElement('input');
+        logoInputEl.type = 'file';
+        logoInputEl.accept = 'image/*';
+        logoInputEl.style.display = 'none';
+        document.body.appendChild(logoInputEl);
+      }
+      logoInputEl.onchange = () => {
+        const f = logoInputEl.files && logoInputEl.files[0];
+        logoInputEl.value = '';
+        if (f && onPickFile) onPickFile(f);
+      };
+      return logoInputEl;
+    }
+
+    function renderFarmIdentityBar(info) {
+      const drawer = document.getElementById('aiDrawer');
+      if (!drawer) return;
+      injectCssOnce();
+      const fid = String((info && info.farm_id) || opts.getFarmId() || '').trim();
+      const fname = String((info && info.farm_name) || (fid.toUpperCase() === 'MAIN' ? 'בקאי ראשי — כל הרפתות' : `משק ${fid}`));
+      const logoUrl = (info && info.logo_data_url) ? String(info.logo_data_url) : '';
+      const canEdit = !!(info && info.can_edit && fid.toUpperCase() !== 'MAIN');
+      const th = getFarmTheme(fid);
+
+      drawer.style.borderTop = `4px solid ${th.border}`;
+      let bar = document.getElementById('bckFarmIdentityBar');
+      if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'bckFarmIdentityBar';
+        bar.className = 'bck-farm-bar';
+        const anchor = drawer.querySelector('.chat-toolbar') || drawer.querySelector('.starter-chips') || drawer.querySelector('.drawer-body');
+        if (anchor && anchor.parentNode === drawer) drawer.insertBefore(bar, anchor);
+        else drawer.insertBefore(bar, drawer.firstChild);
+      }
+      bar.style.background = th.bg;
+      bar.style.borderBottomColor = th.border;
+      bar.style.color = th.text;
+
+      const avatarInner = logoUrl
+        ? `<img src="${opts.esc(logoUrl)}" alt="${opts.esc(fname)}" title="לחץ להגדלת לוגו הרפת" />`
+        : `<span class="bck-farm-avatar-fallback">${th.emoji}</span>`;
+
+      let actionsHtml = '';
+      if (canEdit) {
+        if (!logoUrl) {
+          actionsHtml = `<button type="button" class="bck-farm-logo-cta" data-act="upload-logo" title="העלה לוגו או תמונת רפת לזיהוי מהיר בצ׳אט">📷 העלה תמונה / לוגו לרפת</button>`;
+        } else {
+          actionsHtml =
+            `<button type="button" class="bck-farm-logo-edit" data-act="upload-logo" title="החלף תמונת רפת">🖼️ החלף</button>` +
+            `<button type="button" class="bck-farm-logo-edit" data-act="remove-logo" title="הסר תמונת רפת">🗑️</button>`;
+        }
+      }
+
+      bar.innerHTML =
+        `<div class="bck-farm-left">
+           <div class="bck-farm-avatar" style="border-color:${th.border};color:${th.text};">${avatarInner}</div>
+           <div class="bck-farm-meta">
+             <div class="bck-farm-title-row">
+               <span class="bck-farm-name">${opts.esc(fname)}</span>
+               <span class="bck-farm-code-pill" style="background:${th.pillBg};">${fid.toUpperCase() === 'MAIN' ? 'MAIN' : 'משק ' + opts.esc(fid)}</span>
+             </div>
+             <div class="bck-farm-sub">${fid.toUpperCase() === 'MAIN' ? 'תצוגת על חוצת־רפתות · בקאי ראשי' : (logoUrl ? 'מזהה משק פעיל בצ׳אט ובחלון העדר' : 'הוסף תמונה/לוגו משקי לזיהוי מיידי של הרפת')}</div>
+           </div>
+         </div>
+         <div class="bck-farm-actions">${actionsHtml}</div>`;
+
+      const imgEl = bar.querySelector('.bck-farm-avatar img');
+      if (imgEl) imgEl.addEventListener('click', () => openLightbox(logoUrl));
+
+      const upBtn = bar.querySelector('[data-act="upload-logo"]');
+      if (upBtn) {
+        upBtn.addEventListener('click', () => {
+          const inp = ensureLogoInput(async (file) => {
+            upBtn.disabled = true;
+            const prevTxt = upBtn.textContent;
+            upBtn.textContent = 'מעלה...';
+            try {
+              const dataUrl = await resizeBrandImage(file);
+              const saved = await opts.fetchJson(`/api/farms/${encodeURIComponent(fid)}/branding`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ logo_data_url: dataUrl }),
+              });
+              brandingCache[fid] = saved;
+              renderFarmIdentityBar(saved);
+              global.dispatchEvent(new CustomEvent('bakai:farmBrandingUpdated', { detail: saved }));
+              showToast('תמונת/לוגו הרפת נשמרה בהצלחה ✓');
+            } catch (err) {
+              showToast((err && err.message) || 'שגיאה בשמירת תמונת הרפת');
+              upBtn.disabled = false;
+              upBtn.textContent = prevTxt;
+            }
+          });
+          inp.click();
+        });
+      }
+      const delBtn = bar.querySelector('[data-act="remove-logo"]');
+      if (delBtn) {
+        delBtn.addEventListener('click', async () => {
+          if (!global.confirm(`להסיר את תמונת/לוגו הרפת (${fname})?`)) return;
+          delBtn.disabled = true;
+          try {
+            const saved = await opts.fetchJson(`/api/farms/${encodeURIComponent(fid)}/branding`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ logo_data_url: null }),
+            });
+            brandingCache[fid] = saved;
+            renderFarmIdentityBar(saved);
+            global.dispatchEvent(new CustomEvent('bakai:farmBrandingUpdated', { detail: saved }));
+            showToast('התמונה הוסרה');
+          } catch (_) {
+            showToast('לא ניתן להסיר כעת');
+            delBtn.disabled = false;
+          }
+        });
+      }
+    }
+
+    async function refreshFarmIdentityBar(forceFetch) {
+      const fid = String(opts.getFarmId() || '').trim();
+      if (!fid) return;
+      if (!forceFetch && brandingCache[fid]) {
+        renderFarmIdentityBar(brandingCache[fid]);
+        return;
+      }
+      renderFarmIdentityBar(brandingCache[fid] || { farm_id: fid, farm_name: fid.toUpperCase() === 'MAIN' ? 'בקאי ראשי' : `משק ${fid}`, logo_data_url: null, can_edit: false });
+      try {
+        const info = await opts.fetchJson(`/api/farms/${encodeURIComponent(fid)}/branding`);
+        if (info && info.farm_id) {
+          brandingCache[fid] = info;
+          if (String(opts.getFarmId() || '') === fid) renderFarmIdentityBar(info);
+        }
+      } catch (_) {}
+    }
 
     function storageKey() { return `${opts.chatStoragePrefix || 'bakai_chat_session'}_${opts.getFarmId()}`; }
     function manualKey() { return `bakai_chat_manual_${opts.getFarmId()}`; }
@@ -942,6 +1179,7 @@
         loadedMsgCount = 0;
         knownUpdatedAt = '';
       }
+      refreshFarmIdentityBar(false);
       try {
         const data = await opts.fetchJson(`/api/farms/${farmId}/chat/sessions?days=0`);
         const sessions = data.sessions || [];
@@ -1193,6 +1431,7 @@
     async function open() {
       ensureWindowControls();
       ensureAttachMgr();
+      refreshFarmIdentityBar(true);
       await syncFromServer(true);
       ensureSyncCtrl().start();
     }

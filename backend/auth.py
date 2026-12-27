@@ -230,9 +230,11 @@ def ensure_auth_schema(conn=None) -> None:
                     farm_name TEXT NOT NULL,
                     db_env_var VARCHAR(64),
                     agent_api_key_hash CHAR(64),
+                    logo_data_url TEXT,
                     is_active BOOLEAN NOT NULL DEFAULT TRUE,
                     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
                 );
+                ALTER TABLE farms ADD COLUMN IF NOT EXISTS logo_data_url TEXT;
 
                 INSERT INTO farms (farm_id, farm_name, is_active)
                 VALUES ('0320013', 'רפת גורפינקל', TRUE)
@@ -696,7 +698,7 @@ def _get_farm_meta(farm_id: str) -> dict[str, Any] | None:
         ensure_auth_schema(conn)
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT farm_id, farm_name, db_env_var, is_active FROM farms WHERE farm_id = %s",
+                "SELECT farm_id, farm_name, db_env_var, is_active, logo_data_url FROM farms WHERE farm_id = %s",
                 (farm_id,),
             )
             farm = cur.fetchone()
@@ -714,16 +716,20 @@ def get_accessible_farms(user: dict[str, Any]) -> list[dict[str, Any]]:
     if user["role"] != "super_admin" and user.get("farm_id"):
         fm = _get_farm_meta(str(user["farm_id"]))
         if fm and fm.get("is_active"):
-            return [{"farm_id": fm["farm_id"], "farm_name": fm["farm_name"]}]
+            return [{
+                "farm_id": fm["farm_id"],
+                "farm_name": fm["farm_name"],
+                "logo_data_url": fm.get("logo_data_url"),
+            }]
     conn = get_core_conn()
     try:
         ensure_auth_schema(conn)
         with conn.cursor() as cur:
             if user["role"] == "super_admin":
-                cur.execute("SELECT farm_id, farm_name FROM farms WHERE is_active = TRUE ORDER BY farm_id")
+                cur.execute("SELECT farm_id, farm_name, logo_data_url FROM farms WHERE is_active = TRUE ORDER BY farm_id")
             else:
                 cur.execute(
-                    "SELECT farm_id, farm_name FROM farms WHERE farm_id = %s AND is_active = TRUE",
+                    "SELECT farm_id, farm_name, logo_data_url FROM farms WHERE farm_id = %s AND is_active = TRUE",
                     (user["farm_id"],),
                 )
             return [dict(r) for r in cur.fetchall()]

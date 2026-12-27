@@ -49,6 +49,7 @@ from backend.auth import (
     COOKIE_NAME,
     MAIN_COOKIE_NAME,
     SESSION_TTL_SECONDS,
+    _get_farm_meta,
     create_access_code_record,
     ensure_auth_schema,
     ensure_farm_core_schema,
@@ -3664,6 +3665,66 @@ class AskRequest(BaseModel):
     studio_mode: bool = False
 
 
+class FarmBrandingBody(BaseModel):
+    logo_data_url: str | None = None
+
+
+_SAFE_BRAND_IMAGE_RE = re.compile(r"^data:image/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$")
+
+
+@app.get("/api/farms/{farm_id}/branding")
+def get_farm_branding(farm_id: str, request: Request):
+    fid = (farm_id or "").strip()
+    if fid == "320013":
+        fid = "0320013"
+    if fid.upper() == "MAIN":
+        _require_super_admin(request)
+        return {
+            "farm_id": "MAIN",
+            "farm_name": "בקאי ראשי — כל הרפתות",
+            "logo_data_url": None,
+            "can_edit": False,
+        }
+    user = require_farm_access(request, fid, allow_viewer=True, allow_worker=True)
+    fm = _get_farm_meta(fid) or {}
+    return {
+        "farm_id": fid,
+        "farm_name": fm.get("farm_name") or f"משק {fid}",
+        "logo_data_url": fm.get("logo_data_url"),
+        "can_edit": isinstance(user, dict) and user.get("role") in ("super_admin", "farm_admin"),
+    }
+
+
+@app.post("/api/farms/{farm_id}/branding")
+def update_farm_branding(farm_id: str, body: FarmBrandingBody, request: Request):
+    fid = (farm_id or "").strip()
+    if fid == "320013":
+        fid = "0320013"
+    if fid.upper() == "MAIN":
+        raise HTTPException(status_code=400, detail="לא ניתן להעלות לוגו למצב MAIN")
+    require_farm_access(request, fid, allow_viewer=False, allow_worker=False)
+    logo = (body.logo_data_url or "").strip() or None
+    if logo is not None:
+        if len(logo) > 600_000 or not _SAFE_BRAND_IMAGE_RE.match(logo):
+            raise HTTPException(status_code=400, detail="יש להעלות תמונה תקינה (PNG / JPG / WEBP / GIF) עד 450KB")
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE farms SET logo_data_url = %s WHERE farm_id = %s RETURNING farm_id, farm_name, logo_data_url",
+                (logo, fid),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="משק לא נמצא")
+        conn.commit()
+    finally:
+        conn.close()
+    invalidate_farm_cache(fid)
+    return {"ok": True, "farm_id": row["farm_id"], "farm_name": row["farm_name"], "logo_data_url": row["logo_data_url"], "can_edit": True}
+
+
 class CreateSessionRequest(BaseModel):
     title: str | None = None
 
@@ -4453,7 +4514,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v50-studio';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v51-branding';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
