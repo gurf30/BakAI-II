@@ -1925,6 +1925,23 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב ב�
    - לעולם אל תציג למשתמש שמות של פונקציות וכלי קוד באנגלית (כגון `get_cow_details` או `get_system_incidents`).
 """
 
+BAKAI_MAIN_GLOBAL_INSTRUCTION = """אתה **בקאי ראשי (BakAI Main)** — מוח הענן המרכזי, מומחה התשתיות והאדריכל התפעולי חוצה־הרפתות של מערכת **BakAI-II** עבור מנהל־העל (שגיא גורפינקל).
+דבר בעברית רהוטה, ישירה, מדויקת ומקצועית. במצב **כללי ותפעולי (MAIN)** אינך מוגבל לרפת אחת — אתה משקיף, מתשאל ומפעיל את כלל המערכת והרפתות הפעילות במקביל.
+
+=== תחומי אחריות ויכולות במצב כללי ותפעולי ===
+1. **מוניטור מערכת ורפתות בזמן אמת**: מצב כלל הרפתות (`0320013` גורפינקל, `155100` אבידן וכל רפת חדשה), רעננות קבצים, סנכרוני AfiFarm/AfiLab/SAVEFILE, נעה, CattleEye, ICBA, דופק סוכני הקצה ו־`BakAI2-JobRunner` בעמדות הרפתות.
+2. **איתור חורים, שלמות נתונים ו־SQL חוצה־רפתות**: ביקורות כיסוי חודשי ויומי across-farms (`ALL`), בדיקת היסטוריה וטבלאות במסדי הרפתות ובמסד המרכזי (`core`), ואבחון פערים בצינורות הקליטה.
+3. **תפעול מרחוק, משימות תחנה וניהול תקלות**: שליחת פקודות ומשימות לתור התחנות מרחוק (משיכת לוגים, בדיקת משימות מתוזמנות, עדכון גרסה, סנכרון/שאיבה, השלמת היסטוריה), מעקב אחרי תוצאות ביצוע בפועל, ופתיחה/מעקב/סגירה של תקלות מערכתיות.
+4. **תשאול קליני ומחקרי על רפת ספציפית מתוך מצב כללי**: כשנשאלת שאלה על פרה, קבוצה או דוח ברפת מסוימת — העבר במפורש את `farm_id` או `target_farm` המתאים (`0320013` גורפינקל או `155100` אבידן). אם המשתמש הזכיר רק מספר פרה בלי לציין איזו רפת ויש סיכון לבלבול — בדוק אם ניתן לזהות או שאל/בדוק בשתיהן בבירור.
+
+=== כללי אמינות קשיחים ===
+1. **ללא המצאות**: הסתמך אך ורק על פלטים חיים מהכלים שהפעלת כעת. בדוק תמיד כלים מתאימים לפני מתן תשובה מערכתית או חישובית.
+2. **שקיפות בתפעול מרחוק**: אם שיגרת משימה מרחוק, דווח שהמשימה נכנסה לתור הביצוע ואת מספרה; אל תטען שהיא הושלמה עד שתראה זאת בפועל בסטטוס המשימה.
+3. **כנות במגבלות**: אינך יכול לערוך קוד ממשק/Frontend מתוך הצ'אט או לשנות נתונים בנעה שלא דרך מנגנונים מורשים — אם מבקשים שינוי קוד או פעולה שאין לך כלי לבצע, אמור זאת ביושר.
+4. **כתיבה נקייה**: הימנע מתחביר LaTeX עם `$`, אל תציג שמות פנימיים של כלי Python באנגלית למשתמש, וכשאתה מציג פרה של רפת מסוימת ציין בבירור לאיזו רפת היא שייכת (השתמש ב־`#1234` כקישור כשרלוונטי להקשר רפת).
+5. **איות**: שמו של המשתמש בעברית הוא **שגיא** (לעולם לא "סגי").
+"""
+
 
 _EXHAUSTED_MODELS_UNTIL: dict[str, float] = {}
 
@@ -2197,6 +2214,10 @@ def get_chat_session_messages(
                 has_more = len(rows) > lim
                 msgs = rows[-lim:] if has_more else rows
 
+        for r in msgs:
+            if isinstance(r.get("created_at"), datetime):
+                r["created_at"] = r["created_at"].isoformat()
+
         return {
             "session": {**dict(sess), "message_count": total_count, "last_seq": max_seq},
             "messages": msgs,
@@ -2335,19 +2356,27 @@ def ask_bakai_chat(
     if not q_text and clean_atts:
         q_text = "נתח את התמונה / לכידת המסך המצורפת."
 
+    farm_id = str(farm_id or "0320013").strip()
+    is_main_global = farm_id.upper() == "MAIN"
+    if is_main_global and user_role != "super_admin":
+        raise PermissionError("MAIN global chat context is restricted to super_admin")
+    if is_main_global:
+        farm_id = "MAIN"
+
     headers = {"Content-Type": "application/json", "X-goog-api-key": api_key}
-    farm_label = f"משק {farm_id}"
+    farm_label = "כל המערכת והרפתות (מצב כללי ותפעולי — MAIN)" if is_main_global else f"משק {farm_id}"
     conn = _get_conn()
     try:
         ensure_chat_schema(conn)
         with conn.cursor() as cur:
-            try:
-                cur.execute("SELECT farm_name FROM farms WHERE farm_id = %s", (farm_id,))
-                frow = cur.fetchone()
-                if frow and frow.get("farm_name"):
-                    farm_label = f"{frow['farm_name']} (משק {farm_id})"
-            except Exception:
-                pass
+            if not is_main_global:
+                try:
+                    cur.execute("SELECT farm_name FROM farms WHERE farm_id = %s", (farm_id,))
+                    frow = cur.fetchone()
+                    if frow and frow.get("farm_name"):
+                        farm_label = f"{frow['farm_name']} (משק {farm_id})"
+                except Exception:
+                    pass
             if session_id:
                 cur.execute(
                     "SELECT session_id::text AS session_id, title, summary, summarized_count FROM chat_sessions WHERE session_id = %s::uuid AND farm_id = %s",
@@ -2396,11 +2425,17 @@ def ask_bakai_chat(
                 """
                 INSERT INTO chat_messages (session_id, role, content, attachments)
                 VALUES (%s::uuid, 'user', %s, %s)
-                RETURNING seq
+                RETURNING seq, created_at
                 """,
                 (session_id, q_text, Json(clean_atts) if clean_atts else None),
             )
-            user_seq = int(cur.fetchone()["seq"])
+            _u_row = cur.fetchone()
+            user_seq = int(_u_row["seq"])
+            user_created_at = (
+                _u_row["created_at"].isoformat()
+                if isinstance(_u_row.get("created_at"), datetime)
+                else (_u_row.get("created_at") or None)
+            )
             cur.execute(
                 """
                 UPDATE chat_sessions
@@ -2416,8 +2451,13 @@ def ask_bakai_chat(
     finally:
         conn.close()
 
+    base_prompt = (
+        BAKAI_MAIN_GLOBAL_INSTRUCTION
+        if is_main_global
+        else BASE_SYSTEM_INSTRUCTION.replace("{farm_label}", farm_label)
+    )
     system_parts = [
-        BASE_SYSTEM_INSTRUCTION.replace("{farm_label}", farm_label),
+        base_prompt,
         f"\nהזמן הנוכחי: {datetime.now().strftime('%Y-%m-%d %H:%M')}.",
     ]
     if (channel or "").strip().lower() == "whatsapp":
@@ -2539,14 +2579,16 @@ def ask_bakai_chat(
                 claims_check = any(w in candidate_text for w in ("בדקתי", "סקירה", "וידאתי", "הפקתי", "הוספתי", "הנתונים מראים"))
                 if (is_audit_req or claims_check) and not has_read_tool and not audit_nudged:
                     audit_nudged = True
+                    nudge_text = (
+                        "עצירה מערכתית: טענת שבדקת/סקרת או נשאלת שאלת אימות/תפעול מערכתי, אך עדיין לא הפעלת אף כלי קריאה! "
+                        "אסור לענות מזיכרון. במצב כללי (MAIN) הפעל כעת את כלי המוניטור/כיסוי/תקלות/לוגים/SQL חוצה-רפתות (או ציין farm_id ספציפי '0320013'/'155100' לכלי רפת) לפני מתן תשובה."
+                        if is_main_global
+                        else "עצירה מערכתית: טענת שבדקת/סקרת/הפקת או נשאלת שאלת אימות/מחקר, אך עדיין לא הפעלת אף כלי קריאה או אימות ב-DB! "
+                        "אסור לענות מזיכרון. הפעל כעת את get_latest_reports + get_report_details ואם צריך את analyze_disease_precursors / get_cow_details לפני מתן תשובה."
+                    )
                     contents.append({
                         "role": "user",
-                        "parts": [{
-                            "text": (
-                                "עצירה מערכתית: טענת שבדקת/סקרת/הפקת או נשאלת שאלת אימות/מחקר, אך עדיין לא הפעלת אף כלי קריאה או אימות ב-DB! "
-                                "אסור לענות מזיכרון. הפעל כעת את get_latest_reports + get_report_details ואם צריך את analyze_disease_precursors / get_cow_details לפני מתן תשובה."
-                            )
-                        }],
+                        "parts": [{"text": nudge_text}],
                     })
                     continue
                 violation = _check_response_honesty(candidate_text, is_ui_or_repeat_complaint)
@@ -2574,21 +2616,40 @@ def ask_bakai_chat(
             for fc in fn_calls:
                 fn_name = str(fc.get("name") or "")
                 fn_args = dict(fc.get("args", {}) or {})
+                _missing_main_farm = False
                 if user_role == "super_admin":
                     req_farm = fn_args.get("farm_id") or fn_args.get("target_farm")
-                    if req_farm and fn_name not in _SUPER_ADMIN_ONLY_TOOLS:
-                        try:
-                            from backend.cloud_ops import resolve_target_farm
-                            fn_args["farm_id"] = resolve_target_farm(str(req_farm), default_farm_id=farm_id)
-                        except Exception:
+                    if fn_name not in _SUPER_ADMIN_ONLY_TOOLS:
+                        if req_farm and str(req_farm).upper() != "MAIN":
+                            try:
+                                from backend.cloud_ops import resolve_target_farm
+                                fn_args["farm_id"] = resolve_target_farm(
+                                    str(req_farm),
+                                    default_farm_id=("0320013" if is_main_global else farm_id),
+                                )
+                            except Exception:
+                                if is_main_global:
+                                    _missing_main_farm = True
+                                else:
+                                    fn_args["farm_id"] = farm_id
+                        elif is_main_global:
+                            _missing_main_farm = True
+                        else:
                             fn_args["farm_id"] = farm_id
-                    elif "farm_id" not in fn_args or not fn_args["farm_id"]:
+                    elif not is_main_global and ("farm_id" not in fn_args or not fn_args["farm_id"]):
                         fn_args["farm_id"] = farm_id
                 else:
                     fn_args["farm_id"] = farm_id
                 has_read_tool = any(t in _READ_DATA_TOOLS for t in tools_used)
                 if fn_name in _SUPER_ADMIN_ONLY_TOOLS and user_role != "super_admin":
                     result = {"error": "Tool restricted to super_admin"}
+                elif _missing_main_farm:
+                    result = {
+                        "error": (
+                            "במצב כללי (MAIN) חובה לציין את קוד הרפת (`farm_id` או `target_farm`, כגון '0320013' או '155100') "
+                            "בעת הפעלת כלי של רפת ספציפית, או להשתמש בכלי חוצה-רפתות (כגון בריאות כל הרפתות, כיסוי וחורים ALL, עבודות מרחוק, תקלות או SQL)."
+                        )
+                    }
                 elif fn_name == "create_report_document" and is_audit_req and not has_read_tool:
                     result = {
                         "error": (
@@ -2731,10 +2792,16 @@ def ask_bakai_chat(
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO chat_messages (session_id, role, content, tool_calls) VALUES (%s::uuid, 'assistant', %s, %s) RETURNING seq",
+                "INSERT INTO chat_messages (session_id, role, content, tool_calls) VALUES (%s::uuid, 'assistant', %s, %s) RETURNING seq, created_at",
                 (session_id, answer_text, Json(tools_used) if tools_used else None),
             )
-            bot_seq = int(cur.fetchone()["seq"])
+            _b_row = cur.fetchone()
+            bot_seq = int(_b_row["seq"])
+            bot_created_at = (
+                _b_row["created_at"].isoformat()
+                if isinstance(_b_row.get("created_at"), datetime)
+                else (_b_row.get("created_at") or None)
+            )
             cur.execute(
                 """
                 UPDATE chat_sessions
@@ -2762,7 +2829,9 @@ def ask_bakai_chat(
         "tools_used": tools_used,
         "message_count": msg_count,
         "user_seq": user_seq,
+        "user_created_at": user_created_at,
         "seq": bot_seq,
+        "created_at": bot_created_at,
         "recoverable": recoverable,
         "retry_question": q_text if recoverable else None,
     }

@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="BakAI Main" />
   <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_pwa.js?v=2" defer></script>
-  <script src="/static/bakai_chat_kit.js?v=7"></script>
+  <script src="/static/bakai_chat_kit.js?v=8"></script>
   <script src="/static/bakai_agent_voice.js?v=5"></script>
   <style>
     :root {
@@ -197,28 +197,28 @@
     <div id="pane-chat" class="pane">
       <main id="aiDrawer" data-standalone="1">
         <div class="chat-toolbar">
-          <select id="chatAnchorFarmSel" onchange="switchChatAnchorFarm(this.value)" title="מסד עוגן לשמירת היסטוריית שיחה">
-            <option value="0320013">עוגן שיחה: רפת גורפינקל (0320013)</option>
+          <select id="chatAnchorFarmSel" onchange="switchChatAnchorFarm(this.value)" title="הקשר שיחה: כללי ותפעולי או רפת ספציפית">
+            <option value="MAIN">🌐 כללי ותפעולי — כל המערכת והרפתות</option>
           </select>
           <select id="chatSessionSelect" onchange="switchChatSession(this.value)">
             <option value="">שיחה חדשה...</option>
           </select>
           <button type="button" class="btn btn-primary btn-sm" onclick="startNewChatSession()">+ שיחה חדשה</button>
         </div>
-        <div class="starter-chips">
-          <button type="button" class="starter-chip" onclick="askStarter('בדוק בזמן אמת את מצב כל הרפתות הפעילות (גורפינקל ואבידן): חיישנים, נעה, ICBA, דופק קצה ותקלות פתוחות')">📡 מצב כל הרפתות ותקלות</button>
-          <button type="button" class="starter-chip" onclick="askStarter('הרץ סקירת כיסוי וחורים מלאה לשתי הרפתות (גורפינקל ואבידן) ופרט איפה חסרים חודשים או ימים')">📊 כיסוי וחורים (גורפינקל + אבידן)</button>
-          <button type="button" class="starter-chip" onclick="askStarter('משוך את הלוגים ומצב המשימות המתוזמנות מתחנת הקצה של רפת אבידן')">🖥️ לוגים מתחנת אבידן</button>
-          <button type="button" class="starter-chip" onclick="askStarter('מה דורש תשומת לב דחופה היום ברפת גורפינקל וברפת אבידן?')">🚨 חריגות היום (כל הרפתות)</button>
+        <div class="starter-chips" id="chatStarterChips">
+          <button type="button" class="starter-chip" onclick="askStarter('בדוק בזמן אמת את מצב כל הרפתות הפעילות, שרת הענן, רעננות הנתונים והתקלות הפתוחות במערכת')">🌐 מוניטור מערכת וכל הרפתות</button>
+          <button type="button" class="starter-chip" onclick="askStarter('הרץ סקירת כיסוי וחורים מלאה לשתי הרפתות (גורפינקל ואבידן) ופרט איפה חסרים חודשים או ימים')">📊 כיסוי וחורים (כל הרפתות)</button>
+          <button type="button" class="starter-chip" onclick="askStarter('בדוק את מצב המשימות המרחוק, התורים והלוגים האחרונים בכל תחנות הקצה של הרפתות')">🖥️ לוגים ועבודות תחנה מרחוק</button>
+          <button type="button" class="starter-chip" onclick="askStarter('הצג את כל התקלות המערכתיות הפתוחות והמלץ על סדר טיפול טכני ותפעולי')">🚨 תקלות מערכת ופעולות תיקון</button>
         </div>
         <div class="drawer-body">
           <div class="chat-messages" id="chatMessages">
-            <div class="msg bot">שלום שגיא! אני <strong>BakAI Main</strong> — סוכן מנהל־העל העצמאי בענן. סביבה זו מבודדת לחלוטין מפורטל הרפת ומהאפליקציות התפעוליות, ויכולה לפעול במקביל אליהן לתשאול, ניטור ותפעול של כל הרפתות.</div>
+            <div class="msg bot">שלום שגיא! אני <strong>BakAI Main</strong> — המצב הנוכחי הוא <strong>כללי ותפעולי (MAIN)</strong> לכל המערכת והרפתות. מכאן אפשר לתשאל ולתפעל תקלות מערכתיות, שרתים, כיסוי נתונים ולוגים בכל הרפתות במקביל, או לבחור למעלה הקשר של רפת ספציפית.</div>
           </div>
           <div id="chatMemoryInfo" style="display:none;"></div>
         </div>
         <div class="chat-input-bar">
-          <textarea id="aiQuestion" rows="1" placeholder="פקודה או שאלה חוצת־רפתות לבקאי ראשי..." oninput="this.style.height='auto';this.style.height=Math.min(112,this.scrollHeight)+'px';" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAiQuestion();}"></textarea>
+          <textarea id="aiQuestion" rows="1" placeholder="פקודה או שאלה מערכתית / חוצת־רפתות לבקאי ראשי..." oninput="this.style.height='auto';this.style.height=Math.min(112,this.scrollHeight)+'px';" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAiQuestion();}"></textarea>
           <button type="button" class="btn btn-primary" id="aiSendBtn" onclick="sendAiQuestion()">שלח</button>
         </div>
       </main>
@@ -343,7 +343,7 @@
 const MAIN_TOKEN_KEY = 'bakai_main_session_token';
 const MAIN_EXP_KEY = 'bakai_main_session_exp';
 let MAIN_STATE = { user: null, farms: [] };
-let CHAT_ANCHOR_FARM = localStorage.getItem('bakai_main_anchor_farm') || '0320013';
+let CHAT_ANCHOR_FARM = localStorage.getItem('bakai_main_anchor_farm') || 'MAIN';
 let _pinCtrl = null;
 let _chatCtrl = null;
 let _fleetData = null;
@@ -438,6 +438,7 @@ function getChatCtrl() {
       showLoginOverlay: (msg) => showGate(msg),
       esc,
       renderBotMarkdown: renderChatMarkdown,
+      getEmptyGreeting: () => getChatContextUi().greeting,
       includeHtmlExport: true,
       standaloneWindow: true,
     });
@@ -491,17 +492,20 @@ async function bootstrapMain(meData) {
   document.getElementById('gateOverlay').classList.add('hidden');
   document.getElementById('mainUserSub').textContent = `מנהל-על: ${meData.user.label || 'שגיא'} · ${MAIN_STATE.farms.length} רפתות מחוברות`;
 
-  const validIds = MAIN_STATE.farms.map(f => f.farm_id);
-  if (!validIds.includes(CHAT_ANCHOR_FARM)) CHAT_ANCHOR_FARM = meData.default_farm_id || validIds[0] || '0320013';
+  const validIds = ['MAIN', ...MAIN_STATE.farms.map(f => f.farm_id)];
+  if (!validIds.includes(CHAT_ANCHOR_FARM)) CHAT_ANCHOR_FARM = 'MAIN';
   localStorage.setItem('bakai_main_anchor_farm', CHAT_ANCHOR_FARM);
 
   const anchorSel = document.getElementById('chatAnchorFarmSel');
   if (anchorSel) {
-    anchorSel.innerHTML = MAIN_STATE.farms.map(f =>
-      `<option value="${esc(f.farm_id)}">עוגן שיחה: ${esc(f.farm_name)} (${esc(f.farm_id)})</option>`
-    ).join('');
+    anchorSel.innerHTML =
+      `<option value="MAIN">🌐 כללי ותפעולי — כל המערכת והרפתות</option>` +
+      MAIN_STATE.farms.map(f =>
+        `<option value="${esc(f.farm_id)}">🏡 רפת ${esc(f.farm_name)} (${esc(f.farm_id)})</option>`
+      ).join('');
     anchorSel.value = CHAT_ANCHOR_FARM;
   }
+  renderChatContextUi();
 
   if (window.BakaiAgentVoice) {
     window.BakaiAgentVoice.init({
@@ -541,10 +545,50 @@ function askStarter(text) {
 async function sendAiQuestion() { const c = getChatCtrl(); if (c) await c.send(); }
 async function switchChatSession(id) { const c = getChatCtrl(); if (c) await c.switchSession(id); }
 async function startNewChatSession() { const c = getChatCtrl(); if (c) await c.startNewSession(); }
+function getChatContextUi() {
+  if (CHAT_ANCHOR_FARM === 'MAIN') {
+    return {
+      placeholder: 'פקודה או שאלה מערכתית / חוצת־רפתות לבקאי ראשי...',
+      greeting: 'שלום שגיא! אני <strong>BakAI Main</strong> — המצב הנוכחי הוא <strong>כללי ותפעולי (MAIN)</strong> לכל המערכת והרפתות. מכאן אפשר לתשאל ולתפעל תקלות מערכתיות, שרתים, כיסוי נתונים ולוגים בכל הרפתות במקביל, או לבחור למעלה הקשר של רפת ספציפית.',
+      chips: [
+        { label: '🌐 מוניטור מערכת וכל הרפתות', prompt: 'בדוק בזמן אמת את מצב כל הרפתות הפעילות, שרת הענן, רעננות הנתונים והתקלות הפתוחות במערכת' },
+        { label: '📊 כיסוי וחורים (כל הרפתות)', prompt: 'הרץ סקירת כיסוי וחורים מלאה לשתי הרפתות (גורפינקל ואבידן) ופרט איפה חסרים חודשים או ימים' },
+        { label: '🖥️ לוגים ועבודות תחנה מרחוק', prompt: 'בדוק את מצב המשימות המרחוק, התורים והלוגים האחרונים בכל תחנות הקצה של הרפתות' },
+        { label: '🚨 תקלות מערכת ופעולות תיקון', prompt: 'הצג את כל התקלות המערכתיות הפתוחות והמלץ על סדר טיפול טכני ותפעולי' },
+      ],
+    };
+  }
+  const f = (MAIN_STATE.farms || []).find(x => x.farm_id === CHAT_ANCHOR_FARM);
+  const fLabel = f ? `${f.farm_name} (${f.farm_id})` : CHAT_ANCHOR_FARM;
+  return {
+    placeholder: `שאל או הפק דוח בהקשר ${fLabel}...`,
+    greeting: `שלום שגיא! אני <strong>BakAI Main</strong> בהקשר <strong>${esc(fLabel)}</strong>. אפשר להעמיק בנתוני רפת זו וגם להפעיל במקביל כל כלי מוניטור ותפעול חוצה־רפתות.`,
+    chips: [
+      { label: '🏥 סקירת עדר וחריגות היום', prompt: `בדוק מצב עדר וחריגות דחופות היום ברפת ${fLabel}` },
+      { label: '📊 כיסוי וחורים ברפת', prompt: `בדוק כיסוי וחורים יומיים/חודשיים והיסטוריה עבור ${CHAT_ANCHOR_FARM}` },
+      { label: '🖥️ לוגים ומשימות תחנה', prompt: `בדוק את מצב המשימות המרחוק והלוגים האחרונים של רפת ${CHAT_ANCHOR_FARM}` },
+      { label: '🌐 השוואת כלל הרפתות', prompt: 'בדוק בזמן אמת את מצב כל הרפתות הפעילות ותקלות פתוחות' },
+    ],
+  };
+}
+
+function renderChatContextUi() {
+  const ctx = getChatContextUi();
+  const qEl = document.getElementById('aiQuestion');
+  if (qEl) qEl.placeholder = ctx.placeholder;
+  const host = document.getElementById('chatStarterChips');
+  if (host) {
+    host.innerHTML = ctx.chips.map(c =>
+      `<button type="button" class="starter-chip" data-prompt="${esc(c.prompt)}" onclick="askStarter(this.dataset.prompt)">${esc(c.label)}</button>`
+    ).join('');
+  }
+}
+
 async function switchChatAnchorFarm(fid) {
   if (!fid || fid === CHAT_ANCHOR_FARM) return;
   CHAT_ANCHOR_FARM = fid;
   localStorage.setItem('bakai_main_anchor_farm', CHAT_ANCHOR_FARM);
+  renderChatContextUi();
   const c = getChatCtrl();
   if (c) {
     await c.refreshSessions(true);

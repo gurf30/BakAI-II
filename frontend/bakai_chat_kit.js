@@ -146,8 +146,38 @@
         padding: 7px 14px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit;
       }
       .bck-retry-btn:hover { background: #102442; }
+      .msg-num-badge { display: inline-flex !important; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .msg-num-badge .msg-ts {
+        font-weight: 600; color: #64748B; font-size: 10.5px;
+        padding-left: 6px; border-left: 1px solid #CBD5E1;
+        font-variant-numeric: tabular-nums;
+      }
     `;
     document.head.appendChild(st);
+  }
+
+  function formatMsgDateTime(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return '';
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Jerusalem',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).formatToParts(d);
+      const map = {};
+      parts.forEach((p) => { if (p.type !== 'literal') map[p.type] = p.value; });
+      if (map.day && map.month && map.year && map.hour && map.minute) {
+        return `${map.day}/${map.month}/${map.year} ${map.hour}:${map.minute}`;
+      }
+    } catch (_) {}
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
   function showToast(msg, ms) {
@@ -704,10 +734,19 @@
       }
     }
 
-    function setBotContent(div, content, msgNum, seq) {
+    function buildMsgBadgeHtml(msgNum, createdAt) {
+      const tsText = formatMsgDateTime(createdAt);
+      if (!msgNum && !tsText) return '';
+      const numAttr = msgNum ? ` data-num="${msgNum}"` : '';
+      const numPart = msgNum ? `<span>#${msgNum}</span>` : '';
+      const tsPart = tsText ? `<span class="msg-ts">${opts.esc(tsText)}</span>` : '';
+      return `<div class="msg-num-badge"${numAttr}>${numPart}${tsPart}</div>`;
+    }
+
+    function setBotContent(div, content, msgNum, seq, createdAt) {
       const raw = String(content || '');
       const idx = cache.push(raw) - 1;
-      const badge = msgNum ? `<div class="msg-num-badge">#${msgNum}</div>` : '';
+      const badge = buildMsgBadgeHtml(msgNum, createdAt);
       div.className = 'msg bot';
       if (seq) div.dataset.seq = String(seq);
       div.innerHTML = badge + opts.renderBotMarkdown(raw) + bindBotActionsHtml(idx);
@@ -715,7 +754,7 @@
       if (global.BakaiAgentVoice) global.BakaiAgentVoice.enhanceBotMessage(div, raw);
     }
 
-    function buildMsgEl(role, content, msgNum, attachments, seq) {
+    function buildMsgEl(role, content, msgNum, attachments, seq, createdAt) {
       const div = document.createElement('div');
       div.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
       if (seq) div.dataset.seq = String(seq);
@@ -724,7 +763,7 @@
         const idx = cache.push(raw) - 1;
         const attHtml = renderMessageAttachmentsHtml(attachments);
         div.innerHTML =
-          (msgNum ? `<div class="msg-num-badge">#${msgNum}</div>` : '') +
+          buildMsgBadgeHtml(msgNum, createdAt) +
           attHtml +
           `<div class="bck-user-text">${opts.esc(raw)}</div>` +
           `<div class="bck-user-actions">
@@ -734,7 +773,7 @@
         wireActionButtons(div);
         wireMessageImages(div);
       } else {
-        setBotContent(div, content, msgNum, seq);
+        setBotContent(div, content, msgNum, seq, createdAt);
       }
       return div;
     }
@@ -769,7 +808,7 @@
           const baseIdx = Math.max(0, (totalMsgCount || (loadedMsgCount + msgs.length)) - loadedMsgCount - msgs.length);
           msgs.forEach((m, i) => {
             if (m.seq && box.querySelector(`[data-seq="${m.seq}"]`)) return;
-            const el = buildMsgEl(m.role, m.content, baseIdx + i + 1, m.attachments, m.seq);
+            const el = buildMsgEl(m.role, m.content, baseIdx + i + 1, m.attachments, m.seq, m.created_at);
             box.insertBefore(el, anchor);
           });
           loadedMsgCount += msgs.length;
@@ -791,8 +830,11 @@
       loadedMaxSeq = 0;
       loadedMsgCount = 0;
       totalMsgCount = 0;
+      const emptyGreeting = (typeof opts.getEmptyGreeting === 'function')
+        ? opts.getEmptyGreeting()
+        : 'שלום! אני בקאי. שאל כל שאלה, צרף צילום מסך או תמונה — והשיחה מסונכרנת ברצף אינסופי בין המחשב לטלפון.';
       if (!sessionId) {
-        box.innerHTML = '<div class="msg bot">שלום! אני בקאי. שאל כל שאלה, צרף צילום מסך או תמונה — והשיחה מסונכרנת ברצף אינסופי בין המחשב לטלפון.</div>';
+        box.innerHTML = `<div class="msg bot">${emptyGreeting}</div>`;
         updateMemoryInfo(0);
         return;
       }
@@ -803,13 +845,13 @@
         knownUpdatedAt = (data.session && data.session.updated_at) || knownUpdatedAt;
         box.innerHTML = '';
         if (!msgs.length) {
-          box.innerHTML = '<div class="msg bot">שיחה זו מוכנה. במה אוכל לעזור?</div>';
+          box.innerHTML = `<div class="msg bot">${emptyGreeting}</div>`;
           updateMemoryInfo(0);
           return;
         }
         const startNum = Math.max(0, totalMsgCount - msgs.length);
         msgs.forEach((m, i) => {
-          box.appendChild(buildMsgEl(m.role, m.content, startNum + i + 1, m.attachments, m.seq));
+          box.appendChild(buildMsgEl(m.role, m.content, startNum + i + 1, m.attachments, m.seq, m.created_at));
         });
         loadedMsgCount = msgs.length;
         const seqs = msgs.map(m => Number(m.seq || 0)).filter(Boolean);
@@ -853,6 +895,11 @@
             });
             if (pendingUser) {
               pendingUser.dataset.seq = String(m.seq);
+              const uBadgeEl = pendingUser.querySelector('.msg-num-badge');
+              if (uBadgeEl && m.created_at) {
+                const uNumMatch = Number((uBadgeEl.dataset.num) || (uBadgeEl.textContent || '').match(/^#?(\d+)/)?.[1] || 0);
+                uBadgeEl.outerHTML = buildMsgBadgeHtml(uNumMatch, m.created_at);
+              }
               if (!loadedMinSeq) loadedMinSeq = Number(m.seq);
               loadedMaxSeq = Math.max(loadedMaxSeq, Number(m.seq));
               return;
@@ -861,9 +908,10 @@
           if (m.role === 'assistant' && m.seq) {
             const recoverableBot = box.querySelector('.msg.bot[data-recoverable="1"]');
             if (recoverableBot) {
-              const bNum = Number((recoverableBot.querySelector('.msg-num-badge')?.textContent || '').replace(/\D/g, '')) || (loadedMsgCount + 1);
+              const badgeEl = recoverableBot.querySelector('.msg-num-badge');
+              const bNum = Number((badgeEl && badgeEl.dataset.num) || (badgeEl?.textContent || '').match(/^#?(\d+)/)?.[1] || 0) || (loadedMsgCount + 1);
               recoverableBot.removeAttribute('data-recoverable');
-              setBotContent(recoverableBot, m.content, bNum, m.seq);
+              setBotContent(recoverableBot, m.content, bNum, m.seq, m.created_at);
               if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(m.content, recoverableBot);
               if (!loadedMinSeq) loadedMinSeq = Number(m.seq);
               loadedMaxSeq = Math.max(loadedMaxSeq, Number(m.seq));
@@ -871,7 +919,7 @@
             }
           }
           const num = (loadedMsgCount + added + 1);
-          box.appendChild(buildMsgEl(m.role, m.content, num, m.attachments, m.seq));
+          box.appendChild(buildMsgEl(m.role, m.content, num, m.attachments, m.seq, m.created_at));
           added++;
           if (m.seq) {
             if (!loadedMinSeq) loadedMinSeq = Number(m.seq);
@@ -1153,12 +1201,12 @@
       if (syncCtrl) syncCtrl.stop();
     }
 
-    function renderRecoverableRetry(bDiv, bNum, messageText, retryQ) {
+    function renderRecoverableRetry(bDiv, bNum, messageText, retryQ, createdAt) {
       bDiv.className = 'msg bot';
       bDiv.dataset.recoverable = '1';
       const safeMsg = opts.esc(messageText || 'מצטער, העיבוד נקטע זמנית לפני שהושלם. נא לשלוח את השאלה שוב ואשמח להשיב מיד.');
       bDiv.innerHTML =
-        `<div class="msg-num-badge">#${bNum}</div>` +
+        buildMsgBadgeHtml(bNum, createdAt || new Date().toISOString()) +
         `<div>${safeMsg}</div>` +
         (retryQ ? `<div class="bck-retry-wrap"><button type="button" class="bck-retry-btn" data-act="retry" data-retry-q="${opts.esc(retryQ)}">🔄 שלח את השאלה שוב</button></div>` : '');
       wireActionButtons(bDiv);
@@ -1194,14 +1242,15 @@
       if (loadedMsgCount === 0 && box.querySelectorAll('.msg').length <= 1 && !box.querySelector('[data-seq]')) {
         box.innerHTML = '';
       }
+      const nowIso = new Date().toISOString();
       const uNum = Math.max(totalMsgCount, loadedMsgCount) + 1;
-      const uDiv = buildMsgEl('user', q, uNum, attsFull, 0);
+      const uDiv = buildMsgEl('user', q, uNum, attsFull, 0, nowIso);
       box.appendChild(uDiv);
 
       const bNum = uNum + 1;
       const bDiv = document.createElement('div');
       bDiv.className = 'msg bot';
-      bDiv.innerHTML = `<div class="msg-num-badge">#${bNum}</div><div>בודק נתונים ברפת...</div>`;
+      bDiv.innerHTML = `${buildMsgBadgeHtml(bNum, nowIso)}<div>בודק נתונים ברפת...</div>`;
       box.appendChild(bDiv);
       box.scrollTop = box.scrollHeight;
 
@@ -1286,12 +1335,16 @@
               if (!loadedMinSeq) loadedMinSeq = Number(data.user_seq);
               loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.user_seq));
             }
+            if (data.user_created_at) {
+              const uBadgeEl = uDiv.querySelector('.msg-num-badge');
+              if (uBadgeEl) uBadgeEl.outerHTML = buildMsgBadgeHtml(uNum, data.user_created_at);
+            }
             if (data.seq) {
               loadedMaxSeq = Math.max(loadedMaxSeq, Number(data.seq));
             }
             const ans = data.answer || 'מצטער, לא התקבלה תשובה. נא לשלוח את השאלה שוב.';
             bDiv.dataset.done = '1';
-            setBotContent(bDiv, ans, bNum, data.seq);
+            setBotContent(bDiv, ans, bNum, data.seq, data.created_at || new Date().toISOString());
             if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(ans, bDiv);
             loadedMsgCount += 2;
             totalMsgCount = Number(data.message_count || Math.max(totalMsgCount + 2, loadedMsgCount));
@@ -1301,7 +1354,7 @@
             return;
           }
           if (res.ok && data.recoverable) {
-            renderRecoverableRetry(bDiv, bNum, data.answer, data.retry_question || q);
+            renderRecoverableRetry(bDiv, bNum, data.answer, data.retry_question || q, data.created_at || new Date().toISOString());
             if (global.BakaiAgentVoice && global.BakaiAgentVoice.onBotError) global.BakaiAgentVoice.onBotError();
             handled = true;
             return;
@@ -1318,11 +1371,15 @@
               if (!loadedMinSeq) loadedMinSeq = Number(rec.userMsg.seq);
               loadedMaxSeq = Math.max(loadedMaxSeq, Number(rec.userMsg.seq));
             }
+            if (rec.userMsg && rec.userMsg.created_at) {
+              const uBadgeEl = uDiv.querySelector('.msg-num-badge');
+              if (uBadgeEl) uBadgeEl.outerHTML = buildMsgBadgeHtml(uNum, rec.userMsg.created_at);
+            }
             const bSeq = Number(rec.botMsg.seq || 0);
             if (bSeq) loadedMaxSeq = Math.max(loadedMaxSeq, bSeq);
             const ans = String(rec.botMsg.content || '');
             bDiv.dataset.done = '1';
-            setBotContent(bDiv, ans, bNum, bSeq);
+            setBotContent(bDiv, ans, bNum, bSeq, rec.botMsg.created_at || new Date().toISOString());
             if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(ans, bDiv);
             loadedMsgCount += 2;
             totalMsgCount = Number(rec.totalCount || Math.max(totalMsgCount + 2, loadedMsgCount));
