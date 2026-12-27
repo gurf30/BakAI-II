@@ -1027,17 +1027,22 @@ def get_outbox_robot_job(farm_id: str, job_id: int, request: Request):
 
             cur.execute(
                 """
-                SELECT service_name, status, last_seen_at,
-                       EXTRACT(EPOCH FROM (NOW() - last_seen_at))::int AS age_sec
+                SELECT last_heartbeat_at,
+                       EXTRACT(EPOCH FROM (NOW() - last_heartbeat_at))::int AS age_sec,
+                       tasks_json
                 FROM bakai_farm_heartbeats
                 WHERE farm_id = %s
-                  AND (service_name = 'BakAI2-JobRunner' OR service_name LIKE 'BakAI2-Resume%%')
-                ORDER BY last_seen_at DESC
                 LIMIT 1
                 """,
                 (farm_id,),
             )
             hb = cur.fetchone()
+        tasks_list = (hb.get("tasks_json") if hb else None) or []
+        runner_state = next(
+            (str(t.get("State") or "") for t in tasks_list if isinstance(t, dict) and t.get("TaskName") == "BakAI2-JobRunner"),
+            "",
+        )
+        hb_fresh = bool(hb and hb.get("age_sec") is not None and int(hb["age_sec"]) < 300)
         return {
             "ok": True,
             "job": {
@@ -1049,8 +1054,8 @@ def get_outbox_robot_job(farm_id: str, job_id: int, request: Request):
                 "created_at_il": _iso(row["created_at"]),
                 "completed_at_il": _iso(row["completed_at"]),
             },
-            "runner_online": bool(hb and (hb.get("age_sec") or 9999) < 300),
-            "runner_last_seen_il": _iso(hb["last_seen_at"]) if hb else None,
+            "runner_online": hb_fresh and (not runner_state or runner_state == "Running"),
+            "runner_last_seen_il": _iso(hb["last_heartbeat_at"]) if hb else None,
             "runner_age_sec": hb.get("age_sec") if hb else None,
         }
     finally:
