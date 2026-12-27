@@ -100,10 +100,14 @@ function Register-BakaiResumeTask {
         [string[]]$ScriptArgs = @(),
         [int]$IdleMinutes = 5,
         [int]$DelayMinutes = 0,
+        [string]$CloudJobId = "",
         [switch]$UseSTA
     )
     if ([string]::IsNullOrWhiteSpace($TaskName) -or [string]::IsNullOrWhiteSpace($ScriptPath)) { return $false }
     try {
+        if ([string]::IsNullOrWhiteSpace($CloudJobId) -and -not [string]::IsNullOrWhiteSpace($env:BAKAI_CLOUD_JOB_ID)) {
+            $CloudJobId = $env:BAKAI_CLOUD_JOB_ID.Trim()
+        }
         $waitIdleMins = if ($DelayMinutes -gt 0 -and -not $PSBoundParameters.ContainsKey("IdleMinutes")) { $DelayMinutes } else { $IdleMinutes }
         $waitIdleMins = [Math]::Max(1, $waitIdleMins)
         $runAt = (Get-Date).AddMinutes($waitIdleMins)
@@ -118,7 +122,9 @@ function Register-BakaiResumeTask {
         $argsB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($argsJson))
 
         $staFlag = if ($UseSTA) { "-UseSTA " } else { "" }
-        $psArgs = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$waiterScript`" -TaskName `"$TaskName`" -ScriptPath `"$ScriptPath`" -ScriptArgsBase64 `"$argsB64`" -IdleMinutes $waitIdleMins ${staFlag}".Trim()
+        $jobFlag = if (-not [string]::IsNullOrWhiteSpace($CloudJobId)) { "-CloudJobId `"$CloudJobId`" " } else { "" }
+        $cfgFlag = if (-not [string]::IsNullOrWhiteSpace($script:BakaiConfigPath)) { "-ConfigPath `"$($script:BakaiConfigPath)`" " } else { "" }
+        $psArgs = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$waiterScript`" -TaskName `"$TaskName`" -ScriptPath `"$ScriptPath`" -ScriptArgsBase64 `"$argsB64`" -IdleMinutes $waitIdleMins ${jobFlag}${cfgFlag}${staFlag}".Trim()
 
         $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $psArgs -WorkingDirectory (Split-Path -Parent $ScriptPath)
         $trigger = New-ScheduledTaskTrigger -Once -At $runAt
@@ -127,7 +133,7 @@ function Register-BakaiResumeTask {
 
         Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
         $stamp = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
-        Add-Content -LiteralPath $resumeLog -Value "[$stamp] SCHEDULED $TaskName idleWait=${waitIdleMins}m earliestCheck=$($runAt.ToString('yyyy-MM-dd HH:mm:ss')) target=$ScriptPath" -Encoding UTF8
+        Add-Content -LiteralPath $resumeLog -Value "[$stamp] SCHEDULED $TaskName idleWait=${waitIdleMins}m cloudJob=$CloudJobId earliestCheck=$($runAt.ToString('yyyy-MM-dd HH:mm:ss')) target=$ScriptPath" -Encoding UTF8
         Write-Host "[RESUME] Scheduled idle-watcher '$TaskName' (resumes after ${waitIdleMins}m without PC input, first check $($runAt.ToString('HH:mm:ss')))"
         return $true
     } catch {

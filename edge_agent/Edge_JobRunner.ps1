@@ -133,6 +133,7 @@ try {
                 $output = ""
                 $prevEap = $ErrorActionPreference
                 $ErrorActionPreference = "Continue"
+                $env:BAKAI_CLOUD_JOB_ID = [string]$job.id
                 try {
                     $output = (& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $targetPath 2>&1 | Out-String)
                     $jobExit = $LASTEXITCODE
@@ -140,6 +141,7 @@ try {
                     $output = "RUNNER_EXEC_ERROR: $($_.Exception.Message)`n$output"
                     $jobExit = 1
                 } finally {
+                    $env:BAKAI_CLOUD_JOB_ID = $null
                     $ErrorActionPreference = $prevEap
                 }
 

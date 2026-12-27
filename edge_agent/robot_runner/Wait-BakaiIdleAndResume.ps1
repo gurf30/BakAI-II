@@ -3,6 +3,8 @@ param(
     [Parameter(Mandatory = $true)][string]$ScriptPath,
     [string]$ScriptArgsBase64 = "",
     [int]$IdleMinutes = 5,
+    [string]$CloudJobId = "",
+    [string]$ConfigPath = "",
     [switch]$UseSTA,
     [int]$PollSeconds = 15
 )
@@ -110,10 +112,58 @@ public class BkIdleApi {
     $psArgs += @("-ExecutionPolicy", "Bypass", "-File", $ScriptPath)
     if ($argList.Count -gt 0) { $psArgs += $argList }
 
+    if (-not [string]::IsNullOrWhiteSpace($CloudJobId)) {
+        $env:BAKAI_CLOUD_JOB_ID = $CloudJobId.Trim()
+    }
     Write-ResumeLog ("Launching: powershell.exe " + ($psArgs -join " "))
-    & powershell.exe @psArgs
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $runOut = (& powershell.exe @psArgs 2>&1 | Out-String)
     $code = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    $env:BAKAI_CLOUD_JOB_ID = $null
     Write-ResumeLog "Resumed run finished with exit=$code"
+
+    if (-not [string]::IsNullOrWhiteSpace($CloudJobId) -and $code -ne 9) {
+        try {
+            $pathsScript = Join-Path $here "Bakai2_Paths.ps1"
+            if (Test-Path -LiteralPath $pathsScript) {
+                . $pathsScript
+                $null = Resolve-BakaiPaths -ConfigPath $ConfigPath
+                $apiUrl = [string]$script:BakaiApiUrl
+                $apiKey = [string]$script:BakaiApiKey
+                if (-not [string]::IsNullOrWhiteSpace($apiUrl)) {
+                    $cStatus = switch ($code) {
+                        0 { "completed" }
+                        2 { "completed_partial" }
+                        default { "failed" }
+                    }
+                    $cleanOut = ("[RESUMED_COMPLETION task=$TaskName exit=$code at=$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')]`n" + ($runOut -replace "`0", ""))
+                    if ($cleanOut.Length -gt 65000) {
+                        $cleanOut = "...[TRUNCATED HEADER]...`n" + $cleanOut.Substring($cleanOut.Length - 64000)
+                    }
+                    $bodyObj = @{ status = $cStatus; log_output = $cleanOut }
+                    $bodyJson = $bodyObj | ConvertTo-Json -Depth 3 -Compress
+                    $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($bodyJson)
+                    $hdrs = @{}
+                    if (-not [string]::IsNullOrWhiteSpace($apiKey)) { $hdrs["X-API-Key"] = $apiKey }
+                    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+                    foreach ($waitSec in @(0, 2, 5)) {
+                        if ($waitSec -gt 0) { Start-Sleep -Seconds $waitSec }
+                        try {
+                            Invoke-RestMethod -Uri "$apiUrl/api/robot/jobs/$($CloudJobId.Trim())/result" -Headers $hdrs -Method Post -Body $bodyBytes -ContentType "application/json; charset=utf-8" -TimeoutSec 30 | Out-Null
+                            Write-ResumeLog "Reported resumed completion for cloud job $CloudJobId (status=$cStatus)"
+                            break
+                        } catch {
+                            Write-ResumeLog "WARN reporting cloud job ${CloudJobId}: $($_.Exception.Message)"
+                        }
+                    }
+                }
+            }
+        } catch {
+            Write-ResumeLog "WARN cloud report sync failed: $($_.Exception.Message)"
+        }
+    }
 
     if ($code -eq 0) {
         try {

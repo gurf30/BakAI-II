@@ -643,10 +643,14 @@ def get_farm_robot_jobs(
                 for hb in cur.fetchall():
                     tasks = hb.get("tasks_json") or []
                     jr_state = "unknown (tasks_json empty in heartbeat)"
+                    active_resume_tasks: list[str] = []
                     for t in (tasks if isinstance(tasks, list) else []):
-                        if isinstance(t, dict) and t.get("TaskName") == "BakAI2-JobRunner":
-                            jr_state = str(t.get("State") or "unknown")
-                            break
+                        if isinstance(t, dict):
+                            tname = str(t.get("TaskName") or "")
+                            if tname == "BakAI2-JobRunner":
+                                jr_state = str(t.get("State") or "unknown")
+                            elif tname.startswith("BakAI2-Resume"):
+                                active_resume_tasks.append(f"{tname}:{t.get('State') or 'Ready'}")
                     hb_at = hb.get("last_heartbeat_at")
                     age_min = None
                     if isinstance(hb_at, dt.datetime):
@@ -668,6 +672,7 @@ def get_farm_robot_jobs(
                         "last_heartbeat_at_il": _iso(hb_at),
                         "heartbeat_age_min": age_min,
                         "jobrunner_task_state": jr_state,
+                        "active_resume_tasks": active_resume_tasks,
                         "pending_jobs_count": len(farm_pending),
                         "pending_diagnosis": diag,
                     })
