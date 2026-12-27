@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import moment from "moment";
 import { X } from "lucide-react";
 import { base44 } from "@/api/base44Client";
@@ -31,6 +31,12 @@ const posInt = (v, fallback = 0) => {
   const n = parseInt(String(v ?? "").trim(), 10);
   return Number.isFinite(n) && n > 0 ? n : fallback;
 };
+
+const normMethod = (s) =>
+  String(s || "")
+    .replace(/[\s\-'"׳״]/g, "")
+    .replace("הזרקת", "הזרקה")
+    .trim();
 
 const inputStyle = {
   backgroundColor: "#ffffff",
@@ -144,12 +150,21 @@ export default function AddTreatmentDialog({ open, onOpenChange, onSaved }) {
     setDrugId(id);
     const d = drugs.find((x) => x.id === id);
     if (d) {
-      setMethod(d.method || "");
+      const rawMethod = String(d.method || "").trim();
+      const matchedMethod = rawMethod
+        ? methods.find((m) => normMethod(m) === normMethod(rawMethod)) || rawMethod
+        : "";
+      setMethod(matchedMethod);
       setInjections(String(posInt(d.default_injections, 1)));
       setPerDay(String(posInt(d.per_day, 1)));
       setDose(String(d.dose || ""));
     }
   };
+
+  const methodOptions = useMemo(() => {
+    if (!method || methods.includes(method)) return methods;
+    return [method, ...methods];
+  }, [methods, method]);
 
   const save = async () => {
     setError("");
@@ -295,7 +310,7 @@ export default function AddTreatmentDialog({ open, onOpenChange, onSaved }) {
                 <SelectValue placeholder={<span className="text-[0.6875rem] font-semibold leading-tight"><TrilingualText stack t={AT.chooseMethod} /></span>} />
               </SelectTrigger>
               <SelectContent dir={rtl ? "rtl" : "ltr"} position="popper" className="max-h-64">
-                {methods.map((m) => (
+                {methodOptions.map((m) => (
                   <SelectItem key={m} value={m} className="text-sm font-semibold">
                     {m}
                   </SelectItem>

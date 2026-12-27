@@ -27,16 +27,26 @@ export default function DrugPicker({ drugs = [], value, onSelect, rtl }) {
 
   const selected = drugs.find((d) => d.id === value);
 
-  // manual match so the list stays predictable; resets scroll on every typo
+  // manual match across English/Hebrew names & method so searching is immediate;
+  // configured drugs with defaults and photos appear before sparse entries
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = q
-      ? drugs.filter((d) => String(d.name || "").toLowerCase().includes(q))
+      ? drugs.filter((d) =>
+          [d.name, d.noa_name, d.method, d.dose]
+            .some((f) => String(f || "").toLowerCase().includes(q))
+        )
       : drugs;
-    // dry-off (יבוש) drugs are given once — they sit at the end of the list
-    return [...list].sort(
-      (a, b) => Number(isDryOffMethod(a.method)) - Number(isDryOffMethod(b.method))
-    );
+    return [...list].sort((a, b) => {
+      const dryDiff = Number(isDryOffMethod(a.method)) - Number(isDryOffMethod(b.method));
+      if (dryDiff !== 0) return dryDiff;
+      const aHasDef = Boolean(String(a.method || "").trim() || String(a.dose || "").trim());
+      const bHasDef = Boolean(String(b.method || "").trim() || String(b.dose || "").trim());
+      if (aHasDef !== bHasDef) return Number(bHasDef) - Number(aHasDef);
+      const aHasImg = Boolean(String(a.info_url || "").trim());
+      const bHasImg = Boolean(String(b.info_url || "").trim());
+      return Number(bHasImg) - Number(aHasImg);
+    });
   }, [drugs, query]);
 
   useEffect(() => {
@@ -154,12 +164,20 @@ export default function DrugPicker({ drugs = [], value, onSelect, rtl }) {
                         </span>
                       )}
                     </div>
-                    {(d.dose || d.method) && (
+                    {(d.dose || d.method || d.default_injections) && (
                       <div
                         className="truncate text-[0.6875rem] leading-tight"
                         style={{ color: "#64748b" }}
                       >
-                        {[d.dose, d.method].filter(Boolean).join(" · ")}
+                        {[
+                          d.dose,
+                          parseInt(String(d.default_injections || ""), 10) > 0
+                            ? `${parseInt(String(d.default_injections), 10)}×${parseInt(String(d.per_day || "1"), 10) || 1}/יום`
+                            : "",
+                          d.method,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </div>
                     )}
                   </div>

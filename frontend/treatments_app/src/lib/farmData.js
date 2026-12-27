@@ -9,7 +9,7 @@ function readCatCache(farmId, entity, maxAgeMs = 5 * 60 * 1000) {
   const mem = MEM_CAT_CACHE.get(key);
   if (mem && Date.now() - mem.ts < maxAgeMs) return mem.data;
   try {
-    const raw = localStorage.getItem(`bakai_treat_cat_${key}`);
+    const raw = localStorage.getItem(`bakai_treat_cat_v2_${key}`);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.data && Date.now() - parsed.ts < maxAgeMs) {
@@ -26,7 +26,7 @@ export function writeCatCache(farmId, entity, data) {
   const key = `${farmId}:${entity}`;
   MEM_CAT_CACHE.set(key, entry);
   try {
-    localStorage.setItem(`bakai_treat_cat_${key}`, JSON.stringify(entry));
+    localStorage.setItem(`bakai_treat_cat_v2_${key}`, JSON.stringify(entry));
   } catch {}
 }
 

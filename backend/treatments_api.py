@@ -12,6 +12,7 @@ import re
 import threading
 import time
 import uuid
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -20,6 +21,58 @@ from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel
 
 from backend.auth import require_farm_access
+
+_SEED_DIR = Path(__file__).resolve().parent.parent / "ingestion" / "seed_data"
+
+
+def _norm_drug_seed_key(s: str) -> str:
+    txt = re.sub(r"\([^)]*\)", "", str(s or "")).lower()
+    txt = re.sub(r"[\s-]*\d+(?:\.\d+)?\s*(?:cc|ml|l)\b", "", txt)
+    return re.sub(r"[^a-z0-9\u0590-\u05ff]+", "", txt).strip()
+
+
+def _load_seed_fallbacks() -> tuple[dict[str, str], dict[str, str], dict[str, dict[str, Any]], dict[str, str]]:
+    img_exact: dict[str, str] = {}
+    img_norm: dict[str, str] = {}
+    def_exact: dict[str, dict[str, Any]] = {}
+    meth_icons: dict[str, str] = {}
+    try:
+        p = _SEED_DIR / "drug_images_resolved.json"
+        if p.exists():
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                for k, v in raw.items():
+                    if k and v:
+                        img_exact[str(k).strip().upper()] = str(v).strip()
+                        nk = _norm_drug_seed_key(k)
+                        if nk and nk not in img_norm:
+                            img_norm[nk] = str(v).strip()
+    except Exception:
+        pass
+    try:
+        p2 = _SEED_DIR / "catalog_extras.json"
+        if p2.exists():
+            raw2 = json.loads(p2.read_text(encoding="utf-8-sig"))
+            for ex in (raw2.get("drugs") if isinstance(raw2, dict) else []) or []:
+                nm = str(ex.get("name") or "").strip()
+                if nm and (ex.get("method") or ex.get("dose") or ex.get("default_injections")):
+                    def_exact[nm.upper()] = ex
+    except Exception:
+        pass
+    try:
+        p3 = _SEED_DIR / "method_images_resolved.json"
+        if p3.exists():
+            raw3 = json.loads(p3.read_text(encoding="utf-8"))
+            if isinstance(raw3, dict):
+                for k, v in raw3.items():
+                    if k and v:
+                        meth_icons[str(k).strip()] = str(v).strip()
+    except Exception:
+        pass
+    return img_exact, img_norm, def_exact, meth_icons
+
+
+_DRUG_IMG_EXACT, _DRUG_IMG_NORM, _DRUG_DEF_EXACT, _METHOD_ICON_FALLBACK = _load_seed_fallbacks()
 
 try:
     IL_TZ = ZoneInfo("Asia/Jerusalem")
@@ -143,6 +196,50 @@ def _serialize_drug(row: dict[str, Any]) -> dict[str, Any]:
     out["drug_id"] = str(out["drug_id"])
     out["updated_at"] = _iso(out.get("updated_at"))
     out["created_at"] = _iso(out.get("created_at"))
+    sf = out.get("source_flags")
+    if isinstance(sf, str):
+        try:
+            sf = json.loads(sf)
+        except Exception:
+            sf = {}
+    if not isinstance(sf, dict):
+        sf = {}
+
+    name_str = str(out.get("name") or "").strip()
+    if not str(out.get("info_url") or "").strip() and name_str:
+        out["info_url"] = (
+            _DRUG_IMG_EXACT.get(name_str.upper())
+            or _DRUG_IMG_NORM.get(_norm_drug_seed_key(name_str))
+            or str(sf.get("image_url") or "").strip()
+            or None
+        )
+
+    fb = _DRUG_DEF_EXACT.get(name_str.upper()) if name_str else None
+    if fb:
+        if not str(out.get("method") or "").strip() and fb.get("method"):
+            out["method"] = str(fb["method"]).strip()
+        if not str(out.get("dose") or "").strip() and fb.get("dose"):
+            out["dose"] = str(fb["dose"]).strip()
+        if not str(out.get("default_injections") or "").strip() and fb.get("default_injections") not in (None, ""):
+            out["default_injections"] = str(fb["default_injections"]).strip()
+        if not str(out.get("per_day") or "").strip() and fb.get("per_day") not in (None, ""):
+            out["per_day"] = str(fb["per_day"]).strip()
+
+    has_defaults = bool(
+        str(out.get("method") or "").strip()
+        or str(out.get("dose") or "").strip()
+        or str(out.get("default_injections") or "").strip()
+    )
+    if "in_picker" in sf:
+        out["in_picker"] = bool(sf["in_picker"])
+    else:
+        out["in_picker"] = bool(
+            sf.get("from_excel")
+            or sf.get("from_manage")
+            or has_defaults
+            or str(out.get("info_url") or "").strip()
+        )
+
     out["milk_discard_days"] = (
         str(out["milk_discard_days"]) if out.get("milk_discard_days") is not None else ""
     )
@@ -152,11 +249,22 @@ def _serialize_drug(row: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _finalize_drug_catalog(drugs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if drugs and not any(d.get("in_picker") for d in drugs):
+        for d in drugs:
+            d["in_picker"] = True
+    return drugs
+
+
 def _serialize_method(row: dict[str, Any]) -> dict[str, Any]:
     out = dict(row)
     out["id"] = str(out["method_id"])
     out["method_id"] = str(out["method_id"])
     out["updated_at"] = _iso(out.get("updated_at"))
+    if not str(out.get("icon_url") or "").strip():
+        nm = str(out.get("name") or "").strip()
+        if nm in _METHOD_ICON_FALLBACK:
+            out["icon_url"] = _METHOD_ICON_FALLBACK[nm]
     return out
 
 
@@ -647,7 +755,7 @@ def get_home_bootstrap(farm_id: str, request: Request, date: str | None = None):
             drugs = cat_drugs[1]
         else:
             cur.execute("SELECT * FROM drug_catalog WHERE farm_id = %s AND is_active = TRUE ORDER BY name", (farm_id,))
-            drugs = [_serialize_drug(r) for r in cur.fetchall()]
+            drugs = _finalize_drug_catalog([_serialize_drug(r) for r in cur.fetchall()])
             with _TREAT_LOCK:
                 _TREAT_CACHE[(farm_id, "cat:DrugCatalog")] = (now_m, drugs)
 
@@ -852,7 +960,7 @@ def handle_farm_data(farm_id: str, body: FarmDataReq, request: Request):
 
         if entity == "DrugCatalog" and is_read:
             cur.execute("SELECT * FROM drug_catalog WHERE farm_id = %s AND is_active = TRUE ORDER BY name", (farm_id,))
-            drugs_res = [_serialize_drug(r) for r in cur.fetchall()]
+            drugs_res = _finalize_drug_catalog([_serialize_drug(r) for r in cur.fetchall()])
             with _TREAT_LOCK:
                 _TREAT_CACHE[(farm_id, "cat:DrugCatalog")] = (time.monotonic(), drugs_res)
             return drugs_res
@@ -1405,6 +1513,7 @@ def upsert_drug(farm_id: str, body: DrugUpsertReq, request: Request):
             )
         _bump_version(cur, farm_id)
         conn.commit()
+        _invalidate_treat_cache(farm_id, include_catalogs=True)
         return _serialize_drug(saved)
     finally:
         conn.close()
