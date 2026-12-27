@@ -939,6 +939,13 @@ def admin_list_incidents(
                 cnt_params,
             )
             summary = dict(cur.fetchone() or {})
+        try:
+            from backend.bug_triage import list_proposals_for_incidents
+            props_map = list_proposals_for_incidents([r["incident_id"] for r in rows])
+            for r in rows:
+                r["latest_proposal"] = props_map.get(r["incident_id"])
+        except Exception:
+            pass
         return {"incidents": rows, "summary": summary}
     finally:
         conn.close()
@@ -976,6 +983,46 @@ def admin_update_incident_status(incident_id: str, req: UpdateIncidentStatusRequ
         return {"ok": True, "incident": dict(row)}
     finally:
         conn.close()
+
+
+@app.post("/api/admin/incidents/{incident_id}/triage")
+def admin_triage_incident(incident_id: str, request: Request, force: bool = True):
+    user = _require_security_admin(request)
+    if user["role"] != "super_admin":
+        conn = get_core_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT farm_id FROM bakai_system_incidents WHERE incident_id = %s::uuid", (incident_id,))
+                row = cur.fetchone()
+                if not row or str(row.get("farm_id") or "") != str(user.get("farm_id") or ""):
+                    raise HTTPException(status_code=403, detail="Access denied")
+        finally:
+            conn.close()
+    from backend.bug_triage import triage_incident
+    try:
+        return {"ok": True, "proposal": triage_incident(incident_id, force=force)}
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+
+@app.post("/api/admin/proposals/{proposal_id}/approve")
+def admin_approve_proposal(proposal_id: str, request: Request):
+    user = _require_super_admin(request)
+    from backend.bug_triage import approve_and_apply_proposal
+    try:
+        return approve_and_apply_proposal(proposal_id, actor_label=user.get("label") or "שגיא (מנהל-על)")
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Proposal not found")
+
+
+@app.post("/api/admin/proposals/{proposal_id}/reject")
+def admin_reject_proposal(proposal_id: str, request: Request):
+    user = _require_super_admin(request)
+    from backend.bug_triage import reject_proposal
+    try:
+        return reject_proposal(proposal_id, actor_label=user.get("label") or "שגיא")
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Proposal not found")
 
 
 class FarmAgentHeartbeatRequest(BaseModel):

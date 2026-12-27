@@ -1442,6 +1442,11 @@ def report_farm_issue_to_main(
     )
     if not row:
         raise RuntimeError("Failed to record incident")
+    try:
+        from backend.bug_triage import schedule_background_triage
+        schedule_background_triage(str(row["incident_id"]))
+    except Exception:
+        pass
     return {
         "ok": True,
         "incident_id": row["incident_id"],
@@ -1452,6 +1457,18 @@ def report_farm_issue_to_main(
             "חשוב: אין צוות פיתוח אוטומטי שמתקן קוד מתוך פנייה זו — אסור להבטיח למשתמש 'הם יתקנו את הקוד' או לנחש סיבת באג."
         ),
     }
+
+
+def triage_system_incident(incident_id: str, force: bool = True, farm_id: str | None = None) -> dict:
+    """Super-admin tool: analyze an incident against live DB/schema and generate a safe Tier-1 or GitHub PR proposal."""
+    from backend.bug_triage import triage_incident
+    return triage_incident(str(incident_id).strip(), force=bool(force))
+
+
+def apply_incident_fix(proposal_id: str, farm_id: str | None = None) -> dict:
+    """Super-admin tool: approve and execute a pending Tier-1 safe fix or GitHub issue/PR dispatch."""
+    from backend.bug_triage import approve_and_apply_proposal
+    return approve_and_apply_proposal(str(proposal_id).strip(), actor_label="שגיא (BakAI Main)")
 
 
 def get_all_farms_health(farm_id: str | None = None) -> dict:
@@ -1581,6 +1598,8 @@ TOOLS_MAP.update({
     "dispatch_farm_remote_action": dispatch_farm_remote_action,
     "get_farm_robot_jobs": get_farm_robot_jobs,
     "manage_system_incident": manage_system_incident,
+    "triage_system_incident": triage_system_incident,
+    "apply_incident_fix": apply_incident_fix,
     "trigger_farm_backfill_queue": trigger_farm_backfill_queue,
     "update_report_document": update_report_document,
     "get_avidan_reports_data": get_avidan_reports_data,
@@ -1601,6 +1620,8 @@ _SUPER_ADMIN_ONLY_TOOLS = {
     "dispatch_farm_remote_action",
     "get_farm_robot_jobs",
     "manage_system_incident",
+    "triage_system_incident",
+    "apply_incident_fix",
     "trigger_farm_backfill_queue",
 }
 _SUPER_ADMIN_TOOL_DECLS = [
@@ -1703,6 +1724,29 @@ _SUPER_ADMIN_TOOL_DECLS = [
                 "resolved_note": {"type": "STRING"},
             },
             "required": ["incident_id", "status"],
+        },
+    },
+    {
+        "name": "triage_system_incident",
+        "description": "כלי מנהל-על בלבד: מנתח תקלה מול מסד הנתונים והקוד ומפיק הצעת תיקון מבוקרת (Tier-1 בטוח או Tier-2 פרומפט/GitHub PR).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "incident_id": {"type": "STRING"},
+                "force": {"type": "BOOLEAN"},
+            },
+            "required": ["incident_id"],
+        },
+    },
+    {
+        "name": "apply_incident_fix",
+        "description": "כלי מנהל-על בלבד: מאשר ומבצע בפועל הצעת תיקון ממתינה (proposal_id) רק לאחר אישור מפורש של המשתמש.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "proposal_id": {"type": "STRING"},
+            },
+            "required": ["proposal_id"],
         },
     },
 ]
@@ -2291,6 +2335,7 @@ _READ_DATA_TOOLS = {
     "get_farm_database_overview",
     "get_all_farms_health",
     "get_system_incidents",
+    "triage_system_incident",
     "audit_farm_data_coverage",
     "run_cross_farm_sql_query",
     "get_farm_robot_jobs",
@@ -2303,6 +2348,7 @@ _ACTION_TOOLS = {
     "dispatch_farm_remote_action",
     "trigger_farm_backfill_queue",
     "manage_system_incident",
+    "apply_incident_fix",
     "save_farm_custom_app",
     "rollback_farm_custom_app",
     "delete_farm_custom_app",

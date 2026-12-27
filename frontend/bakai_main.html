@@ -737,17 +737,75 @@ function renderIncidents(incData) {
   if (sumEl) sumEl.textContent = `פתוחות: ${openCnt} · בטיפול: ${sum.ack_count || 0} · טופלו: ${sum.resolved_count || 0}`;
   const tb = document.getElementById('incidentsBody');
   if (!tb) return;
-  tb.innerHTML = list.length ? list.map(i => `<tr>
-    <td>${esc(i.source)}</td>
-    <td>${esc(i.farm_name || i.farm_id || 'גלובלי')}</td>
-    <td dir="ltr">${esc(i.endpoint)}</td>
-    <td style="max-width:260px;overflow-wrap:anywhere;">${esc(i.error_message || i.error_code)}</td>
-    <td>${i.occurrence_count}</td>
-    <td><span class="pill ${i.status==='resolved'?'p-ok':(i.status==='acknowledged'?'p-warn':'p-bad')}">${esc(i.status)}</span></td>
-    <td>
-      ${i.status !== 'resolved' ? `<button type="button" class="btn btn-sm" onclick="setIncStatus('${esc(i.incident_id)}','resolved')">✓ סמן כטופל</button>` : '—'}
-    </td>
-  </tr>`).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:16px;">אין תקלות במצב זה.</td></tr>';
+  window.__incPropsById = {};
+  tb.innerHTML = list.length ? list.map(i => {
+    const prop = i.latest_proposal || null;
+    if (prop && prop.proposal_id) window.__incPropsById[prop.proposal_id] = prop;
+    const tierBadge = prop
+      ? (prop.tier === 'tier1_safe_data' ? '<span class="pill p-ok">Tier 1 · תיקון בטוח</span>' : '<span class="pill p-blue">Tier 2 · הצעת קוד / PR</span>')
+      : '';
+    const propBox = prop ? `
+      <div style="margin-top:6px;padding:7px 9px;background:#F8FAFC;border:1px solid #CBD5E1;border-radius:8px;font-size:12px;">
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:4px;">
+          ${tierBadge}
+          <span class="pill ${prop.status==='approved_applied'||prop.status==='github_dispatched'?'p-ok':(prop.status==='rejected'?'p-bad':'p-warn')}">${esc(prop.status)}</span>
+        </div>
+        <div><strong>אבחון:</strong> ${esc(prop.root_cause || '—')}</div>
+        <div style="margin-top:2px;"><strong>תיקון מוצע:</strong> ${esc(prop.proposed_summary || '—')}</div>
+        ${prop.apply_log ? `<div style="margin-top:3px;color:#047857;"><strong>בוצע:</strong> ${esc(prop.apply_log)}</div>` : ''}
+        ${prop.github_issue_url ? `<div style="margin-top:3px;"><a href="${esc(prop.github_issue_url)}" target="_blank" rel="noopener">↗ צפה בפניית GitHub</a></div>` : ''}
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+          ${prop.status === 'pending_approval' ? `<button type="button" class="btn btn-sm btn-primary" onclick="approveProp('${esc(prop.proposal_id)}')">✅ אשר ויישם</button>` : ''}
+          ${prop.status === 'pending_approval' ? `<button type="button" class="btn btn-sm btn-danger" onclick="rejectProp('${esc(prop.proposal_id)}')">✕ דחה</button>` : ''}
+          ${prop.antigravity_prompt ? `<button type="button" class="btn btn-sm" onclick="copyPropPrompt('${esc(prop.proposal_id)}')">📋 העתק פרומפט תיקון</button>` : ''}
+        </div>
+      </div>
+    ` : '';
+    return `<tr>
+      <td>${esc(i.source)}</td>
+      <td>${esc(i.farm_name || i.farm_id || 'גלובלי')}</td>
+      <td dir="ltr">${esc(i.endpoint)}</td>
+      <td style="max-width:380px;overflow-wrap:anywhere;">
+        <div>${esc(i.error_message || i.error_code)}</div>
+        ${propBox}
+      </td>
+      <td>${i.occurrence_count}</td>
+      <td><span class="pill ${i.status==='resolved'?'p-ok':(i.status==='acknowledged'?'p-warn':'p-bad')}">${esc(i.status)}</span></td>
+      <td style="display:flex;flex-direction:column;gap:5px;">
+        ${i.status !== 'resolved' ? `<button type="button" class="btn btn-sm btn-primary" onclick="triageInc('${esc(i.incident_id)}')">🔍 נתח והצע תיקון</button>` : ''}
+        ${i.status !== 'resolved' ? `<button type="button" class="btn btn-sm" onclick="setIncStatus('${esc(i.incident_id)}','resolved')">✓ סמן כטופל</button>` : '—'}
+      </td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:16px;">אין תקלות במצב זה.</td></tr>';
+}
+
+async function triageInc(id) {
+  try {
+    await apiMain(`/api/admin/incidents/${encodeURIComponent(id)}/triage`, { method: 'POST' });
+    await loadIncidentsOnly();
+  } catch (e) { alert('שגיאה בניתוח תקלה: ' + e.message); }
+}
+
+async function approveProp(pid) {
+  if (!confirm('לאשר ולהריץ את התיקון המוצע?')) return;
+  try {
+    const res = await apiMain(`/api/admin/proposals/${encodeURIComponent(pid)}/approve`, { method: 'POST' });
+    alert(res.apply_log || 'התיקון בוצע בהצלחה');
+    await loadIncidentsOnly();
+  } catch (e) { alert('שגיאה בביצוע התיקון: ' + e.message); }
+}
+
+async function rejectProp(pid) {
+  try {
+    await apiMain(`/api/admin/proposals/${encodeURIComponent(pid)}/reject`, { method: 'POST' });
+    await loadIncidentsOnly();
+  } catch (e) { alert('שגיאה: ' + e.message); }
+}
+
+function copyPropPrompt(pid) {
+  const p = (window.__incPropsById || {})[pid];
+  if (!p || !p.antigravity_prompt) return;
+  navigator.clipboard?.writeText(p.antigravity_prompt).then(() => alert('הפרומפט הועתק ללוח — הדבק ב-Antigravity לתיקון הקוד.'));
 }
 
 async function loadIncidentsOnly() {

@@ -1,0 +1,35 @@
+name: BakAI Auto-Fix Triage Check
+
+on:
+  workflow_dispatch:
+    inputs:
+      incident_id:
+        description: "BakAI system incident UUID"
+        required: true
+      farm_id:
+        description: "Farm ID (e.g. 0320013 or 155100)"
+        required: false
+      issue_url:
+        description: "Linked GitHub issue URL"
+        required: false
+
+jobs:
+  verify-and-report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Python syntax sanity check
+        run: |
+          python -m py_compile backend/*.py
+
+      - name: Summarize triage run
+        run: |
+          echo "Triage verification completed for incident=${{ github.event.inputs.incident_id }} farm=${{ github.event.inputs.farm_id }}"
+          echo "Issue: ${{ github.event.inputs.issue_url }}"
