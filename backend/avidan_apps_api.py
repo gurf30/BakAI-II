@@ -32,7 +32,14 @@ from urllib.parse import quote, unquote
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse as _BaseHTMLResponse, JSONResponse, RedirectResponse, Response
+
+
+def HTMLResponse(content: str = "", *args, **kwargs) -> _BaseHTMLResponse:
+    html = str(content or "")
+    if "</head>" in html and "bakai_app_fabs.js" not in html:
+        html = html.replace("</head>", '<script src="/static/bakai_app_fabs.js?v=4"></script></head>', 1)
+    return _BaseHTMLResponse(html, *args, **kwargs)
 
 from backend.auth import (
     get_current_user,

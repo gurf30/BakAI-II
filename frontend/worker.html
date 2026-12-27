@@ -9,6 +9,7 @@
   <link rel="apple-touch-icon" href="/logo-512.png?v=4" />
   <link rel="manifest" href="/app/worker/manifest.json" />
   <meta name="theme-color" content="#1B365D" />
+  <script src="/static/bakai_app_fabs.js?v=4"></script>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_cowcard_modal.js?v=3" defer></script>
   <script src="/static/bakai_pwa.js?v=2" defer></script>
@@ -642,6 +643,17 @@ function installWorkerPwa() {
     alert('Chrome / Edge: ⋮ ← התקן אפליקציה / הוסף למסך הבית');
   }
 }
+
+window.addEventListener('DOMContentLoaded', () => {
+  if (window.initBakaiFabs) {
+    window.initBakaiFabs({
+      isHome: true,
+      hideAdd: true,
+      homeTitle: 'פורטל עובדים',
+      onHome: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
+    });
+  }
+});
 
 window.addEventListener('bakai:pwa-state', (e) => {
   const det = e.detail || {};

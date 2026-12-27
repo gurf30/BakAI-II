@@ -11,7 +11,7 @@
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_cowcard_modal.js?v=3" defer></script>
   <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
-  <script src="/static/bakai_app_fabs.js?v=2"></script>
+  <script src="/static/bakai_app_fabs.js?v=4"></script>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
@@ -449,6 +449,7 @@ function switchTab(tab) {
   ['queue', 'new', 'rounds', 'followup', 'done', 'rules'].forEach(t => {
     document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
   });
+  if (window.updateBakaiFabsState) window.updateBakaiFabsState({ isHome: tab === 'queue' });
   loadTabData(tab);
 }
 
@@ -1152,7 +1153,11 @@ function onAuthed(me) {
 
 window.addEventListener('DOMContentLoaded', async () => {
   if (window.initBakaiFabs) {
-    window.initBakaiFabs({ isHome: false, homeTitle: 'חזרה לפורטל המשק', onHome: () => { window.location.href = `/?farm=${encodeURIComponent(FARM_ID)}`; } });
+    window.initBakaiFabs({
+      isHome: INIT_TAB === 'queue',
+      homeTitle: 'חזרה לדף הראשי של טילוף ומעקב',
+      onHome: () => { switchTab('queue'); },
+    });
   }
   if (SHARE_TOKEN) {
     updateTopMeta();

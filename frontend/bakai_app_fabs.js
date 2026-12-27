@@ -1,11 +1,86 @@
 /* BakAI-II G-Standard Floating Bottom Corner Buttons (תקן בקאי)
- * - Home FAB: bottom-right (52x52), gray/disabled when at app Home, Dairy Navy (#1B365D) everywhere else.
- * - "+" FAB: bottom-left (52x52), Dairy Cobalt (#2563EB), triggers context-aware primary creation action.
- * Loaded synchronously (no defer) + auto-mounts safety Home FAB on DOMContentLoaded so it is NEVER missing.
+ * - App Home FAB: bottom-right (right: 16, 52x52), gray/disabled when at app Home, Dairy Navy (#1B365D) everywhere else.
+ * - Portal Home FAB: beside App Home FAB (right: 76, 52x52), Deep Teal (#0F766E), jumps farm_worker -> Worker Portal, admins -> Main Portal.
+ * - "+" FAB: bottom-left (left: 16, 52x52), Dairy Cobalt (#2563EB), triggers context-aware primary creation action.
  */
 (function () {
   let _cfg = {};
   let _configured = false;
+  let _mePromise = null;
+  let _meInfo = null;
+
+  function normFarm(raw) {
+    const f = String(raw || '').trim();
+    return f === '320013' ? '0320013' : f;
+  }
+
+  function isEmbeddedOrShare() {
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.get('share') || qs.get('vet_share') || qs.get('embed') === '1') return true;
+      if (window.top && window.top !== window.self) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  function isAtPortalRoot(role) {
+    const p = window.location.pathname || '/';
+    if (p === '/' || p === '/index.html') return true;
+    if (p.startsWith('/app/bakai-main')) return true;
+    if (p.startsWith('/app/worker') && role === 'farm_worker') return true;
+    return false;
+  }
+
+  function fetchMeOnce() {
+    if (_mePromise) return _mePromise;
+    _mePromise = (async () => {
+      try {
+        const headers = {};
+        const tok = localStorage.getItem('bakai_session_token') || '';
+        if (tok) headers.Authorization = 'Bearer ' + tok;
+        const r = await fetch('/api/auth/me', { credentials: 'include', headers });
+        if (!r.ok) return null;
+        const d = await r.json().catch(() => null);
+        if (d && d.user) {
+          _meInfo = { role: d.user.role || '', farmId: normFarm(d.user.farm_id || d.default_farm_id || '') };
+          try { sessionStorage.setItem('bakai_fab_me', JSON.stringify(_meInfo)); } catch (_) {}
+          return _meInfo;
+        }
+      } catch (_) {}
+      return null;
+    })();
+    return _mePromise;
+  }
+
+  function getCachedMe() {
+    if (_meInfo) return _meInfo;
+    try {
+      const raw = sessionStorage.getItem('bakai_fab_me');
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (p && p.role) return p;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function navigateToPortal() {
+    const info = getCachedMe() || await fetchMeOnce();
+    const qs = new URLSearchParams(window.location.search);
+    const fid = normFarm(qs.get('farm') || (info && info.farmId) || localStorage.getItem('bakai_active_farm') || '');
+    const role = (info && info.role) || '';
+    const p = window.location.pathname || '/';
+
+    if (!info && p.startsWith('/app/avidan')) {
+      window.location.href = '/app/avidan/';
+      return;
+    }
+    if (role === 'farm_worker') {
+      window.location.href = '/app/worker/' + (fid ? `?farm=${encodeURIComponent(fid)}` : '');
+      return;
+    }
+    window.location.href = '/' + (fid ? `?farm=${encodeURIComponent(fid)}` : '');
+  }
 
   function ensureStyles() {
     if (document.getElementById('bakaiFabStyle')) return;
@@ -25,6 +100,16 @@
       .bakai-fab:active:not(:disabled) { transform: scale(0.93); }
       .bakai-fab-home { right: 16px; background: #1B365D; }
       .bakai-fab-home.is-home { background: #cbd5e1; cursor: default; box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
+      .bakai-fab-portal {
+        right: 76px; background: #0F766E;
+        flex-direction: column; gap: 2px; padding-top: 2px;
+        box-shadow: 0 6px 18px rgba(15,118,110,0.32);
+      }
+      .bakai-fab-portal.portal-solo { right: 16px; }
+      .bakai-fab-portal-lbl {
+        font-size: 9px; font-weight: 900; line-height: 1; letter-spacing: -0.02em;
+        font-family: inherit;
+      }
       .bakai-fab-add { left: 16px; background: #2563EB; }
       body.bakai-drawer-open .bakai-fab,
       body:has(.drawer.open) .bakai-fab { display: none !important; }
@@ -37,9 +122,11 @@
     if (!document.body) return;
     ensureStyles();
     let homeBtn = document.getElementById('bakaiFabHomeBtn');
+    let portalBtn = document.getElementById('bakaiFabPortalBtn');
     let addBtn = document.getElementById('bakaiFabAddBtn');
 
-    if (_cfg.hideHome) {
+    const homeHidden = !!_cfg.hideHome;
+    if (homeHidden) {
       if (homeBtn) homeBtn.style.display = 'none';
     } else {
       if (!homeBtn) {
@@ -61,6 +148,37 @@
       homeBtn.classList.toggle('is-home', atHome);
       homeBtn.title = _cfg.homeTitle || 'חזרה למסך הבית של האפליקציה';
       homeBtn.setAttribute('aria-label', homeBtn.title);
+    }
+
+    const cached = getCachedMe();
+    const cachedRole = (cached && cached.role) || '';
+    const skipPortal = !!_cfg.hidePortal || isEmbeddedOrShare() || isAtPortalRoot(cachedRole);
+    if (skipPortal) {
+      if (portalBtn) portalBtn.style.display = 'none';
+    } else {
+      if (!portalBtn) {
+        portalBtn = document.createElement('button');
+        portalBtn.id = 'bakaiFabPortalBtn';
+        portalBtn.type = 'button';
+        portalBtn.className = 'bakai-fab bakai-fab-portal no-print';
+        portalBtn.innerHTML =
+          '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">' +
+            '<rect x="3" y="3" width="7" height="7" rx="1.5"/>' +
+            '<rect x="14" y="3" width="7" height="7" rx="1.5"/>' +
+            '<rect x="3" y="14" width="7" height="7" rx="1.5"/>' +
+            '<rect x="14" y="14" width="7" height="7" rx="1.5"/>' +
+          '</svg>' +
+          '<span class="bakai-fab-portal-lbl">פורטל</span>';
+        portalBtn.addEventListener('click', function () {
+          navigateToPortal();
+        });
+        document.body.appendChild(portalBtn);
+      }
+      portalBtn.style.display = 'flex';
+      portalBtn.classList.toggle('portal-solo', homeHidden);
+      const portalLabel = cachedRole === 'farm_worker' ? 'מעבר לפורטל העובדים' : 'מעבר לפורטל הראשי של בקאי-II';
+      portalBtn.title = portalLabel;
+      portalBtn.setAttribute('aria-label', portalLabel);
     }
 
     if (_cfg.hideAdd || (!_configured && typeof _cfg.onAdd !== 'function')) {
@@ -110,14 +228,15 @@
     syncDrawerState();
   }
 
-  // Guarantee Home FAB renders even before/if an app completes async bootstrap
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () {
-      if (!document.getElementById('bakaiFabHomeBtn') && !_cfg.hideHome) renderButtons();
-      observeDrawers();
-    });
-  } else {
-    renderButtons();
+  function boot() {
+    if (!document.getElementById('bakaiFabHomeBtn') && (!_cfg.hideHome || !_cfg.hidePortal)) renderButtons();
     observeDrawers();
+    fetchMeOnce().then(function () { renderButtons(); });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
   }
 })();
