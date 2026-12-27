@@ -24,7 +24,7 @@ from fastapi.responses import HTMLResponse
 from psycopg2.extras import Json
 from pydantic import BaseModel
 
-from backend.auth import create_insem_share_token, require_farm_access, resolve_farm_db_conn
+from backend.auth import create_insem_share_token, get_core_conn, require_farm_access, resolve_farm_db_conn
 from backend.mating_engine import PedigreeEngine, evaluate_pairing, load_farm_criteria
 from ingestion.ingest_afimilk_alerts import sync_ready_insem_to_candidates
 
@@ -754,13 +754,22 @@ def insem_context(farm_id: str, request: Request):
         cur = conn.cursor()
         locked_company = None
         if sess.get("code_id"):
+            core_conn = None
             try:
-                cur.execute("SELECT metadata FROM access_codes WHERE code_id=%s::uuid;", (sess["code_id"],))
-                acr = cur.fetchone()
-                if acr and isinstance(acr.get("metadata"), dict):
-                    locked_company = _normalize_company(acr["metadata"].get("company"))
+                core_conn = get_core_conn()
+                with core_conn.cursor() as ccur:
+                    ccur.execute("SELECT metadata FROM access_codes WHERE code_id=%s::uuid;", (sess["code_id"],))
+                    acr = ccur.fetchone()
+                    if acr and isinstance(acr.get("metadata"), dict):
+                        locked_company = _normalize_company(acr["metadata"].get("company"))
             except Exception:
                 locked_company = None
+            finally:
+                if core_conn is not None:
+                    try:
+                        core_conn.close()
+                    except Exception:
+                        pass
 
         with _INSEM_CACHE_LOCK:
             hit = _INSEM_CACHE.get((farm_id, "ctx"))

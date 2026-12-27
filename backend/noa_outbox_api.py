@@ -42,6 +42,10 @@ def _ensure_outbox_columns(cur, farm_id: str) -> None:
         if farm_id in _SCHEMA_OUTBOX_READY:
             return
     cur.execute("""
+        ALTER TABLE insem_executions ADD COLUMN IF NOT EXISTS insem_code TEXT;
+        ALTER TABLE insem_executions ADD COLUMN IF NOT EXISTS inseminator_noa_code TEXT;
+        ALTER TABLE insem_executions ADD COLUMN IF NOT EXISTS noa_bull_id TEXT;
+        ALTER TABLE insem_executions ADD COLUMN IF NOT EXISTS noa_bull_name TEXT;
         ALTER TABLE noa_insem_outbox ADD COLUMN IF NOT EXISTS inseminator_noa_code TEXT;
         ALTER TABLE noa_insem_outbox ADD COLUMN IF NOT EXISTS submission_reason TEXT;
         ALTER TABLE noa_insem_outbox ADD COLUMN IF NOT EXISTS submission_reason_code TEXT;
