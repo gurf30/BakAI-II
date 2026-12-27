@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory = $true)][string]$TaskName,
     [Parameter(Mandatory = $true)][string]$ScriptPath,
     [string]$ScriptArgsBase64 = "",
-    [int]$IdleMinutes = 10,
+    [int]$IdleMinutes = 5,
     [switch]$UseSTA,
     [int]$PollSeconds = 15
 )

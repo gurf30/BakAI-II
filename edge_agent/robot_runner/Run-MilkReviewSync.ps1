@@ -17,6 +17,7 @@ $ListScript = Join-Path $RunnerDir "Bakai2_Export.ps1"
 $RepoRoot = (Resolve-Path (Join-Path $RunnerDir "..\..")).Path
 . (Join-Path $RunnerDir "Bakai2_Paths.ps1")
 $ResolvedExportDir = Resolve-BakaiPaths -ConfigPath $ConfigPath -ExportDir $ExportDir
+$__batchFlag = Enter-BakaiBatchApprovalScope
 
 $logDir = Split-Path -Parent $LogFile
 if ($logDir -and -not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
@@ -89,12 +90,14 @@ if ($needList) {
     if ($listCode -ne 0) {
         Log-Milk "ERROR: MilkReviews list failed with exit=$listCode"
         if ($listCode -eq 9) {
+            Exit-BakaiBatchApprovalScope $__batchFlag
             $resArgs = @("-Force")
             if ($AllHistory) { $resArgs += "-AllHistory" }
             if ($ExportDir) { $resArgs += @("-ExportDir", $ExportDir) }
             if ($ConfigPath) { $resArgs += @("-ConfigPath", $ConfigPath) }
-            [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-MilkReviewSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 10)
+            [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-MilkReviewSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 5)
         }
+        Exit-BakaiBatchApprovalScope $__batchFlag
         exit $listCode
     }
     $list = Find-LatestList
@@ -242,14 +245,16 @@ foreach ($item in $pending) {
         $failed++
         Log-Milk "[FAIL exit=$code] $fromS .. $toS"
         if ($code -eq 9) {
-            Log-Milk "Human input detected (exit 9). Stopping and scheduling idle resume (10m no PC activity)."
+            Exit-BakaiBatchApprovalScope $__batchFlag
+            Log-Milk "Human input detected (exit 9). Stopping and scheduling idle resume (5m no PC activity)."
             $resArgs = @("-Force")
             if ($AllHistory) { $resArgs += "-AllHistory" }
             if ($ExportDir) { $resArgs += @("-ExportDir", $ExportDir) }
             if ($ConfigPath) { $resArgs += @("-ConfigPath", $ConfigPath) }
-            [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-MilkReviewSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 10)
+            [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-MilkReviewSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 5)
             exit 9
         }
+        Exit-BakaiBatchApprovalScope $__batchFlag
         exit 1
     }
     $newFile = Get-ChildItem -LiteralPath $ResolvedExportDir -Filter "noa_milkreview_detail_*.xlsx" -File -ErrorAction SilentlyContinue |
@@ -290,5 +295,6 @@ foreach ($item in $pending) {
 
 Log-Milk "MilkReviewSync complete. Chunks=$ran Failed=$failed Tracked=$($done.Count)"
 Unregister-BakaiResumeTask -TaskName "BakAI2-Resume-MilkReviewSync"
+Exit-BakaiBatchApprovalScope $__batchFlag
 if ($failed -gt 0) { exit 1 }
 exit 0

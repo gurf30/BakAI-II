@@ -98,7 +98,7 @@ function Register-BakaiResumeTask {
         [Parameter(Mandatory = $true)][string]$TaskName,
         [Parameter(Mandatory = $true)][string]$ScriptPath,
         [string[]]$ScriptArgs = @(),
-        [int]$IdleMinutes = 10,
+        [int]$IdleMinutes = 5,
         [int]$DelayMinutes = 0,
         [switch]$UseSTA
     )
@@ -142,4 +142,18 @@ function Unregister-BakaiResumeTask {
         $existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
         if ($existing) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue }
     } catch {}
+}
+
+function Enter-BakaiBatchApprovalScope {
+    if (-not [string]::IsNullOrWhiteSpace($env:BAKAI_BATCH_APPROVED_FILE)) { return $null }
+    $flag = Join-Path $env:TEMP ("bakai_batch_ok_" + $PID + "_" + (Get-Date -Format 'HHmmssfff') + ".flag")
+    $env:BAKAI_BATCH_APPROVED_FILE = $flag
+    return $flag
+}
+
+function Exit-BakaiBatchApprovalScope {
+    param([string]$OwnedFlagPath = "")
+    if ([string]::IsNullOrWhiteSpace($OwnedFlagPath)) { return }
+    try { Remove-Item -LiteralPath $OwnedFlagPath -Force -ErrorAction SilentlyContinue } catch {}
+    if ($env:BAKAI_BATCH_APPROVED_FILE -eq $OwnedFlagPath) { $env:BAKAI_BATCH_APPROVED_FILE = $null }
 }

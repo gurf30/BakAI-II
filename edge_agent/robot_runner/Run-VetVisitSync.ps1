@@ -158,6 +158,7 @@ if ($toExport.Count -eq 0) {
 
 $ran = 0
 $failed = 0
+$__batchFlag = Enter-BakaiBatchApprovalScope
 foreach ($item in $toExport) {
     if ($MaxExports -gt 0 -and $ran -ge $MaxExports) { break }
     $v = $item.Visit
@@ -190,18 +191,20 @@ foreach ($item in $toExport) {
         $failed++
         Log-Vet "[FAIL exit=$code] row=$($v.row) date=$($v.date_iso)"
         if ($code -eq 9) {
-            Log-Vet "Human input detected (exit 9). Stopping safely and scheduling completion in +15m."
+            Exit-BakaiBatchApprovalScope $__batchFlag
+            Log-Vet "Human input detected (exit 9). Stopping safely and scheduling idle resume in +5m."
             $resArgs = @()
             if ($AllLastYear) { $resArgs += "-AllLastYear" }
             if ($ExportDir) { $resArgs += @("-ExportDir", $ExportDir) }
             if ($ConfigPath) { $resArgs += @("-ConfigPath", $ConfigPath) }
-            [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-VetVisitSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 10)
+            [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-VetVisitSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 5)
             exit 9
         }
     }
     Start-Sleep -Seconds 1
 }
 
+Exit-BakaiBatchApprovalScope $__batchFlag
 Log-Vet "VetVisitSync complete. Exported=$ran Failed=$failed TotalDone=$($done.Count)"
 Unregister-BakaiResumeTask -TaskName "BakAI2-Resume-VetVisitSync"
 if ($failed -gt 0) { exit 1 }

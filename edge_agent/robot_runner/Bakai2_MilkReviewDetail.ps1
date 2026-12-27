@@ -211,9 +211,15 @@ try {
     Assert-FarmIdentity
     if (-not (Test-Path -LiteralPath $ExportDir)) { New-Item -ItemType Directory -Path $ExportDir -Force | Out-Null }
     $BannerForm = Start-Banner
-    Log-Step "Milk review detail $($From.Digits)-$($To.Digits) ($SpanDays days) - waiting 5s banner lead-time"
+    Log-Step "Milk review detail $($From.Digits)-$($To.Digits) ($SpanDays days) - waiting 10s pre-run confirmation"
+    if (Get-Command Invoke-BakaiPreRunApproval -ErrorAction SilentlyContinue) {
+        if (-not (Invoke-BakaiPreRunApproval -Subject "NOA MilkReview ($($From.Digits)-$($To.Digits))" -WaitSeconds 10 -ApproveGraceSeconds 2)) {
+            Log-Step "Pre-run confirmation declined or user active (exit 9)"
+            try { Hide-Banner } catch {}
+            exit 9
+        }
+    } else { Pump 5000 }
     Enable-HumanGuard
-    Pump 5000
 
     $proc = Connect-Noa
     if (-not $proc) { throw "Connect-Noa failed" }

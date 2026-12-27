@@ -216,6 +216,9 @@ public class NoaBannerForm : Form {
 }
 "@
 
+$__noaConfirmDlg = Join-Path $PSScriptRoot 'Bakai2_ConfirmDialog.ps1'
+if (Test-Path -LiteralPath $__noaConfirmDlg) { . $__noaConfirmDlg }
+
 function __bkS($c){ return ([char[]]$c -join '') }
 $script:__bk_BannerTitle = (__bkS @(0x05E8,0x05D5,0x05D1,0x05D5,0x05D8,0x0020,0x004E,0x004F,0x0041,0x0020,0x05E4,0x05D5,0x05E2,0x05DC,0x0020,0x002D,0x0020,0x05D0,0x05DC,0x0020,0x05EA,0x05D9,0x05D2,0x05E2,0x05D5,0x0020,0x05D1,0x05E2,0x05DB,0x05D1,0x05E8,0x0020,0x05D5,0x05D1,0x05DE,0x05E7,0x05DC,0x05D3,0x05D4))
 $script:__bk_BannerIdle  = (__bkS @(0x05DE,0x05EA,0x05D7,0x05D9,0x05DC,0x0020,0x05E2,0x05D1,0x05D5,0x05D3,0x05D4,0x0020,0x002D,0x0020,0x05E0,0x05D0,0x0020,0x05DC,0x05D0,0x0020,0x05DC,0x05D2,0x05E2,0x05EA))
@@ -907,9 +910,18 @@ function Start-NoaSession($subject, $rangeText, $stages){
     try { Hide-Banner } catch {}
     exit 20
   }
-  # Arm human guard BEFORE the 5s warning so touching mouse/keyboard during warning stops immediately.
+  $__confirmScript = Join-Path $PSScriptRoot 'Bakai2_ConfirmDialog.ps1'
+  if (Test-Path -LiteralPath $__confirmScript) { . $__confirmScript }
+  if (Get-Command Invoke-BakaiPreRunApproval -ErrorAction SilentlyContinue) {
+    if (-not (Invoke-BakaiPreRunApproval -Subject ($subject + ' ' + $rangeText) -WaitSeconds 10 -ApproveGraceSeconds 2)) {
+      Log 'Pre-run confirmation rejected/postponed or user active during 10s warning (exit 9)'
+      try { Hide-Banner } catch {}
+      exit 9
+    }
+  } else {
+    Wait-Pump 10000
+  }
   Enable-HumanGuard
-  Wait-Pump 5000
   Set-Stage 1 $stages.Count (([char]0x05D1).ToString() + [char]0x05D3 + [char]0x05D9 + [char]0x05E7 + [char]0x05EA + ' ' + [char]0x05D6 + [char]0x05D4 + [char]0x05D5 + [char]0x05EA)
   $p = Enter-NoaReady
   if(-not (Assert-NoaForeground 'initialization')){ Hide-Banner; exit 13 }

@@ -14,7 +14,7 @@ if ($code -eq 9) {
     $resArgs = @()
     if ($ExportDir) { $resArgs += @("-ExportDir", $ExportDir) }
     if ($ConfigPath) { $resArgs += @("-ConfigPath", $ConfigPath) }
-    [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-HerdDataAll" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 10)
+    [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-HerdDataAll" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 5)
     exit 9
 }
 if ($code -eq 0) { Unregister-BakaiResumeTask -TaskName "BakAI2-Resume-HerdDataAll" }

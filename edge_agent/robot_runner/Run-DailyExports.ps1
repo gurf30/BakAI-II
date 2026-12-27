@@ -22,6 +22,7 @@ $reports = @(
 
 $runner = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $runner "Bakai2_Paths.ps1")
+$__batchFlag = Enter-BakaiBatchApprovalScope
 $summary = New-Object System.Collections.Generic.List[string]
 $humanAbort = $false
 foreach ($item in $reports) {
@@ -41,10 +42,11 @@ foreach ($item in $reports) {
 }
 Write-Host ("DAILY " + ($summary -join " "))
 if ($humanAbort) {
+    Exit-BakaiBatchApprovalScope $__batchFlag
     $resArgs = @()
     if ($ExportDir) { $resArgs += @("-ExportDir", $ExportDir) }
     if ($ConfigPath) { $resArgs += @("-ConfigPath", $ConfigPath) }
-    [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-DailyExports" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 10)
+    [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-DailyExports" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 5)
     exit 9
 }
 $autoBfScript = Join-Path $runner "Run-AutoHistoryBackfill.ps1"
@@ -57,8 +59,9 @@ if (Test-Path -LiteralPath $autoBfScript) {
     $bfCode = $LASTEXITCODE
     $summary.Add("AutoHistoryBackfill=$bfCode")
     Write-Host "=== AutoHistoryBackfill exit $bfCode ==="
-    if ($bfCode -eq 9) { exit 9 }
+    if ($bfCode -eq 9) { Exit-BakaiBatchApprovalScope $__batchFlag; exit 9 }
 }
+Exit-BakaiBatchApprovalScope $__batchFlag
 Unregister-BakaiResumeTask -TaskName "BakAI2-Resume-DailyExports"
 if (@($summary | Where-Object { $_ -notlike "*=0" }).Count -gt 0) { exit 1 }
 exit 0

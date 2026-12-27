@@ -14,6 +14,10 @@ $script:BkMouseMark = Get-Date
 $script:BkMouseLimitPx = 16
 $script:BkSelfUntil = [long]0
 
+$script:BkGuardSubject = "AfiFarm Robot"
+$__bkConfirmDlg = Join-Path $PSScriptRoot "Bakai2_ConfirmDialog.ps1"
+if (Test-Path -LiteralPath $__bkConfirmDlg) { . $__bkConfirmDlg }
+
 function Join-BkGuardChars([int[]]$Codes) {
     return (-join ($Codes | ForEach-Object { [char]$_ }))
 }
@@ -174,6 +178,7 @@ function Wait-BkGuard([int]$Milliseconds) {
 }
 
 function Show-BkBanner([string]$Subject, [string]$RangeText) {
+  $script:BkGuardSubject = ($Subject + " | " + $RangeText)
   try {
     $title = Join-BkGuardChars 1512,1493,1489,1493,1496,32,1488,1508,1497,1502,1497,1500,1511,32,1508,1493,1506,1500,32,45,32,1488,1500,32,1514,1497,1490,1506,1493,32,1489,1506,1499,1489,1512,32,1493,1489,1502,1511,1500,1491,1514
     $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -267,12 +272,19 @@ function Start-BkGuardHooks {
 }
 
 function Start-BkWarning {
-    # Arm human guard before warning so touching mouse/keyboard during the 5s countdown aborts immediately.
-    Enable-BkHumanGuard
-    for ($i = 5; $i -ge 1; $i--) {
-        Set-BkBannerStage ([string]$i)
-        Wait-BkGuard 1000
+    if (Get-Command Invoke-BakaiPreRunApproval -ErrorAction SilentlyContinue) {
+        if (-not (Invoke-BakaiPreRunApproval -Subject $script:BkGuardSubject -WaitSeconds 10 -ApproveGraceSeconds 2)) {
+            Write-BkGuardLog "STOPPED: postponed or user active during 10s pre-run dialog"
+            Hide-BkBanner
+            exit 9
+        }
+    } else {
+        for ($i = 5; $i -ge 1; $i--) {
+            Set-BkBannerStage ([string]$i)
+            Wait-BkGuard 1000
+        }
     }
+    Enable-BkHumanGuard
     Set-BkBannerStage (Join-BkGuardChars 1502,1514,1495,1497,1500,32,1506,1489,1493,1491,1492)
 }
 

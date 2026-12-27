@@ -1143,9 +1143,15 @@ if (-not (Get-Command Enter-NoaReady -ErrorAction SilentlyContinue)) {
 if (-not $AsLibrary) {
 try {
     $BannerForm = Start-Banner
-    Log-Step "Bakai2_HerdData Scope=$Scope prefix=$($script:ExportFilePrefix) - waiting 5s banner lead-time"
+    Log-Step "Bakai2_HerdData Scope=$Scope prefix=$($script:ExportFilePrefix) - waiting 10s pre-run confirmation"
+    if (Get-Command Invoke-BakaiPreRunApproval -ErrorAction SilentlyContinue) {
+        if (-not (Invoke-BakaiPreRunApproval -Subject "NOA HerdData ($Scope)" -WaitSeconds 10 -ApproveGraceSeconds 2)) {
+            Log-Step "Pre-run confirmation declined or user active (exit 9)"
+            try { Hide-Banner } catch {}
+            exit 9
+        }
+    } else { Pump 5000 }
     Enable-HumanGuard
-    Pump 5000
     Get-Process excel -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -eq 0 } | Stop-Process -Force -ErrorAction SilentlyContinue
 
     if (-not (Test-Path $ExportDir)) { New-Item -ItemType Directory -Path $ExportDir -Force | Out-Null }

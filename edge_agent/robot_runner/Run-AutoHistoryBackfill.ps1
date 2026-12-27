@@ -116,8 +116,8 @@ if ($bfCode -eq 9) {
     $resArgs = @()
     if ($script:BakaiConfigPath) { $resArgs += @("-ConfigPath", $script:BakaiConfigPath) }
     if ($ResolvedExportDir) { $resArgs += @("-ExportDir", $ResolvedExportDir) }
-    [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-AutoBackfill" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 10)
-    Log-Auto "Human input detected (exit 9). Auto-scheduled idle resume (10m no PC activity); keeping job pending."
+    [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-AutoBackfill" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 5)
+    Log-Auto "Human input detected (exit 9). Auto-scheduled idle resume (5m no PC activity); keeping job pending."
     exit 9
 }
 
