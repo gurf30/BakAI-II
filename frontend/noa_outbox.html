@@ -54,6 +54,14 @@
     .b-sent { background: #dcfce7; color: #166534; }
     .b-skipped { background: #f1f5f9; color: #475569; }
     .gate-box { max-width: 360px; margin: 45px auto; background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 22px; text-align: center; }
+    .te-combo { position: relative; }
+    .te-combo-row { display: flex; align-items: center; gap: 4px; }
+    .te-combo-inp { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid #93B4D8; border-radius: 8px; font-weight: 700; font-size: 13px; background: #fff; color: var(--text); }
+    .te-combo-inp:focus { outline: 2px solid #2563EB; outline-offset: -1px; }
+    .te-combo-menu { position: absolute; left: 0; right: 0; top: calc(100% + 3px); z-index: 40; background: #fff; border: 1px solid #93B4D8; border-radius: 10px; max-height: 240px; overflow-y: auto; box-shadow: 0 12px 28px rgba(15,23,42,0.18); display: none; }
+    .te-combo-item { width: 100%; text-align: right; background: transparent; border: none; border-bottom: 1px solid #f1f5f9; padding: 7px 10px; cursor: pointer; font-family: inherit; font-size: 12.5px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .te-combo-item:hover, .te-combo-item.active { background: #EFF4FA; }
+    .te-combo-code { display: inline-block; background: #EFF4FA; color: #1B365D; border: 1px solid #B6C7DE; border-radius: 6px; padding: 1px 6px; font-weight: 800; font-size: 11.5px; min-width: 40px; text-align: center; }
     @media (max-width: 899px) { .desktop-only-nav { display: none !important; } }
   </style>
 </head>
@@ -780,43 +788,202 @@
       return d;
     }
 
-    function fillFilteredSelect(selId, items, query, selectedCode, emptyLabel, extraFilterFn) {
-      const sel = document.getElementById(selId);
-      if (!sel) return;
+    const TE_COMBOS = {};
+
+    function formatComboLabel(item) {
+      if (!item) return '';
+      return `${item.item_code} · ${item.item_name}`;
+    }
+
+    function filterAndRankItems(items, query, extraFilterFn) {
+      let list = items || [];
+      if (typeof extraFilterFn === 'function') list = list.filter(extraFilterFn);
       const q = String(query || '').trim().toLowerCase();
-      let filtered = items || [];
-      if (typeof extraFilterFn === 'function') {
-        filtered = filtered.filter(extraFilterFn);
+      if (!q) return list;
+      const tokens = q.split(/\s+/).filter(Boolean);
+      const scored = [];
+      for (const x of list) {
+        const cStr = String(x.item_code || '').toLowerCase();
+        const nStr = String(x.item_name || '').toLowerCase();
+        const sStr = String(x.subject || x.group_name || '').toLowerCase();
+        const hay = `${cStr} ${nStr} ${sStr}`;
+        if (!tokens.every(t => hay.includes(t))) continue;
+        let rank = 3;
+        if (cStr === q) rank = 0;
+        else if (cStr.startsWith(q)) rank = 1;
+        else if (nStr.startsWith(q)) rank = 2;
+        scored.push([rank, x]);
       }
-      if (q) {
-        filtered = filtered.filter(x =>
-          String(x.item_code || '').toLowerCase().includes(q) ||
-          String(x.item_name || '').toLowerCase().includes(q) ||
-          String(x.subject || x.group_name || '').toLowerCase().includes(q)
-        );
+      scored.sort((a, b) => a[0] - b[0]);
+      return scored.map(p => p[1]);
+    }
+
+    function mountSearchCombo(cfg) {
+      const { key, items, initialCode, placeholder, getExtraFilter, onChange } = cfg;
+      const inp = document.getElementById(key + 'Search');
+      const menu = document.getElementById(key + 'Menu');
+      const togBtn = document.getElementById(key + 'ToggleBtn');
+      const clrBtn = document.getElementById(key + 'ClearBtn');
+      const hidCode = document.getElementById(key + 'Code');
+      const hidName = document.getElementById(key + 'Name');
+      if (!inp || !menu || !hidCode || !hidName) return null;
+
+      let activeIdx = -1;
+      let lastMatches = [];
+
+      function setSelection(item, quiet) {
+        if (item) {
+          hidCode.value = String(item.item_code || '');
+          hidName.value = String(item.item_name || '');
+          inp.value = formatComboLabel(item);
+        } else {
+          hidCode.value = '';
+          hidName.value = '';
+        }
+        if (typeof onChange === 'function' && !quiet) onChange(item || null);
       }
-      const curStr = String(selectedCode || '').trim();
-      const shown = filtered.slice();
-      if (curStr && !shown.some(x => String(x.item_code) === curStr)) {
-        const hit = (items || []).find(x => String(x.item_code) === curStr);
-        if (hit) shown.unshift(hit);
+
+      function renderMenu(forceShowAll) {
+        const raw = inp.value || '';
+        const selectedLbl = hidCode.value ? `${hidCode.value} · ${hidName.value}` : '';
+        const query = (forceShowAll || raw.trim() === selectedLbl) ? '' : raw;
+        const extraFn = typeof getExtraFilter === 'function' ? getExtraFilter() : null;
+        lastMatches = filterAndRankItems(items, query, extraFn);
+        activeIdx = lastMatches.length ? 0 : -1;
+        if (!lastMatches.length) {
+          menu.innerHTML = '<div style="padding:10px;color:#64748b;text-align:center;font-size:12px;">לא נמצאו תוצאות תואמות</div>';
+        } else {
+          menu.innerHTML = lastMatches.map((x, idx) => {
+            const sub = x.subject || x.group_name || '';
+            const isCur = String(x.item_code) === hidCode.value;
+            return `<button type="button" class="te-combo-item${idx === 0 || isCur ? ' active' : ''}" data-idx="${idx}">
+              <span><strong>${esc(x.item_name)}</strong>${sub ? ` <span style="color:#64748b;font-size:11.5px;">(${esc(sub)})</span>` : ''}</span>
+              <span class="te-combo-code" dir="ltr">${esc(x.item_code)}</span>
+            </button>`;
+          }).join('');
+        }
+        menu.style.display = 'block';
       }
-      const hdrLabel = `${emptyLabel} (${shown.length})`;
-      sel.innerHTML = `<option value="">${esc(hdrLabel)}</option>` + shown.map(x => {
-        const sub = x.subject || x.group_name || '';
-        const lbl = `${x.item_code} · ${x.item_name}${sub ? ` (${sub})` : ''}${x.in_use === false ? '' : ' ✓'}`;
-        return `<option value="${esc(x.item_code)}" data-name="${esc(x.item_name)}">${esc(lbl)}</option>`;
-      }).join('');
-      if (curStr) sel.value = curStr;
+
+      function closeMenu() { menu.style.display = 'none'; }
+
+      function resolveTypedText() {
+        const txt = (inp.value || '').trim();
+        if (!txt) { setSelection(null, false); return; }
+        const codePart = txt.includes('·') ? txt.split('·')[0].trim() : txt;
+        const exact = (items || []).find(x => String(x.item_code).toLowerCase() === codePart.toLowerCase())
+          || (items || []).find(x => String(x.item_name).toLowerCase() === txt.toLowerCase());
+        if (exact) { setSelection(exact, false); return; }
+        if (lastMatches.length === 1) { setSelection(lastMatches[0], false); return; }
+      }
+
+      inp.placeholder = placeholder || '';
+      const initStr = String(initialCode || '').trim();
+      const initHit = initStr ? (items || []).find(x => String(x.item_code) === initStr) : null;
+      if (initHit) setSelection(initHit, true);
+      else if (initStr) { hidCode.value = initStr; inp.value = initStr; }
+
+      inp.addEventListener('focus', () => { inp.select(); renderMenu(true); });
+      inp.addEventListener('input', () => {
+        const raw = (inp.value || '').trim();
+        if (!raw) setSelection(null, false);
+        renderMenu(false);
+        // Auto-resolve immediately when user types an unambiguous exact numeric code match
+        if (/^\d+$/.test(raw)) {
+          const hit = (items || []).find(x => String(x.item_code) === raw);
+          if (hit) {
+            hidCode.value = String(hit.item_code);
+            hidName.value = String(hit.item_name);
+            if (typeof onChange === 'function') onChange(hit);
+          }
+        }
+      });
+      inp.addEventListener('keydown', (e) => {
+        if (menu.style.display === 'none' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+          renderMenu(false);
+          e.preventDefault();
+          return;
+        }
+        if (e.key === 'ArrowDown' && lastMatches.length) {
+          e.preventDefault();
+          activeIdx = Math.min(lastMatches.length - 1, activeIdx + 1);
+        } else if (e.key === 'ArrowUp' && lastMatches.length) {
+          e.preventDefault();
+          activeIdx = Math.max(0, activeIdx - 1);
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          const chosen = (activeIdx >= 0 && lastMatches[activeIdx]) || lastMatches[0];
+          if (chosen) setSelection(chosen, false);
+          else resolveTypedText();
+          closeMenu();
+          return;
+        } else if (e.key === 'Escape') {
+          closeMenu();
+          return;
+        } else {
+          return;
+        }
+        menu.querySelectorAll('.te-combo-item').forEach((el, i) => {
+          el.classList.toggle('active', i === activeIdx);
+          if (i === activeIdx) el.scrollIntoView({ block: 'nearest' });
+        });
+      });
+
+      menu.addEventListener('mousedown', (e) => {
+        const btn = e.target.closest('.te-combo-item');
+        if (!btn) return;
+        e.preventDefault();
+        const chosen = lastMatches[Number(btn.dataset.idx)];
+        if (chosen) setSelection(chosen, false);
+        closeMenu();
+      });
+
+      if (togBtn) {
+        togBtn.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          if (menu.style.display === 'block') closeMenu();
+          else { inp.focus(); renderMenu(true); }
+        });
+      }
+      if (clrBtn) {
+        clrBtn.addEventListener('click', () => {
+          inp.value = '';
+          setSelection(null, false);
+          inp.focus();
+          renderMenu(true);
+        });
+      }
+      inp.addEventListener('blur', () => {
+        setTimeout(() => {
+          if (document.activeElement !== inp) {
+            if (!hidCode.value || formatComboLabel({ item_code: hidCode.value, item_name: hidName.value }) !== inp.value.trim()) {
+              resolveTypedText();
+            }
+            closeMenu();
+          }
+        }, 120);
+      });
+
+      const apiObj = {
+        setCode: (c) => {
+          const hit = (items || []).find(x => String(x.item_code) === String(c || '').trim());
+          setSelection(hit || null, false);
+        },
+        refresh: (forceAll) => renderMenu(forceAll),
+        resolve: resolveTypedText,
+        close: closeMenu,
+      };
+      TE_COMBOS[key] = apiObj;
+      return apiObj;
     }
 
     function updateTreatLinePreview() {
       const pv = document.getElementById('tePreview');
       if (!pv || !EDITING_TREAT_ROW) return;
       const r = EDITING_TREAT_ROW;
-      const dCode = document.getElementById('teDiagSel')?.value || '999';
-      const tCode = document.getElementById('teTreatSel')?.value || '—';
-      const mCode = document.getElementById('teDrugSel')?.value || '—';
+      const dCode = document.getElementById('teDiagCode')?.value || '999';
+      const tCode = document.getElementById('teTreatCode')?.value || '—';
+      const mCode = document.getElementById('teDrugCode')?.value || '—';
       const dose = document.getElementById('teDose')?.value.trim() || '';
       const rep = Math.max(1, Number(document.getElementById('teRepeat')?.value || 1));
       const notes = document.getElementById('teNotes')?.value.trim() || '';
@@ -828,14 +995,12 @@
     }
 
     function pickQuickDiag(code) {
-      const inp = document.getElementById('teDiagSearch');
-      if (inp) inp.value = '';
       const subjSel = document.getElementById('teDiagSubjFilter');
       if (subjSel) subjSel.value = '';
-      const cat = TREAT_CATALOGS[FARM_ID];
-      fillFilteredSelect('teDiagSel', cat?.diagnoses || [], '', code, 'בחר אבחנה מנעה (875)...');
-      const sel = document.getElementById('teDiagSel');
-      if (sel) sel.value = String(code);
+      if (TE_COMBOS.teDiag) {
+        TE_COMBOS.teDiag.setCode(code);
+        TE_COMBOS.teDiag.close();
+      }
       updateTreatLinePreview();
     }
 
@@ -876,26 +1041,48 @@
           <div style="margin-bottom:12px;">
             <label style="display:block;font-weight:800;color:#1B365D;margin-bottom:4px;">אבחנה רפואית בנעה (טבלה 875):</label>
             ${quickChips.length ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px;">${quickChips.map(c => `<button type="button" class="btn" style="padding:3px 8px;font-size:11.5px;background:#f8fafc;" onclick="pickQuickDiag('${esc(c.item_code)}')">${esc(c.item_code)} · ${esc(c.item_name)}</button>`).join('')}</div>` : ''}
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:5px;">
-              <select id="teDiagSubjFilter" style="flex:0 0 auto;min-width:170px;padding:6px 8px;border:1px solid #93B4D8;background:#EFF4FA;color:#1B365D;border-radius:8px;font-weight:800;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:stretch;">
+              <select id="teDiagSubjFilter" style="flex:0 0 auto;min-width:165px;padding:6px 8px;border:1px solid #93B4D8;background:#EFF4FA;color:#1B365D;border-radius:8px;font-weight:800;">
                 <option value="">כל הנושאים (${diags.length})</option>
                 ${subjList.map(([s, cnt]) => `<option value="${esc(s)}">${esc(s)} (${cnt})</option>`).join('')}
               </select>
-              <input id="teDiagSearch" type="text" placeholder="חפש אבחנה לפי שם או קוד (למשל עטין, רחם, צליעה, 310)..." style="flex:1;min-width:200px;padding:6px 9px;border:1px solid #cbd5e1;border-radius:8px;" />
+              <div class="te-combo" style="flex:1;min-width:220px;">
+                <div class="te-combo-row">
+                  <input id="teDiagSearch" class="te-combo-inp" type="search" autocomplete="off" />
+                  <button type="button" id="teDiagClearBtn" class="btn" style="padding:6px 8px;" title="נקה אבחנה">✕</button>
+                  <button type="button" id="teDiagToggleBtn" class="btn" style="padding:6px 8px;" title="פתח רשימת אבחנות">▾</button>
+                </div>
+                <div id="teDiagMenu" class="te-combo-menu"></div>
+                <input type="hidden" id="teDiagCode" />
+                <input type="hidden" id="teDiagName" />
+              </div>
             </div>
-            <select id="teDiagSel" style="width:100%;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font-weight:700;"></select>
           </div>
 
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
             <div>
               <label style="display:block;font-weight:800;color:#1B365D;margin-bottom:4px;">טיפול רפואי בנעה (טבלה 910):</label>
-              <input id="teTreatSearch" type="text" placeholder="חפש קוד/סוג טיפול (591 הזרקה)..." style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:5px;" />
-              <select id="teTreatSel" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;"></select>
+              <div class="te-combo">
+                <div class="te-combo-row">
+                  <input id="teTreatSearch" class="te-combo-inp" type="search" autocomplete="off" />
+                  <button type="button" id="teTreatToggleBtn" class="btn" style="padding:6px 8px;" title="פתח רשימת טיפולים">▾</button>
+                </div>
+                <div id="teTreatMenu" class="te-combo-menu"></div>
+                <input type="hidden" id="teTreatCode" />
+                <input type="hidden" id="teTreatName" />
+              </div>
             </div>
             <div>
               <label style="display:block;font-weight:800;color:#1B365D;margin-bottom:4px;">תרופה בנעה (טבלה 877):</label>
-              <input id="teDrugSearch" type="text" placeholder="חפש תרופה בקטלוג נעה..." style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:5px;" />
-              <select id="teDrugSel" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;"></select>
+              <div class="te-combo">
+                <div class="te-combo-row">
+                  <input id="teDrugSearch" class="te-combo-inp" type="search" autocomplete="off" />
+                  <button type="button" id="teDrugToggleBtn" class="btn" style="padding:6px 8px;" title="פתח רשימת תרופות">▾</button>
+                </div>
+                <div id="teDrugMenu" class="te-combo-menu"></div>
+                <input type="hidden" id="teDrugCode" />
+                <input type="hidden" id="teDrugName" />
+              </div>
             </div>
           </div>
 
@@ -935,27 +1122,40 @@
           </div>
         `;
 
-        fillFilteredSelect('teDiagSel', diags, '', r.noa_diag_code || 999, 'בחר אבחנה מנעה (875)...');
-        fillFilteredSelect('teTreatSel', cat.treatments || [], '', r.noa_treat_code || '', 'בחר קוד טיפול מנעה (910)...');
-        fillFilteredSelect('teDrugSel', cat.medicines || [], '', r.noa_drug_code || '', 'בחר תרופה מנעה (877)...');
-
-        function refreshDiagSelect() {
-          const qVal = document.getElementById('teDiagSearch')?.value || '';
-          const sVal = document.getElementById('teDiagSubjFilter')?.value || '';
-          const curVal = document.getElementById('teDiagSel')?.value || '';
-          const extraFn = sVal ? (x => ((x.subject || '').trim() || 'ללא נושא') === sVal) : null;
-          fillFilteredSelect('teDiagSel', diags, qVal, curVal, 'בחר אבחנה מנעה (875)...', extraFn);
-        }
-
-        document.getElementById('teDiagSearch').addEventListener('input', refreshDiagSelect);
-        document.getElementById('teDiagSubjFilter').addEventListener('change', refreshDiagSelect);
-        document.getElementById('teTreatSearch').addEventListener('input', (e) => {
-          fillFilteredSelect('teTreatSel', cat.treatments || [], e.target.value, document.getElementById('teTreatSel').value, 'בחר קוד טיפול מנעה (910)...');
+        const diagCombo = mountSearchCombo({
+          key: 'teDiag',
+          items: diags,
+          initialCode: r.noa_diag_code || 999,
+          placeholder: 'הקלד שם או מספר אבחנה (למשל 310, עטין, צליעה)...',
+          getExtraFilter: () => {
+            const sVal = document.getElementById('teDiagSubjFilter')?.value || '';
+            return sVal ? (x => ((x.subject || '').trim() || 'ללא נושא') === sVal) : null;
+          },
+          onChange: updateTreatLinePreview,
         });
-        document.getElementById('teDrugSearch').addEventListener('input', (e) => {
-          fillFilteredSelect('teDrugSel', cat.medicines || [], e.target.value, document.getElementById('teDrugSel').value, 'בחר תרופה מנעה (877)...');
+        mountSearchCombo({
+          key: 'teTreat',
+          items: cat.treatments || [],
+          initialCode: r.noa_treat_code || '',
+          placeholder: 'הקלד קוד או שם טיפול (למשל 591, הזרקה)...',
+          onChange: updateTreatLinePreview,
         });
-        ['teDiagSel', 'teTreatSel', 'teDrugSel', 'teDose', 'teRepeat', 'teNotes'].forEach(id => {
+        mountSearchCombo({
+          key: 'teDrug',
+          items: cat.medicines || [],
+          initialCode: r.noa_drug_code || '',
+          placeholder: 'הקלד קוד או שם תרופה (למשל 2298, רימדיל)...',
+          onChange: updateTreatLinePreview,
+        });
+
+        document.getElementById('teDiagSubjFilter').addEventListener('change', () => {
+          if (diagCombo) {
+            const inpEl = document.getElementById('teDiagSearch');
+            if (inpEl) inpEl.focus();
+            diagCombo.refresh(true);
+          }
+        });
+        ['teDose', 'teRepeat', 'teNotes'].forEach(id => {
           document.getElementById(id)?.addEventListener('input', updateTreatLinePreview);
           document.getElementById(id)?.addEventListener('change', updateTreatLinePreview);
         });
@@ -970,22 +1170,23 @@
 
     async function saveTreatRowEdit() {
       if (!EDITING_TREAT_ROW) return;
+      ['teDiag', 'teTreat', 'teDrug'].forEach(k => TE_COMBOS[k]?.resolve());
       const btn = document.getElementById('teSaveBtn');
       if (btn) { btn.disabled = true; btn.textContent = '⏳ שומר...'; }
       try {
-        const dSel = document.getElementById('teDiagSel');
-        const tSel = document.getElementById('teTreatSel');
-        const mSel = document.getElementById('teDrugSel');
-        const dOpt = dSel?.options[dSel.selectedIndex];
-        const tOpt = tSel?.options[tSel.selectedIndex];
-        const mOpt = mSel?.options[mSel.selectedIndex];
+        const dCode = document.getElementById('teDiagCode')?.value || '';
+        const dName = document.getElementById('teDiagName')?.value || '';
+        const tCode = document.getElementById('teTreatCode')?.value || '';
+        const tName = document.getElementById('teTreatName')?.value || '';
+        const mCode = document.getElementById('teDrugCode')?.value || '';
+        const mName = document.getElementById('teDrugName')?.value || '';
         const payload = {
-          noa_diag_code: dSel?.value ? Number(dSel.value) : null,
-          noa_diag_name: dOpt?.dataset?.name || null,
-          noa_treat_code: tSel?.value ? Number(tSel.value) : null,
-          verb: tOpt?.dataset?.name || null,
-          noa_drug_code: mSel?.value || null,
-          noa_drug_name: mOpt?.dataset?.name || null,
+          noa_diag_code: dCode ? Number(dCode) : null,
+          noa_diag_name: dName || null,
+          noa_treat_code: tCode ? Number(tCode) : null,
+          verb: tName || null,
+          noa_drug_code: mCode || null,
+          noa_drug_name: mName || null,
           dose: document.getElementById('teDose')?.value.trim() || null,
           times_per_day: document.getElementById('teTimes')?.value.trim() || '1',
           repeat_days: Math.max(1, Number(document.getElementById('teRepeat')?.value || 1)),
