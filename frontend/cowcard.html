@@ -10,6 +10,7 @@
   <link rel="manifest" href="/app/cowcard/manifest.json" />
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_app_fabs.js?v=4"></script>
+  <script src="/static/bakai_app_chat.js?v=1"></script>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_chart_kit.js?v=4"></script>
   <script src="/static/bakai_print_kit.js?v=1" defer></script>
@@ -753,9 +754,11 @@
     }
 
     async function loadCow(cowTag) {
+      CUR_COW = String(cowTag || '').trim();
       VIEW_MODE = 'cow';
       syncModeButtons();
       _updateBackButton();
+      if (window.refreshBakaiAppChatContext) window.refreshBakaiAppChatContext();
       const host = document.getElementById('mainWrap');
       const cacheKey = `bakai_cowcard_cache_${FARM_ID}_${cowTag}`;
       let paintedCached = false;
@@ -1310,6 +1313,51 @@
           },
         });
       }
+    }
+    if (window.initBakaiAppChat && !EMBED && !SHARE_TOKEN) {
+      window.initBakaiAppChat({
+        app: 'cowcard',
+        title: 'בקאי · כרטיס פרה',
+        welcomeText: 'שלום! אני בקאי בקונטקסט של כרטיס הפרה — אפשר לשאול על הפרה הפתוחה, לבקש הסבר לשידוך או השוואה לקבוצה, או לבקש לעבור לפרה אחרת.',
+        getFarmId: () => FARM_ID,
+        getAppContext: () => ({ app: 'cowcard', cow_tag: CUR_COW || '', tab: MODE || 'full' }),
+        getContextLabel: () => CUR_COW
+          ? `קונטקסט חי: פרה #${CUR_COW} · לשונית ${MODE || 'full'} · רפת ${FARM_ID}`
+          : `קונטקסט חי: רשימת עדר מלאה · רפת ${FARM_ID}`,
+        getQuickPrompts: () => CUR_COW
+          ? [
+              `השווה את #${CUR_COW} לממוצע הקבוצה`,
+              `הסבר למה נבחר השידוך של #${CUR_COW}`,
+              `מה השתנה לאחרונה בתנובה ובבריאות של #${CUR_COW}?`,
+            ]
+          : [
+              'מי הפרות שדורשות תשומת לב היום?',
+              'תן לי רשימת פרות עם ירידת חלב חדה השבוע',
+            ],
+        onOpenCow: (tag) => {
+          const clean = String(tag || '').trim();
+          if (!clean) return;
+          try {
+            const u = new URL(window.location.href);
+            u.searchParams.set('cow', clean);
+            window.history.replaceState({}, '', u.toString());
+          } catch (_) {}
+          loadCow(clean);
+        },
+        onUiActions: async (actions) => {
+          for (const a of (actions || [])) {
+            if (a && a.type === 'navigate_cow' && a.cow_tag) {
+              const clean = String(a.cow_tag).trim();
+              try {
+                const u = new URL(window.location.href);
+                u.searchParams.set('cow', clean);
+                window.history.replaceState({}, '', u.toString());
+              } catch (_) {}
+              await loadCow(clean);
+            }
+          }
+        },
+      });
     }
     window.addEventListener('DOMContentLoaded', init);
 

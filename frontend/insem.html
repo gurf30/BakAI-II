@@ -11,6 +11,7 @@
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_cowcard_modal.js?v=3" defer></script>
   <script src="/static/bakai_app_fabs.js?v=4"></script>
+  <script src="/static/bakai_app_chat.js?v=1"></script>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
@@ -1605,6 +1606,56 @@
         addTitle: 'הוסף פרה לביקור',
         onHome: () => { if (SHARE_MODE) { STEP = 'work'; renderAll(); } else goHome(); },
         onAdd: () => openAddCowModal(),
+      });
+    }
+    if (window.initBakaiAppChat && !SHARE_MODE) {
+      window.initBakaiAppChat({
+        app: 'insem',
+        title: 'בקאי · מזריע',
+        welcomeText: 'שלום! אני בקאי בקונטקסט של תור המזריע — אפשר לשאול למה שידוך מסוים נבחר, להוסיף/להוריד פרות מהתור, או לעדכן פר לשידוך (כולל בדיקת שארות).',
+        getFarmId: () => FARM_ID,
+        getAppContext: () => {
+          const vm = currentVisitMeta();
+          return {
+            app: 'insem',
+            work_date: WORK_DATE || '',
+            company: COMPANY || '',
+            visit_id: (vm && vm.visit_id) ? String(vm.visit_id) : '',
+            visit_status: (vm && vm.status) ? String(vm.status) : '',
+          };
+        },
+        getContextLabel: () => {
+          const vm = currentVisitMeta();
+          const cnt = visitCows().length;
+          return `קונטקסט חי: ${WORK_DATE || 'היום'} · ${COMPANY || 'שיאון'} · ${cnt} פרות בתור${vm && vm.status ? ' (' + vm.status + ')' : ''}`;
+        },
+        getQuickPrompts: () => [
+          'הסבר למה נבחרו השידוכים לפרות שבתור היום',
+          'מי עוד דורשת באפיפארם ולא נמצאת בתור?',
+          { label: '+ הוסף פרה לתור...', prompt: 'הוסף לתור ההזרעה היום את פרה ', fillOnly: true },
+          { label: '🧬 החלף פר לפרה...', prompt: 'החלף את הפר המוצע לפרה ', fillOnly: true },
+        ],
+        onOpenCow: (tag) => openCowCard(String(tag || '').trim()),
+        onUiActions: async (actions) => {
+          let needRefresh = false;
+          for (const a of (actions || [])) {
+            if (!a) continue;
+            if (a.type === 'refresh_insem') {
+              if (a.work_date && !WORK_DATE) WORK_DATE = String(a.work_date);
+              needRefresh = true;
+            } else if (a.type === 'navigate_cow' && a.cow_tag) {
+              openCowCard(String(a.cow_tag).trim());
+            }
+          }
+          if (needRefresh) {
+            try {
+              await loadOverview(true);
+              if (VIEW === 'visit' && STEP === 'summary') await loadVisitDetails(WORK_DATE, true);
+              renderAll();
+              if (typeof showToast === 'function') showToast('תור המזריע עודכן דרך בקאי ✓', 2800);
+            } catch (_) {}
+          }
+        },
       });
     }
     boot();
