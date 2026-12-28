@@ -53,4 +53,4 @@
     - Live final 4-cow speed test (20:02 — `185,1258,1488,1769`): **`EXITCODE=0`, `Saved=4/4`, `Failed=0`, `Uploaded=4/4`** — cow #1 in **12s**, cows #2–#4 in **6.5–7.5s/cow** (33s active total), `hasSeries=True` on 4/4, 0 junk PNGs, 0 errors.
   - **DB / API / Version impact:** None (no shared backend/schema/version files touched).
   - **Desktop coordination note:** Live AfiFarm tests complete; desktop is free for Main Chat whenever user approves NOA calibration.
-  - **Git status:** Committed selectively on `main` (`Bakai2_RobotGuard.ps1`, `Bakai2_AfimilkRumination.ps1`, `Bakai2_AfimilkLactation.ps1`, `PARALLEL_SYNC.md`, `.gemini/rules/parallel-sync.md`).
+  - **Git status:** Committed (`37f9da2`) and pushed to `origin/main` (`Bakai2_RobotGuard.ps1`, `Bakai2_AfimilkRumination.ps1`, `Bakai2_AfimilkLactation.ps1`, `PROJECT_STATE.md`, `PARALLEL_SYNC.md`, `.gemini/rules/parallel-sync.md`). Task closed and handed off cleanly to Main Chat.
