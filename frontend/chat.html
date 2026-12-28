@@ -32,6 +32,7 @@
       display: flex;
       flex-direction: column;
       height: 100vh;
+      height: 100dvh;
       overflow: hidden;
     }
     .topbar {
@@ -127,12 +128,29 @@
       padding: 26px 22px; display: flex; flex-direction: column; gap: 12px; text-align: center;
     }
     .login-error { color: #b91c1c; background: #fee2e2; border: 1px solid #fecaca; border-radius: 8px; padding: 8px; font-size: 13px; display: none; }
+    @media (max-width: 760px) {
+      .topbar {
+        padding: 5px 10px;
+        gap: 6px;
+        flex-wrap: nowrap;
+        min-height: 40px;
+      }
+      .brand { gap: 6px; flex: 1 1 auto; min-width: 0; }
+      .brand img,
+      .brand .sub,
+      #fleetMonitorBtn { display: none !important; }
+      .brand h1 { font-size: 13.5px; line-height: 1.2; }
+      .bakai-ver-pill { font-size: 9.5px !important; padding: 1px 6px !important; margin-right: 4px !important; }
+      .topbar-actions { gap: 5px; flex-wrap: nowrap; flex-shrink: 0; }
+      .farm-select { max-width: 118px; padding: 4px 6px; font-size: 11.5px; }
+      #portalBackLink { padding: 4px 8px; font-size: 12px; white-space: nowrap; }
+    }
   </style>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_version.js" defer></script>
-  <script src="/static/bakai_chat_kit.js?v=11"></script>
+  <script src="/static/bakai_chat_kit.js?v=12"></script>
   <script src="/static/bakai_cowcard_modal.js?v=3"></script>
-  <script src="/static/bakai_agent_voice.js?v=5"></script>
+  <script src="/static/bakai_agent_voice.js?v=6"></script>
 </head>
 <body>
   <div class="login-overlay hidden" id="loginOverlay">
@@ -164,7 +182,7 @@
       <select id="chatSessionSelect" onchange="switchChatSession(this.value)">
         <option value="">שיחה חדשה...</option>
       </select>
-      <button class="btn btn-mint" onclick="startNewChatSession()">+ שיחה חדשה</button>
+      <button class="btn btn-mint" id="newChatBtn" onclick="startNewChatSession()">+ חדש</button>
     </div>
     <div class="starter-chips" id="starterChipsBox">
       <button class="starter-chip" onclick="askStarter('בוקר טוב, מה המצב בעדר היום ומה דורש תשומת לב?')">מה דורש תשומת לב היום?</button>

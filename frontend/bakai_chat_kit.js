@@ -254,6 +254,62 @@
         color: #1E40AF !important;
         box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25) !important;
       }
+      #aiDrawer[data-standalone="1"] .bck-farm-bar { padding: 5px 14px; }
+      #aiDrawer[data-standalone="1"] .bck-farm-avatar { width: 32px; height: 32px; border-radius: 9px; }
+      #aiDrawer[data-standalone="1"] .bck-farm-sub { display: none; }
+      #aiDrawer.bck-has-history .starter-chips { display: none !important; }
+      .bck-tools-toggle-btn {
+        background: #fff; color: #1B365D; border: 1px solid #CBD5E1;
+        border-radius: 8px; padding: 5px 8px; font-size: 13px; font-weight: 700;
+        cursor: pointer; font-family: inherit; flex: 0 0 auto; line-height: 1.1;
+      }
+      .bck-tools-toggle-btn.active { background: #1B365D; color: #fff; border-color: #1B365D; }
+      @media (min-width: 761px) {
+        .bck-tools-toggle-btn { display: none !important; }
+      }
+      @media (max-width: 760px) {
+        #bckFarmIdentityBar,
+        #bckFloatToggleBtn,
+        #bckPopoutWinBtn { display: none !important; }
+        #aiDrawer .drawer-header { padding: 6px 10px !important; gap: 6px !important; }
+        #aiDrawer .drawer-header h2 { font-size: 14px !important; }
+        #aiDrawer #chatMemoryInfo { display: none !important; }
+        #aiDrawer .chat-toolbar {
+          padding: 5px 10px !important; gap: 5px !important;
+          flex-wrap: nowrap !important; align-items: center !important;
+        }
+        #aiDrawer .chat-toolbar select#chatSessionSelect {
+          flex: 1 1 auto !important; min-width: 0 !important; width: 0 !important;
+          padding: 5px 7px !important; font-size: 12px !important;
+        }
+        #aiDrawer .chat-toolbar .btn { padding: 5px 8px !important; font-size: 12px !important; white-space: nowrap !important; }
+        #aiDrawer .bck-del-sess-btn { padding: 5px 8px !important; font-size: 12px !important; }
+        #aiDrawer:not(.bck-tools-open) #bckProviderSelect { display: none !important; }
+        #aiDrawer.bck-tools-open .chat-toolbar { flex-wrap: wrap !important; }
+        #aiDrawer.bck-tools-open #bckProviderSelect {
+          flex: 1 1 100% !important; max-width: 100% !important;
+          margin-top: 2px; font-size: 12px !important; padding: 5px 8px !important;
+        }
+        #aiDrawer .starter-chips {
+          padding: 5px 10px !important; gap: 6px !important;
+          flex-wrap: nowrap !important; overflow-x: auto !important; -webkit-overflow-scrolling: touch;
+        }
+        #aiDrawer .starter-chip {
+          flex: 0 0 auto !important; white-space: nowrap !important;
+          padding: 4px 9px !important; font-size: 11.5px !important;
+        }
+        #aiDrawer .drawer-body { padding: 8px 10px !important; gap: 8px !important; }
+        #aiDrawer .chat-messages { gap: 8px !important; }
+        #aiDrawer .msg { max-width: 96% !important; padding: 9px 11px !important; font-size: 14px !important; }
+        #aiDrawer .chat-input-bar {
+          padding: 6px 8px !important;
+          padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)) !important;
+          gap: 5px !important;
+        }
+        #aiDrawer .chat-input-bar textarea { min-height: 36px !important; padding: 6px 9px !important; font-size: 14px !important; }
+        #aiDrawer .bck-attach-btn { width: 36px !important; height: 36px !important; }
+        #aiDrawer #aiSendBtn { padding: 7px 11px !important; font-size: 13px !important; }
+      }
     `;
     document.head.appendChild(st);
   }
@@ -1031,9 +1087,11 @@
     }
 
     function updateMemoryInfo(total) {
+      const n = Number(total || loadedMsgCount || 0);
+      const drawer = document.getElementById('aiDrawer');
+      if (drawer) drawer.classList.toggle('bck-has-history', n > 0);
       const el = document.getElementById('chatMemoryInfo');
       if (!el) return;
-      const n = Number(total || loadedMsgCount || 0);
       el.textContent = n
         ? `שיחה אינסופית מסונכרנת בין מכשירים · ${n} הודעות`
         : 'שיחה אינסופית מסונכרנת בין מחשב לטלפון';
@@ -1483,9 +1541,25 @@
         btn.type = 'button';
         btn.id = 'bckDeleteSessionBtn';
         btn.className = 'bck-del-sess-btn';
-        btn.textContent = '🗑️ מחק';
+        btn.textContent = window.innerWidth <= 760 ? '🗑️' : '🗑️ מחק';
+        btn.title = 'מחק שיחה';
         btn.addEventListener('click', () => deleteCurrentSession());
         sel.insertAdjacentElement('afterend', btn);
+      }
+      if (!document.getElementById('bckMoreToolsBtn')) {
+        const mBtn = document.createElement('button');
+        mBtn.type = 'button';
+        mBtn.id = 'bckMoreToolsBtn';
+        mBtn.className = 'bck-tools-toggle-btn';
+        mBtn.textContent = '⚙️';
+        mBtn.title = 'מודל AI והגדרות קול';
+        mBtn.addEventListener('click', () => {
+          const drawer = document.getElementById('aiDrawer');
+          if (!drawer) return;
+          const on = drawer.classList.toggle('bck-tools-open');
+          mBtn.classList.toggle('active', on);
+        });
+        sel.parentElement.appendChild(mBtn);
       }
       syncDeleteSessionBtnState();
     }
@@ -1518,7 +1592,7 @@
         drawer.style.top = '0';
         drawer.style.left = '0';
         drawer.style.right = 'auto';
-        drawer.style.height = '100vh';
+        drawer.style.height = '100dvh';
         drawer.style.width = savedW >= 360 ? Math.min(window.innerWidth * 0.96, savedW) + 'px' : '';
       }
     }
@@ -1790,6 +1864,8 @@
       if (loadedMsgCount === 0 && box.querySelectorAll('.msg').length <= 1 && !box.querySelector('[data-seq]')) {
         box.innerHTML = '';
       }
+      const drawerEl = document.getElementById('aiDrawer');
+      if (drawerEl) drawerEl.classList.add('bck-has-history');
       const nowIso = new Date().toISOString();
       const uNum = Math.max(totalMsgCount, loadedMsgCount) + 1;
       const uDiv = buildMsgEl('user', q, uNum, attsFull, 0, nowIso);

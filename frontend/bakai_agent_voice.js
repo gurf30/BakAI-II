@@ -132,6 +132,12 @@
         70% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); }
         100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
       }
+      @media (max-width: 760px) {
+        #aiDrawer:not(.bck-tools-open) .bav-controls-strip:not(.bav-force-open) { display: none !important; }
+        .bav-controls-strip { padding: 5px 10px; gap: 5px; }
+        .bav-btn { padding: 4px 9px; font-size: 11.5px; }
+        .bav-mic-btn { width: 36px; height: 36px; }
+      }
     `;
     document.head.appendChild(style);
   }
@@ -254,6 +260,8 @@
     }
     const stopSpkBtn = document.getElementById('bavStopSpeakBtn');
     if (stopSpkBtn) stopSpkBtn.style.display = isSpeaking ? 'inline-flex' : 'none';
+    const stripEl = document.querySelector('#aiDrawer .bav-controls-strip');
+    if (stripEl) stripEl.classList.toggle('bav-force-open', Boolean(callMode || isSpeaking));
 
     const quickSendBtn = document.getElementById('bavQuickSendBtn');
     if (quickSendBtn) {
