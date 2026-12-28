@@ -68,6 +68,8 @@ def report_type_for(folder_rtype: str, filename: str) -> str:
         ("noa_vetvisit_detail_", "noa_vetvisit_detail"),
         ("noa_vetvisits_list_", "noa_vetvisits_list"),
         ("noa_vetvisits_", "noa_vetvisits"),
+        ("noa_cows_est_", "noa_cows_est"),
+        ("noa_bulls_est_", "noa_bulls_est"),
     )
     for prefix, report_type in prefixes:
         if lower.startswith(prefix) and lower.endswith(".xlsx"):

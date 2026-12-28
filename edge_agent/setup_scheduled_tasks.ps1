@@ -14,6 +14,7 @@ $ErrorActionPreference = "Stop"
 
 $DailyTaskName = "BakAI2-DailyExports"
 $HerdAllTaskName = "BakAI2-HerdAllWeekly"
+$EstimatesTaskName = "BakAI2-EstimatesWeekly"
 $EdgeTaskName = "BakAI2-EdgeAgent"
 $BackendTaskName = "BakAI2-Backend"
 $VetWatchTaskName = "BakAI2-VetVisitWatch"
@@ -24,7 +25,7 @@ $JobRunnerTaskName = "BakAI2-JobRunner"
 $AutoUpdateTaskName = "BakAI2-AutoUpdate"
 
 if ($Unregister) {
-    foreach ($name in @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName, $RuminationHourlyTaskName, $JobRunnerTaskName, $AutoUpdateTaskName)) {
+    foreach ($name in @($DailyTaskName, $HerdAllTaskName, $EstimatesTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName, $RuminationHourlyTaskName, $JobRunnerTaskName, $AutoUpdateTaskName)) {
         $existing = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
         if ($existing) {
             Unregister-ScheduledTask -TaskName $name -Confirm:$false
@@ -43,6 +44,7 @@ $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 
 $DailyScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-DailyExports.ps1"
 $HerdAllScript = Join-Path $RepoRoot "edge_agent\robot_runner\Bakai2_HerdDataAll.ps1"
+$EstimatesScript = Join-Path $RepoRoot "edge_agent\robot_runner\Bakai2_EstimatesExport.ps1"
 $VetSyncScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-VetVisitSync.ps1"
 $MilkReviewSyncScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-MilkReviewSync.ps1"
 $RuminationHourlyScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-AfimilkRumination.ps1"
@@ -246,6 +248,33 @@ Register-ScheduledTask `
     -Description "BakAI-II weekly full NOA herd export (active + exited + pension)" `
     -Force | Out-Null
 
+# 5b. Automated NOA Genetic Breeding Estimates export (Cows + Bulls) twice weekly (Sun & Wed 05:05)
+if (Test-Path -LiteralPath $EstimatesScript) {
+    $EstimatesLog = Join-Path $LogDir "estimates_export.log"
+    $EstimatesCmd = "& { & '$EstimatesScript' -Only both -ConfigPath '$ConfigPath' *>> '$EstimatesLog'; exit `$LASTEXITCODE }"
+    $EstimatesAction = New-ScheduledTaskAction `
+        -Execute "powershell.exe" `
+        -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"$EstimatesCmd`"" `
+        -WorkingDirectory (Split-Path -Parent $EstimatesScript)
+
+    $EstimatesTrigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday,Wednesday -At "05:05"
+    $EstimatesSettings = New-ScheduledTaskSettingsSet `
+        -AllowStartIfOnBatteries `
+        -DontStopIfGoingOnBatteries `
+        -StartWhenAvailable `
+        -ExecutionTimeLimit (New-TimeSpan -Minutes 35) `
+        -MultipleInstances IgnoreNew
+
+    Register-ScheduledTask `
+        -TaskName $EstimatesTaskName `
+        -Action $EstimatesAction `
+        -Trigger $EstimatesTrigger `
+        -Principal $Principal `
+        -Settings $EstimatesSettings `
+        -Description "BakAI-II automated NOA breeding estimates export (cows & bulls) -> cow_pedigree_merits + bull_catalog" `
+        -Force | Out-Null
+}
+
 # 6. Rolling W234 Milk Review Detail Sync at 07:10 (outside 05:50-06:20 and :25-:35)
 $MilkReviewCmd = "& { & '$MilkReviewSyncScript' -ConfigPath '$ConfigPath'; exit `$LASTEXITCODE }"
 $MilkReviewAction = New-ScheduledTaskAction `
@@ -396,6 +425,7 @@ if (-not $SkipBackend) {
 
 Write-Host "=== BakAI-II Scheduled Tasks Configured ==="
 $allTasks = @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName)
+if (Test-Path -LiteralPath $EstimatesScript) { $allTasks += $EstimatesTaskName }
 if (Test-Path -LiteralPath $RuminationHourlyScript) { $allTasks += $RuminationHourlyTaskName }
 if (Test-Path -LiteralPath $JobRunnerScript) { $allTasks += $JobRunnerTaskName }
 if (Test-Path -LiteralPath $AutoUpdateScript) { $allTasks += $AutoUpdateTaskName }

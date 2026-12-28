@@ -5211,7 +5211,7 @@ def _resolve_bakai_git_sha() -> str:
         return ""
 
 
-BAKAI_APP_VERSION = "v2.61"
+BAKAI_APP_VERSION = "v2.62"
 _BAKAI_GIT_SHA = _resolve_bakai_git_sha()
 BAKAI_VERSION_DISPLAY = f"{BAKAI_APP_VERSION} · {_BAKAI_GIT_SHA}" if _BAKAI_GIT_SHA else BAKAI_APP_VERSION
 
@@ -5793,6 +5793,28 @@ def _reconcile_outboxes_after_ingest(farm_id: str) -> None:
         logger.exception("[INGEST_BG] Outbox reconcile failed farm_id=%s", farm_id)
 
 
+def _ingest_noa_estimates_workbook(saved_path: Path, farm_id: str, kind: str) -> dict:
+    """Ingest NOA genetic breeding estimates (cows or bulls) into farm DB and refresh matings."""
+    from backend.mating_engine import (
+        import_noa_excel_bytes,
+        invalidate_mating_catalog_cache,
+        recompute_all_matings,
+    )
+
+    conn = get_db_conn(farm_id)
+    try:
+        res = import_noa_excel_bytes(conn, farm_id, kind, saved_path.read_bytes())
+        invalidate_mating_catalog_cache(farm_id)
+        try:
+            recompute_stats = recompute_all_matings(conn, farm_id)
+            res["recomputed"] = recompute_stats
+        except Exception:
+            logger.exception("[INGEST_BG] recompute_all_matings failed after %s estimates upload", kind)
+        return res
+    finally:
+        conn.close()
+
+
 def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) -> None:
     """Dispatch a verified upload to the appropriate ingestion module in a serialized worker queue."""
     rtype = report_type.strip().lower()
@@ -5882,6 +5904,25 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                 elif rtype == "noa_ref" or (saved_path.suffix.lower() == ".xlsx" and saved_path.name.lower().startswith("noa_ref_")):
                     result = ingest_noa_ref_workbook(saved_path, farm_id=farm_id)
                     logger.info("[INGEST_BG] Completed ingest_noa_ref file=%s result=%s", saved_path.name, result)
+                elif rtype in ("noa_cows_est", "noa_bulls_est") or (
+                    saved_path.suffix.lower() == ".xlsx"
+                    and (
+                        saved_path.name.lower().startswith("noa_cows_est_")
+                        or saved_path.name.lower().startswith("noa_bulls_est_")
+                    )
+                ):
+                    est_kind = (
+                        "bulls"
+                        if (rtype == "noa_bulls_est" or saved_path.name.lower().startswith("noa_bulls_est_"))
+                        else "cows"
+                    )
+                    result = _ingest_noa_estimates_workbook(saved_path, farm_id=farm_id, kind=est_kind)
+                    logger.info(
+                        "[INGEST_BG] Completed ingest_noa_%s_est file=%s result=%s",
+                        est_kind,
+                        saved_path.name,
+                        result,
+                    )
                 elif saved_path.suffix.lower() == ".xlsx":
                     lower_name = saved_path.name.lower()
                     if lower_name.startswith("noa_herd_all_"):
