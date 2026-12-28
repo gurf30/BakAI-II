@@ -104,14 +104,7 @@
     table { width: 100%; border-collapse: collapse; }
     th, td { padding: 5px 6px; border-bottom: 1px solid #e2e8f0; text-align: right; }
     th { background: #f8fafc; font-weight: 700; }
-    .gm-cards-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
-    .gm-card { background: #fff; border: 1px solid #CBD5E1; border-radius: 10px; padding: 8px 10px; }
-    .gm-card-hdr { font-size: 12px; font-weight: 900; color: #1B365D; margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1px solid #E2E8F0; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-    .gm-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; font-size: 11.5px; }
-    .gm-kv { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; border-bottom: 1px dashed #EEF2F7; padding-bottom: 2px; }
-    .gm-kv .k { color: #52627A; white-space: nowrap; }
-    .gm-kv .v { font-weight: 800; color: #111C2D; font-variant-numeric: tabular-nums; text-align: left; }
-    .gm-criteria-strip { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: #fff; border: 1px solid #D6DFEA; border-radius: 8px; padding: 5px 10px; font-size: 11.5px; margin-bottom: 8px; }
+    .gm-criteria-strip { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: #fff; border: 1px solid #D6DFEA; border-radius: 8px; padding: 5px 10px; font-size: 11.5px; margin: 6px 0 8px; }
     .gm-beef-note { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 8px; padding: 6px 10px; font-size: 11.5px; margin-top: 6px; line-height: 1.4; }
     .genetics-tbl { font-size: 11.5px; border-collapse: collapse; width: 100%; background: #fff; }
     .genetics-tbl th { white-space: nowrap; padding: 5px 5px; font-size: 11px; color: #1B365D; background: #EFF4FA; border-bottom: 1.5px solid #B6C7DE; cursor: help; }
@@ -120,7 +113,6 @@
     .genetics-tbl .badge { padding: 2px 7px; font-size: 11px; white-space: nowrap; }
     .gm-ped-cell { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #475569; }
     .gm-reason-pill { max-width: 155px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; cursor: pointer; }
-    @media (max-width: 860px) { .gm-cards-3 { grid-template-columns: 1fr; } }
     .empty-state { text-align: center; padding: 24px; color: var(--muted); font-weight: 600; }
     .modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,0.55); display: none; align-items: center; justify-content: center; padding: 14px; z-index: 50; }
     .modal-bg.open { display: flex; }
@@ -1130,42 +1122,43 @@
             </div>
           </div>
 
-          <div class="gm-cards-3">
-            <div class="gm-card">
-              <div class="gm-card-hdr"><span>🐄 נתוני פרה וייחוס</span><span style="font-size:11px;color:#52627A;">${esc(c.current_group || 'ללא קבוצה')}</span></div>
-              <div class="gm-kv-grid">
-                <div class="gm-kv"><span class="k">ממשלתי</span><span class="v">${esc(c.gov_id || ped.gov_id || '—')}</span></div>
-                <div class="gm-kv"><span class="k">גיל</span><span class="v">${esc(ageTxt)}</span></div>
-                <div class="gm-kv"><span class="k">תח׳ / ימ״ח</span><span class="v">${esc(s.lactation ?? ped.lactation ?? '0')} / ${esc(s.days_in_milk ?? '—')}</span></div>
-                <div class="gm-kv"><span class="k">הזרעות</span><span class="v">#${esc(gm.insem_count ?? s.last_insemination_no ?? '0')}${s.days_pregnant > 0 ? ' (הרה ' + s.days_pregnant + 'י׳)' : ''}</span></div>
-                <div class="gm-kv"><span class="k">אב</span><span class="v">${esc(ped.sire_name || '—')}</span></div>
-                <div class="gm-kv"><span class="k">אב-אם / אם</span><span class="v">${esc(ped.mgs_name || '—')}${ped.dam_gov_id ? ' · ' + esc(ped.dam_gov_id) : ''}</span></div>
-              </div>
-            </div>
-
-            <div class="gm-card">
-              <div class="gm-card-hdr"><span>🧬 גנוטיפ: אמדן ופוטנציאל הורשה</span><span style="font-size:10.5px;color:#52627A;">${esc(mer.source || 'BV / PI')}</span></div>
-              <div class="gm-kv-grid">
-                <div class="gm-kv"><span class="k">מ״י פרה (PI)</span><span class="v">${fVal(mer.pi_score, 0)}</span></div>
-                <div class="gm-kv"><span class="k">חמ״מ BV</span><span class="v">${fVal(mer.ecm_bv, 0)} ק״ג</span></div>
-                <div class="gm-kv"><span class="k">חלב BV</span><span class="v">${fVal(mer.milk_bv, 0)}</span></div>
-                <div class="gm-kv"><span class="k">שומן / חלבון</span><span class="v">${fVal(mer.fat_bv, 1)} / ${fVal(mer.protein_bv, 1)}</span></div>
-                <div class="gm-kv"><span class="k">פוט׳ 305 חמ״מ</span><span class="v">${mer.proven_305_ecm != null ? fVal(mer.proven_305_ecm, 0) : '—'}</span></div>
-                <div class="gm-kv"><span class="k">פוט׳ 305 חלב / ק.המ׳</span><span class="v">${mer.proven_305_milk != null ? fVal(mer.proven_305_milk, 0) : '—'} / ${fVal(mer.calving_ease, 1)}</span></div>
-              </div>
-            </div>
-
-            <div class="gm-card">
-              <div class="gm-card-hdr"><span>📈 פנוטיפ: ביצועים בפועל</span><span style="font-size:10.5px;color:#52627A;">${latestRev.review_date ? 'ביקורת ' + esc(latestRev.review_date) : 'חליבה'}</span></div>
-              <div class="gm-kv-grid">
-                <div class="gm-kv"><span class="k">חלב אחרון</span><span class="v">${esc(milkPheno)}</span></div>
-                <div class="gm-kv"><span class="k">חמ״מ שבועי</span><span class="v">${esc(ecmPheno)}</span></div>
-                <div class="gm-kv"><span class="k">ממ׳ תח׳ (חלב/חמ״מ)</span><span class="v">${curLac.avg_milk != null ? fVal(curLac.avg_milk, 1) : '—'} / ${curLac.avg_ecm != null ? fVal(curLac.avg_ecm, 1) : '—'}</span></div>
-                <div class="gm-kv"><span class="k">שיא חלב / חמ״מ</span><span class="v">${curLac.peak_milk != null ? fVal(curLac.peak_milk, 1) : '—'} / ${curLac.peak_ecm != null ? fVal(curLac.peak_ecm, 1) : '—'}</span></div>
-                <div class="gm-kv"><span class="k">%שומן / %חלבון</span><span class="v">${esc(fatPheno)} / ${esc(protPheno)}</span></div>
-                <div class="gm-kv"><span class="k">רת״ס אחרון</span><span class="v">${esc(sccPheno ?? '—')}</span></div>
-              </div>
-            </div>
+          <div style="overflow-x:auto;margin-top:6px;border:1px solid #CBD5E1;border-radius:10px;">
+            <table class="genetics-tbl" id="cowGeneticsSummaryTable">
+              <thead>
+                <tr>
+                  <th title="סוג המדד: גנוטיפ (אמדן הורשה) מול פנוטיפ (פוטנציאל וביצועים)">סוג</th>
+                  <th title="נתוני פרה וייחוס משפחתי">פרה / ייחוס</th>
+                  <th title="מקדם ייצור פרה (PI) ופוטנציאל מוכח ל-305 ימים">מ״י (PI) / 305י׳</th>
+                  <th title="חמ״מ BV מול חמ״מ שבועי/ממוצע">חמ״מ</th>
+                  <th title="חלב BV מול תנובה בפועל">חלב</th>
+                  <th title="שומן BV מול % שומן בפועל">שומן</th>
+                  <th title="חלבון BV מול % חלבון בפועל">חלבון</th>
+                  <th title="קלות המלטה גנטית מול רת״ס אחרון">ק.המ׳ / רת״ס</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>🧬 גנוטיפ</strong> <span style="font-size:10px;color:#52627A;">(אמדן הורשה)</span></td>
+                  <td>אב: <b>${esc(ped.sire_name || '—')}</b> · אב-אם: <b>${esc(ped.mgs_name || '—')}</b>${ped.dam_gov_id ? ' · אם: ' + esc(ped.dam_gov_id) : ''}</td>
+                  <td>PI <b>${fVal(mer.pi_score, 0)}</b></td>
+                  <td>BV <b>${fVal(mer.ecm_bv, 0)}</b></td>
+                  <td>BV <b>${fVal(mer.milk_bv, 0)}</b></td>
+                  <td>BV <b>${fVal(mer.fat_bv, 1)}</b></td>
+                  <td>BV <b>${fVal(mer.protein_bv, 1)}</b></td>
+                  <td>ק.המ׳ <b>${fVal(mer.calving_ease, 1)}</b></td>
+                </tr>
+                <tr>
+                  <td><strong>📈 פנוטיפ</strong> <span style="font-size:10px;color:#52627A;">(פוטנציאל וביצועים)</span></td>
+                  <td><b>${esc(c.current_group || '—')}</b> · תח׳ ${esc(s.lactation ?? ped.lactation ?? '0')} · ימ״ח ${esc(s.days_in_milk ?? '—')} · גיל ${esc(ageTxt)} · הז׳ #${esc(gm.insem_count ?? s.last_insemination_no ?? '0')}${s.days_pregnant > 0 ? ' (הרה ' + s.days_pregnant + 'י׳)' : ''}</td>
+                  <td>305י׳: חמ״מ <b>${mer.proven_305_ecm != null ? fVal(mer.proven_305_ecm, 0) : '—'}</b> / חלב <b>${mer.proven_305_milk != null ? fVal(mer.proven_305_milk, 0) : '—'}</b></td>
+                  <td>שבועי <b>${esc(ecmPheno)}</b>${curLac.avg_ecm != null ? ' · ממ׳ ' + fVal(curLac.avg_ecm, 1) : ''}</td>
+                  <td>אחרון <b>${esc(milkPheno)}</b>${curLac.avg_milk != null ? ' · ממ׳ ' + fVal(curLac.avg_milk, 1) : ''}</td>
+                  <td><b>${esc(fatPheno)}</b></td>
+                  <td><b>${esc(protPheno)}</b></td>
+                  <td>רת״ס <b>${esc(sccPheno ?? '—')}</b></td>
+                </tr>
+              </tbody>
+            </table>
           </div>
 
           <div class="gm-criteria-strip">

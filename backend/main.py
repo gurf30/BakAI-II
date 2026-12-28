@@ -4938,7 +4938,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v59-genetics-ui';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v60-gm-table';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -5211,7 +5211,7 @@ def _resolve_bakai_git_sha() -> str:
         return ""
 
 
-BAKAI_APP_VERSION = "v2.59"
+BAKAI_APP_VERSION = "v2.60"
 _BAKAI_GIT_SHA = _resolve_bakai_git_sha()
 BAKAI_VERSION_DISPLAY = f"{BAKAI_APP_VERSION} · {_BAKAI_GIT_SHA}" if _BAKAI_GIT_SHA else BAKAI_APP_VERSION
 
