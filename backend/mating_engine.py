@@ -676,6 +676,74 @@ def parse_and_sync_prion_html(conn, farm_id: str, html_or_url: str) -> dict[str,
     return {"company": "פריון", "synced_count": len(live_ids)}
 
 
+def ensure_cow_pedigree_merits_schema(cur) -> None:
+    """Idempotently add extended_traits column to cow_pedigree_merits on existing farm DBs."""
+    cur.execute(
+        "ALTER TABLE cow_pedigree_merits ADD COLUMN IF NOT EXISTS extended_traits JSONB NOT NULL DEFAULT '{}'::jsonb;"
+    )
+
+
+def extract_noa_proof_date(columns: list[Any] | tuple[Any, ...]) -> str | None:
+    """Extract DD/MM/YYYY proof date from the NOA cow genetic merits workbook title."""
+    for c in columns or ():
+        m = re.search(r"(\d{2}/\d{2}/\d{4})", str(c or ""))
+        if m:
+            return m.group(1)
+    return None
+
+
+def parse_noa_cow_est_row(r: list[Any] | tuple[Any, ...], proof_date: str | None = None) -> dict[str, Any] | None:
+    """Parse one row of NOA 'אומדני הורשה ושיפוט' Excel export into cow_pedigree_merits fields + extended_traits."""
+    ft = str(r[1] or r[0] or "").strip() if len(r) > 1 else ""
+    if not ft or ft in ("מספר בן בקר", "זהוי פרה"):
+        return None
+    milk = _numf(r[7] if len(r) > 7 else None)
+    ecm = _numf(r[13] if len(r) > 13 else None)
+    pi = (2.0 * ecm - milk) if (ecm is not None and milk is not None) else None
+    lact = int(_numf(r[3]) or 0) if len(r) > 3 and _numf(r[3]) is not None else None
+    calc_type = " ".join(str(r[4] or "").split()) or None if len(r) > 4 else None
+    ext: dict[str, Any] = {}
+    if proof_date:
+        ext["proof_date"] = proof_date
+    if calc_type:
+        ext["calc_type"] = calc_type
+    trait_idx_map = {
+        "kbs": 5,
+        "fat_pct_bv": 9,
+        "protein_pct_bv": 11,
+        "scs_bv": 12,
+        "ati_score": 14,
+        "udder_score": 15,
+        "feet_legs_score": 16,
+        "fertility_bv": 20,
+        "survival_bv": 21,
+        "persistency_bv": 22,
+        "stillbirth_bv": 24,
+        "body_size_score": 25,
+    }
+    for key, idx in trait_idx_map.items():
+        if len(r) > idx:
+            val = _numf(r[idx])
+            if val is not None:
+                ext[key] = val
+    return {
+        "farm_tag": ft,
+        "gov_id": str(r[0] or ft).strip(),
+        "lactation": lact,
+        "is_heifer": (lact == 0) if lact is not None else False,
+        "dam_gov_id": " ".join(str(r[17] or "").split()) or None if len(r) > 17 else None,
+        "sire_name": " ".join(str(r[18] or "").split()) or None if len(r) > 18 else None,
+        "mgs_name": " ".join(str(r[19] or "").split()) or None if len(r) > 19 else None,
+        "milk_bv": milk,
+        "fat_bv": _numf(r[8] if len(r) > 8 else None),
+        "protein_bv": _numf(r[10] if len(r) > 10 else None),
+        "ecm_bv": ecm,
+        "pi_score": pi,
+        "calving_ease": _numf(r[23] if len(r) > 23 else None),
+        "extended_traits": ext,
+    }
+
+
 def import_noa_excel_bytes(conn, farm_id: str, kind: str, content: bytes) -> dict[str, Any]:
     """Import NOA prion_bulls_est.xlsx or prion_cows_est.xlsx directly from uploaded bytes."""
     with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tf:
@@ -724,27 +792,25 @@ def import_noa_excel_bytes(conn, farm_id: str, kind: str, content: bytes) -> dic
         """, rows, page_size=400)
         updated = len(rows)
     else:
+        ensure_cow_pedigree_merits_schema(cur)
+        proof_dt = extract_noa_proof_date(df.columns)
         rows = []
         for r in df.iter_rows():
-            ft = str(r[1] or r[0] or "").strip() if len(r) > 1 else ""
-            if not ft or ft in ("מספר בן בקר", "זהוי פרה"):
+            parsed = parse_noa_cow_est_row(r, proof_date=proof_dt)
+            if not parsed:
                 continue
-            milk, ecm = _numf(r[7]), _numf(r[13])
-            pi = (2.0 * ecm - milk) if (ecm is not None and milk is not None) else None
-            lact = int(_numf(r[3]) or 0) if _numf(r[3]) is not None else None
             rows.append((
-                farm_id, ft, str(r[0] or ft).strip(), lact, (lact == 0 if lact is not None else False),
-                " ".join(str(r[17] or "").split()) or None,
-                " ".join(str(r[18] or "").split()) or None,
-                " ".join(str(r[19] or "").split()) or None,
-                milk, _numf(r[8]), _numf(r[10]), ecm, pi, _numf(r[23]),
+                farm_id, parsed["farm_tag"], parsed["gov_id"], parsed["lactation"], parsed["is_heifer"],
+                parsed["dam_gov_id"], parsed["sire_name"], parsed["mgs_name"],
+                parsed["milk_bv"], parsed["fat_bv"], parsed["protein_bv"], parsed["ecm_bv"],
+                parsed["pi_score"], parsed["calving_ease"], Json(parsed["extended_traits"]),
             ))
         execute_batch(cur, """
             INSERT INTO cow_pedigree_merits (
                 farm_id, farm_tag, gov_id, lactation, is_heifer,
                 dam_gov_id, sire_name, mgs_name,
-                milk_bv, fat_bv, protein_bv, ecm_bv, pi_score, calving_ease, source
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'noa_cows_est_upload')
+                milk_bv, fat_bv, protein_bv, ecm_bv, pi_score, calving_ease, extended_traits, source
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'noa_cows_est_upload')
             ON CONFLICT (farm_id, farm_tag) DO UPDATE SET
                 gov_id = EXCLUDED.gov_id, lactation = EXCLUDED.lactation,
                 dam_gov_id = COALESCE(EXCLUDED.dam_gov_id, cow_pedigree_merits.dam_gov_id),
@@ -752,6 +818,8 @@ def import_noa_excel_bytes(conn, farm_id: str, kind: str, content: bytes) -> dic
                 mgs_name = COALESCE(EXCLUDED.mgs_name, cow_pedigree_merits.mgs_name),
                 milk_bv = EXCLUDED.milk_bv, fat_bv = EXCLUDED.fat_bv, protein_bv = EXCLUDED.protein_bv,
                 ecm_bv = EXCLUDED.ecm_bv, pi_score = EXCLUDED.pi_score, calving_ease = EXCLUDED.calving_ease,
+                extended_traits = COALESCE(cow_pedigree_merits.extended_traits, '{}'::jsonb) || EXCLUDED.extended_traits,
+                source = EXCLUDED.source,
                 updated_at = NOW();
         """, rows, page_size=300)
         updated = len(rows)
@@ -861,6 +929,8 @@ def build_cow_genetics_mating(cur, farm_id: str, farm_tag: str, insem_count: int
         if cow_m.get(k) is not None:
             cow_m[k] = float(cow_m[k])
 
+    ext_traits = cow_m.get("extended_traits") if isinstance(cow_m.get("extended_traits"), dict) else {}
+
     return {
         "farm_tag": tag,
         "insem_count": insem_count,
@@ -878,12 +948,27 @@ def build_cow_genetics_mating(cur, farm_id: str, farm_tag: str, insem_count: int
             "milk_bv": cow_m.get("milk_bv"),
             "fat_bv": cow_m.get("fat_bv"),
             "protein_bv": cow_m.get("protein_bv"),
+            "fat_pct_bv": ext_traits.get("fat_pct_bv"),
+            "protein_pct_bv": ext_traits.get("protein_pct_bv"),
+            "scs_bv": ext_traits.get("scs_bv"),
+            "fertility_bv": ext_traits.get("fertility_bv"),
+            "survival_bv": ext_traits.get("survival_bv"),
+            "persistency_bv": ext_traits.get("persistency_bv"),
+            "stillbirth_bv": ext_traits.get("stillbirth_bv"),
+            "ati_score": ext_traits.get("ati_score"),
+            "udder_score": ext_traits.get("udder_score"),
+            "feet_legs_score": ext_traits.get("feet_legs_score"),
+            "body_size_score": ext_traits.get("body_size_score"),
+            "calc_type": ext_traits.get("calc_type"),
+            "proof_date": ext_traits.get("proof_date"),
             "ecm_bv": cow_m.get("ecm_bv"),
             "pi_score": cow_m.get("pi_score"),
             "calving_ease": cow_m.get("calving_ease"),
             "proven_305_milk": cow_m.get("proven_305_milk"),
             "proven_305_ecm": cow_m.get("proven_305_ecm"),
+            "production_potential": ext_traits.get("production_potential"),
             "source": cow_m.get("source"),
+            "updated_at": cow_m["updated_at"].isoformat() if cow_m.get("updated_at") else None,
         },
         "criteria": criteria,
         "current_recommendation": rec,

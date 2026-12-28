@@ -1112,6 +1112,14 @@
           </table>
         </div>` : '<div class="empty-state" style="padding:12px;">אין פרים במצב זה.</div>';
 
+      const pp = mer.production_potential || {};
+      const proofMeta = [
+        mer.proof_date ? `ספר עדר ${mer.proof_date}` : '',
+        mer.calc_type ? `חישוב: ${mer.calc_type}` : '',
+        mer.pi_score != null ? `PI: ${fVal(mer.pi_score, 0)}` : '',
+        mer.ati_score != null ? `אט״י: ${fVal(mer.ati_score, 0)}` : '',
+      ].filter(Boolean).join(' · ');
+
       return `
         <div class="focus-card" style="background:linear-gradient(135deg,#F4F7FC 0%,#eff6ff 100%);border-color:#B6C7DE;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:4px;">
@@ -1122,48 +1130,59 @@
             </div>
           </div>
 
-          <div style="overflow-x:auto;margin-top:6px;border:1px solid #CBD5E1;border-radius:10px;">
+          <div class="gm-criteria-strip" style="margin-bottom:4px;">
+            <span><strong>פרה וייחוס:</strong> <b>${esc(c.current_group || '—')}</b> · תח׳ ${esc(s.lactation ?? ped.lactation ?? '0')} · ימ״ח ${esc(s.days_in_milk ?? '—')} · גיל ${esc(ageTxt)} · הז׳ #${esc(gm.insem_count ?? s.last_insemination_no ?? '0')}${s.days_pregnant > 0 ? ' (הרה ' + s.days_pregnant + 'י׳)' : ''} · אב: <b>${esc(ped.sire_name || '—')}</b> · אב-אם: <b>${esc(ped.mgs_name || '—')}</b>${ped.dam_gov_id ? ' · אם: ' + esc(ped.dam_gov_id) : ''}</span>
+            ${proofMeta ? `<span class="badge badge-blue" style="font-size:10.5px;">${esc(proofMeta)}</span>` : ''}
+          </div>
+
+          <div style="overflow-x:auto;margin-top:4px;border:1px solid #CBD5E1;border-radius:10px;">
             <table class="genetics-tbl" id="cowGeneticsSummaryTable">
               <thead>
                 <tr>
-                  <th title="סוג המדד: גנוטיפ (אמדן הורשה) מול פנוטיפ (פוטנציאל וביצועים)">סוג</th>
-                  <th title="נתוני פרה וייחוס משפחתי">פרה / ייחוס</th>
-                  <th title="מקדם ייצור פרה (PI) ופוטנציאל מוכח ל-305 ימים">מ״י (PI) / 305י׳</th>
-                  <th title="חמ״מ BV מול חמ״מ שבועי/ממוצע">חמ״מ</th>
-                  <th title="חלב BV מול תנובה בפועל">חלב</th>
-                  <th title="שומן BV מול % שומן בפועל">שומן</th>
-                  <th title="חלבון BV מול % חלבון בפועל">חלבון</th>
-                  <th title="קלות המלטה גנטית מול רת״ס אחרון">ק.המ׳ / רת״ס</th>
+                  <th>נתונים גנטיים</th>
+                  <th title="ערך גידול / פוטנציאל חלב (ק״ג)">חלב</th>
+                  <th title="אחוז שומן (הורשה / פוטנציאל)">% שומן</th>
+                  <th title="אחוז חלבון (הורשה / פוטנציאל)">% חלבון</th>
+                  <th title="ציון תאים סומטיים (רת״ס)">רת״ס</th>
+                  <th title="פוריות בנות">פוריות בנות</th>
+                  <th title="מדד הישרדות">הישרדות</th>
+                  <th title="מדד התמדה">התמדה</th>
+                  <th title="קלות / המלטה קשה">המלטה קשה</th>
+                  <th title="תמותת ולדות">תמותת ולדות</th>
+                  <th title="חמ״מ טיפוח">חמ״מ טיפוח</th>
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <td><strong>🧬 גנוטיפ</strong> <span style="font-size:10px;color:#52627A;">(אמדן הורשה)</span></td>
-                  <td>אב: <b>${esc(ped.sire_name || '—')}</b> · אב-אם: <b>${esc(ped.mgs_name || '—')}</b>${ped.dam_gov_id ? ' · אם: ' + esc(ped.dam_gov_id) : ''}</td>
-                  <td>PI <b>${fVal(mer.pi_score, 0)}</b></td>
-                  <td>BV <b>${fVal(mer.ecm_bv, 0)}</b></td>
-                  <td>BV <b>${fVal(mer.milk_bv, 0)}</b></td>
-                  <td>BV <b>${fVal(mer.fat_bv, 1)}</b></td>
-                  <td>BV <b>${fVal(mer.protein_bv, 1)}</b></td>
-                  <td>ק.המ׳ <b>${fVal(mer.calving_ease, 1)}</b></td>
+                <tr style="background:#FFFDF5;" title="פוטנציאל ייצור (נעה) אינו נכלל בקובץ אומדני ההורשה prion_cows_est.xlsx">
+                  <td><strong>פוטנציאל ייצור</strong></td>
+                  <td>${pp.milk != null ? fVal(pp.milk, 0) : '—'}</td>
+                  <td>${pp.fat_pct != null ? fVal(pp.fat_pct, 2) : '—'}</td>
+                  <td>${pp.protein_pct != null ? fVal(pp.protein_pct, 2) : '—'}</td>
+                  <td>${pp.scs != null ? fVal(pp.scs, 2) : '—'}</td>
+                  <td>${pp.fertility != null ? fVal(pp.fertility, 0) : '—'}</td>
+                  <td></td><td></td><td></td><td></td>
+                  <td><b>${pp.ecm != null ? fVal(pp.ecm, 0) : '—'}</b></td>
                 </tr>
-                <tr>
-                  <td><strong>📈 פנוטיפ</strong> <span style="font-size:10px;color:#52627A;">(פוטנציאל וביצועים)</span></td>
-                  <td><b>${esc(c.current_group || '—')}</b> · תח׳ ${esc(s.lactation ?? ped.lactation ?? '0')} · ימ״ח ${esc(s.days_in_milk ?? '—')} · גיל ${esc(ageTxt)} · הז׳ #${esc(gm.insem_count ?? s.last_insemination_no ?? '0')}${s.days_pregnant > 0 ? ' (הרה ' + s.days_pregnant + 'י׳)' : ''}</td>
-                  <td>305י׳: חמ״מ <b>${mer.proven_305_ecm != null ? fVal(mer.proven_305_ecm, 0) : '—'}</b> / חלב <b>${mer.proven_305_milk != null ? fVal(mer.proven_305_milk, 0) : '—'}</b></td>
-                  <td>שבועי <b>${esc(ecmPheno)}</b>${curLac.avg_ecm != null ? ' · ממ׳ ' + fVal(curLac.avg_ecm, 1) : ''}</td>
-                  <td>אחרון <b>${esc(milkPheno)}</b>${curLac.avg_milk != null ? ' · ממ׳ ' + fVal(curLac.avg_milk, 1) : ''}</td>
-                  <td><b>${esc(fatPheno)}</b></td>
-                  <td><b>${esc(protPheno)}</b></td>
-                  <td>רת״ס <b>${esc(sccPheno ?? '—')}</b></td>
+                <tr style="background:#FFFDF5;">
+                  <td><strong>אומדן הורשה</strong></td>
+                  <td><b>${fVal(mer.milk_bv, 0)}</b></td>
+                  <td title="שומן בק״ג BV: ${fVal(mer.fat_bv, 1)}">${mer.fat_pct_bv != null ? fVal(mer.fat_pct_bv, 2) : '—'}</td>
+                  <td title="חלבון בק״ג BV: ${fVal(mer.protein_bv, 1)}">${mer.protein_pct_bv != null ? fVal(mer.protein_pct_bv, 2) : '—'}</td>
+                  <td>${mer.scs_bv != null ? fVal(mer.scs_bv, 2) : '—'}</td>
+                  <td>${mer.fertility_bv != null ? fVal(mer.fertility_bv, 2) : '—'}</td>
+                  <td>${mer.survival_bv != null ? fVal(mer.survival_bv, 0) : '—'}</td>
+                  <td>${mer.persistency_bv != null ? fVal(mer.persistency_bv, 2) : '—'}</td>
+                  <td>${mer.calving_ease != null ? fVal(mer.calving_ease, 1) : '—'}</td>
+                  <td>${mer.stillbirth_bv != null ? fVal(mer.stillbirth_bv, 2) : '—'}</td>
+                  <td title="PI: ${fVal(mer.pi_score, 0)}"><b>${fVal(mer.ecm_bv, 0)}</b></td>
                 </tr>
               </tbody>
             </table>
           </div>
 
-          <div class="gm-criteria-strip">
-            <span><strong>קריטריוני סף עדר:</strong> מ״י עובר ≥ <b>${cr.forecast_pi_min ?? 1400}</b> · חמ״מ עובר ≥ <b>${cr.forecast_solids_min ?? 900}</b> · שארות ≤ <b>${cr.inbreeding_max ?? 10}%</b></span>
-            <span style="color:#52627A;font-size:11px;">עמודות כוללות הסבר מלא בריחוף עכבר</span>
+          <div class="gm-criteria-strip" style="margin-top:6px;">
+            <span><strong>ביצועים בפועל (פנוטיפ):</strong> חלב אחרון <b>${esc(milkPheno)}</b> · חמ״מ שב׳ <b>${esc(ecmPheno)}</b> · %שומן <b>${esc(fatPheno)}</b> · %חלבון <b>${esc(protPheno)}</b> · רת״ס <b>${esc(sccPheno ?? '—')}</b></span>
+            <span><strong>סף עדר:</strong> מ״י עובר ≥ <b>${cr.forecast_pi_min ?? 1400}</b> · חמ״מ ≥ <b>${cr.forecast_solids_min ?? 900}</b> · שארות ≤ <b>${cr.inbreeding_max ?? 10}%</b></span>
           </div>
 
           <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:4px;">

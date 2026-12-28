@@ -360,37 +360,22 @@ def import_all(farm_id: str = "0320013") -> dict[str, int]:
         counts["bull_catalog"] = len(bulls)
 
         # 3. Cow Pedigree & Merits from prion_cows_est.xlsx + animals
+        from backend.mating_engine import ensure_cow_pedigree_merits_schema, extract_noa_proof_date, parse_noa_cow_est_row
+        ensure_cow_pedigree_merits_schema(cur)
         cow_rows: dict[str, dict[str, Any]] = {}
         cows_est_path = SEEDS_DIR / "prion_cows_est.xlsx"
         if cows_est_path.exists():
             df_c = fastexcel.read_excel(str(cows_est_path)).load_sheet(0).to_polars()
+            proof_dt = extract_noa_proof_date(df_c.columns)
             for r in df_c.iter_rows():
-                ftag = _txt(r[1] if len(r) > 1 else None) or _txt(r[0])
-                if not ftag or ftag in ("מספר בן בקר", "זהוי פרה"):
+                parsed = parse_noa_cow_est_row(r, proof_date=proof_dt)
+                if not parsed:
                     continue
-                gov_id = _txt(r[0]) or ftag
-                lact = int(_num(r[3]) or 0) if _num(r[3]) is not None else None
-                milk = _num(r[7] if len(r) > 7 else None)
-                fat = _num(r[8] if len(r) > 8 else None)
-                prot = _num(r[10] if len(r) > 10 else None)
-                ecm = _num(r[13] if len(r) > 13 else None)
-                pi = (2.0 * ecm - milk) if (ecm is not None and milk is not None) else None
+                ftag = parsed["farm_tag"]
                 cow_rows[ftag] = {
                     "farm_id": farm_id,
-                    "farm_tag": ftag,
-                    "gov_id": gov_id,
+                    **parsed,
                     "group_num": None,
-                    "lactation": lact,
-                    "is_heifer": (lact == 0) if lact is not None else False,
-                    "dam_gov_id": _txt(r[17] if len(r) > 17 else None) or None,
-                    "sire_name": _txt(r[18] if len(r) > 18 else None) or None,
-                    "mgs_name": _txt(r[19] if len(r) > 19 else None) or None,
-                    "milk_bv": milk,
-                    "fat_bv": fat,
-                    "protein_bv": prot,
-                    "ecm_bv": ecm,
-                    "pi_score": pi,
-                    "calving_ease": _num(r[23] if len(r) > 23 else None),
                     "source": "noa_cows_est",
                 }
 
@@ -406,7 +391,7 @@ def import_all(farm_id: str = "0320013") -> dict[str, int]:
                 "group_num": grp, "lactation": None, "is_heifer": False,
                 "dam_gov_id": dam_gid, "sire_name": None, "mgs_name": None,
                 "milk_bv": None, "fat_bv": None, "protein_bv": None, "ecm_bv": None,
-                "pi_score": None, "calving_ease": None, "source": "animals",
+                "pi_score": None, "calving_ease": None, "extended_traits": {}, "source": "animals",
             })
             if grp:
                 rec["group_num"] = grp
@@ -417,11 +402,11 @@ def import_all(farm_id: str = "0320013") -> dict[str, int]:
             INSERT INTO cow_pedigree_merits (
                 farm_id, farm_tag, gov_id, group_num, lactation, is_heifer,
                 dam_gov_id, sire_name, mgs_name,
-                milk_bv, fat_bv, protein_bv, ecm_bv, pi_score, calving_ease, source
+                milk_bv, fat_bv, protein_bv, ecm_bv, pi_score, calving_ease, extended_traits, source
             ) VALUES (
                 %(farm_id)s, %(farm_tag)s, %(gov_id)s, %(group_num)s, %(lactation)s, %(is_heifer)s,
                 %(dam_gov_id)s, %(sire_name)s, %(mgs_name)s,
-                %(milk_bv)s, %(fat_bv)s, %(protein_bv)s, %(ecm_bv)s, %(pi_score)s, %(calving_ease)s, %(source)s
+                %(milk_bv)s, %(fat_bv)s, %(protein_bv)s, %(ecm_bv)s, %(pi_score)s, %(calving_ease)s, %(extended_traits)s, %(source)s
             )
             ON CONFLICT (farm_id, farm_tag) DO UPDATE SET
                 gov_id = COALESCE(EXCLUDED.gov_id, cow_pedigree_merits.gov_id),
@@ -436,8 +421,9 @@ def import_all(farm_id: str = "0320013") -> dict[str, int]:
                 ecm_bv = COALESCE(EXCLUDED.ecm_bv, cow_pedigree_merits.ecm_bv),
                 pi_score = COALESCE(EXCLUDED.pi_score, cow_pedigree_merits.pi_score),
                 calving_ease = COALESCE(EXCLUDED.calving_ease, cow_pedigree_merits.calving_ease),
+                extended_traits = COALESCE(cow_pedigree_merits.extended_traits, '{}'::jsonb) || EXCLUDED.extended_traits,
                 updated_at = NOW();
-        """, list(cow_rows.values()), page_size=300)
+        """, [{**v, "extended_traits": Json(v.get("extended_traits") or {})} for v in cow_rows.values()], page_size=300)
         counts["cow_pedigree_merits"] = len(cow_rows)
 
         # 4. Seed Vet Visits & Vet Visit Cows from VET_VISIT + recent VET_VISIT_DETAIL (last 45 days)

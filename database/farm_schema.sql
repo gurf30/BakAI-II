@@ -770,6 +770,7 @@ CREATE TABLE IF NOT EXISTS cow_pedigree_merits (
     calving_ease NUMERIC(6,2),
     proven_305_milk NUMERIC(8,2),
     proven_305_ecm NUMERIC(8,2),
+    extended_traits JSONB NOT NULL DEFAULT '{}'::jsonb,
     source TEXT,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (farm_id, farm_tag)
