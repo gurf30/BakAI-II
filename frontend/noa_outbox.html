@@ -66,7 +66,6 @@
         <div style="font-size:11px;color:#E7EEF6;">תור מאוחד להזרקות, ביקורי וטרינר והזרעות — מוכן להזנה ידנית ולאוטומציה</div>
       </div>
       <span class="pill-tag" dir="ltr">BakAI-II</span>
-      <span class="pill-tag" id="noaVersionPill" dir="ltr" style="background:#EFF4FA;color:#1B365D;">v2.74</span>
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;">
       <button class="btn btn-mint" onclick="loadQueues()">🔄 רענן תורים</button>
@@ -1150,10 +1149,6 @@
       const msg = String((err && err.message) || '');
       if (!msg || msg.includes('קוד גישה') || msg.includes('401')) showGate();
     });
-    fetch('/api/version', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).then(d => {
-      const p = document.getElementById('noaVersionPill');
-      if (p && d && d.display) p.textContent = d.display;
-    }).catch(() => {});
   </script>
 </body>
 </html>
