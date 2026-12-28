@@ -41,6 +41,7 @@ router = APIRouter(prefix="/api/farms/{farm_id}/noa-outbox", tags=["noa-outbox"]
 ALLOWED_STATUSES = ("pending", "needs_review", "sent", "verified", "skipped", "failed")
 _LAST_RECONCILE: dict[str, float] = {}
 _LAST_VERIFY: dict[str, float] = {}
+_TREAT_CAT_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _SCHEMA_OUTBOX_READY: set[str] = set()
 _RECONCILE_LOCK = threading.Lock()
 
@@ -1094,6 +1095,11 @@ def _lookup_ref_item(cur, table_key: str, code: str | int | None) -> tuple[str |
 def get_treatment_outbox_catalogs(farm_id: str, request: Request):
     """Return NOA diagnoses (875), medical treatments (910), medicines (877), and farm mappings."""
     require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    now_m = time.monotonic()
+    with _RECONCILE_LOCK:
+        cached = _TREAT_CAT_CACHE.get(farm_id)
+        if cached and (now_m - cached[0]) < 300.0:
+            return cached[1]
     conn = resolve_farm_db_conn(farm_id)
     try:
         cur = conn.cursor()
@@ -1164,7 +1170,7 @@ def get_treatment_outbox_catalogs(farm_id: str, request: Request):
         )
         drug_aliases = [dict(r) for r in cur.fetchall()]
 
-        return {
+        res_payload = {
             "farm_id": farm_id,
             "diagnoses": diagnoses,
             "treatments": treatments,
@@ -1172,6 +1178,9 @@ def get_treatment_outbox_catalogs(farm_id: str, request: Request):
             "methods": methods,
             "drug_aliases": drug_aliases,
         }
+        with _RECONCILE_LOCK:
+            _TREAT_CAT_CACHE[farm_id] = (time.monotonic(), res_payload)
+        return res_payload
     finally:
         conn.close()
 
@@ -1441,6 +1450,10 @@ def update_treatment_outbox_row(
         )
         conn.commit()
         _invalidate_treat_cache(farm_id, include_catalogs=True)
+        with _RECONCILE_LOCK:
+            if body.save_drug_mapping:
+                _TREAT_CAT_CACHE.pop(farm_id, None)
+            _LAST_RECONCILE[farm_id] = time.monotonic()
         invalidate_outbox_verify_cache(farm_id)
 
         return {

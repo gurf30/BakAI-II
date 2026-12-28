@@ -30,7 +30,12 @@
     .brand-row { display: flex; align-items: center; gap: 10px; }
     .brand-row img { width: 34px; height: 34px; border-radius: 50%; background: #fff; padding: 2px; }
     .pill-tag { background: rgba(255,255,255,0.18); color: #EFF4FA; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; }
-    .btn { border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 6px 11px; border-radius: 8px; font-weight: 700; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+    .btn { border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 6px 11px; border-radius: 8px; font-weight: 700; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: transform 0.08s ease, background-color 0.14s ease, box-shadow 0.14s ease; }
+    .btn:active:not(:disabled) { transform: scale(0.96); }
+    .sync-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 800; background: rgba(255,255,255,0.16); color: #E7EEF6; border: 1px solid rgba(255,255,255,0.28); }
+    .sync-pill.busy { background: #FEF3C7; color: #92400E; border-color: #F59E0B; }
+    .sync-pill.ok { background: #DCFCE7; color: #166534; border-color: #86EFAC; }
+    .sync-pill.err { background: #FEE2E2; color: #B91C1C; border-color: #FCA5A5; }
     .btn-mint { background: var(--mint); color: #fff; border-color: var(--mint); }
     .btn-brand { background: var(--brand); color: #fff; border-color: var(--brand); }
     .btn-danger { background: #fef2f2; color: #b91c1c; border-color: #fca5a5; }
@@ -75,8 +80,9 @@
       </div>
       <span class="pill-tag" dir="ltr">BakAI-II</span>
     </div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;">
-      <button class="btn btn-mint" onclick="loadQueues()">🔄 רענן תורים</button>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+      <span id="noaSyncPill" class="sync-pill">⚡ מוכן</span>
+      <button class="btn btn-mint" onclick="loadQueues(false)">🔄 רענן תורים</button>
       <button class="btn btn-ghost" onclick="reconcileWeek()">🔍 סרוק שבוע אחרון מול נעה</button>
       <a class="btn btn-ghost desktop-only-nav" href="/app/treatments/manage">💉 הזרקות</a>
       <a class="btn btn-ghost" href="/app/vet/">🩺 וטרינר</a>
@@ -543,15 +549,77 @@
       renderTable();
     }
 
-    async function loadQueues() {
-      const [qData, bfData] = await Promise.all([
-        api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/queues`),
-        api(`/api/farms/${encodeURIComponent(FARM_ID)}/backfill-jobs`).catch(() => ({ items: [] })),
-      ]);
-      DATA = qData;
-      BACKFILL_ITEMS = (bfData && bfData.items) || [];
-      try { localStorage.setItem(`bakai_noa_${FARM_ID}`, JSON.stringify(DATA)); } catch {}
-      paintOutbox();
+    let _pendingMutations = 0;
+    let _bgRefreshTimer = null;
+    let _loadSeq = 0;
+
+    function setSyncState(mode, text) {
+      const el = document.getElementById('noaSyncPill');
+      if (!el) return;
+      el.className = 'sync-pill' + (mode ? ' ' + mode : '');
+      el.textContent = text || '✓ מסונכרן';
+    }
+
+    function persistOutboxCache() {
+      try {
+        localStorage.setItem(`bakai_noa_${FARM_ID}`, JSON.stringify(DATA));
+        localStorage.setItem(`bakai_noa_bf_${FARM_ID}`, JSON.stringify(BACKFILL_ITEMS));
+      } catch (_) {}
+    }
+
+    function recalcOutboxCounts() {
+      const tr = (DATA.treatments || []).filter(r => r.status === 'pending' || r.status === 'needs_review').length;
+      const vt = (DATA.vet || []).filter(r => r.status === 'pending' || r.status === 'needs_review').length;
+      const ins = (DATA.insem || []).filter(r => r.status === 'pending' || r.status === 'needs_review').length;
+      DATA.counts = {
+        treatments_pending: tr,
+        vet_pending: vt,
+        insem_pending: ins,
+        total_pending: tr + vt + ins,
+      };
+    }
+
+    function snapshotOutboxState() {
+      return {
+        data: JSON.stringify(DATA),
+        backfill: JSON.stringify(BACKFILL_ITEMS),
+      };
+    }
+
+    function restoreOutboxState(snap) {
+      if (!snap) return;
+      try {
+        DATA = JSON.parse(snap.data);
+        BACKFILL_ITEMS = JSON.parse(snap.backfill);
+        persistOutboxCache();
+        paintOutbox();
+      } catch (_) {}
+    }
+
+    function scheduleBackgroundSync() {
+      clearTimeout(_bgRefreshTimer);
+      _bgRefreshTimer = setTimeout(() => {
+        if (_pendingMutations === 0) loadQueues(true);
+      }, 450);
+    }
+
+    async function loadQueues(silent = false) {
+      const mySeq = ++_loadSeq;
+      if (!silent) setSyncState('busy', '🔄 מרענן...');
+      try {
+        const [qData, bfData] = await Promise.all([
+          api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/queues`),
+          api(`/api/farms/${encodeURIComponent(FARM_ID)}/backfill-jobs`).catch(() => ({ items: [] })),
+        ]);
+        if (mySeq !== _loadSeq || _pendingMutations > 0) return;
+        DATA = qData;
+        BACKFILL_ITEMS = (bfData && bfData.items) || [];
+        persistOutboxCache();
+        paintOutbox();
+        setSyncState('ok', '✓ מסונכרן');
+      } catch (e) {
+        if (!silent) setSyncState('err', '⚠️ שגיאת טעינה');
+      }
     }
     function paintOutbox() {
       const c = DATA.counts || {};
@@ -781,10 +849,27 @@
       EDITING_TREAT_ROW = null;
     }
 
-    async function ensureTreatCatalogs() {
-      if (TREAT_CATALOGS[FARM_ID]) return TREAT_CATALOGS[FARM_ID];
+    async function ensureTreatCatalogs(forceRefresh = false) {
+      if (!forceRefresh && TREAT_CATALOGS[FARM_ID]) return TREAT_CATALOGS[FARM_ID];
+      if (!forceRefresh) {
+        try {
+          const cached = JSON.parse(localStorage.getItem(`bakai_treat_cats_${FARM_ID}`) || 'null');
+          if (cached && Array.isArray(cached.diagnoses)) {
+            TREAT_CATALOGS[FARM_ID] = cached;
+            // Quietly refresh catalogs in background once per session
+            api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/treatment-catalogs`).then(fresh => {
+              if (fresh && Array.isArray(fresh.diagnoses)) {
+                TREAT_CATALOGS[FARM_ID] = fresh;
+                try { localStorage.setItem(`bakai_treat_cats_${FARM_ID}`, JSON.stringify(fresh)); } catch (_) {}
+              }
+            }).catch(() => {});
+            return cached;
+          }
+        } catch (_) {}
+      }
       const d = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/treatment-catalogs`);
       TREAT_CATALOGS[FARM_ID] = d;
+      try { localStorage.setItem(`bakai_treat_cats_${FARM_ID}`, JSON.stringify(d)); } catch (_) {}
       return d;
     }
 
@@ -1168,45 +1253,106 @@
       }
     }
 
-    async function saveTreatRowEdit() {
+    function saveTreatRowEdit() {
       if (!EDITING_TREAT_ROW) return;
       ['teDiag', 'teTreat', 'teDrug'].forEach(k => TE_COMBOS[k]?.resolve());
-      const btn = document.getElementById('teSaveBtn');
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ שומר...'; }
-      try {
-        const dCode = document.getElementById('teDiagCode')?.value || '';
-        const dName = document.getElementById('teDiagName')?.value || '';
-        const tCode = document.getElementById('teTreatCode')?.value || '';
-        const tName = document.getElementById('teTreatName')?.value || '';
-        const mCode = document.getElementById('teDrugCode')?.value || '';
-        const mName = document.getElementById('teDrugName')?.value || '';
-        const payload = {
-          noa_diag_code: dCode ? Number(dCode) : null,
-          noa_diag_name: dName || null,
-          noa_treat_code: tCode ? Number(tCode) : null,
-          verb: tName || null,
-          noa_drug_code: mCode || null,
-          noa_drug_name: mName || null,
-          dose: document.getElementById('teDose')?.value.trim() || null,
-          times_per_day: document.getElementById('teTimes')?.value.trim() || '1',
-          repeat_days: Math.max(1, Number(document.getElementById('teRepeat')?.value || 1)),
-          notes: document.getElementById('teNotes')?.value.trim() || null,
-          save_drug_mapping: Boolean(document.getElementById('teSaveDrugMap')?.checked),
-        };
-        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/treatments/${encodeURIComponent(EDITING_TREAT_ROW.outbox_id)}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-        closeTreatEditModal();
-        await loadQueues();
-        if (res.propagated_count > 0) {
-          alert(`✓ הפרטים נשמרו ועודכנו אוטומטית עוד ${res.propagated_count} שורות דומות לתרופה זו.`);
+      const targetRow = EDITING_TREAT_ROW;
+      const outboxId = String(targetRow.outbox_id);
+      const dCode = document.getElementById('teDiagCode')?.value || '';
+      const dName = document.getElementById('teDiagName')?.value || '';
+      const tCode = document.getElementById('teTreatCode')?.value || '';
+      const tName = document.getElementById('teTreatName')?.value || '';
+      const mCode = document.getElementById('teDrugCode')?.value || '';
+      const mName = document.getElementById('teDrugName')?.value || '';
+      const dose = document.getElementById('teDose')?.value.trim() || null;
+      const timesPerDay = document.getElementById('teTimes')?.value.trim() || '1';
+      const repeatDays = Math.max(1, Number(document.getElementById('teRepeat')?.value || 1));
+      const notes = document.getElementById('teNotes')?.value.trim() || null;
+      const saveMap = Boolean(document.getElementById('teSaveDrugMap')?.checked);
+
+      const payload = {
+        noa_diag_code: dCode ? Number(dCode) : null,
+        noa_diag_name: dName || null,
+        noa_treat_code: tCode ? Number(tCode) : null,
+        verb: tName || null,
+        noa_drug_code: mCode || null,
+        noa_drug_name: mName || null,
+        dose,
+        times_per_day: timesPerDay,
+        repeat_days: repeatDays,
+        notes,
+        save_drug_mapping: saveMap,
+      };
+
+      const snap = snapshotOutboxState();
+      const rowRef = (DATA.treatments || []).find(x => String(x.outbox_id) === outboxId);
+      if (rowRef) {
+        rowRef.noa_diag_code = payload.noa_diag_code;
+        rowRef.noa_diag_name = payload.noa_diag_name || rowRef.noa_diag_name;
+        rowRef.noa_treat_code = payload.noa_treat_code;
+        rowRef.verb = payload.verb || rowRef.verb;
+        rowRef.noa_drug_code = payload.noa_drug_code;
+        rowRef.noa_drug_name = payload.noa_drug_name || rowRef.noa_drug_name;
+        rowRef.dose = payload.dose;
+        rowRef.times_per_day = payload.times_per_day;
+        rowRef.repeat_days = payload.repeat_days;
+        rowRef.notes = payload.notes;
+        if (rowRef.status === 'needs_review' && rowRef.noa_drug_code && rowRef.noa_treat_code) {
+          rowRef.status = 'pending';
+          rowRef.error_message = null;
         }
-      } catch (e) {
-        alert(e.message);
-        if (btn) { btn.disabled = false; btn.textContent = '💾 שמור פרטים'; }
+        if (saveMap && mCode && rowRef.app_drug) {
+          const appUp = String(rowRef.app_drug).trim().toUpperCase();
+          (DATA.treatments || []).forEach(sib => {
+            if (String(sib.outbox_id) !== outboxId && !sib.noa_drug_code && String(sib.app_drug || '').trim().toUpperCase() === appUp) {
+              sib.noa_drug_code = mCode;
+              sib.noa_drug_name = payload.noa_drug_name || sib.noa_drug_name;
+              if (sib.status === 'needs_review' && sib.noa_treat_code) {
+                sib.status = 'pending';
+                sib.error_message = null;
+              }
+            }
+          });
+        }
       }
+      recalcOutboxCounts();
+      persistOutboxCache();
+      paintOutbox();
+      closeTreatEditModal();
+
+      _pendingMutations++;
+      setSyncState('busy', '⏳ שומר ברקע...');
+      api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/treatments/${encodeURIComponent(outboxId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }).then((res) => {
+        const cur = (DATA.treatments || []).find(x => String(x.outbox_id) === outboxId);
+        if (cur && res) {
+          Object.assign(cur, {
+            status: res.status || cur.status,
+            error_message: res.error_message ?? null,
+            noa_diag_code: res.noa_diag_code,
+            noa_diag_name: res.noa_diag_name,
+            noa_treat_code: res.noa_treat_code,
+            verb: res.verb,
+            noa_drug_code: res.noa_drug_code,
+            noa_drug_name: res.noa_drug_name,
+            queue_line: res.queue_line || cur.queue_line,
+          });
+          recalcOutboxCounts();
+          persistOutboxCache();
+          paintOutbox();
+        }
+        setSyncState('ok', res && res.propagated_count > 0 ? `✓ נשמר (+${res.propagated_count} שורות דומות)` : '✓ נשמר ברקע');
+      }).catch((e) => {
+        restoreOutboxState(snap);
+        setSyncState('err', '⚠️ שגיאת שמירה');
+        alert(e.message || 'שגיאה בשמירת השינוי');
+      }).finally(() => {
+        _pendingMutations = Math.max(0, _pendingMutations - 1);
+        scheduleBackgroundSync();
+      });
     }
 
     let INSEM_MAP_DATA = null;
@@ -1267,45 +1413,100 @@
     }
 
     async function reconcileWeek() {
-      const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/reconcile?days=7`, { method: 'POST' });
-      const rec = res.reconciled_last_7_days || {};
-      const tot = (rec.treatments || 0) + (rec.vet || 0) + (rec.insem || 0);
-      await loadQueues();
-      alert(tot > 0
-        ? `נמצאו ונוספו ${tot} רשומות שטרם דווחו לנעה מהשבוע האחרון (טיפולים: ${rec.treatments || 0}, וטרינר: ${rec.vet || 0}, הזרעות: ${rec.insem || 0}).`
-        : 'הסריקה הושלמה: כל שאר האירועים מהשבוע האחרון כבר מדווחים בנעה או מופיעים בתור.');
+      setSyncState('busy', '🔍 סורק שבוע אחרון...');
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/reconcile?days=7`, { method: 'POST' });
+        const rec = res.reconciled_last_7_days || {};
+        const tot = (rec.treatments || 0) + (rec.vet || 0) + (rec.insem || 0);
+        DATA = res;
+        persistOutboxCache();
+        paintOutbox();
+        setSyncState('ok', tot > 0 ? `✓ נוספו ${tot} רשומות` : '✓ הושלמה סריקה');
+        if (tot > 0) {
+          alert(`נמצאו ונוספו ${tot} רשומות שטרם דווחו לנעה מהשבוע האחרון (טיפולים: ${rec.treatments || 0}, וטרינר: ${rec.vet || 0}, הזרעות: ${rec.insem || 0}).`);
+        }
+      } catch (e) {
+        setSyncState('err', '⚠️ שגיאת סריקה');
+        alert(e.message);
+      }
     }
 
-    async function setBackfillStatus(jobIds, status) {
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/backfill-jobs/complete`, {
+    function setBackfillStatus(jobIds, status) {
+      const snap = snapshotOutboxState();
+      const idSet = new Set((jobIds || []).map(Number));
+      BACKFILL_ITEMS.forEach(b => { if (idSet.has(Number(b.id))) b.status = status; });
+      persistOutboxCache();
+      paintOutbox();
+      _pendingMutations++;
+      setSyncState('busy', '⏳ מסנכרן ברקע...');
+      api(`/api/farms/${encodeURIComponent(FARM_ID)}/backfill-jobs/complete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ job_ids: jobIds, status }),
+      }).then(() => {
+        setSyncState('ok', '✓ סונכרן');
+      }).catch((e) => {
+        restoreOutboxState(snap);
+        setSyncState('err', '⚠️ שגיאת סנכרון');
+        alert(e.message || 'שגיאה בעדכון');
+      }).finally(() => {
+        _pendingMutations = Math.max(0, _pendingMutations - 1);
+        scheduleBackgroundSync();
       });
-      await loadQueues();
     }
 
-    async function setStatus(queue, outboxId, status) {
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/status`, {
+    function setStatus(queue, outboxId, status) {
+      const snap = snapshotOutboxState();
+      const listKey = queue === 'treatment' ? 'treatments' : queue;
+      const rowRef = (DATA[listKey] || []).find(x => String(x.outbox_id) === String(outboxId));
+      if (rowRef) rowRef.status = status;
+      recalcOutboxCounts();
+      persistOutboxCache();
+      paintOutbox();
+
+      _pendingMutations++;
+      setSyncState('busy', '⏳ מסנכרן ברקע...');
+      api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/status`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ queue, outbox_id: outboxId, status }),
+      }).then(() => {
+        setSyncState('ok', '✓ סונכרן');
+      }).catch((e) => {
+        restoreOutboxState(snap);
+        setSyncState('err', '⚠️ שגיאת סנכרון');
+        alert(e.message || 'שגיאה בעדכון סטטוס');
+      }).finally(() => {
+        _pendingMutations = Math.max(0, _pendingMutations - 1);
+        scheduleBackgroundSync();
       });
-      await loadQueues();
     }
 
-    async function deleteOutboxRow(queue, outboxId, cowNum) {
+    function deleteOutboxRow(queue, outboxId, cowNum) {
       if (!confirm(`למחוק את האירוע המיותר של פרה ${cowNum}?\n\nהרשומה תימחק גם מתור ההזנה לנעה וגם מרשומת הביצוע באפליקציה.`)) return;
-      try {
-        await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/delete`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ queue, outbox_id: outboxId, delete_source: true }),
-        });
-        await loadQueues();
-      } catch (e) {
-        alert(e.message);
-      }
+      const snap = snapshotOutboxState();
+      const listKey = queue === 'treatment' ? 'treatments' : queue;
+      DATA[listKey] = (DATA[listKey] || []).filter(x => String(x.outbox_id) !== String(outboxId));
+      recalcOutboxCounts();
+      persistOutboxCache();
+      paintOutbox();
+
+      _pendingMutations++;
+      setSyncState('busy', '⏳ מוחק ברקע...');
+      api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ queue, outbox_id: outboxId, delete_source: true }),
+      }).then(() => {
+        setSyncState('ok', '✓ נמחק וסונכרן');
+      }).catch((e) => {
+        restoreOutboxState(snap);
+        setSyncState('err', '⚠️ שגיאת מחיקה');
+        alert(e.message || 'שגיאה במחיקה');
+      }).finally(() => {
+        _pendingMutations = Math.max(0, _pendingMutations - 1);
+        scheduleBackgroundSync();
+      });
     }
 
     function exportCsv() {
@@ -1314,22 +1515,49 @@
     }
 
     async function initApp() {
-      const mePre = await api('/api/auth/me');
+      // Paint local cache instantaneously before network calls
+      try {
+        const cd = JSON.parse(localStorage.getItem(`bakai_noa_${FARM_ID}`) || 'null');
+        const bf = JSON.parse(localStorage.getItem(`bakai_noa_bf_${FARM_ID}`) || 'null');
+        if (cd && cd.counts) {
+          DATA = cd;
+          if (Array.isArray(bf)) BACKFILL_ITEMS = bf;
+          showMain();
+          paintOutbox();
+          setSyncState('busy', '🔄 מסנכרן ברקע...');
+        }
+      } catch {}
+
+      const meP = api('/api/auth/me');
+      const queuesP = api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/queues`).catch(() => null);
+      const bfP = api(`/api/farms/${encodeURIComponent(FARM_ID)}/backfill-jobs`).catch(() => ({ items: [] }));
+      const catsP = ensureTreatCatalogs().catch(() => null);
+
+      const mePre = await meP;
+      if (!mePre || !mePre.user) { showGate(); return; }
       if (URL_FARM && window.BakaiFarmLock && !window.BakaiFarmLock.isFarmAllowed(mePre, URL_FARM)) {
         showGate(window.BakaiFarmLock.mismatchMessage(mePre, URL_FARM));
         return;
       }
+      const prevFarm = FARM_ID;
       if (!URL_FARM && mePre.default_farm_id && !(mePre.farms || []).some(f => f.farm_id === FARM_ID)) {
         FARM_ID = mePre.default_farm_id;
       }
       localStorage.setItem('bakai_active_farm', FARM_ID);
-      try {
-        const cd = JSON.parse(localStorage.getItem(`bakai_noa_${FARM_ID}`) || 'null');
-        if (cd && cd.counts) { DATA = cd; showMain(); paintOutbox(); }
-      } catch {}
-      const [me] = await Promise.all([Promise.resolve(mePre), loadQueues()]);
-      if (!me || !me.user) { showGate(); return; }
       showMain();
+
+      if (FARM_ID !== prevFarm) {
+        await Promise.all([loadQueues(false), ensureTreatCatalogs().catch(() => null)]);
+      } else {
+        const [qData, bfData] = await Promise.all([queuesP, bfP, catsP]);
+        if (qData && _pendingMutations === 0) {
+          DATA = qData;
+          BACKFILL_ITEMS = (bfData && bfData.items) || [];
+          persistOutboxCache();
+          paintOutbox();
+          setSyncState('ok', '✓ מסונכרן');
+        }
+      }
       if (window.initBakaiFabs) {
         window.initBakaiFabs({
           isHome: true,
