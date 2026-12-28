@@ -47,6 +47,7 @@ from backend.auth import (
     require_farm_access,
     resolve_farm_db_conn,
 )
+from backend.farm_studio_api import studio_get_app_settings
 
 AVIDAN_FARM_ID = "155100"
 AVIDAN_FARM_LABEL = "רפת אבידן 155100"
@@ -198,6 +199,30 @@ def _avidan_conn():
     conn = resolve_farm_db_conn(AVIDAN_FARM_ID)
     _ensure_avidan_schema(conn)
     return conn
+
+
+def _get_avidan_app_settings(app_key: str) -> dict[str, Any]:
+    """Read live per-farm runtime settings for an Avidan app/report (instant AI customization)."""
+    try:
+        res = studio_get_app_settings(AVIDAN_FARM_ID, app_key)
+        s = res.get("settings") if isinstance(res, dict) else None
+        return s if isinstance(s, dict) else {}
+    except Exception:
+        return {}
+
+
+def _setting_float(cfg: dict[str, Any], key: str, default: float, *, subkey: str = "thresholds") -> float:
+    th = cfg.get(subkey) if isinstance(cfg.get(subkey), dict) else {}
+    val = th.get(key) if key in th else cfg.get(key)
+    num = _num_or_none(val)
+    return default if num is None else float(num)
+
+
+def _setting_int(cfg: dict[str, Any], key: str, default: int, *, subkey: str = "thresholds") -> int:
+    th = cfg.get(subkey) if isinstance(cfg.get(subkey), dict) else {}
+    val = th.get(key) if key in th else cfg.get(key)
+    num = _int_or_none(val)
+    return default if num is None else int(num)
 
 
 def _ensure_avidan_schema(conn) -> None:
@@ -1102,6 +1127,79 @@ def _dose_html(n: int, dam: Any, brix: Any, liters: Any, pdate: Any, ptime: Any)
 
 @router.get("/app/avidan/calf-view", response_class=HTMLResponse)
 def avidan_calf_view(request: Request):
+    cfg = _get_avidan_app_settings("avidan_calf_view")
+    col_cfg = _get_avidan_app_settings("avidan_colostrum")
+    serum_min = _setting_float(cfg, "serum_brix_min", _setting_float(col_cfg, "serum_brix_min", 5.7))
+    delay_max_min = _setting_int(cfg, "colostrum_delay_max_min", 120)
+    page_title = str(cfg.get("title") or "").strip() or "שקילות עגלות"
+    page_subtitle = str(cfg.get("subtitle") or "").strip() or f"ชั่งน้ำหนักลูกวัว · {AVIDAN_FARM_LABEL}"
+
+    default_cols = [
+        "stage", "calf_number", "age_days", "dam_number", "gov_last3",
+        "dam_pregnancy_days", "serum_brix", "weight_kg", "weigh_time",
+        "worker", "colostrum", "colostrum_delay", "edit",
+    ]
+    col_aliases = {
+        "calf": "calf_number", "dam": "dam_number", "age": "age_days",
+        "gov": "gov_last3", "pregnancy_days": "dam_pregnancy_days", "preg_days": "dam_pregnancy_days",
+        "serum": "serum_brix", "weight": "weight_kg", "time": "weigh_time",
+        "delay": "colostrum_delay", "notes": "note",
+    }
+    default_headers = {
+        "stage": "שלב",
+        "calf_number": "עגלה",
+        "age_days": "גיל<br>ימים",
+        "dam_number": "אם",
+        "gov_last3": "מס׳ ממשלתי<br>(3 אחרונות)",
+        "dam_pregnancy_days": "ימי הריון<br>של האם",
+        "serum_brix": "סרום<br>נוגדנים",
+        "weight_kg": "ק״ג",
+        "weigh_time": "שעה",
+        "worker": "עובד",
+        "colostrum": "קולוסטרום · นมน้ำเหลือง",
+        "colostrum_delay": "שעות מהמלטה<br>להאכלה",
+        "edit": "עריכה<br>แก้ไข",
+        "note": "הערה",
+        "colostrum_quality": "איכות קולוסטרום",
+        "source": "מקור",
+        "sex": "מין",
+        "breed": "גזע",
+        "weigh_date": "תאריך",
+    }
+
+    def _norm_col(k: Any) -> str:
+        s = str(k or "").strip().lower()
+        return col_aliases.get(s, s)
+
+    vis_in = cfg.get("visible_columns")
+    if isinstance(vis_in, list) and vis_in:
+        active_cols = [_norm_col(c) for c in vis_in if _norm_col(c)]
+        if "edit" not in active_cols:
+            active_cols.append("edit")
+    else:
+        active_cols = list(default_cols)
+    extra_in = cfg.get("extra_columns")
+    if isinstance(extra_in, list):
+        ins_at = active_cols.index("edit") if "edit" in active_cols else len(active_cols)
+        for ec in extra_in:
+            nk = _norm_col(ec)
+            if nk and nk not in active_cols:
+                active_cols.insert(ins_at, nk)
+                ins_at += 1
+    hid_in = cfg.get("hidden_columns")
+    if isinstance(hid_in, list) and hid_in:
+        hid_set = {_norm_col(c) for c in hid_in}
+        active_cols = [c for c in active_cols if c not in hid_set]
+    if not active_cols:
+        active_cols = list(default_cols)
+
+    custom_labels = cfg.get("column_labels") if isinstance(cfg.get("column_labels"), dict) else {}
+    thead_html = "".join(
+        f"<th>{_esc(custom_labels[c]) if c in custom_labels else default_headers.get(c, _esc(c))}</th>"
+        for c in active_cols
+    )
+    col_span = len(active_cols)
+
     conn = _avidan_conn()
     try:
         tok = _get_token(request)
@@ -1185,20 +1283,20 @@ def avidan_calf_view(request: Request):
             if sv is None or str(sv) == "":
                 sr_cell = '<span class="no">—</span>'
             else:
-                sr_cls = "ok" if float(sv) >= 5.7 else "low"
+                sr_cls = "ok" if float(sv) >= serum_min else "low"
                 sr_cell = f'<b class="{sr_cls}">{_esc(sv)}</b>'
 
             wdate = str(r.get("weigh_date") or "")
             if wdate != last_date:
                 last_date = wdate
                 d_fmt = "/".join(reversed(wdate.split("-"))) if "-" in wdate else wdate
-                body_rows.append(f'<tr class="d"><td colspan="13">{_esc(d_fmt)}</td></tr>')
+                body_rows.append(f'<tr class="d"><td colspan="{col_span}">{_esc(d_fmt)}</td></tr>')
 
             t_cell = f'<b>{_esc(r.get("weigh_time"))}</b>' if r.get("weigh_time") else '<span class="no">—</span>'
             dl = _delay_text(ref.get("calving_time"), r.get("colostrum_time")) if r.get("stage") == "birth" else ""
             if dl:
                 dh, dm_v = [int(x) for x in dl.split(":")]
-                dl_cls = "ok" if (dh * 60 + dm_v) <= 120 else "low"
+                dl_cls = "ok" if (dh * 60 + dm_v) <= delay_max_min else "low"
                 dl_cell = f'<b class="{dl_cls}">{_esc(dl)}</b>'
             else:
                 dl_cell = '<span class="no">—</span>'
@@ -1223,25 +1321,39 @@ def avidan_calf_view(request: Request):
                     col_cell = '<span class="no">לא הוזן</span>'
 
             rid = str(r["id"])
-            body_rows.append(
-                f'<tr><td class="s">{STAGE_LABELS.get(r.get("stage", ""), _esc(r.get("stage")))}</td>'
-                f'<td class="n">{calf_cell}</td><td class="ag">{age_cell}</td>'
-                f'<td class="n2">{_cow_link(r.get("dam_number"))}</td><td class="g3">{gov_cell}</td>'
-                f'<td class="pd">{pd_cell}</td><td class="sr">{sr_cell}</td>'
-                f'<td class="w">{_esc(r.get("weight_kg"))}</td><td class="h">{t_cell}</td>'
-                f'<td class="e">{_esc(r.get("worker") or "")}</td><td class="c">{col_cell}</td>'
-                f'<td class="dl">{dl_cell}</td>'
-                f'<td class="ed"><a class="pen" href="/app/avidan/calf-edit-form?id={quote(rid)}{tok_q}" title="עריכה · แก้ไข">✎</a></td></tr>'
-            )
+            cells_map = {
+                "stage": f'<td class="s">{STAGE_LABELS.get(r.get("stage", ""), _esc(r.get("stage")))}</td>',
+                "calf_number": f'<td class="n">{calf_cell}</td>',
+                "age_days": f'<td class="ag">{age_cell}</td>',
+                "dam_number": f'<td class="n2">{_cow_link(r.get("dam_number"))}</td>',
+                "gov_last3": f'<td class="g3">{gov_cell}</td>',
+                "dam_pregnancy_days": f'<td class="pd">{pd_cell}</td>',
+                "serum_brix": f'<td class="sr">{sr_cell}</td>',
+                "weight_kg": f'<td class="w">{_esc(r.get("weight_kg"))}</td>',
+                "weigh_time": f'<td class="h">{t_cell}</td>',
+                "worker": f'<td class="e">{_esc(r.get("worker") or "")}</td>',
+                "colostrum": f'<td class="c">{col_cell}</td>',
+                "colostrum_delay": f'<td class="dl">{dl_cell}</td>',
+                "edit": f'<td class="ed"><a class="pen" href="/app/avidan/calf-edit-form?id={quote(rid)}{tok_q}" title="עריכה · แก้ไข">✎</a></td>',
+            }
+            row_cells = []
+            for ck in active_cols:
+                if ck in cells_map:
+                    row_cells.append(cells_map[ck])
+                else:
+                    raw_v = r.get(ck) if ck in r else ref.get(ck)
+                    val_html = _esc(raw_v) if (raw_v is not None and str(raw_v).strip() != "") else '<span class="no">—</span>'
+                    row_cells.append(f'<td class="e">{val_html}</td>')
+            body_rows.append("<tr>" + "".join(row_cells) + "</tr>")
 
         if not body_rows:
-            body_rows.append('<tr><td colspan="13" class="empty">אין שקילות עדיין · ยังไม่มีข้อมูล</td></tr>')
+            body_rows.append(f'<tr><td colspan="{col_span}" class="empty">אין שקילות עדיין · ยังไม่มีข้อมูล</td></tr>')
 
         pend_html = ""
         if pend:
             p_items = " &nbsp;|&nbsp; ".join(
                 f'{_esc(x.get("calf_number"))} ({_esc(x.get("sex") or "")}) · '
-                f'<b class="{"ok" if float(x.get("serum_brix") or 0) >= 5.7 else "low"}">{_esc(x.get("serum_brix"))}</b>'
+                f'<b class="{"ok" if float(x.get("serum_brix") or 0) >= serum_min else "low"}">{_esc(x.get("serum_brix"))}</b>'
                 for x in pend
             )
             pend_html = (
@@ -1277,11 +1389,11 @@ a.btn2,button.btn-print{{background:#eef3f0;color:#12362c}}
 @media print{{.hint,.btns,.ed,.no-print{{display:none!important}}body{{background:#fff}}.wrap{{max-width:none;padding:0}}table{{border-radius:0}}th:last-child,td:last-child{{display:none!important}}@page{{size:A4 landscape;margin:10mm}}}}
 .ver{{text-align:center;font-size:11px;color:#9aa8a2;margin-top:14px}}</style></head><body>
 <div class="wrap">
-<h1>שקילות עגלות</h1><div class="sub">ชั่งน้ำหนักลูกวัว · {AVIDAN_FARM_LABEL}</div>
+<h1>{_esc(page_title)}</h1><div class="sub">{_esc(page_subtitle)}</div>
 <div class="hint">✎ לעריכת שקילה: לוחצים על העפרון הירוק בסוף השורה<br>แก้ไข: แตะไอคอนดินสอสีเขียวท้ายแถว</div>
 <div class="sum">סה״כ שקילות: <b>{len(items)}</b><br>מספרי עגלה שהושלמו מדוח ההמלטות / נעה: <b>{auto_count}</b><br>עודכן: <b>{today_il}</b></div>
 {pend_html}
-<div class="tbl-wrap"><table><thead><tr><th>שלב</th><th>עגלה</th><th>גיל<br>ימים</th><th>אם</th><th>מס׳ ממשלתי<br>(3 אחרונות)</th><th>ימי הריון<br>של האם</th><th>סרום<br>נוגדנים</th><th>ק״ג</th><th>שעה</th><th>עובד</th><th>קולוסטרום · นมน้ำเหลือง</th><th>שעות מהמלטה<br>להאכלה</th><th>עריכה<br>แก้ไข</th></tr></thead><tbody>{"".join(body_rows)}</tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr>{thead_html}</tr></thead><tbody>{"".join(body_rows)}</tbody></table></div>
 <div class="btns">
   <a class="btn" href="/app/avidan/calf-form">לטופס השקילה · ไปที่ฟอร์ม</a>
   <a class="btn btn2" href="/app/avidan/calf-adg">דוח תמ״י עגלות · ADG</a>
@@ -1517,6 +1629,11 @@ async def avidan_calf_edit(request: Request):
 
 @router.get("/app/avidan/calf-adg", response_class=HTMLResponse)
 def avidan_calf_adg(request: Request):
+    cfg = _get_avidan_app_settings("avidan_adg")
+    adg_lo = _setting_int(cfg, "target_adg_lo", TARGET_ADG_LO)
+    adg_hi = max(adg_lo + 50, _setting_int(cfg, "target_adg_hi", TARGET_ADG_HI))
+    heavy_birth_kg = _setting_float(cfg, "heavy_birth_kg", 42.0)
+    adg_title = str(cfg.get("title") or "").strip() or "תוספת משקל יומית · עגלות"
     conn = _avidan_conn()
     try:
         with conn.cursor() as cur:
@@ -1555,18 +1672,18 @@ def avidan_calf_adg(request: Request):
 
         pairs.sort(key=lambda x: x["adg"], reverse=True)
         avg = round(sum(p["adg"] for p in pairs) / len(pairs)) if pairs else 0
-        below = sum(1 for p in pairs if p["adg"] < TARGET_ADG_LO)
+        below = sum(1 for p in pairs if p["adg"] < adg_lo)
         neg = [p for p in pairs if p["adg"] < 0]
-        heavy = [p for p in pairs if p["w0"] > 42]
+        heavy = [p for p in pairs if p["w0"] > heavy_birth_kg]
 
-        max_adg = max([TARGET_ADG_HI] + [max(0, p["adg"]) for p in pairs])
-        lo_pct = round((TARGET_ADG_LO / max_adg) * 100)
-        hi_pct = round((TARGET_ADG_HI / max_adg) * 100)
+        max_adg = max([adg_hi] + [max(0, p["adg"]) for p in pairs])
+        lo_pct = round((adg_lo / max_adg) * 100)
+        hi_pct = round((adg_hi / max_adg) * 100)
 
         bars_html = ""
         for p in pairs:
             w_pct = round((max(0, p["adg"]) / max_adg) * 100)
-            cls = " bad" if p["adg"] < 0 else (" warn" if p["adg"] < TARGET_ADG_LO else "")
+            cls = " bad" if p["adg"] < 0 else (" warn" if p["adg"] < adg_lo else "")
             vcls = " bad" if p["adg"] < 0 else ""
             bars_html += (
                 f'<div class="row"><div class="lb">{_esc(p["calf"])}</div>'
@@ -1626,17 +1743,17 @@ td{{padding:6px;border-bottom:1px solid #eef2f0}}td.c{{font-weight:900;color:#0f
 <a class="back" style="background:#fff;border:1px solid #cfe0d7;font-size:13px" href="{toggle_url}">{toggle_txt}</a>
 <button type="button" class="print-btn" onclick="window.print()">🖨️ הדפס דוח</button>
 </div>
-<h1>תוספת משקל יומית · עגלות</h1>
+<h1>{_esc(adg_title)}</h1>
 <div class="sub">שקילת לידה מול שקילת אמצע · {"כל התאריכים" if show_all else _esc(_dm_short(latest_date))} · {AVIDAN_FARM_LABEL}</div>
 <div class="kpi">
 <div class="k"><div class="v">{len(pairs)}</div><div class="l">עגלות עם שתי שקילות</div></div>
 <div class="k"><div class="v">{avg}</div><div class="l">תמ״י ממוצע, ג׳ ליום</div></div>
-<div class="k{" bad" if below else ""}"><div class="v">{below}</div><div class="l">מתחת ל-{TARGET_ADG_LO} ג׳</div></div>
+<div class="k{" bad" if below else ""}"><div class="v">{below}</div><div class="l">מתחת ל-{adg_lo} ג׳</div></div>
 <div class="k"><div class="v">{len(missing)}</div><div class="l">בלי שקילת לידה</div></div>
 </div>
 <h2>תמ״י לכל עגלה</h2>
 <div class="card">{bars_html or '<div class="note">אין עדיין זוגות שקילות</div>'}
-<div class="legend"><span><span class="dot" style="background:#d8ecdf"></span>יעד {TARGET_ADG_LO} עד {TARGET_ADG_HI} ג׳ ליום</span></div></div>
+<div class="legend"><span><span class="dot" style="background:#d8ecdf"></span>יעד {adg_lo} עד {adg_hi} ג׳ ליום</span></div></div>
 <h2>הנתונים</h2>
 <div class="card"><table><thead><tr><th>עגלה</th><th style="text-align:center">לידה</th><th style="text-align:center">אחרונה</th><th style="text-align:center">ימים</th><th style="text-align:center">תמ״י</th></tr></thead>
 <tbody>{table_rows or '<tr><td colspan="5" style="text-align:center;color:#6b7a86;padding:14px">אין נתונים</td></tr>'}</tbody></table>
@@ -1823,6 +1940,9 @@ async def avidan_colostrum_form(request: Request):
 
 @router.get("/app/avidan/colostrum-report", response_class=HTMLResponse)
 def avidan_colostrum_report(request: Request):
+    cfg = _get_avidan_app_settings("avidan_colostrum")
+    good_brix = _setting_float(cfg, "good_brix", GOOD_BRIX)
+    col_title = str(cfg.get("title") or "").strip() or "דוח קולוסטרום מאמהות · סיכום ביניים"
     conn = _avidan_conn()
     try:
         with conn.cursor() as cur:
@@ -1848,7 +1968,7 @@ def avidan_colostrum_report(request: Request):
         avg_brix = (sum(r["brix"] for r in with_brix) / len(with_brix)) if with_brix else 0.0
         brix_qty = sum(r["qty"] for r in with_brix)
         w_brix = (sum(r["brix"] * r["qty"] for r in with_brix) / brix_qty) if brix_qty else 0.0
-        good = sum(1 for r in with_brix if r["brix"] >= GOOD_BRIX)
+        good = sum(1 for r in with_brix if r["brix"] >= good_brix)
         good_pct = round((good / len(with_brix)) * 100) if with_brix else 0
         min_b = min((r["brix"] for r in with_brix), default=0.0)
         max_b = max((r["brix"] for r in with_brix), default=0.0)
@@ -1889,7 +2009,7 @@ def avidan_colostrum_report(request: Request):
             for r in reversed(recs)
         ]
         brix_items = [
-            {"label": " + ".join(r["cows"]), "sub": _dm_short(r["date"]), "value": r["brix"], "txt": f'{_r1(r["brix"])}%', "low": r["brix"] < GOOD_BRIX}
+            {"label": " + ".join(r["cows"]), "sub": _dm_short(r["date"]), "value": r["brix"], "txt": f'{_r1(r["brix"])}%', "low": r["brix"] < good_brix}
             for r in reversed(with_brix)
         ]
         m_avg = (by_s["morning"]["l"] / by_s["morning"]["n"]) if by_s["morning"]["n"] else 0.0
@@ -1908,7 +2028,7 @@ def avidan_colostrum_report(request: Request):
             conclusions.append(f"נאספו {n_rec} רשומות על {len(per_cow_cnt)} פרות, {cow_sessions} חליבות בסך הכול.")
             conclusions.append(f'כמות: {_r1(total_l)} ליטר בסך הכול, בממוצע {_r1(avg_share)} ליטר לפרה בחליבה (טווח {_r1(min(r["share"] for r in recs))} עד {_r1(max(r["share"] for r in recs))} ליטר).')
             if with_brix:
-                conclusions.append(f"איכות: ממוצע {_r1(avg_brix)}% (משוקלל {_r1(w_brix)}%), טווח {_r1(min_b)}%–{_r1(max_b)}%. {good_pct}% מעל {int(GOOD_BRIX)}%.")
+                conclusions.append(f"איכות: ממוצע {_r1(avg_brix)}% (משוקלל {_r1(w_brix)}%), טווח {_r1(min_b)}%–{_r1(max_b)}%. {good_pct}% מעל {_r1(good_brix)}%.")
             conclusions.append(f"חליבות לפרה: {multi} פרות נרשמו ביותר מחליבה אחת; תערובות: {mix_cnt} מתוך {n_rec} רשומות.")
             if by_s["morning"]["n"] and by_s["evening"]["n"]:
                 conclusions.append(f"בוקר מול ערב: {_r1(m_avg)} ליטר בבוקר מול {_r1(e_avg)} בערב.")
@@ -1930,19 +2050,19 @@ h2{{font-size:17px;margin:20px 0 8px;color:#0f5132}}h2 span{{font-size:12.5px;co
 .legend{{font-size:11.5px;color:#5b7a6b;margin-top:6px;text-align:center}}ul{{margin:6px 0 0;padding:0 18px 0 0}}li{{font-size:14px;line-height:1.65;margin-bottom:5px}}
 .empty{{padding:20px;text-align:center;color:#6b7a86}}.ver{{text-align:center;font-size:11px;color:#9aa8a2;margin-top:14px}}</style></head><body><div class="wrap">
 <a class="back" href="/app/avidan/colostrum-form">→ חזרה להזנת קולוסטרום · กลับ</a>
-<h1>דוח קולוסטרום מאמהות · סיכום ביניים</h1>
+<h1>{_esc(col_title)}</h1>
 <div class="sub">{AVIDAN_FARM_LABEL} · {n_rec} רשומות · {len(per_cow_cnt)} פרות · {cow_sessions} חליבות</div>
 <div class="kpi">
 <div class="k"><div class="v">{_r1(total_l)}</div><div class="l">ליטר בסך הכול</div><div class="th">ลิตรรวม</div></div>
 <div class="k"><div class="v">{_r1(avg_share)}</div><div class="l">ליטר לפרה בחליבה</div><div class="th">ลิตร/แม่/รอบ</div></div>
 <div class="k"><div class="v">{_r1(avg_brix)}%</div><div class="l">בריקס ממוצע</div><div class="th">บริกซ์เฉลี่ย</div></div>
-<div class="k"><div class="v">{good_pct}%</div><div class="l">מעל {int(GOOD_BRIX)}% · תקין</div><div class="th">มากกว่า {int(GOOD_BRIX)}%</div></div>
+<div class="k"><div class="v">{good_pct}%</div><div class="l">מעל {_r1(good_brix)}% · תקין</div><div class="th">มากกว่า {_r1(good_brix)}%</div></div>
 </div>
 <h2>כמות לכל רשומה <span>· ปริมาณแต่ละครั้ง</span></h2>
 <div class="card">{render_bars(liters_items, max([1.0] + [r["qty"] for r in recs])) if n_rec else '<div class="empty">אין נתונים</div>'}</div>
 <h2>איכות · בריקס % <span>· คุณภาพ</span></h2>
-<div class="card">{render_bars(brix_items, max(35.0, max_b), GOOD_BRIX) if with_brix else '<div class="empty">אין מדידות בריקס</div>'}
-<div class="legend">הקו האדום = {int(GOOD_BRIX)}% · เส้นแดง = {int(GOOD_BRIX)}%</div></div>
+<div class="card">{render_bars(brix_items, max(35.0, max_b), good_brix) if with_brix else '<div class="empty">אין מדידות בריקס</div>'}
+<div class="legend">הקו האדום = {_r1(good_brix)}% · เส้นแดง = {_r1(good_brix)}%</div></div>
 <h2>בוקר מול ערב <span>· เช้า เทียบ เย็น</span></h2>
 <div class="card">{render_bars(sess_items, max(1.0, m_avg, e_avg))}</div>
 <h2>חליבות לפרה <span>· จำนวนรอบต่อแม่</span></h2>
@@ -2561,6 +2681,25 @@ async def avidan_generate_move_batch(request: Request, x_api_key: str | None = H
     today_dt = datetime.now(IL_TZ).date()
     batch_id = _clean_str(body.get("batch_id"), 64) or f"{'dry' if kind == 'dry' else 'calf'}-{today_dt.isoformat()}"
 
+    dry_cfg = _get_avidan_app_settings("avidan_dry_move")
+    dry_cap = _setting_int(dry_cfg, "dry_group_cap", DRY_GROUP_CAP)
+    r_cfg = dry_cfg.get("rules") if isinstance(dry_cfg.get("rules"), dict) else {}
+
+    def _ri(k: str, d: int) -> int:
+        v = _int_or_none(r_cfg.get(k) if k in r_cfg else dry_cfg.get(k))
+        return d if v is None else int(v)
+
+    def _rf(k: str, d: float) -> float:
+        v = _num_or_none(r_cfg.get(k) if k in r_cfg else dry_cfg.get(k))
+        return d if v is None else float(v)
+
+    g5_6_lo, g5_6_hi = _ri("g5_to_6_min", 250), _ri("g5_to_6_max", 262)
+    g5b_5_lo, g5b_5_hi = _ri("g5b_to_5_min", 220), _ri("g5b_to_5_max", 241)
+    g7_6_lo, g7_6_hi = _ri("g7_to_6_min", 253), _ri("g7_to_6_max", 262)
+    g7_5_lo, g7_5_hi, g7_5_max = _ri("g7_to_5_min", 249), _ri("g7_to_5_max", 255), _ri("g7_to_5_max_batch", 4)
+    g9_8_m, g10_9_m, g12_10_m = _rf("g9_to_8_months", 11.5), _rf("g10_to_9_months", 8.0), _rf("g12_to_10_months", 4.0)
+    g14_12_d, g15_14_d = _ri("g14_to_12_days", 65), _ri("g15_to_14_days", 14)
+
     conn = _avidan_conn()
     try:
         with conn.cursor() as cur:
@@ -2646,36 +2785,36 @@ async def avidan_generate_move_batch(request: Request, x_api_key: str | None = H
                     "lactation": lac, "due_date": due_str,
                 })
 
-            if grp == "5" and days_preg is not None and 250 <= days_preg <= 262:
-                add_cand("5", "6", "5->6 (250-262d)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
-            elif grp == "5ב" and days_preg is not None and 220 <= days_preg <= 241:
-                add_cand("5ב", "5", "5ב->5 (220-241d)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
-            elif grp == "7" and days_preg is not None and 253 <= days_preg <= 262:
-                add_cand("7", "6", "7->6 (253-262d)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
+            if grp == "5" and days_preg is not None and g5_6_lo <= days_preg <= g5_6_hi:
+                add_cand("5", "6", f"5->6 ({g5_6_lo}-{g5_6_hi}d)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
+            elif grp == "5ב" and days_preg is not None and g5b_5_lo <= days_preg <= g5b_5_hi:
+                add_cand("5ב", "5", f"5ב->5 ({g5b_5_lo}-{g5b_5_hi}d)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
+            elif grp == "7" and days_preg is not None and g7_6_lo <= days_preg <= g7_6_hi:
+                add_cand("7", "6", f"7->6 ({g7_6_lo}-{g7_6_hi}d)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
             elif kind == "calf":
-                if grp == "7" and days_preg is not None and 249 <= days_preg <= 255 and cap_7_to_5 < 4:
+                if grp == "7" and days_preg is not None and g7_5_lo <= days_preg <= g7_5_hi and cap_7_to_5 < g7_5_max:
                     cap_7_to_5 += 1
-                    add_cand("7", "5", "7->5 (249-255d, max 4)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
+                    add_cand("7", "5", f"7->5 ({g7_5_lo}-{g7_5_hi}d, max {g7_5_max})", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
                 elif grp == "8" and is_preg:
                     dp_txt = f"הרה {days_preg} יום" if days_preg is not None else "עגלה הרה"
                     add_cand("8", "7", "8->7 (pregnant)", dp_txt, f"המלטה צפויה {due_str}" if due_str else "")
-                elif grp == "9" and age_m is not None and age_m >= 11.5:
-                    add_cand("9", "8", "9->8 (>=11.5m)", f"{age_m} חודשים", f"נולדה {bdt.strftime('%d/%m/%Y')}" if bdt else "")
-                elif grp == "10" and age_m is not None and age_m >= 8.0:
-                    add_cand("10", "9", "10->9 (>=8m)", f"{age_m} חודשים", f"נולדה {bdt.strftime('%d/%m/%Y')}" if bdt else "")
-                elif grp == "12" and age_m is not None and age_m >= 4.0:
-                    add_cand("12", "10", "12->10 (4-4.5m)", f"{age_m} חודשים", f"נולדה {bdt.strftime('%d/%m/%Y')}" if bdt else "")
-                elif grp == "14" and age_d is not None and age_d >= 65:
-                    add_cand("14", "12", "14->12 (65-70d)", f"{age_d} ימים", f"נולדה {bdt.strftime('%d/%m/%Y')}" if bdt else "")
-                elif grp == "15" and age_d is not None and age_d >= 14:
-                    add_cand("15", "14", "15->14 (>=14d)", f"{age_d} ימים", f"נולדה {bdt.strftime('%d/%m/%Y')}" if bdt else "")
+                elif grp == "9" and age_m is not None and age_m >= g9_8_m:
+                    add_cand("9", "8", f"9->8 (>={g9_8_m}m)", f"{age_m} חודשים", f"נולדה {bdt.strftime('%d/%m/%Y')}" if bdt else "")
+                elif grp == "10" and age_m is not None and age_m >= g10_9_m:
+                    add_cand("10", "9", f"10->9 (>={g10_9_m}m)", f"{age_m} חודשים", f"נולדה {bdt.strftime('%d/%m/%Y')}" if bdt else "")
+                elif grp == "12" and age_m is not None and age_m >= g12_10_m:
+                    add_cand("12", "10", f"12->10 (>={g12_10_m}m)", f"{age_m} חודשים", f"נולדה {bdt.strftime('%d/%m/%Y')}" if bdt else "")
+                elif grp == "14" and age_d is not None and age_d >= g14_12_d:
+                    add_cand("14", "12", f"14->12 (>={g14_12_d}d)", f"{age_d} ימים", f"נולדה {bdt.strftime('%d/%m/%Y')}" if bdt else "")
+                elif grp == "15" and age_d is not None and age_d >= g15_14_d:
+                    add_cand("15", "14", f"15->14 (>={g15_14_d}d)", f"{age_d} ימים", f"נולדה {bdt.strftime('%d/%m/%Y')}" if bdt else "")
 
         proj = dict(group_counts)
         for c in candidates:
             proj[c["from_group"]] = max(0, proj.get(c["from_group"], 0) - 1)
             proj[c["to_group"]] = proj.get(c["to_group"], 0) + 1
         dry_caps = {
-            g: {"current": group_counts.get(g, 0), "projected": proj.get(g, 0), "cap": DRY_GROUP_CAP, "over_cap": proj.get(g, 0) > DRY_GROUP_CAP}
+            g: {"current": group_counts.get(g, 0), "projected": proj.get(g, 0), "cap": dry_cap, "over_cap": proj.get(g, 0) > dry_cap}
             for g in ("5ב", "5", "6")
         }
 
