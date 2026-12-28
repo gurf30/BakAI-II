@@ -5164,6 +5164,11 @@ def serve_bakai_app_fabs_js():
     return FileResponse("frontend/bakai_app_fabs.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/static/bakai_app_chat.js")
+def serve_bakai_app_chat_js():
+    return FileResponse("frontend/bakai_app_chat.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/static/bakai_pin_gate.js")
 def serve_bakai_pin_gate_js():
     return FileResponse("frontend/bakai_pin_gate.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
