@@ -1743,6 +1743,116 @@ def trigger_farm_backfill_queue(target_farm: str, farm_id: str | None = None) ->
     return _trig(target_farm=target_farm or farm_id or "0320013")
 
 
+_ROLE_HEBREW_LABELS = {
+    "farm_viewer_ai": "צפייה וקריאה להכל + צ'אט (ללא עריכה)",
+    "farm_worker": "עובד רפת (משימות שטח והזנה)",
+    "farm_admin": "מנהל רפת (גישה מלאה לרפת)",
+}
+
+
+def list_farm_access_codes(farm_id: str = "0320013") -> dict:
+    """List existing access codes (labels, roles, hints, active state — never hashes) for this farm."""
+    from backend.auth import ensure_auth_schema
+
+    fid = "0320013" if str(farm_id or "").strip() == "320013" else str(farm_id or "").strip()
+    if not fid or fid.upper() == "MAIN":
+        return {"error": "יש לציין מזהה משק (למשל 0320013 או 155100)."}
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT code_id::text AS code_id, label, role, farm_id, code_hint, is_active, created_at, last_used_at, expires_at
+                FROM access_codes
+                WHERE farm_id = %s
+                ORDER BY is_active DESC, created_at DESC
+                LIMIT 50
+                """,
+                (fid,),
+            )
+            rows = []
+            for r in cur.fetchall():
+                d = dict(r)
+                d["role_he"] = _ROLE_HEBREW_LABELS.get(str(d.get("role") or ""), str(d.get("role") or ""))
+                rows.append(d)
+        return _json_safe({"ok": True, "farm_id": fid, "count": len(rows), "codes": rows})
+    finally:
+        conn.close()
+
+
+def create_farm_login_link(
+    label: str,
+    role: str = "farm_viewer_ai",
+    target: str = "chat",
+    plain_code: str = "",
+    expires_days: int | None = None,
+    farm_id: str = "0320013",
+) -> dict:
+    """Create a real access code + direct auto-login URL for a user (restricted to farm_admin / super_admin)."""
+    from backend.auth import create_access_code_record
+
+    fid = "0320013" if str(farm_id or "").strip() == "320013" else str(farm_id or "").strip()
+    if not fid or fid.upper() == "MAIN":
+        return {"error": "חובה לציין מזהה משק תקין (למשל 0320013 או 155100)."}
+    clean_label = " ".join(str(label or "").split())[:100]
+    if not clean_label:
+        return {"error": "חובה לציין שם או תיאור למשתמש (label)."}
+
+    raw_role = str(role or "farm_viewer_ai").strip().lower()
+    if raw_role in ("super_admin", "superadmin"):
+        return {"error": "לא ניתן ליצור קוד מנהל-על מתוך הצ'אט."}
+    role_aliases = {
+        "viewer": "farm_viewer_ai",
+        "read": "farm_viewer_ai",
+        "readonly": "farm_viewer_ai",
+        "read_only": "farm_viewer_ai",
+        "chat": "farm_viewer_ai",
+        "farm_viewer_ai": "farm_viewer_ai",
+        "worker": "farm_worker",
+        "farm_worker": "farm_worker",
+        "admin": "farm_admin",
+        "farm_admin": "farm_admin",
+    }
+    clean_role = role_aliases.get(raw_role)
+    if not clean_role:
+        return {"error": f"תפקיד לא חוקי: '{role}'. ניתן לבחור רק קריאה וצ'אט (farm_viewer_ai), עובד (farm_worker) או מנהל רפת (farm_admin)."}
+
+    exp_int: int | None = None
+    if expires_days is not None and str(expires_days).strip() != "":
+        try:
+            exp_int = max(1, min(3650, int(expires_days)))
+        except Exception:
+            return {"error": "expires_days חייב להיות מספר ימים חיובי."}
+
+    clean_plain = str(plain_code or "").strip() or None
+    rec = create_access_code_record(
+        label=clean_label,
+        role=clean_role,
+        farm_id=fid,
+        plain_code=clean_plain,
+        expires_days=exp_int,
+    )
+    code_val = str(rec.get("plain_code") or "")
+    tgt = str(target or "chat").strip().lower()
+    chat_url = f"{PUBLIC_BASE_URL}/chat?farm={quote(fid)}&code={quote(code_val)}"
+    portal_url = f"{PUBLIC_BASE_URL}/?farm={quote(fid)}&code={quote(code_val)}"
+    login_url = portal_url if tgt in ("portal", "home", "dashboard") else chat_url
+    return _json_safe({
+        "ok": True,
+        "code_id": rec.get("code_id"),
+        "label": clean_label,
+        "farm_id": fid,
+        "role": clean_role,
+        "role_he": _ROLE_HEBREW_LABELS.get(clean_role, clean_role),
+        "plain_code": code_val,
+        "login_url": login_url,
+        "chat_login_url": chat_url,
+        "portal_login_url": portal_url,
+        "expires_at": rec.get("expires_at"),
+    })
+
+
 TOOLS_MAP.update({
     "audit_farm_data_coverage": audit_farm_data_coverage,
     "run_cross_farm_sql_query": run_cross_farm_sql_query,
@@ -1754,6 +1864,8 @@ TOOLS_MAP.update({
     "search_bakai_code": search_bakai_code,
     "read_bakai_code": read_bakai_code,
     "trigger_farm_backfill_queue": trigger_farm_backfill_queue,
+    "list_farm_access_codes": list_farm_access_codes,
+    "create_farm_login_link": create_farm_login_link,
     "update_report_document": update_report_document,
     "get_avidan_reports_data": get_avidan_reports_data,
     "run_farm_read_sql": run_farm_read_sql,
@@ -2429,6 +2541,36 @@ TOOL_DECLARATIONS = [{
             },
         },
         {
+            "name": "list_farm_access_codes",
+            "description": "מציג את רשימת קודי הגישה הקיימים ברפת (שם משתמש, תפקיד, רמז לקוד, סטטוס פעיל) — למנהל הרפת / מנהל-על בלבד.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "farm_id": {"type": "STRING"},
+                },
+            },
+        },
+        {
+            "name": "create_farm_login_link",
+            "description": (
+                "יוצר קוד גישה חדש וקישור התחברות ישיר (auto-login) למשתמש ברפת — למנהל הרפת / מנהל-על בלבד. "
+                "להרשאת צ'אט וקריאה להכל (ללא שינויים/מחיקות) השתמש ב-role='farm_viewer_ai'. "
+                "החזר למשתמש את login_url כלחיץ ואת plain_code כגיבוי."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "label": {"type": "STRING", "description": "שם מלא / תיאור המשתמש (למשל 'הדר קמר')"},
+                    "role": {"type": "STRING", "description": "'farm_viewer_ai' (קריאה להכל + צ'אט, ברירת מחדל), 'farm_worker', או 'farm_admin'"},
+                    "target": {"type": "STRING", "description": "'chat' (כניסה ישירה לצ'אט, ברירת מחדל) או 'portal' (לפורטל הראשי)"},
+                    "plain_code": {"type": "STRING", "description": "אופציונלי: קוד מותאם אישית (6+ תווים). השאר ריק ליצירת קוד מאובטח אוטומטי"},
+                    "expires_days": {"type": "INTEGER", "description": "אופציונלי: תוקף בימים (ללא הגבלה אם לא צוין)"},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["label"],
+            },
+        },
+        {
             "name": "report_farm_issue_to_main",
             "description": "רושם שורת התראה ביומן התקלות הפנימי של שגיא (מנהל המערכת ב-BakAI Main) עם עובדות מהמסד בלבד. כלי זה אינו מתקן קוד ואינו מפעיל צוות אוטומטי.",
             "parameters": {
@@ -2591,6 +2733,7 @@ _READ_DATA_TOOLS = {
     "list_farm_custom_apps",
     "get_farm_custom_app",
     "get_farm_app_settings",
+    "list_farm_access_codes",
 }
 _ACTION_TOOLS = {
     "dispatch_farm_remote_action",
@@ -2604,6 +2747,7 @@ _ACTION_TOOLS = {
     "rollback_farm_app_settings",
     "update_report_document",
     "report_farm_issue_to_main",
+    "create_farm_login_link",
 }
 _FARM_BUILDER_ADMIN_TOOLS = {
     "save_farm_custom_app",
@@ -2612,6 +2756,8 @@ _FARM_BUILDER_ADMIN_TOOLS = {
     "update_farm_app_settings",
     "rollback_farm_app_settings",
     "update_report_document",
+    "list_farm_access_codes",
+    "create_farm_login_link",
 }
 
 
@@ -3173,6 +3319,8 @@ _TOOL_STATUS_LABELS: dict[str, str] = {
     "get_farm_robot_jobs": "בודק תור משימות ותחנת JobRunner...",
     "dispatch_farm_remote_action": "משגר משימה לתחנת הרפת...",
     "report_farm_issue_to_main": "מתעד פנייה למוקד בקאי ראשי...",
+    "list_farm_access_codes": "בודק את קודי הגישה הקיימים ברפת...",
+    "create_farm_login_link": "יוצר קוד גישה וקישור התחברות מאובטח...",
 }
 
 

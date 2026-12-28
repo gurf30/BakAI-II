@@ -1566,6 +1566,7 @@
 <script>
 let _urlFarmInit = (new URLSearchParams(window.location.search).get('farm') || '').trim();
 if (_urlFarmInit === '320013') _urlFarmInit = '0320013';
+const _urlCodeInit = (new URLSearchParams(window.location.search).get('code') || '').trim();
 let _tabFarmInit = (sessionStorage.getItem('bakai_tab_farm') || '').trim();
 if (_tabFarmInit === '320013') _tabFarmInit = '0320013';
 let FARM_ID = _urlFarmInit || _tabFarmInit || localStorage.getItem('bakai_active_farm') || '0320013';
@@ -4097,6 +4098,20 @@ async function initApp() {
   setUiLang(localStorage.getItem('bakai_ui_lang') || 'he');
   renderHomeAppsGrid();
   refreshMainInstallBanner();
+  if (_urlCodeInit) {
+    try {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('code');
+      window.history.replaceState({}, '', cleanUrl.toString());
+    } catch (_) {}
+    try {
+      await submitLogin(_urlCodeInit);
+      return;
+    } catch (err) {
+      showLoginOverlay((err && err.message) ? err.message : 'קוד גישה בקישור שגוי או פג תוקף');
+      return;
+    }
+  }
   try {
     const me = await fetchJson('/api/auth/me');
     if (me.session_token) saveStoredSessionToken(me.session_token);

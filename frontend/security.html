@@ -224,7 +224,8 @@
               <strong>הקוד נוצר בהצלחה</strong> (שמור אותו — מוצג כאן פעם אחת):
               <code id="codeRevealVal"></code>
             </div>
-            <button class="btn btn-sm" onclick="copyText(document.getElementById('codeRevealVal').textContent)">📋 העתק</button>
+            <button class="btn btn-sm" onclick="copyText(document.getElementById('codeRevealVal').textContent)">📋 העתק קוד</button>
+            <button class="btn btn-sm btn-primary" id="copyCodeChatUrlBtn" onclick="copyText(window._lastCodeChatUrl || '')">🔗 העתק קישור לצ'אט</button>
           </div>
         </div>
 
@@ -1255,6 +1256,10 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
         document.getElementById('cPlain').value = '';
         document.getElementById('cExp').value = '';
         document.getElementById('codeRevealVal').textContent = res.code.plain_code;
+        const linkFarm = res.code.farm_id || farmId || '0320013';
+        window._lastCodeChatUrl = `${window.location.origin}/chat?farm=${encodeURIComponent(linkFarm)}&code=${encodeURIComponent(res.code.plain_code)}`;
+        const urlBtn = document.getElementById('copyCodeChatUrlBtn');
+        if (urlBtn) urlBtn.style.display = res.code.role === 'super_admin' ? 'none' : 'inline-flex';
         document.getElementById('codeRevealBox').style.display = 'flex';
         await loadSecurityAll();
       } catch (e) {

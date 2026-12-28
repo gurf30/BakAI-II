@@ -187,6 +187,7 @@
 const _qs = new URLSearchParams(window.location.search);
 let _qFarm = (_qs.get('farm') || '').trim();
 if (_qFarm === '320013') _qFarm = '0320013';
+const _qCode = (_qs.get('code') || '').trim();
 let _fleetScope = (_qs.get('scope') || '').trim().toLowerCase() === 'fleet' || !_qFarm;
 let FARM_ID = _qFarm || localStorage.getItem('bakai_active_farm') || '0320013';
 if (_qFarm) localStorage.setItem('bakai_active_farm', FARM_ID);
@@ -432,6 +433,20 @@ async function switchChatSession(id) { const c = getChatCtrl(); if (c) await c.s
 async function startNewChatSession() { const c = getChatCtrl(); if (c) await c.startNewSession(); }
 
 (async function init() {
+  if (_qCode) {
+    try {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('code');
+      window.history.replaceState({}, '', cleanUrl.toString());
+    } catch (_) {}
+    try {
+      await submitLogin(_qCode);
+      return;
+    } catch (err) {
+      showLoginOverlay((err && err.message) ? err.message : 'קוד גישה בקישור שגוי או פג תוקף');
+      return;
+    }
+  }
   try {
     const me = await fetchJson('/api/auth/me');
     if (me.session_token) saveStoredSessionToken(me.session_token);
