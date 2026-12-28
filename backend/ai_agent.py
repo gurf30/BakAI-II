@@ -1835,7 +1835,7 @@ def create_farm_login_link(
     )
     code_val = str(rec.get("plain_code") or "")
     tgt = str(target or "chat").strip().lower()
-    chat_url = f"{PUBLIC_BASE_URL}/chat?farm={quote(fid)}&code={quote(code_val)}"
+    chat_url = f"{PUBLIC_BASE_URL}/app/chat/?farm={quote(fid)}&code={quote(code_val)}"
     portal_url = f"{PUBLIC_BASE_URL}/?farm={quote(fid)}&code={quote(code_val)}"
     login_url = portal_url if tgt in ("portal", "home", "dashboard") else chat_url
     return _json_safe({

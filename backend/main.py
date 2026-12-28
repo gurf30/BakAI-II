@@ -5033,6 +5033,8 @@ def serve_portal_advanced():
 
 @app.get("/app/chat")
 @app.get("/app/chat/")
+@app.get("/chat")
+@app.get("/chat/")
 def serve_standalone_chat():
     return FileResponse("frontend/chat.html", headers={"Cache-Control": "no-cache"})
 

@@ -1257,7 +1257,7 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
         document.getElementById('cExp').value = '';
         document.getElementById('codeRevealVal').textContent = res.code.plain_code;
         const linkFarm = res.code.farm_id || farmId || '0320013';
-        window._lastCodeChatUrl = `${window.location.origin}/chat?farm=${encodeURIComponent(linkFarm)}&code=${encodeURIComponent(res.code.plain_code)}`;
+        window._lastCodeChatUrl = `${window.location.origin}/app/chat/?farm=${encodeURIComponent(linkFarm)}&code=${encodeURIComponent(res.code.plain_code)}`;
         const urlBtn = document.getElementById('copyCodeChatUrlBtn');
         if (urlBtn) urlBtn.style.display = res.code.role === 'super_admin' ? 'none' : 'inline-flex';
         document.getElementById('codeRevealBox').style.display = 'flex';
