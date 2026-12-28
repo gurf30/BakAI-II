@@ -2219,9 +2219,8 @@ function Invoke-NoaExportStage {
   param([string]$ReportName = '', [IntPtr]$Content = [IntPtr]::Zero, $NoaProcess = $null)
   $robot = ''
   if($PSScriptRoot){ $robot = Join-Path $PSScriptRoot 'NOA_Export_AllEvents_v23.ps1' }
-  if(-not $robot -or -not (Test-Path -LiteralPath $robot)){ $robot = 'C:\AIShare\AutoCopy\NOA_Export_AllEvents_v23.ps1' }
-  if(-not (Test-Path -LiteralPath $robot)){
-    Log 'ERROR: the shared export robot NOA_Export_AllEvents_v23.ps1 was not found (exit 46)'
+  if(-not $robot -or -not (Test-Path -LiteralPath $robot)){
+    Log 'ERROR: the shared export robot NOA_Export_AllEvents_v23.ps1 was not found inside BakAI-II robot_runner (exit 46)'
     return 46
   }
   Log ('export stage: handing over to the shared routine ExportOnly (' + (Split-Path $robot -Leaf) + ') for ' + $ReportName)

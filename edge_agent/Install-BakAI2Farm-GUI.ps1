@@ -209,7 +209,7 @@ Add-FieldRow $tp2 "data_root" "תיקיית נתונים ראשית:" 190 "C:\Ba
 Add-FieldRow $tp2 "noa_exe" "קובץ הפעלת נעה (noa.exe):" 224 "$env:ProgramFiles\NOA\hlv\application\noa.exe" "file"
 Add-FieldRow $tp2 "icba_source_path" "קובץ ICBA.DAT:" 258 "C:\Afimilk\ICBA\ICBA.DAT" "file"
 Add-FieldRow $tp2 "afimilk_savefile_dir" "תיקיית SAVEFILE (אפיפארם):" 292 "C:\AFIFARM\SAVEFILE" "dir"
-Add-FieldRow $tp2 "afimilk_onedrive_afishare_dir" "תיקיית AFIShare (התראות):" 326 (Join-Path $env:USERPROFILE "OneDrive\AIShare\AFIShare") "dir"
+Add-FieldRow $tp2 "afimilk_onedrive_afishare_dir" "תיקיית AFIShare (ייצוא מאפי):" 326 "C:\AIShare\AFIShare" "dir"
 
 # === TAB 3: Save Config, Test Cloud, Scheduled Tasks ===
 $chkCloudOnly = New-Object System.Windows.Forms.CheckBox

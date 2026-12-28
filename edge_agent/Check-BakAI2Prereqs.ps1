@@ -128,7 +128,7 @@ $out.noa = @{ executables = $noaPaths; running_processes = $noaProcs }
 
 # AfiFarm directories, ICBA.DAT, SAVEFILE, AFIShare
 $icbaFound = @()
-foreach ($ip in @("C:\Afimilk\ICBA\ICBA.DAT", "C:\AFIFARM\ICBA\ICBA.DAT", "C:\ICBA\ICBA.DAT", "C:\AIShare\ICBA.DAT")) {
+foreach ($ip in @("C:\Afimilk\ICBA\ICBA.DAT", "C:\AIShare\AFIShare\ICBA.DAT", "C:\AFIFARM\ICBA\ICBA.DAT", "C:\ICBA\ICBA.DAT", "C:\AIShare\ICBA.DAT")) {
     if (Test-Path -LiteralPath $ip) {
         $fi = Get-Item -LiteralPath $ip
         $icbaFound += @{ path = $ip; size_kb = [Math]::Round($fi.Length / 1KB, 1); last_write = $fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss") }
@@ -142,9 +142,9 @@ if ($savefileDir) {
 }
 $afishareDirs = @()
 foreach ($ad in @(
-    (Join-Path $env:USERPROFILE "OneDrive\AIShare\AFIShare"),
     "C:\AIShare\AFIShare",
-    "C:\AFIShare"
+    "C:\AIShare",
+    (Join-Path $env:USERPROFILE "OneDrive\AIShare\AFIShare")
 )) {
     if (Test-Path -LiteralPath $ad) {
         $af = Get-ChildItem -LiteralPath $ad -Filter "*.csv" -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1

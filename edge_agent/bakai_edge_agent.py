@@ -98,16 +98,72 @@ def report_type_for(folder_rtype: str, filename: str) -> str:
         return "ICBA_MILK"
     return folder_rtype
 
+def _collect_icba_sources(cfg: dict) -> list[Path]:
+    candidates = []
+    if cfg.get("icba_source_path"):
+        candidates.append(Path(cfg["icba_source_path"]))
+    candidates.extend([
+        Path(r"C:\Afimilk\ICBA\ICBA.DAT"),
+        Path(r"C:\AIShare\AFIShare\ICBA.DAT"),
+        Path(r"C:\AIShare\ICBA.DAT"),
+    ])
+    seen: set[str] = set()
+    out: list[Path] = []
+    for p in candidates:
+        key = str(p).lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(p)
+    return out
+
+
+def _pick_latest_icba_source(cfg: dict) -> Path:
+    candidates = _collect_icba_sources(cfg)
+    existing = [p for p in candidates if p.exists() and p.stat().st_size > 0]
+    if existing:
+        return max(existing, key=lambda p: p.stat().st_mtime)
+    return candidates[0]
+
+
+def _collect_afishare_dirs(cfg: dict) -> list[Path]:
+    candidates: list[Path] = []
+    raw_dirs = cfg.get("afimilk_afishare_dirs")
+    if isinstance(raw_dirs, list):
+        candidates.extend(Path(str(d)) for d in raw_dirs if str(d).strip())
+    elif isinstance(raw_dirs, str) and raw_dirs.strip():
+        candidates.append(Path(raw_dirs.strip()))
+    if cfg.get("afimilk_onedrive_afishare_dir"):
+        candidates.append(Path(str(cfg["afimilk_onedrive_afishare_dir"])))
+    if cfg.get("afimilk_ms_dir"):
+        candidates.append(Path(str(cfg["afimilk_ms_dir"])))
+    candidates.extend([
+        Path(r"C:\AIShare\AFIShare"),
+        Path(r"C:\AIShare"),
+        Path.home() / "OneDrive" / "AIShare" / "AFIShare",
+    ])
+    seen: set[str] = set()
+    out: list[Path] = []
+    for p in candidates:
+        try:
+            key = str(p.resolve()).lower()
+        except Exception:
+            key = str(p).lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(p)
+    return out
+
+
 def stage_exports(cfg: dict, state: dict):
     # 1. Stage ICBA.DAT (read-only from source, never delete source)
-    icba_src = Path(cfg["icba_source_path"])
+    icba_src = _pick_latest_icba_source(cfg)
     if icba_src.exists() and icba_src.stat().st_size > 0:
         digest = sha256_file(icba_src)
         if digest not in state["sent_hashes"]:
             ts = datetime.now().strftime("%Y%m%d_%H%M%S")
             staged_name = f"ICBA_MILK__{ts}__{icba_src.name}"
             shutil.copy2(icba_src, PENDING_DIR / staged_name)
-            print(f"[STAGED] Copied updated ICBA source -> {staged_name}")
+            print(f"[STAGED] Copied updated ICBA source ({icba_src}) -> {staged_name}")
 
     # 2. Stage new files from isolated NOA, Afimilk, and ICBA export folders
     sources = [
@@ -186,18 +242,30 @@ def stage_exports(cfg: dict, state: dict):
         state["savefile_watermark_ts"] = max_seen_ts
         save_state(state)
 
-    # 4. Stage newly created AfiFarm live CSVs from AFIShare (OneDrive or C:\AIShare\AFIShare; read-only copy)
-    od_default = Path.home() / "OneDrive" / "AIShare" / "AFIShare"
-    od_dir = Path(cfg.get("afimilk_onedrive_afishare_dir", str(od_default)))
-    if od_dir.exists():
-        import time as _time
-        od_wm = float(state.get("onedrive_afishare_watermark_ts") or _time.time())
-        od_max_ts = od_wm
-        for entry in os.scandir(od_dir):
+    # 4. Stage newly created AfiFarm CSVs from AFIShare (C:\AIShare\AFIShare, C:\AIShare, OneDrive fallback; read-only copy)
+    import time as _time
+    wm_map = state.setdefault("afishare_watermarks", {})
+    legacy_od_wm = state.get("onedrive_afishare_watermark_ts")
+    default_first_wm = _time.time() - 86400.0
+    max_global_wm = float(legacy_od_wm or 0.0)
+    staged_digests: set[str] = set()
+    for afi_dir in _collect_afishare_dirs(cfg):
+        if not afi_dir.exists() or not afi_dir.is_dir():
+            continue
+        dir_key = str(afi_dir).lower()
+        if dir_key in wm_map:
+            dir_wm = float(wm_map[dir_key])
+        elif "onedrive" in dir_key and legacy_od_wm:
+            dir_wm = float(legacy_od_wm)
+        else:
+            dir_wm = default_first_wm
+        dir_max_ts = dir_wm
+        for entry in os.scandir(afi_dir):
             if not entry.is_file() or not entry.name.lower().endswith(".csv"):
                 continue
             if not (
-                "מוכנות להזרעה" in entry.name
+                "יעילות הזנה" in entry.name
+                or "מוכנות להזרעה" in entry.name
                 or "בריאות-שתי חריגות" in entry.name
                 or "אכילה ורומינציה" in entry.name
                 or "במצוקה" in entry.name
@@ -205,28 +273,37 @@ def stage_exports(cfg: dict, state: dict):
             ):
                 continue
             st = entry.stat()
-            if st.st_size == 0 or st.st_mtime <= od_wm:
+            if st.st_size == 0 or st.st_mtime <= dir_wm:
                 continue
             item = Path(entry.path)
             try:
                 digest = sha256_file(item)
             except PermissionError:
                 continue
-            if st.st_mtime > od_max_ts:
-                od_max_ts = st.st_mtime
-            if digest in state["sent_hashes"]:
+            if st.st_mtime > dir_max_ts:
+                dir_max_ts = st.st_mtime
+            if digest in state["sent_hashes"] or digest in staged_digests:
                 if "מוכנות להזרעה" in item.name:
                     state["pending_ready_heartbeat"] = {"file_name": item.name, "mtime": st.st_mtime}
+                elif "במצוקה" in item.name:
+                    state["pending_distress_heartbeat"] = {"file_name": item.name, "mtime": st.st_mtime}
                 continue
+            staged_digests.add(digest)
             rtype = report_type_for("AFIMILK_ONEDRIVE", item.name)
             if rtype == "afimilk_ready_insem":
                 state.pop("pending_ready_heartbeat", None)
+            elif rtype == "afimilk_distress":
+                state.pop("pending_distress_heartbeat", None)
             ts = datetime.now().strftime("%Y%m%d_%H%M%S")
             staged_name = f"{rtype}__{ts}__{item.name}"
             shutil.copy2(item, PENDING_DIR / staged_name)
-            print(f"[STAGED AFISHARE] Copied new AfiFarm alert CSV -> {staged_name}")
-        state["onedrive_afishare_watermark_ts"] = od_max_ts
-        save_state(state)
+            print(f"[STAGED AFISHARE] Copied new AfiFarm CSV ({afi_dir}) -> {staged_name}")
+        wm_map[dir_key] = dir_max_ts
+        if dir_max_ts > max_global_wm:
+            max_global_wm = dir_max_ts
+    if max_global_wm > 0:
+        state["onedrive_afishare_watermark_ts"] = max_global_wm
+    save_state(state)
 
 def _report_edge_incident(cfg: dict, state: dict, endpoint: str, error_code: str, error_message: str, occurrences: int = 1):
     try:
@@ -414,7 +491,7 @@ def run_cycle():
     cfg = load_config()
     state = load_state()
     print(f"=== BakAI-2 Edge Agent Cycle | Farm: {cfg['farm_id']} ({cfg['farm_name']}) ===")
-    icba_age, icba_status = check_icba_freshness(Path(cfg["icba_source_path"]))
+    icba_age, icba_status = check_icba_freshness(_pick_latest_icba_source(cfg))
     stage_exports(cfg, state)
     flush_pending_queue(cfg, state)
     _send_agent_heartbeat(cfg, icba_age, icba_status)

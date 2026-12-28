@@ -29,11 +29,18 @@ $RobotDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ExportDir = Resolve-BakaiPaths -ConfigPath $ConfigPath -ExportDir $ExportDir
 . (Join-Path $RobotDir "Bakai2_HerdData.ps1") -AsLibrary -ExportDir $ExportDir -ConfigPath $ConfigPath
 
-function Get-BakaiExitsDown {
+function Get-BakaiReportDownMap {
     param(
         [string]$ConfigPath = "",
-        [int]$Default = 14
+        [int]$DefaultExits = 14
     )
+
+    $down = @{
+        AllEvents = 0; DiagTreat = 1; Insem = 6; Calvings = 7
+        Abortions = 8; DryOff = 13; Exits = $DefaultExits
+    }
+    $script:ReportDownSource = "default"
+    $script:ExitsDownSource = "default"
 
     $candidates = @()
     if ($ConfigPath) {
@@ -47,8 +54,7 @@ function Get-BakaiExitsDown {
     }
     $candidates += @(
         "C:\BakAI2_Data\config\BakaiFarm.json",
-        "C:\AIShare\BakaiFarm.json",
-        "C:\AIShare\AutoCopy\BakaiFarm.json"
+        "C:\AIShare\BakaiFarm.json"
     )
     if ($env:OneDrive) { $candidates += (Join-Path (Join-Path $env:OneDrive "AIShare") "BakaiFarm.json") }
     if ($env:USERPROFILE) { $candidates += (Join-Path $env:USERPROFILE "OneDrive\AIShare\BakaiFarm.json") }
@@ -57,25 +63,40 @@ function Get-BakaiExitsDown {
         if (-not (Test-Path -LiteralPath $path)) { continue }
         try {
             $cfg = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
-            if ($null -ne $cfg -and $null -ne $cfg.noa -and $null -ne $cfg.noa.exits_down) {
+            if ($null -eq $cfg -or $null -eq $cfg.noa) { continue }
+            $loaded = $false
+            if ($null -ne $cfg.noa.exits_down) {
                 $parsed = 0
                 if ([int]::TryParse(([string]$cfg.noa.exits_down).Trim(), [ref]$parsed) -and $parsed -ge 0 -and $parsed -le 40) {
-                    $script:ExitsDownSource = $path
-                    return $parsed
+                    $down["Exits"] = $parsed
+                    $loaded = $true
                 }
+            }
+            if ($null -ne $cfg.noa.report_down) {
+                foreach ($prop in $cfg.noa.report_down.PSObject.Properties) {
+                    $k = [string]$prop.Name
+                    if ($down.ContainsKey($k) -and $null -ne $prop.Value) {
+                        $parsed = 0
+                        if ([int]::TryParse(([string]$prop.Value).Trim(), [ref]$parsed) -and $parsed -ge 0 -and $parsed -le 40) {
+                            $down[$k] = $parsed
+                            $loaded = $true
+                        }
+                    }
+                }
+            }
+            if ($loaded) {
+                $script:ReportDownSource = $path
+                $script:ExitsDownSource = $path
+                return $down
             }
         } catch {}
     }
 
-    $script:ExitsDownSource = "default"
-    return $Default
+    return $down
 }
 
-$ExitsDown = Get-BakaiExitsDown -ConfigPath $ConfigPath -Default 14
-$Down = @{
-    AllEvents = 0; DiagTreat = 1; Insem = 6; Calvings = 7
-    Abortions = 8; DryOff = 13; Exits = $ExitsDown
-}
+$Down = Get-BakaiReportDownMap -ConfigPath $ConfigPath -DefaultExits 14
+$ExitsDown = $Down["Exits"]
 function U([int[]]$Codes) { return -join ($Codes | ForEach-Object { [char]$_ }) }
 $WantedTitle = @{
     AllEvents = @( (U @(0x05DB,0x05DC,0x0020,0x05D4,0x05D0,0x05E8,0x05D5,0x05E2,0x05D9,0x05DD)), (U @(0x05DB,0x05DC,0x0020,0x05D4,0x05D0,0x05E8,0x05D5,0x05E2,0x05D9,0x05DD)) )
