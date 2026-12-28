@@ -1110,6 +1110,13 @@ def avidan_calf_view(request: Request):
             items = [dict(r) for r in cur.fetchall()]
             cur.execute("SELECT * FROM avidan_pending_serum WHERE applied = FALSE ORDER BY created_at DESC LIMIT 200")
             pend = [dict(r) for r in cur.fetchall()]
+            cur.execute("SELECT calf_number, serum_brix FROM avidan_pending_serum WHERE serum_brix IS NOT NULL ORDER BY created_at DESC LIMIT 500")
+            all_serum_rows = cur.fetchall()
+        serum_by_calf: dict[str, Any] = {}
+        for sr in all_serum_rows:
+            ck_s = str(sr.get("calf_number") or "").strip()
+            if ck_s and ck_s not in serum_by_calf:
+                serum_by_calf[ck_s] = sr.get("serum_brix")
         refs, links = _load_refs_and_links(conn)
 
         ref_map: dict[str, dict[str, Any]] = {}
@@ -1173,6 +1180,8 @@ def avidan_calf_view(request: Request):
             pd_cell = _esc(ref.get("dam_pregnancy_days")) if ref.get("dam_pregnancy_days") else '<span class="no">—</span>'
 
             sv = r.get("serum_brix")
+            if (sv is None or str(sv) == "") and calf_no and calf_no in serum_by_calf:
+                sv = serum_by_calf[calf_no]
             if sv is None or str(sv) == "":
                 sr_cell = '<span class="no">—</span>'
             else:
@@ -2245,11 +2254,25 @@ async def avidan_add_pending_serum(request: Request, x_api_key: str | None = Hea
         raise HTTPException(status_code=400, detail="calf_number and serum_brix are required")
     conn = _avidan_conn()
     try:
+        applied_now = False
         with conn.cursor() as cur:
             cur.execute(
                 """
+                SELECT id FROM avidan_calf_weighings
+                WHERE farm_id = %s AND calf_number = %s AND serum_brix IS NULL
+                ORDER BY CASE WHEN stage = 'birth' THEN 0 ELSE 1 END, weigh_date DESC
+                LIMIT 1
+                """,
+                (AVIDAN_FARM_ID, calf),
+            )
+            cw = cur.fetchone()
+            if cw:
+                cur.execute("UPDATE avidan_calf_weighings SET serum_brix = %s WHERE id = %s", (brix, cw["id"]))
+                applied_now = True
+            cur.execute(
+                """
                 INSERT INTO avidan_pending_serum (farm_id, calf_number, serum_brix, sample_date, birth_date, sex, applied)
-                VALUES (%s, %s, %s, %s, %s, %s, FALSE) RETURNING id
+                VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id
                 """,
                 (
                     AVIDAN_FARM_ID,
@@ -2258,11 +2281,12 @@ async def avidan_add_pending_serum(request: Request, x_api_key: str | None = Hea
                     _clean_str(body.get("sample_date") or _il_today(), 16),
                     _clean_str(body.get("birth_date"), 16),
                     _clean_str(body.get("sex"), 16),
+                    applied_now,
                 ),
             )
             rid = str(cur.fetchone()["id"])
         conn.commit()
-        return {"ok": True, "id": rid}
+        return {"ok": True, "id": rid, "applied": applied_now}
     finally:
         conn.close()
 
@@ -2308,12 +2332,128 @@ async def avidan_bulk_import(entity_name: str, request: Request, x_api_key: str 
     table, cols = entity_map[entity_name]
     has_farm_id = entity_name != "FarmOutbox"
     replace_existing = request.query_params.get("replace") == "1"
+    merge_existing = (request.query_params.get("merge") == "1") and not replace_existing
     float_cols = {"weight_kg", "colostrum_liters", "colostrum_brix", "colostrum2_liters", "colostrum2_brix", "serum_brix", "quantity_liters", "quality_brix"}
     int_cols = {"dam_pregnancy_days", "cow_count", "sort_order", "days_pregnant", "lactation"}
     bool_cols = {"done", "section_closed", "active", "applied"}
 
+    def _clean_item(item: dict[str, Any]) -> dict[str, Any]:
+        cleaned: dict[str, Any] = {}
+        for c in cols:
+            v = item.get(c)
+            if c in float_cols:
+                cleaned[c] = _num_or_none(v)
+            elif c in int_cols:
+                iv = _int_or_none(v)
+                cleaned[c] = iv if iv is not None else (1 if c == "cow_count" else (0 if c == "sort_order" else None))
+            elif c in bool_cols:
+                if isinstance(v, str):
+                    cleaned[c] = v.strip().lower() in ("true", "1", "yes", "t")
+                else:
+                    cleaned[c] = bool(v)
+            else:
+                cleaned[c] = "" if v is None else str(v).strip()
+        return cleaned
+
+    def _find_match_id(cur, rec: dict[str, Any]) -> Any:
+        if entity_name == "CalfWeighing":
+            if rec["calf_number"]:
+                cur.execute(
+                    "SELECT id FROM avidan_calf_weighings WHERE farm_id=%s AND stage=%s AND weigh_date=%s AND calf_number=%s ORDER BY created_at DESC LIMIT 1",
+                    (AVIDAN_FARM_ID, rec["stage"], rec["weigh_date"], rec["calf_number"]),
+                )
+                r = cur.fetchone()
+                if r:
+                    return r["id"]
+            if rec["dam_number"] and rec["weight_kg"] is not None:
+                cur.execute(
+                    "SELECT id FROM avidan_calf_weighings WHERE farm_id=%s AND stage=%s AND weigh_date=%s AND dam_number=%s AND ABS(weight_kg - %s) < 0.05 ORDER BY created_at DESC LIMIT 1",
+                    (AVIDAN_FARM_ID, rec["stage"], rec["weigh_date"], rec["dam_number"], rec["weight_kg"]),
+                )
+                r = cur.fetchone()
+                if r:
+                    return r["id"]
+            if rec["weigh_time"] and rec["weight_kg"] is not None:
+                cur.execute(
+                    "SELECT id FROM avidan_calf_weighings WHERE farm_id=%s AND stage=%s AND weigh_date=%s AND weigh_time=%s AND ABS(weight_kg - %s) < 0.05 ORDER BY created_at DESC LIMIT 1",
+                    (AVIDAN_FARM_ID, rec["stage"], rec["weigh_date"], rec["weigh_time"], rec["weight_kg"]),
+                )
+                r = cur.fetchone()
+                if r:
+                    return r["id"]
+            return None
+        if entity_name == "ColostrumLog":
+            cur.execute(
+                """
+                SELECT id FROM avidan_colostrum_log
+                WHERE farm_id=%s AND log_date=%s AND milking_session=%s
+                  AND COALESCE(cow_number,'')=%s
+                  AND ((quantity_liters IS NULL AND %s IS NULL) OR ABS(COALESCE(quantity_liters,-1) - COALESCE(%s,-1)) < 0.05)
+                ORDER BY created_at DESC LIMIT 1
+                """,
+                (AVIDAN_FARM_ID, rec["log_date"], rec["milking_session"], rec["cow_number"], rec["quantity_liters"], rec["quantity_liters"]),
+            )
+            r = cur.fetchone()
+            return r["id"] if r else None
+        if entity_name == "PendingSerum":
+            cur.execute(
+                "SELECT id FROM avidan_pending_serum WHERE farm_id=%s AND calf_number=%s ORDER BY created_at DESC LIMIT 1",
+                (AVIDAN_FARM_ID, rec["calf_number"]),
+            )
+            r = cur.fetchone()
+            return r["id"] if r else None
+        if entity_name in ("GroupMoveTask", "DryMoveTask"):
+            cur.execute(
+                f"SELECT id FROM {table} WHERE farm_id=%s AND batch_id=%s AND cow_number=%s AND from_group=%s AND to_group=%s ORDER BY created_at DESC LIMIT 1",
+                (AVIDAN_FARM_ID, rec["batch_id"], rec["cow_number"], rec["from_group"], rec["to_group"]),
+            )
+            r = cur.fetchone()
+            return r["id"] if r else None
+        if entity_name == "CalfRef":
+            if rec["calf_number"]:
+                cur.execute(
+                    "SELECT id FROM avidan_calf_ref WHERE farm_id=%s AND calf_number=%s ORDER BY created_at DESC LIMIT 1",
+                    (AVIDAN_FARM_ID, rec["calf_number"]),
+                )
+                r = cur.fetchone()
+                if r:
+                    return r["id"]
+            if rec["dam_number"] and rec["calving_date"]:
+                cur.execute(
+                    "SELECT id FROM avidan_calf_ref WHERE farm_id=%s AND dam_number=%s AND calving_date=%s ORDER BY created_at DESC LIMIT 1",
+                    (AVIDAN_FARM_ID, rec["dam_number"], rec["calving_date"]),
+                )
+                r = cur.fetchone()
+                if r:
+                    return r["id"]
+            return None
+        if entity_name == "CalfDamLink":
+            cur.execute(
+                "SELECT id FROM avidan_calf_dam_link WHERE farm_id=%s AND dam_number=%s AND calving_date=%s AND COALESCE(calf_number,'')=%s ORDER BY created_at DESC LIMIT 1",
+                (AVIDAN_FARM_ID, rec["dam_number"], rec["calving_date"], rec["calf_number"]),
+            )
+            r = cur.fetchone()
+            return r["id"] if r else None
+        if entity_name == "FarmOutbox":
+            cur.execute(
+                "SELECT id FROM avidan_farm_outbox WHERE kind=%s AND text=%s LIMIT 1",
+                (rec["kind"], rec["text"]),
+            )
+            r = cur.fetchone()
+            return r["id"] if r else None
+        if entity_name == "EntryAccess":
+            cur.execute(
+                "SELECT id FROM avidan_entry_access WHERE farm_id=%s AND name=%s LIMIT 1",
+                (AVIDAN_FARM_ID, rec["name"]),
+            )
+            r = cur.fetchone()
+            return r["id"] if r else None
+        return None
+
     conn = _avidan_conn()
     inserted = 0
+    updated = 0
+    skipped = 0
     try:
         col_list = (["farm_id"] + cols) if has_farm_id else list(cols)
         col_sql = ", ".join(col_list)
@@ -2324,25 +2464,86 @@ async def avidan_bulk_import(entity_name: str, request: Request, x_api_key: str 
             for item in rows:
                 if not isinstance(item, dict):
                     continue
-                vals: list[Any] = [AVIDAN_FARM_ID] if has_farm_id else []
-                for c in cols:
-                    v = item.get(c)
-                    if c in float_cols:
-                        vals.append(_num_or_none(v))
-                    elif c in int_cols:
-                        iv = _int_or_none(v)
-                        vals.append(iv if iv is not None else (1 if c == "cow_count" else (0 if c == "sort_order" else None)))
-                    elif c in bool_cols:
-                        if isinstance(v, str):
-                            vals.append(v.strip().lower() in ("true", "1", "yes", "t"))
+                rec = _clean_item(item)
+                if merge_existing:
+                    match_id = _find_match_id(cur, rec)
+                    if match_id is not None:
+                        if entity_name == "FarmOutbox":
+                            skipped += 1
+                            continue
+                        set_clauses: list[str] = []
+                        set_vals: list[Any] = []
+                        for c in cols:
+                            v = rec[c]
+                            if entity_name == "EntryAccess" and c == "token":
+                                continue
+                            if c in bool_cols:
+                                if c in ("done", "section_closed", "applied"):
+                                    set_clauses.append(f"{c} = ({c} OR %s)")
+                                    set_vals.append(bool(v))
+                                else:
+                                    set_clauses.append(f"{c} = %s")
+                                    set_vals.append(bool(v))
+                            elif c in float_cols or c in int_cols:
+                                if v is not None:
+                                    set_clauses.append(f"{c} = %s")
+                                    set_vals.append(v)
+                            else:
+                                if v != "":
+                                    set_clauses.append(f"{c} = %s")
+                                    set_vals.append(v)
+                        if set_clauses:
+                            set_vals.append(match_id)
+                            cur.execute(f"UPDATE {table} SET {', '.join(set_clauses)} WHERE id = %s", set_vals)
+                            updated += 1
                         else:
-                            vals.append(bool(v))
-                    else:
-                        vals.append("" if v is None else str(v).strip())
+                            skipped += 1
+                        continue
+                vals = ([AVIDAN_FARM_ID] if has_farm_id else []) + [rec[c] for c in cols]
                 cur.execute(f"INSERT INTO {table} ({col_sql}) VALUES ({ph_sql})", vals)
                 inserted += 1
+
+            # Auto-apply any unapplied pending serum values to matching weighings lacking serum_brix
+            if entity_name in ("CalfWeighing", "PendingSerum"):
+                cur.execute(
+                    """
+                    UPDATE avidan_calf_weighings cw
+                    SET serum_brix = ps.serum_brix
+                    FROM avidan_pending_serum ps
+                    WHERE cw.farm_id = %s
+                      AND ps.farm_id = %s
+                      AND cw.calf_number <> ''
+                      AND cw.calf_number = ps.calf_number
+                      AND cw.serum_brix IS NULL
+                      AND ps.serum_brix IS NOT NULL
+                    """,
+                    (AVIDAN_FARM_ID, AVIDAN_FARM_ID),
+                )
+                cur.execute(
+                    """
+                    UPDATE avidan_pending_serum ps
+                    SET applied = TRUE
+                    WHERE ps.farm_id = %s
+                      AND ps.applied = FALSE
+                      AND EXISTS (
+                          SELECT 1 FROM avidan_calf_weighings cw
+                          WHERE cw.farm_id = ps.farm_id
+                            AND cw.calf_number = ps.calf_number
+                            AND cw.serum_brix IS NOT NULL
+                      )
+                    """,
+                    (AVIDAN_FARM_ID,),
+                )
         conn.commit()
-        return {"ok": True, "entity": entity_name, "inserted": inserted, "replaced": replace_existing}
+        return {
+            "ok": True,
+            "entity": entity_name,
+            "inserted": inserted,
+            "updated": updated,
+            "skipped": skipped,
+            "replaced": replace_existing,
+            "merged": merge_existing,
+        }
     finally:
         conn.close()
 
