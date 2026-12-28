@@ -109,6 +109,12 @@
     .modal-bg.open { display: flex; }
     .modal-box { background: #fff; border-radius: 12px; max-width: 620px; width: 100%; max-height: 85vh; overflow: auto; padding: 14px 16px; }
     .gate-box { max-width: 340px; margin: 40px auto; background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 20px; text-align: center; }
+    @media print {
+      .topbar, .mode-bar, .cow-search-strip, .bht-toolbar, .bakai-fab-bar { display: none !important; }
+      body { background: #fff; }
+      .wrap, .wrap.wide-herd { max-width: none; padding: 0; }
+      @page { size: A4 landscape; margin: 10mm; }
+    }
   </style>
 </head>
 <body>
@@ -122,6 +128,7 @@
     </div>
     <div class="search-bar" id="standaloneControls">
       <button class="btn" id="backBtn" onclick="goBackScreen()" style="display:none;">← חזרה למסך הקודם</button>
+      <button class="btn" id="topPrintBtn" onclick="printCurrentCowcardView()" title="הדפסת טבלה או כרטיס פרה">🖨️ הדפס</button>
       <button class="btn" id="speakBtn" onclick="speakSummary()" style="display:none;">🔊 הקרא תקציר</button>
       <button class="btn" id="homeBtn" onclick="window.location.href='/?farm='+encodeURIComponent(FARM_ID)">🏠 פורטל</button>
       <button class="btn" id="closeEmbedBtn" onclick="closeEmbed()" style="display:none;">✕ סגור</button>
@@ -421,7 +428,7 @@
               ${pills.map(([fk, fl]) => `<button type="button" class="bht-pill ${HERD_QUICK_FILTER===fk?'active':''}" onclick="setCowcardQuickFilter('${fk}')">${esc(fl)}</button>`).join('')}
             </div>
             <input type="search" class="bht-search" id="ccHerdQuickSearch" placeholder="סינון מהיר לפי פרה / ממשלתי..." value="${esc(HERD_SEARCH_QUERY)}" oninput="onCowcardHerdSearchInput(this.value)" />
-            <button type="button" class="btn" onclick="printCowcardHerdTable()" title="הדפסת טבלת הפרות עם כותרת מותאמת">🖨️ הדפס טבלה</button>
+            <button type="button" class="btn" style="background:#EFF4FA;color:#1B365D;border-color:#93B4D8;white-space:nowrap;flex-shrink:0;" onclick="printCowcardHerdTable()" title="הדפסת טבלת הפרות עם כותרת מותאמת">🖨️ הדפס טבלה</button>
           </div>
           <div id="ccHerdActiveChips" class="bht-active-bar" style="display:none;"></div>
           <div class="bht-scroll">
@@ -1188,6 +1195,24 @@
       }
     }
     window.addEventListener('DOMContentLoaded', init);
+
+    function printCurrentCowcardView() {
+      if (VIEW_MODE === 'herd' && document.getElementById('cowcardAnimalsTable')) {
+        printCowcardHerdTable();
+        return;
+      }
+      if (window.BakaiPrintKit && CUR_COW) {
+        const host = document.getElementById('mainWrap');
+        window.BakaiPrintKit.printHtml({
+          title: document.getElementById('cardTitle')?.textContent?.trim() || `כרטיס פרה #${CUR_COW}`,
+          subtitle: `משק ${FARM_ID}`,
+          bodyHtml: host ? host.innerHTML : '',
+          landscape: false,
+        });
+        return;
+      }
+      window.print();
+    }
   </script>
 </body>
 </html>

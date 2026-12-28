@@ -4937,7 +4937,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v55-portal-redesign';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v56-no-cache-apps';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -5141,12 +5141,12 @@ def serve_logo_512():
 
 @app.get("/static/bakai_cowcard_modal.js")
 def serve_cowcard_modal_js():
-    return FileResponse("frontend/bakai_cowcard_modal.js", media_type="application/javascript; charset=utf-8")
+    return FileResponse("frontend/bakai_cowcard_modal.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/static/bakai_app_fabs.js")
 def serve_bakai_app_fabs_js():
-    return FileResponse("frontend/bakai_app_fabs.js", media_type="application/javascript; charset=utf-8")
+    return FileResponse("frontend/bakai_app_fabs.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/static/bakai_pin_gate.js")
@@ -5166,22 +5166,22 @@ def serve_bakai_pwa_js():
 
 @app.get("/static/bakai_herd_table.js")
 def serve_bakai_herd_table_js():
-    return FileResponse("frontend/bakai_herd_table.js", media_type="application/javascript; charset=utf-8")
+    return FileResponse("frontend/bakai_herd_table.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/static/bakai_cattleeye_card.js")
 def serve_bakai_cattleeye_card_js():
-    return FileResponse("frontend/bakai_cattleeye_card.js", media_type="application/javascript; charset=utf-8")
+    return FileResponse("frontend/bakai_cattleeye_card.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/static/bakai_chart_kit.js")
 def serve_bakai_chart_kit_js():
-    return FileResponse("frontend/bakai_chart_kit.js", media_type="application/javascript; charset=utf-8")
+    return FileResponse("frontend/bakai_chart_kit.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/static/bakai_print_kit.js")
 def serve_bakai_print_kit_js():
-    return FileResponse("frontend/bakai_print_kit.js", media_type="application/javascript; charset=utf-8")
+    return FileResponse("frontend/bakai_print_kit.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/static/bakai_agent_voice.js")
@@ -5304,7 +5304,7 @@ def hoof_pwa_manifest():
 @app.get("/app/cowcard")
 @app.get("/app/cowcard/")
 def serve_cowcard_app():
-    return FileResponse("frontend/cowcard.html")
+    return FileResponse("frontend/cowcard.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/app/cowcard/icon.png")
@@ -5411,7 +5411,7 @@ def serve_milk_board_logo():
 @app.get("/app/vet")
 @app.get("/app/vet/")
 def serve_vet_app():
-    return FileResponse("frontend/vet.html")
+    return FileResponse("frontend/vet.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/app/vet/manifest.json")
@@ -5434,7 +5434,7 @@ def vet_pwa_manifest():
 @app.get("/app/mating")
 @app.get("/app/mating/")
 def serve_mating_app():
-    return FileResponse("frontend/mating.html")
+    return FileResponse("frontend/mating.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/app/mating/manifest.json")
@@ -5457,13 +5457,13 @@ def mating_pwa_manifest():
 @app.get("/app/insem")
 @app.get("/app/insem/")
 def serve_insem_app():
-    return FileResponse("frontend/insem.html")
+    return FileResponse("frontend/insem.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/app/noa-outbox")
 @app.get("/app/noa-outbox/")
 def serve_noa_outbox_app():
-    return FileResponse("frontend/noa_outbox.html")
+    return FileResponse("frontend/noa_outbox.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/app/milk-tests")
