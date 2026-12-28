@@ -332,14 +332,18 @@
     return div;
   }
 
-  function setBotDiv(div, content, actionNotes) {
+  function setBotDiv(div, content, actionNotes, meta) {
     const raw = String(content || '');
     const actHtml = (actionNotes && actionNotes.length)
       ? `<div class="bac-actions-badge">✓ ${esc(actionNotes.join(' · '))}</div>`
       : '';
+    const modelMeta = (meta && meta.model)
+      ? `<div class="bac-actions-badge" dir="ltr" style="background:#EFF4FA;color:#1B365D;">🤖 ${esc(meta.model)}${meta.verified ? ' · ✓ מאומת' : ''}</div>`
+      : '';
     div.innerHTML =
       renderMd(raw) +
       actHtml +
+      modelMeta +
       `<div class="bac-msg-tools">
         <button type="button" class="bac-tbtn" data-bac-copy="1">📋 העתק</button>
         <button type="button" class="bac-tbtn" data-bac-wa="1">📲 ווטסאפ</button>
@@ -517,7 +521,10 @@
       if (donePayload) {
         if (donePayload.session_id) setSessionId(donePayload.session_id);
         const notes = await handleUiActions(donePayload.ui_actions || []);
-        setBotDiv(botDiv, donePayload.answer || 'לא התקבלה תשובה.', notes);
+        setBotDiv(botDiv, donePayload.answer || 'לא התקבלה תשובה.', notes, {
+          model: donePayload.model || '',
+          verified: !!donePayload.verified,
+        });
       } else {
         botDiv.textContent = 'מצטער, העיבוד נקטע זמנית. נא לנסות שוב.';
       }
@@ -626,7 +633,7 @@
       dr.innerHTML = `
         <div class="bac-hdr">
           <div class="bac-hdr-info">
-            <div class="bac-hdr-title" id="bacHdrTitle">${esc((_cfg && _cfg.title) || 'בקאי · עוזר חכם')}</div>
+            <div class="bac-hdr-title" id="bacHdrTitle">${esc((_cfg && _cfg.title) || 'בקאי · עוזר חכם')} <span id="bacVersionPill" dir="ltr" style="font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:999px;background:rgba(255,255,255,0.2);color:#fff;margin-right:6px;"></span></div>
             <div class="bac-hdr-ctx" id="bacHdrCtx">טוען קונטקסט...</div>
           </div>
           <div class="bac-hdr-btns">
@@ -647,6 +654,15 @@
       document.body.appendChild(dr);
 
       dr.querySelector('#bacCloseBtn').addEventListener('click', closeDrawer);
+      (async function fillBacVer() {
+        const el = document.getElementById('bacVersionPill');
+        if (!el) return;
+        if (global.__BAKAI_VERSION__ && global.__BAKAI_VERSION__.display) { el.textContent = global.__BAKAI_VERSION__.display; return; }
+        try {
+          const r = await fetch('/api/version', { credentials: 'same-origin' });
+          if (r.ok) { const d = await r.json(); if (d && d.display) { global.__BAKAI_VERSION__ = d; el.textContent = d.display; } }
+        } catch (_) {}
+      })();
       dr.querySelector('#bacNewBtn').addEventListener('click', () => {
         setSessionId('');
         renderWelcome();

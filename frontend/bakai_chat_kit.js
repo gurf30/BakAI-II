@@ -1446,8 +1446,8 @@
         sel = document.createElement('select');
         sel.id = 'bckProviderSelect';
         sel.title = 'בחירת מנוע/מודל AI לצ׳אט (אוטומטי בוחר במודל החזק הזמין)';
-        sel.style.cssText = 'max-width:170px; font-size:12px;';
-        sel.innerHTML = '<option value="">🤖 מודל: אוטומטי</option>';
+        sel.style.cssText = 'max-width:210px; font-size:12px;';
+        sel.innerHTML = '<option value="">🤖 אוטומטי (טוען...)</option>';
         sel.addEventListener('change', () => {
           localStorage.setItem('bakai_chat_provider', sel.value || '');
         });
@@ -1458,8 +1458,12 @@
       try {
         const res = await opts.fetchJson('/api/chat/providers');
         const list = (res && res.providers) || [];
+        const activeFirst = list.find(p => p.configured);
+        const autoLabel = activeFirst && activeFirst.default_model
+          ? `🤖 אוטומטי (${activeFirst.default_model})`
+          : '🤖 מודל: אוטומטי';
         const saved = localStorage.getItem('bakai_chat_provider') || '';
-        const optsHtml = ['<option value="">🤖 מודל: אוטומטי</option>'];
+        const optsHtml = [`<option value="">${opts.esc(autoLabel)}</option>`];
         list.forEach((p) => {
           const id = opts.esc(p.id);
           const lbl = opts.esc(p.label || p.id);
@@ -1476,8 +1480,43 @@
       } catch (_) {}
     }
 
+    async function ensureDrawerVersionPill() {
+      const drawer = document.getElementById('aiDrawer');
+      if (!drawer) return;
+      const hdr = drawer.querySelector('.drawer-header');
+      const titleBox = hdr && hdr.firstElementChild;
+      if (!titleBox) return;
+      let pill = document.getElementById('bckChatVersionPill');
+      if (!pill) {
+        pill = document.createElement('span');
+        pill.id = 'bckChatVersionPill';
+        pill.className = 'bakai-ver-pill';
+        pill.dir = 'ltr';
+        pill.style.cssText = 'display:inline-flex;align-items:center;margin-right:8px;vertical-align:middle;font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;background:#EFF4FA;color:#1B365D;border:1px solid #93B4D8;';
+        const h2 = titleBox.querySelector('h2') || titleBox.firstElementChild || titleBox;
+        h2.appendChild(pill);
+      }
+      if (global.__BAKAI_VERSION__ && global.__BAKAI_VERSION__.display) {
+        pill.textContent = global.__BAKAI_VERSION__.display;
+        pill.title = 'גרסת מערכת BakAI-II: ' + global.__BAKAI_VERSION__.display;
+        return;
+      }
+      try {
+        const res = await fetch('/api/version', { credentials: 'same-origin' });
+        if (res.ok) {
+          const d = await res.json();
+          if (d && d.display) {
+            global.__BAKAI_VERSION__ = d;
+            pill.textContent = d.display;
+            pill.title = 'גרסת מערכת BakAI-II: ' + d.display;
+          }
+        }
+      } catch (_) {}
+    }
+
     async function open() {
       ensureWindowControls();
+      ensureDrawerVersionPill();
       ensureAttachMgr();
       ensureProviderPicker();
       refreshFarmIdentityBar(true);
