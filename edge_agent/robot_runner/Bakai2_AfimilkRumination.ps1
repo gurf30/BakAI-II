@@ -234,10 +234,15 @@ function Focus-AfiHwnd([IntPtr]$hwnd) {
 
 function Click-At([int]$X, [int]$Y, [switch]$Right) {
     Test-BkHuman
-    Mark-BkOwnInput 900
+    Mark-BkOwnInput -Milliseconds 220 -TargetX $X -TargetY $Y
     [void][AfiRum]::SetCursorPos($X, $Y)
-    Wait-BkGuard 50
-  if ($Right) {
+    Wait-BkGuard 45
+    Test-BkHuman
+    $curPos = [System.Windows.Forms.Cursor]::Position
+    if ([Math]::Abs($curPos.X - $X) -gt 12 -or [Math]::Abs($curPos.Y - $Y) -gt 12) {
+        Stop-BkHuman ("mouse moved before click cursor=" + $curPos.X + "," + $curPos.Y + " expected=" + $X + "," + $Y)
+    }
+    if ($Right) {
         [AfiRum]::mouse_event(0x0008, 0, 0, 0, 0)
         [AfiRum]::mouse_event(0x0010, 0, 0, 0, 0)
     } else {
@@ -687,23 +692,80 @@ function Find-UiaByNames([IntPtr]$RootHwnd, [string[]]$Names) {
     return $null
 }
 
+function Click-DialogOkFallback([IntPtr]$DlgHwnd) {
+    if ($DlgHwnd -eq [IntPtr]::Zero) { return $false }
+    $script:OkBtnHwnd = [IntPtr]::Zero
+    $cb = [AfiRum+EnumProc]{
+        param($bh, $bl)
+        if (-not [AfiRum]::IsWindowVisible($bh)) { return $true }
+        $bc = New-Object System.Text.StringBuilder 64
+        $bt = New-Object System.Text.StringBuilder 64
+        [void][AfiRum]::GetClassName($bh, $bc, 64)
+        [void][AfiRum]::GetWindowText($bh, $bt, 64)
+        $txt = $bt.ToString().Trim()
+        if ($bc.ToString() -eq "Button" -and ($txt -eq $TxtOk -or $txt -eq "OK" -or [AfiRum]::GetDlgCtrlID($bh) -eq 1)) {
+            $script:OkBtnHwnd = $bh
+            return $false
+        }
+        return $true
+    }
+    [void][AfiRum]::EnumChildWindows($DlgHwnd, $cb, [IntPtr]::Zero)
+    if ($script:OkBtnHwnd -ne [IntPtr]::Zero) {
+        [void][AfiRum]::SendMessage($script:OkBtnHwnd, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        return $true
+    }
+    return $false
+}
+
 function Open-CowViaFind([string]$Cow) {
     Write-RumLog ("open cow " + $Cow)
-    Dismiss-AfiBlockingDialogs
-    Focus-AfiHwnd (Get-AfiHwnd)
-    Set-AnimalFieldText $Cow
-  $editW = [Math]::Max(1, $script:EditRect.R - $script:EditRect.L)
-    $findX = $script:EditRect.R + [Math]::Min(64, [int]($editW * 0.45))
-    $findY = [int](($script:EditRect.T + $script:EditRect.B) / 2)
-    Click-At $findX $findY
-    Wait-BkGuard 800
-    $dlg = Find-TopTitle $TxtFindDlg
-    if ($dlg -eq [IntPtr]::Zero) {
-        $dlg = Find-TopTitle (Join-BkChars 1502,1510,1488)
+    $hadCowOpenBefore = ((Find-CowMenuBar) -ne $null)
+    $dlg = [IntPtr]::Zero
+    $directOpened = $false
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        Test-BkHuman
+        Dismiss-AfiBlockingDialogs
+        Focus-AfiHwnd (Get-AfiHwnd)
+        Set-AnimalFieldText $Cow
+        $editW = [Math]::Max(1, $script:EditRect.R - $script:EditRect.L)
+        $findX = $script:EditRect.R + [Math]::Min(64, [int]($editW * 0.45))
+        $findY = [int](($script:EditRect.T + $script:EditRect.B) / 2)
+        Click-At $findX $findY
+        $pollEnd = (Get-Date).AddMilliseconds(2400)
+        while ((Get-Date) -lt $pollEnd) {
+            Wait-BkGuard 150
+            $dlg = Find-TopTitle $TxtFindDlg
+            if ($dlg -eq [IntPtr]::Zero) {
+                $dlg = Find-TopTitle (Join-BkChars 1502,1510,1488)
+            }
+            if ($dlg -ne [IntPtr]::Zero) { break }
+            if (-not $hadCowOpenBefore -and (Find-CowMenuBar) -ne $null) { $directOpened = $true; break }
+        }
+        if ($dlg -ne [IntPtr]::Zero -or $directOpened) { break }
+        Write-RumLog ("find-animal dialog did not open (attempt " + $attempt + "/3) for cow " + $Cow)
+        Wait-BkGuard 350
     }
+    if ($directOpened) { return $true }
     if ($dlg -eq [IntPtr]::Zero) { throw "find-animal dialog did not open" }
-    if (-not (Click-UiaNamed $dlg $TxtOk)) { throw "find dialog OK button was not found" }
-    Wait-BkGuard 1400
+    if (-not (Click-UiaNamed $dlg $TxtOk)) {
+        if (-not (Click-DialogOkFallback $dlg)) {
+            throw "find dialog OK button was not found"
+        }
+    }
+    # Wait for the find dialog to close and for AfiFarm to switch/load the target cow
+    $closeDeadline = (Get-Date).AddSeconds(3)
+    while ((Get-Date) -lt $closeDeadline) {
+        Wait-BkGuard 120
+        $still = Find-TopTitle $TxtFindDlg
+        if ($still -eq [IntPtr]::Zero) { $still = Find-TopTitle (Join-BkChars 1502,1510,1488) }
+        if ($still -eq [IntPtr]::Zero) { break }
+    }
+    if ($hadCowOpenBefore) {
+        # Give AfiFarm time to refresh the already-open heat graph for the new cow
+        Wait-BkGuard 1500
+    } else {
+        Wait-BkGuard 1200
+    }
     $deadline = (Get-Date).AddSeconds(6)
     while ((Get-Date) -lt $deadline) {
         if ((Find-CowMenuBar) -ne $null) { return $true }
@@ -828,16 +890,41 @@ function Get-CowTabClickPoints($Menu) {
     return $pts
 }
 
+$script:OcrHebChecked = $false
+$script:OcrHebAvailable = $false
+$script:CachedHeatTabIdx = -1
+
 function Find-HeatTabByOcr($Menu) {
+    if ($script:OcrHebChecked -and -not $script:OcrHebAvailable) {
+        return $null
+    }
     try {
+        Add-Type -AssemblyName System.Runtime.WindowsRuntime -ErrorAction Stop
         [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime] | Out-Null
         [Windows.Globalization.Language, Windows.Globalization, ContentType = WindowsRuntime] | Out-Null
         [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType = WindowsRuntime] | Out-Null
         [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime] | Out-Null
         [Windows.Storage.Streams.RandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime] | Out-Null
     } catch {
-        Write-RumLog ("ocr init failed: " + $_.Exception.Message)
+        if (-not $script:OcrHebChecked) {
+            Write-RumLog ("ocr disabled: " + $_.Exception.Message)
+            $script:OcrHebChecked = $true
+            $script:OcrHebAvailable = $false
+        }
         return $null
+    }
+    if (-not $script:OcrHebChecked) {
+        $script:OcrHebChecked = $true
+        $hebLang = $null
+        try {
+            $hebLang = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | Where-Object { $_.LanguageTag -like "he*" } | Select-Object -First 1
+        } catch {}
+        if (-not $hebLang) {
+            $script:OcrHebAvailable = $false
+            Write-RumLog "ocr skipped: no Hebrew Windows OCR language pack installed (using smart tab lookup)"
+            return $null
+        }
+        $script:OcrHebAvailable = $true
     }
     $scanW = [Math]::Max(80, [int]$Menu.W)
     $scanH = [Math]::Max(16, [int]($Menu.B - $Menu.T + 6))
@@ -845,7 +932,7 @@ function Find-HeatTabByOcr($Menu) {
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.CopyFromScreen([int]$Menu.L, [int]$Menu.T, 0, 0, $bmp.Size)
     $g.Dispose()
-    $tmp = Join-Path $env:TEMP ("afi_heat_tab_" + $stamp + ".png")
+    $tmp = Join-Path $env:TEMP ("afi_heat_tab_" + $stamp + "_" + [guid]::NewGuid().ToString("N").Substring(0, 6) + ".png")
     $bmp.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png)
     $bmp.Dispose()
     try {
@@ -861,32 +948,29 @@ function Find-HeatTabByOcr($Menu) {
         $stream = Await-Ocr ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
         $decoder = Await-Ocr ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
         $sbmp = Await-Ocr ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-        $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
-        if (-not $engine) {
-            $lang = New-Object Windows.Globalization.Language "he"
-            $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang)
-        }
+        $lang = New-Object Windows.Globalization.Language "he"
+        $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang)
+        if (-not $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
         if (-not $engine) { Write-RumLog "ocr engine missing"; return $null }
         $result = Await-Ocr ($engine.RecognizeAsync($sbmp)) ([Windows.Media.Ocr.OcrResult])
         $stream.Dispose()
+        $yy = Join-BkChars 1497,1497,1495,1493,1501
+        $yh = Join-BkChars 1497,1495,1493,1501
         foreach ($line in $result.Lines) {
             foreach ($word in $line.Words) {
                 $txt = [string]$word.Text
-                if (-not (Test-HeatGraphName $txt) -and $txt -notlike "*יחום*" -and $txt -notlike "*ייחום*") { continue }
+                if (-not (Test-HeatGraphName $txt) -and $txt -notlike "*$yh*" -and $txt -notlike "*$yy*") { continue }
                 $r = $word.BoundingRect
                 $cx = [int]($Menu.L + $r.X + ($r.Width / 2))
                 $cy = [int]($Menu.T + $r.Y + ($r.Height / 2))
                 Write-RumLog ("heat tab ocr '" + $txt + "' at " + $cx + "," + $cy)
                 return [pscustomobject]@{ X = $cx; Y = $cy; Text = $txt }
             }
-            $lineText = [string]$line.Text
-            if (Test-HeatGraphName $lineText) {
-                Write-RumLog ("heat tab ocr line '" + $lineText + "'")
-            }
         }
-        Write-RumLog ("heat tab ocr text='" + ([string]$result.Text) + "'")
     } catch {
         Write-RumLog ("ocr failed: " + $_.Exception.Message)
+    } finally {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
     }
     return $null
 }
@@ -926,11 +1010,28 @@ function Click-HeatGraphTab {
     $tabs = @(Get-CowTabClickPoints $menu)
     $xs = @($tabs | ForEach-Object { $_.X }) -join ","
     Write-RumLog ("heat tab pixel candidates=" + $tabs.Count + " menu=" + $menu.L + "," + $menu.T + " " + $menu.W + "x" + ($menu.B - $menu.T) + " xs=" + $xs)
-    foreach ($tab in $tabs) {
+
+    # Smart order: try cached winning tab index first, then known AfiFarm heat-graph tab index 8, then remaining tabs
+    $order = New-Object System.Collections.Generic.List[int]
+    if ($script:CachedHeatTabIdx -ge 0 -and $script:CachedHeatTabIdx -lt $tabs.Count) {
+        [void]$order.Add($script:CachedHeatTabIdx)
+    }
+    if ($tabs.Count -ge 9 -and -not $order.Contains(8)) {
+        [void]$order.Add(8)
+    }
+    for ($ti = 0; $ti -lt $tabs.Count; $ti++) {
+        if (-not $order.Contains($ti)) { [void]$order.Add($ti) }
+    }
+
+    foreach ($idx in $order) {
+        $tab = $tabs[$idx]
         Click-At $tab.X $tab.Y
-        Write-RumLog ("heat tab click at " + $tab.X + "," + $tab.Y)
+        Write-RumLog ("heat tab click idx=" + $idx + " at " + $tab.X + "," + $tab.Y)
         Wait-BkGuard 550
-        if (Find-HeatDaysEdit (Find-CowMenuBar)) { return $true }
+        if (Find-HeatDaysEdit (Find-CowMenuBar)) {
+            $script:CachedHeatTabIdx = $idx
+            return $true
+        }
         [void](Test-HeatGraphLook)
         Dismiss-AfiPopup
     }
@@ -1459,9 +1560,12 @@ function Test-LegendBoxCheckedAt([int]$X, [int]$Y) {
     return ($dark -ge 3 -and $light -le 28)
 }
 
+$script:LegendChangedInCheck = $false
+
 function Set-LegendBoxCheckedAt([int]$X, [int]$Y, [string]$Name) {
     $before = Test-LegendBoxCheckedAt $X $Y
     if (-not $before) {
+        $script:LegendChangedInCheck = $true
         Click-At $X $Y
         Wait-BkGuard 180
     }
@@ -1471,6 +1575,7 @@ function Set-LegendBoxCheckedAt([int]$X, [int]$Y, [string]$Name) {
 }
 
 function Enable-LegendCheckboxes([IntPtr]$LegendHwnd) {
+    $script:LegendChangedInCheck = $false
     $enabled = 0
     try {
         $children = @(Get-LegendChildDump $LegendHwnd)
@@ -1507,6 +1612,7 @@ function Enable-LegendCheckboxes([IntPtr]$LegendHwnd) {
                 $tp = $el.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
                 if ($tp) {
                     if ($tp.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) {
+                        $script:LegendChangedInCheck = $true
                         $tp.Toggle()
                         Wait-BkGuard 150
                     }
@@ -1529,6 +1635,7 @@ function Enable-LegendCheckboxes([IntPtr]$LegendHwnd) {
         if (-not $isRequired) { continue }
         $checked = [int][AfiRum]::SendMessage($btn.Hwnd, 0x00F0, [IntPtr]::Zero, [IntPtr]::Zero)
         if ($checked -eq 0) {
+            $script:LegendChangedInCheck = $true
             [void][AfiRum]::SendMessage($btn.Hwnd, 0x00F1, [IntPtr]1, [IntPtr]::Zero)
             [void][AfiRum]::SendMessage($btn.Hwnd, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
             Wait-BkGuard 150
@@ -1564,17 +1671,19 @@ function Enable-LegendCheckboxes([IntPtr]$LegendHwnd) {
     if ($itemH -lt 14 -or $itemH -gt 36) { $itemH = 18 }
     $count = [int][AfiRum]::SendMessage($tree.Hwnd, 0x1105, [IntPtr]::Zero, [IntPtr]::Zero)
     Write-RumLog ("legend tree count=" + $count + " itemH=" + $itemH + " rect=" + $tree.L + "," + $tree.T + " " + $tree.W + "x" + $tree.H)
-    try {
-        $tbmp = New-Object System.Drawing.Bitmap ([Math]::Max(1, $tree.W)), ([Math]::Max(1, $tree.H))
-        $tg = [System.Drawing.Graphics]::FromImage($tbmp)
-        $tg.CopyFromScreen($tree.L, $tree.T, 0, 0, $tbmp.Size)
-        $tg.Dispose()
-        $tshot = Join-Path $logDir ("legend_tree_" + $stamp + ".png")
-        $tbmp.Save($tshot, [System.Drawing.Imaging.ImageFormat]::Png)
-        $tbmp.Dispose()
-        Write-RumLog ("legend tree shot " + $tshot)
-    } catch {
-        Write-RumLog ("legend tree shot failed: " + $_.Exception.Message)
+    if ($Diagnose) {
+        try {
+            $tbmp = New-Object System.Drawing.Bitmap ([Math]::Max(1, $tree.W)), ([Math]::Max(1, $tree.H))
+            $tg = [System.Drawing.Graphics]::FromImage($tbmp)
+            $tg.CopyFromScreen($tree.L, $tree.T, 0, 0, $tbmp.Size)
+            $tg.Dispose()
+            $tshot = Join-Path $logDir ("legend_tree_" + $stamp + ".png")
+            $tbmp.Save($tshot, [System.Drawing.Imaging.ImageFormat]::Png)
+            $tbmp.Dispose()
+            Write-RumLog ("legend tree shot " + $tshot)
+        } catch {
+            Write-RumLog ("legend tree shot failed: " + $_.Exception.Message)
+        }
     }
     $requiredRows = @(
         @{ Idx = 0; Name = $TxtSeriesHeat },
@@ -1587,6 +1696,7 @@ function Enable-LegendCheckboxes([IntPtr]$LegendHwnd) {
         $cx = $tree.L + 10
         $ok = Set-LegendBoxCheckedAt $cx $cy $row.Name
         if (-not $ok) {
+            $script:LegendChangedInCheck = $true
             Click-At $cx $cy
             Wait-BkGuard 200
             $ok = Test-LegendBoxCheckedAt $cx $cy
@@ -1600,8 +1710,11 @@ function Enable-LegendCheckboxes([IntPtr]$LegendHwnd) {
         $tg = [System.Drawing.Graphics]::FromImage($tbmp)
         $tg.CopyFromScreen($tree.L, $tree.T, 0, 0, $tbmp.Size)
         $tg.Dispose()
-        $tshot = Join-Path $logDir ("legend_tree_after_" + $stamp + ".png")
-        $tbmp.Save($tshot, [System.Drawing.Imaging.ImageFormat]::Png)
+        if ($Diagnose) {
+            $tshot = Join-Path $logDir ("legend_tree_after_" + $stamp + ".png")
+            $tbmp.Save($tshot, [System.Drawing.Imaging.ImageFormat]::Png)
+            Write-RumLog ("legend tree after shot " + $tshot)
+        }
         foreach ($row in $requiredRows) {
             $cy = ($row.Idx * $itemH) + [int]($itemH / 2)
             $cx = 10
@@ -1616,12 +1729,12 @@ function Enable-LegendCheckboxes([IntPtr]$LegendHwnd) {
             Write-RumLog ("legend after-shot '" + $row.Name + "' dark=" + $dark + " checked=" + $checked)
             if ($checked) { $shotOk++ }
             elseif (-not $checked) {
+                $script:LegendChangedInCheck = $true
                 Click-At ($tree.L + 10) ($tree.T + $cy)
                 Wait-BkGuard 200
             }
         }
         $tbmp.Dispose()
-        Write-RumLog ("legend tree after shot " + $tshot)
     } catch {
         Write-RumLog ("legend tree after shot failed: " + $_.Exception.Message)
     }
@@ -1801,17 +1914,22 @@ function Get-HeatGraphPaneStats {
 }
 
 function Get-HeatPlotInk {
-    $pt = Get-GraphCopyPoint
-    $left = [Math]::Max(0, $pt.X - 220)
-    $top = [Math]::Max(0, $pt.Y - 140)
-    $paneW = 440
-    $paneH = 280
+    # Sample across the full white plot canvas (not just a narrow center box) so calm series near 0 are detected
+    $hwnd = Get-AfiHwnd
+    $wr = New-Object AfiRum+RECT
+    [void][AfiRum]::GetWindowRect($hwnd, [ref]$wr)
+    $winW = [Math]::Max(1, $wr.R - $wr.L)
+    $winH = [Math]::Max(1, $wr.B - $wr.T)
+    $left = $wr.L + [int]($winW * 0.34)
+    $top = $wr.T + [int]($winH * 0.28)
+    $paneW = [Math]::Max(120, [int]($winW * 0.56))
+    $paneH = [Math]::Max(120, [int]($winH * 0.54))
     $bmp = New-Object System.Drawing.Bitmap $paneW, $paneH
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.CopyFromScreen($left, $top, 0, 0, $bmp.Size)
     $g.Dispose()
-    $stepX = 4
-    $stepY = 4
+    $stepX = 5
+    $stepY = 5
     $n = 0
     $ink = 0
     for ($y = 0; $y -lt $bmp.Height; $y += $stepY) {
@@ -1827,7 +1945,7 @@ function Get-HeatPlotInk {
     $bmp.Dispose()
     if ($n -lt 1) { $n = 1 }
     $inkR = [Math]::Round($ink / $n, 3)
-    return [pscustomobject]@{ Ink = $inkR; Samples = $n; HasSeries = ($inkR -ge 0.012) }
+    return [pscustomobject]@{ Ink = $inkR; Samples = $n; HasSeries = ($inkR -ge 0.004) }
 }
 
 function Get-DifShape([byte[]]$Bytes) {
@@ -1849,8 +1967,14 @@ function Get-DifShape([byte[]]$Bytes) {
     return [pscustomobject]@{ Vectors = $vectors; Tuples = $tuples; HeaderOnly = $headerOnly }
 }
 
+function Get-RowCount($Rows) {
+    if ($null -eq $Rows) { return 0 }
+    if ($Rows -is [System.Collections.ICollection]) { return [int]$Rows.Count }
+    return @($Rows).Count
+}
+
 function Test-DifHasRequiredSeries($Rows) {
-    if (-not $Rows -or @($Rows).Count -lt 1) { return $false }
+    if ((Get-RowCount $Rows) -lt 1) { return $false }
     $headerText = (@($Rows[0]) -join ",")
     $missing = @($RequiredSeriesNames | Where-Object { $headerText -notlike ("*" + $_ + "*") })
     return ($missing.Count -eq 0 -and (@($Rows[0]).Count -ge 4))
@@ -1859,7 +1983,7 @@ function Test-DifHasRequiredSeries($Rows) {
 function Refresh-EmptyHeatPlot($DaysEdit) {
     $ink = Get-HeatPlotInk
     Write-RumLog ("heat plot ink=" + $ink.Ink + " hasSeries=" + $ink.HasSeries)
-    if (-not $ink.HasSeries) {
+    if (-not $ink.HasSeries -and $Diagnose) {
         [void](Save-AfiShot ("rumination_emptyplot_" + $stamp + ".png"))
     }
     return $DaysEdit
@@ -1922,14 +2046,36 @@ function Get-GraphCopyPoint {
     }
 }
 
+function Clear-ClipboardSafe {
+    for ($ci = 0; $ci -lt 6; $ci++) {
+        try {
+            [System.Windows.Forms.Clipboard]::Clear()
+            return
+        } catch {
+            Wait-BkGuard 60
+        }
+    }
+    Write-RumLog "clipboard clear busy (continuing)"
+}
+
 function Get-ClipboardDifBytes {
-    $obj = [System.Windows.Forms.Clipboard]::GetDataObject()
-    if (-not $obj) { return $null }
-    if (-not $obj.GetDataPresent("DataInterchangeFormat")) { return $null }
-    $data = $obj.GetData("DataInterchangeFormat")
-    if ($data -is [System.IO.MemoryStream]) { return $data.ToArray() }
-    if ($data -is [byte[]]) { return $data }
-    return [Text.Encoding]::GetEncoding(862).GetBytes([string]$data)
+    for ($ci = 0; $ci -lt 4; $ci++) {
+        try {
+            $obj = [System.Windows.Forms.Clipboard]::GetDataObject()
+            if (-not $obj) { return $null }
+            if (-not $obj.GetDataPresent("DataInterchangeFormat")) { return $null }
+            $data = $obj.GetData("DataInterchangeFormat")
+            if ($data -is [System.IO.MemoryStream]) { return $data.ToArray() }
+            if ($data -is [byte[]]) { return $data }
+            return [Text.Encoding]::GetEncoding(862).GetBytes([string]$data)
+        } catch {
+            if ($ci -eq 3) {
+                Write-RumLog ("clipboard busy during GetDataObject: " + $_.Exception.Message)
+            }
+            Wait-BkGuard 60
+        }
+    }
+    return $null
 }
 
 function Save-AfiShot([string]$Name) {
@@ -1963,7 +2109,7 @@ function Dismiss-AfiPopup {
 
 function Copy-HeatGraphDif {
     Dismiss-AfiPopup
-    [System.Windows.Forms.Clipboard]::Clear()
+    Clear-ClipboardSafe
     $pt = Get-GraphCopyPoint
     Write-RumLog ("graph right-click at " + $pt.X + "," + $pt.Y)
     Click-At $pt.X $pt.Y -Right
@@ -1996,6 +2142,7 @@ function Copy-HeatGraphDif {
     $ir = New-Object AfiRum+RECT
     [void][AfiRum]::GetMenuItemRect([IntPtr]::Zero, $hmenu, [uint32]$copyIndex, [ref]$ir)
     Click-At ([int](($ir.L + $ir.R) / 2)) ([int](($ir.T + $ir.B) / 2))
+    Wait-BkGuard 140
     $deadline = (Get-Date).AddSeconds(8)
     while ((Get-Date) -lt $deadline) {
         $bytes = Get-ClipboardDifBytes
@@ -2050,14 +2197,11 @@ function Save-DifDebug([string]$Cow, [byte[]]$Bytes, $Rows) {
         $difPath = Join-Path $logDir ("rumination_dif_" + $Cow + "_" + $stamp + ".dif")
         if ($Bytes) { [System.IO.File]::WriteAllBytes($difPath, $Bytes) }
         $header = ""
-        $rowCount = 0
-        if ($Rows) {
-            $rowCount = @($Rows).Count
-            if ($rowCount -gt 0) { $header = (@($Rows[0]) -join ",") }
-        }
+        $rowCount = Get-RowCount $Rows
+        if ($rowCount -gt 0) { $header = (@($Rows[0]) -join ",") }
         $preview = New-Object System.Collections.Generic.List[string]
-        $limit = [Math]::Min(4, $rowCount)
-        for ($ri = 0; $ri -lt $limit; $ri++) {
+        $maxPrev = [Math]::Min(4, $rowCount)
+        for ($ri = 0; $ri -lt $maxPrev; $ri++) {
             [void]$preview.Add((@($Rows[$ri]) -join ","))
         }
         $shape = Get-DifShape $Bytes
@@ -2086,6 +2230,20 @@ function Save-RuminationCsv([string]$Path, [string]$Cow, $Rows, [datetime]$Start
     return $seriesCols
 }
 
+$script:LegendVerifiedInRun = $false
+$script:LastSavedCow = ""
+$script:LastSavedDifHash = ""
+
+function Get-BytesSha256Hex([byte[]]$Bytes) {
+    if (-not $Bytes -or $Bytes.Length -eq 0) { return "" }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        return ([System.BitConverter]::ToString($sha.ComputeHash($Bytes)) -replace '-', '').ToLowerInvariant()
+    } finally {
+        $sha.Dispose()
+    }
+}
+
 function Export-OneCow([string]$Cow, [string]$Group) {
     $csvPath = Join-Path $outDir ($Cow + ".csv")
     if ($SkipExisting -and (Test-Path -LiteralPath $csvPath)) {
@@ -2097,31 +2255,63 @@ function Export-OneCow([string]$Cow, [string]$Group) {
     if (-not (Test-CowOpen $Cow)) {
         return [pscustomobject]@{ Cow = $Cow; Group = $Group; SeriesCount = 0; Rows = 0; FirstTimestamp = ""; LastTimestamp = ""; File = ""; Status = "not_opened"; Error = "cow verification failed" }
     }
-    $menu = Find-CowMenuBar
-    $daysEdit = Open-HeatGraphScreen
+    $alreadyOnHeatGraph = ($null -ne (Find-HeatDaysEditById))
+    if ($alreadyOnHeatGraph) {
+        Write-RumLog ("cow " + $Cow + " already on heat graph (reused open window)")
+        $daysEdit = Find-HeatDaysEditById
+    } else {
+        $daysEdit = Open-HeatGraphScreen
+    }
     if (-not $daysEdit) {
         $daysEdit = Wait-HeatGraphReady
     }
     if (-not $daysEdit) {
         return [pscustomobject]@{ Cow = $Cow; Group = $Group; SeriesCount = 0; Rows = 0; FirstTimestamp = ""; LastTimestamp = ""; File = ""; Status = "error"; Error = "heat graph screen was not found" }
     }
-    $readyEdit = Wait-HeatGraphReady
+    # When reusing an already-open heat graph (Open-CowViaFind already settled 1.5s), 2.5s settle is sufficient
+    # (protected by the SHA-256 stale-graph guard); fresh cow #1 uses full $SettleMs.
+    $cowSettleMs = if ($alreadyOnHeatGraph) { [Math]::Min($SettleMs, 2500) } else { $SettleMs }
+    $readyEdit = Wait-HeatGraphReady -MinSettleMs $cowSettleMs
     if (-not $readyEdit) {
         [void](Click-HeatGraphTab)
-        $readyEdit = Wait-HeatGraphReady
+        $readyEdit = Wait-HeatGraphReady -MinSettleMs $SettleMs
     }
     if (-not $readyEdit) {
         [void](Save-AfiShot ("rumination_unfilled_" + $Cow + "_" + $stamp + ".png"))
         return [pscustomobject]@{ Cow = $Cow; Group = $Group; SeriesCount = 0; Rows = 0; FirstTimestamp = ""; LastTimestamp = ""; File = ""; Status = "error"; Error = "heat graph did not fill" }
     }
     $daysEdit = $readyEdit
-    $daysEdit = Set-HeatDays 3 $daysEdit
-    $seriesCount = Ensure-HeatLegendSeries -DaysEdit $daysEdit -MinSeries 3
-    $readyEdit = Wait-HeatGraphReady
-    if ($readyEdit) { $daysEdit = $readyEdit }
-    if (-not $readyEdit) {
-        [void](Save-AfiShot ("rumination_unfilled_" + $Cow + "_" + $stamp + ".png"))
-        return [pscustomobject]@{ Cow = $Cow; Group = $Group; SeriesCount = $seriesCount; Rows = 0; FirstTimestamp = ""; LastTimestamp = ""; File = ""; Status = "error"; Error = "heat graph did not fill after days/legend" }
+
+    $needPostSettle = $false
+    if ((Get-HeatDaysText $daysEdit) -ne "3") {
+        $daysEdit = Set-HeatDays 3 $daysEdit
+        $needPostSettle = $true
+    } else {
+        Write-RumLog "heat days already 3"
+    }
+
+    $seriesCount = 3
+    if (-not $script:LegendVerifiedInRun) {
+        $seriesCount = Ensure-HeatLegendSeries -DaysEdit $daysEdit -MinSeries 3
+        if ($script:LegendChangedInCheck -or $seriesCount -lt 3) {
+            $needPostSettle = $true
+        } else {
+            Write-RumLog "legend unchanged (all 3 already checked; skipping extra settle)"
+        }
+        if ($seriesCount -ge 3) {
+            $script:LegendVerifiedInRun = $true
+        }
+    } else {
+        Write-RumLog "legend already verified in this run (skipping)"
+    }
+
+    if ($needPostSettle) {
+        $readyEdit = Wait-HeatGraphReady
+        if ($readyEdit) { $daysEdit = $readyEdit }
+        if (-not $readyEdit) {
+            [void](Save-AfiShot ("rumination_unfilled_" + $Cow + "_" + $stamp + ".png"))
+            return [pscustomobject]@{ Cow = $Cow; Group = $Group; SeriesCount = $seriesCount; Rows = 0; FirstTimestamp = ""; LastTimestamp = ""; File = ""; Status = "error"; Error = "heat graph did not fill after days/legend" }
+        }
     }
     if ((Get-HeatDaysText $daysEdit) -ne "3") {
         $daysEdit = Set-HeatDays 3 $daysEdit
@@ -2132,10 +2322,11 @@ function Export-OneCow([string]$Cow, [string]$Group) {
         [void](Save-AfiShot ("rumination_days_" + $Cow + "_" + $stamp + ".png"))
         return [pscustomobject]@{ Cow = $Cow; Group = $Group; SeriesCount = $seriesCount; Rows = 0; FirstTimestamp = ""; LastTimestamp = ""; File = ""; Status = "error"; Error = "heat days field is not 3" }
     }
-    [void](Save-AfiShot ("rumination_ready_" + $Cow + "_" + $stamp + ".png"))
+    if ($Diagnose) { [void](Save-AfiShot ("rumination_ready_" + $Cow + "_" + $stamp + ".png")) }
     $daysEdit = Refresh-EmptyHeatPlot $daysEdit
     if ($seriesCount -lt 3) {
         $seriesCount = Ensure-HeatLegendSeries -DaysEdit $daysEdit -MinSeries 3
+        if ($seriesCount -ge 3) { $script:LegendVerifiedInRun = $true }
         $readyEdit = Wait-HeatGraphReady
         if ($readyEdit) { $daysEdit = $readyEdit }
     }
@@ -2145,9 +2336,11 @@ function Export-OneCow([string]$Cow, [string]$Group) {
         $daysEdit = Set-HeatDays 3 $daysEdit
         $null = Wait-HeatGraphReady
     }
-    $inkNow = Get-HeatPlotInk
-    Write-RumLog ("heat plot ink before copy=" + $inkNow.Ink + " hasSeries=" + $inkNow.HasSeries)
-    [void](Save-AfiShot ("rumination_afterlegend_" + $Cow + "_" + $stamp + ".png"))
+    if ($Diagnose) {
+        $inkNow = Get-HeatPlotInk
+        Write-RumLog ("heat plot ink before copy=" + $inkNow.Ink + " hasSeries=" + $inkNow.HasSeries)
+        [void](Save-AfiShot ("rumination_afterlegend_" + $Cow + "_" + $stamp + ".png"))
+    }
     $bytes = Copy-HeatGraphDif
     $copyTry = 0
     while (-not $bytes -and $copyTry -lt 3) {
@@ -2156,6 +2349,18 @@ function Export-OneCow([string]$Cow, [string]$Group) {
         $null = Wait-HeatGraphReady
         Focus-AfiHwnd (Get-AfiHwnd)
         $bytes = Copy-HeatGraphDif
+    }
+    # Stale-graph guard when reusing an open heat-graph window across consecutive cows:
+    # if copied DIF is byte-identical to a DIFFERENT previous cow, wait and re-copy once.
+    if ($bytes -and $script:LastSavedDifHash -and $script:LastSavedCow -and $Cow -ne $script:LastSavedCow) {
+        $curHash = Get-BytesSha256Hex $bytes
+        if ($curHash -eq $script:LastSavedDifHash) {
+            Write-RumLog ("stale-graph guard: DIF matched previous cow " + $script:LastSavedCow + "; waiting 2.5s and re-copying for cow " + $Cow)
+            Wait-BkGuard 2500
+            Focus-AfiHwnd (Get-AfiHwnd)
+            $retryBytes = Copy-HeatGraphDif
+            if ($retryBytes) { $bytes = $retryBytes }
+        }
     }
     if (-not $bytes) {
         [void](Save-AfiShot ("rumination_copyfail_" + $Cow + "_" + $stamp + ".png"))
@@ -2177,7 +2382,7 @@ function Export-OneCow([string]$Cow, [string]$Group) {
         if ($hasSeries -and $inkNow.HasSeries) { $status = "diagnose_has_series" }
         elseif ($shape.HeaderOnly) { $status = "no_graph_data" }
         Write-RumLog ("diagnose cow=" + $Cow + " status=" + $status + " vectors=" + $shape.Vectors + " tuples=" + $shape.Tuples + " ink=" + $inkNow.Ink)
-        return [pscustomobject]@{ Cow = $Cow; Group = $Group; SeriesCount = [Math]::Max(0, @($rows[0]).Count - 1); Rows = [Math]::Max(0, @($rows).Count - 1); FirstTimestamp = ""; LastTimestamp = ""; File = ""; Status = $status; Error = "" }
+        return [pscustomobject]@{ Cow = $Cow; Group = $Group; SeriesCount = [Math]::Max(0, @($rows[0]).Count - 1); Rows = [Math]::Max(0, (Get-RowCount $rows) - 1); FirstTimestamp = ""; LastTimestamp = ""; File = ""; Status = $status; Error = "" }
     }
     if ($rows.Count -lt 2) {
         return [pscustomobject]@{ Cow = $Cow; Group = $Group; SeriesCount = $seriesCount; Rows = 0; FirstTimestamp = ""; LastTimestamp = ""; File = ""; Status = "empty"; Error = "no hourly rows" }
@@ -2189,8 +2394,10 @@ function Export-OneCow([string]$Cow, [string]$Group) {
     $minRows = Get-ExpectedMinHourRows
     if ($headerSeries -lt 3 -or $missingRequired.Count -gt 0 -or $dataRows.Count -lt $minRows) {
         Write-RumLog ("export incomplete series=" + $headerSeries + " rows=" + $dataRows.Count + " minRows=" + $minRows + " header=" + $headerText + "; retry days/legend")
+        $script:LegendVerifiedInRun = $false
         $daysEdit = Set-HeatDays 3 $daysEdit
         $seriesCount = Ensure-HeatLegendSeries -DaysEdit $daysEdit -MinSeries 3
+        if ($seriesCount -ge 3) { $script:LegendVerifiedInRun = $true }
         $null = Wait-HeatGraphReady
         Focus-AfiHwnd (Get-AfiHwnd)
         $bytes = Copy-HeatGraphDif
@@ -2219,6 +2426,8 @@ function Export-OneCow([string]$Cow, [string]$Group) {
         return [pscustomobject]@{ Cow = $Cow; Group = $Group; SeriesCount = $seriesCount; Rows = $dataRows.Count; FirstTimestamp = ""; LastTimestamp = ""; File = ""; Status = "hours_incomplete"; Error = ("fewer than " + $minRows + " hourly rows for 3 days") }
     }
     $savedSeries = Save-RuminationCsv $csvPath $Cow $rows $hourZero
+    $script:LastSavedCow = $Cow
+    $script:LastSavedDifHash = Get-BytesSha256Hex $bytes
     $firstTs = ""
     $lastTs = ""
     if ($dataRows.Count -gt 0) {
@@ -2285,12 +2494,17 @@ try {
     }
     $manifest = Join-Path $outDir "manifest.csv"
     $results = New-Object System.Collections.Generic.List[object]
+    $cowIdx = 0
+    $txtCowLabel = Join-BkChars 1508,1512,1492
     foreach ($cow in $wanted) {
+        $cowIdx++
         Write-RumLog ("export " + $cow)
-        Set-BkBannerStage ("cow " + $cow)
+        Set-BkBannerStage ($txtCowLabel + " " + $cow + " (" + $cowIdx + "/" + $wanted.Count + ")")
         try {
             $res = Export-OneCow $cow ""
-            if ($res.Status -ne "saved") { Close-AllAfiWindows }
+            if ($res.Status -ne "saved" -and $res.Status -ne "no_graph_data" -and $res.Status -ne "skipped_existing") {
+                Close-AllAfiWindows
+            }
         } catch {
             if ($script:BkGuardStopping) { exit 9 }
             $errMsg = [string]$_.Exception.Message
@@ -2305,10 +2519,9 @@ try {
         $results | Export-Csv -LiteralPath $manifest -NoTypeInformation -Encoding UTF8
         $manifestText = [System.IO.File]::ReadAllText($manifest)
         [System.IO.File]::WriteAllText($manifest, $manifestText, [System.Text.UTF8Encoding]::new($true))
-        if ($res.Status -eq "saved" -or $res.Status -eq "series_incomplete" -or $res.Status -eq "hours_incomplete" -or $res.Status -eq "copy_failed" -or $res.Status -eq "empty" -or $res.Status -eq "no_graph_data" -or $res.Status -like "diagnose_*") {
-            Close-AllAfiWindows
-        }
+        # Keep the cow window open between consecutive cows so the next cow opens directly on the heat graph
     }
+    try { Close-AllAfiWindows } catch {}
     $saved = @($results | Where-Object { $_.Status -eq "saved" }).Count
     Write-RumLog ("done saved=" + $saved + " of " + $results.Count)
     if ($saved -lt $results.Count) { exit 2 }

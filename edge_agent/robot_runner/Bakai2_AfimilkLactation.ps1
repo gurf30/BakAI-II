@@ -829,13 +829,35 @@ function Get-HerdCows {
     return $script:HerdRows
 }
 
+function Clear-ClipboardSafe {
+    for ($ci = 0; $ci -lt 6; $ci++) {
+        try {
+            [System.Windows.Forms.Clipboard]::Clear()
+            return
+        } catch {
+            Wait-BkGuard 60
+        }
+    }
+    Write-LactLog "clipboard clear busy (continuing)"
+}
+
 function Get-ClipboardDifBytes {
-    $obj = [System.Windows.Forms.Clipboard]::GetDataObject()
-    if (-not $obj -or -not $obj.GetDataPresent("DataInterchangeFormat")) { return $null }
-    $data = $obj.GetData("DataInterchangeFormat")
-    if ($data -is [System.IO.MemoryStream]) { return $data.ToArray() }
-    if ($data -is [byte[]]) { return $data }
-    return [Text.Encoding]::GetEncoding(862).GetBytes([string]$data)
+    for ($ci = 0; $ci -lt 4; $ci++) {
+        try {
+            $obj = [System.Windows.Forms.Clipboard]::GetDataObject()
+            if (-not $obj -or -not $obj.GetDataPresent("DataInterchangeFormat")) { return $null }
+            $data = $obj.GetData("DataInterchangeFormat")
+            if ($data -is [System.IO.MemoryStream]) { return $data.ToArray() }
+            if ($data -is [byte[]]) { return $data }
+            return [Text.Encoding]::GetEncoding(862).GetBytes([string]$data)
+        } catch {
+            if ($ci -eq 3) {
+                Write-LactLog ("clipboard busy during GetDataObject: " + $_.Exception.Message)
+            }
+            Wait-BkGuard 60
+        }
+    }
+    return $null
 }
 
 function Convert-DifRows([byte[]]$Bytes) {
@@ -1223,7 +1245,7 @@ function Show-LactationReport($Menu) {
 }
 
 function Copy-LactationReport($Menu) {
-    [System.Windows.Forms.Clipboard]::Clear()
+    Clear-ClipboardSafe
     Close-LactationList $Menu
     # Click the report table above the centered warning banner.
     $copyX = $Menu.L + [Math]::Min(352, [Math]::Max(150, [int]($Menu.W * 0.65)))
@@ -1271,6 +1293,7 @@ function Copy-LactationReport($Menu) {
     $rect = New-Object AfiLact+RECT
     [void][AfiLact]::GetMenuItemRect([IntPtr]::Zero, $hmenu, [uint32]$copyIndex, [ref]$rect)
     Click-At ([int](($rect.L + $rect.R) / 2)) ([int](($rect.T + $rect.B) / 2))
+    Wait-BkGuard 140
     $deadline = (Get-Date).AddSeconds(8)
     while ((Get-Date) -lt $deadline) {
         $bytes = Get-ClipboardDifBytes
