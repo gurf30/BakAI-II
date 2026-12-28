@@ -1,7 +1,7 @@
 ﻿# Bakai2_TreatmentEntry.ps1
 # Claims treatment rows from /robot/treatments/claim, validates NOA catalogs,
-# supports -DryRun, -DumpForm (control tree discovery without saving), and -TestOne.
-# Safety gate: live Ctrl+S remains blocked until NOA form controls are calibrated via -DumpForm.
+# opens NOA 10012 (herd list) -> selects cow -> 10252 (diagnosis/treatment entry),
+# enters date/diag/treat/drug/remark with read-back verification, and saves (unless -TestOne/-DumpForm).
 param(
   [switch]$DryRun,
   [switch]$DumpForm,
@@ -9,7 +9,8 @@ param(
   [string]$TreatmentDate = "",
   [string]$OutboxIds = "",
   [string]$ConfigPath = "",
-  [int]$OpenCmdId = 10034
+  [int]$Limit = 30,
+  [int]$OpenCmdId = 10252
 )
 
 $ErrorActionPreference = "Stop"
@@ -23,7 +24,12 @@ function Join-BkChars([int[]]$codes) { return (-join ($codes | ForEach-Object { 
 
 # "הזנת טיפולים"
 $T_SUBJECT = Join-BkChars @(0x05D4,0x05D6,0x05E0,0x05EA,0x0020,0x05D8,0x05D9,0x05E4,0x05D5,0x05DC,0x05D9,0x05DD)
-$script:TreatFormCalibrated = $false
+# "לא" / "כן" / "אבחנות"
+$T_LO = Join-BkChars @(0x05DC,0x05D0)
+$T_KEN = Join-BkChars @(0x05DB,0x05DF)
+$T_ISHUR = Join-BkChars @(0x05D0,0x05D9,0x05E9,0x05D5,0x05E8)
+$T_DIAG_TITLE = Join-BkChars @(0x05D0,0x05D1,0x05D7,0x05E0,0x05D5,0x05EA)
+$script:TreatFormCalibrated = $true
 
 function Write-BkLog([string]$Message) {
   if (Get-Command Log -ErrorAction SilentlyContinue) { Log $Message } else { Write-Host $Message }
@@ -41,22 +47,51 @@ public class BkTreatUi {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern IntPtr PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   public static int ChildCount(IntPtr root){
     int n = 0;
     EnumChildWindows(root, delegate(IntPtr h, IntPtr l){ if(IsWindowVisible(h)) n++; return true; }, IntPtr.Zero);
     return n;
   }
+  public static string TextOf(IntPtr h){ var sb = new StringBuilder(512); GetWindowText(h, sb, 512); return sb.ToString(); }
+  public static List<string> ChildTexts(IntPtr root){
+    var o = new List<string>();
+    EnumChildWindows(root, delegate(IntPtr h, IntPtr l){
+      if(!IsWindowVisible(h)) return true;
+      var t = TextOf(h);
+      if(t.Length > 0) o.Add(t);
+      return true;
+    }, IntPtr.Zero);
+    return o;
+  }
+  public static IntPtr FindButton(IntPtr root, string needle){
+    IntPtr found = IntPtr.Zero;
+    EnumChildWindows(root, delegate(IntPtr h, IntPtr l){
+      var cn = new StringBuilder(64); GetClassName(h, cn, 64);
+      if(cn.ToString() != "Button") return true;
+      var t = TextOf(h);
+      if(t.IndexOf(needle) >= 0){ found = h; return false; }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+  public static void Click(IntPtr h){ SendMessage(h, 0x00F5, IntPtr.Zero, IntPtr.Zero); }
 }
 "@
 }
 
 function Invoke-BakaiApi([string]$Path, $Body) {
-  $headers = @{ "Content-Type" = "application/json; charset=utf-8" }
-  if ($script:BakaiApiKey) { $headers["X-API-Key"] = $script:BakaiApiKey }
+  $wc = New-Object System.Net.WebClient
+  $wc.Encoding = [System.Text.Encoding]::UTF8
+  $wc.Headers.Add("Content-Type", "application/json; charset=utf-8")
+  if ($script:BakaiApiKey) { $wc.Headers.Add("X-API-Key", [string]$script:BakaiApiKey) }
   $json = $Body | ConvertTo-Json -Depth 6 -Compress
-  $bytes = [Text.Encoding]::UTF8.GetBytes($json)
   $uri = $script:BakaiApiUrl + $Path
-  return Invoke-RestMethod -Uri $uri -Method Post -Headers $headers -Body $bytes -TimeoutSec 40
+  $raw = $wc.UploadString($uri, "POST", $json)
+  if ([string]::IsNullOrWhiteSpace($raw)) { return $null }
+  return ($raw | ConvertFrom-Json)
 }
 
 function Send-TreatReport($row, [string]$outcome, [string]$message) {
@@ -73,7 +108,59 @@ function Send-TreatReport($row, [string]$outcome, [string]$message) {
   }
 }
 
-$claimBody = @{ limit = 30; dry_run = [bool]$DryRun }
+function Get-TreatFocusInfo {
+  $h = [NOACore]::FocusedHandle()
+  if (-not (Test-Handle $h)) { return $null }
+  $id = 0; $cls = ""; $txt = ""
+  try { $id = [BkTreatUi]::GetDlgCtrlID($h) } catch {}
+  try { $cls = [BkNoaWin]::Cls($h) } catch {}
+  try { $txt = [NOACore]::Text($h) } catch {}
+  return [pscustomobject]@{ Handle = $h; Id = $id; Class = $cls; Text = $txt; Digits = ($txt -replace '[^0-9]', '') }
+}
+
+function Step-ToTreatCtrlId([int]$TargetId, [int]$MaxTabs = 14) {
+  for ($i = 0; $i -lt $MaxTabs; $i++) {
+    $info = Get-TreatFocusInfo
+    if ($info -and $info.Id -eq $TargetId) { return $info }
+    Send "{TAB}" 180
+  }
+  return $null
+}
+
+function Get-TreatTopDialog($procObj) {
+  $dlgs = @(Get-NoaTopWindows $procObj)
+  if ($dlgs.Count -gt 0) { return $dlgs[0] }
+  return [IntPtr]::Zero
+}
+
+function Close-TreatFormDiscard($procObj) {
+  $mainH = Get-NoaMainHandle $procObj
+  $diagWin = $null
+  foreach ($w in @(Get-NoaInnerList $procObj)) {
+    $wt = ""
+    try { $wt = [string](Get-NoaTitle $w) } catch {}
+    if ($wt -like ("*" + $T_DIAG_TITLE + "*")) { $diagWin = $w; break }
+  }
+  if ($diagWin) {
+    [void][BkTreatUi]::PostMessage([IntPtr]$diagWin, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 800
+    $dlg = Get-TreatTopDialog $procObj
+    if ($dlg -ne [IntPtr]::Zero) {
+      $dt = Get-NoaTitle $dlg
+      if ($dt -match 'GBL0005') {
+        $btnYes = [BkTreatUi]::FindButton($dlg, $T_KEN)
+        if ($btnYes -ne [IntPtr]::Zero) {
+          Mark-OwnInput 1500
+          [BkTreatUi]::Click($btnYes)
+          $null = Wait-Until -TimeoutMs 5000 -Why "GBL0005 closed" -Condition { (Get-TreatTopDialog $procObj) -eq [IntPtr]::Zero }
+        }
+      }
+    }
+  }
+  $null = Close-NoaWindows $procObj
+}
+
+$claimBody = @{ limit = [Math]::Max(1, [Math]::Min(100, $Limit)); dry_run = [bool]$DryRun; lease_seconds = 240 }
 if ($TreatmentDate) { $claimBody.treatment_date = $TreatmentDate }
 if ($OutboxIds) { $claimBody.outbox_ids = @($OutboxIds.Split(",") | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 if ($TestOne -or $DumpForm) { $claimBody.limit = 1 }
@@ -99,6 +186,8 @@ if (-not (Enter-BakaiRobotLock $script:BakaiFarmId)) {
 
 $exitCode = 0
 $current = $null
+$saveSent = $false
+$processedCount = 0
 try {
   $p = Start-NoaSession $T_SUBJECT $script:BakaiFarmId @("identity", "herd", "entry")
   if (-not (Assert-NoaHebrewLayout $p)) { throw "Hebrew keyboard layout 0x040D is not active" }
@@ -110,39 +199,270 @@ try {
   }
 
   $mainH = Get-NoaMainHandle $p
-  $baseKids = [BkTreatUi]::ChildCount($mainH)
+  $index = 0
+  foreach ($row in $rows) {
+    $index++
+    $processedCount = $index
+    $current = $row
+    $saveSent = $false
+    $cow = [string]$row.cow_number
+    Set-Stage $index $rows.Count ($cow + " " + $row.noa_date + " " + $row.noa_drug_code)
+    Log ("row " + $index + "/" + $rows.Count + " cow=" + $cow + " date=" + $row.noa_date + " diag=" + $row.noa_diag_code + " treat=" + $row.noa_treat_code + " drug=" + $row.noa_drug_code)
 
-  if ($DumpForm -or (-not $script:TreatFormCalibrated)) {
-    $current = $rows[0]
+    $null = Close-NoaWindows $p
+    if (-not (Assert-NoaZeroWindows $p)) { throw "inner window left open before cow $cow" }
+    if (-not (Assert-NoaForeground "herd list cow $cow")) { throw "NOA lost foreground" }
+
+    Front-Win $mainH
+    Mark-OwnInput 2000
+    [void][BkTreatUi]::PostMessage($mainH, 0x0111, [IntPtr]10012, [IntPtr]::Zero)
+    $herdOpen = Wait-Until -TimeoutMs 10000 -Why "10012 herd list" -Condition { (Get-NoaInnerList $p).Count -ge 1 }
+    if (-not $herdOpen) {
+      Send-TreatReport $row "failed" "herd list (10012) did not open"
+      $current = $null
+      $exitCode = 5
+      break
+    }
+
+    Send $cow 550
+    $cowFoc = Get-TreatFocusInfo
+    if (-not $cowFoc -or $cowFoc.Digits -ne $cow) {
+      $gotCow = if ($cowFoc) { $cowFoc.Digits } else { "" }
+      Log ("cow search box mismatch wanted=$cow got=$gotCow")
+      $null = Close-NoaWindows $p
+      Send-TreatReport $row "failed" ("cow search read-back mismatch: " + $gotCow)
+      $current = $null
+      $exitCode = 15
+      continue
+    }
+    Phys-Key 0x1B
+    Start-Sleep -Milliseconds 250
+
+    $baseInners = (Get-NoaInnerList $p).Count
     Front-Win $mainH
     Mark-OwnInput 2000
     [void][BkTreatUi]::PostMessage($mainH, 0x0111, [IntPtr]$OpenCmdId, [IntPtr]::Zero)
-    $formOpen = Wait-Until -TimeoutMs 8000 -Why ("NOA treatment form cmd=" + $OpenCmdId) -Condition {
-      ([BkTreatUi]::ChildCount($mainH)) -ge ($baseKids + 2)
+    $formOpen = Wait-Until -TimeoutMs 8000 -Why ("NOA form cmd=" + $OpenCmdId) -Condition {
+      ((Get-NoaInnerList $p).Count -gt $baseInners) -or ((Get-TreatTopDialog $p) -ne [IntPtr]::Zero)
     }
-    if ($formOpen) {
+    $preDlg = Get-TreatTopDialog $p
+    if ($preDlg -ne [IntPtr]::Zero) {
+      $dsig = Get-NoaTitle $preDlg
+      Save-Diag ("treat_predlg_" + $cow)
+      Close-TreatFormDiscard $p
+      Send-TreatReport $row "failed" ("dialog opened before treatment form: " + $dsig)
+      $current = $null
+      $exitCode = 39
+      break
+    }
+    if (-not $formOpen -or (Get-NoaInnerList $p).Count -le $baseInners) {
+      Save-Diag ("treat_noform_" + $cow)
+      $null = Close-NoaWindows $p
+      Send-TreatReport $row "failed" ("NOA form cmd=" + $OpenCmdId + " did not open")
+      $current = $null
+      $exitCode = 5
+      break
+    }
+    Start-Sleep -Milliseconds 400
+
+    if ($DumpForm) {
       Dump-FormControls $mainH ("treat_cmd_" + $OpenCmdId)
       try { Save-Diag ("treat_dump_" + $OpenCmdId) } catch {}
-    } else {
-      Log ("NOA cmd=" + $OpenCmdId + " did not open inner children; trying Ctrl+R herd list")
-      Phys-Key 0x1B
-      Ctrl-Phys-Key 0x52
-      $null = Wait-Until -TimeoutMs 8000 -Why "herd list" -Condition { (Get-NoaInnerList $p).Count -ge 1 }
-      Send ([string]$current.cow_number) 500
-      Dump-FormControls $mainH ("treat_herd_" + $current.cow_number)
-      try { Save-Diag ("treat_herd_dump_" + $current.cow_number) } catch {}
+      Close-TreatFormDiscard $p
+      Send-TreatReport $row "prepared_no_save" "DumpForm completed safely without save"
+      $current = $null
+      break
     }
-    $null = Close-NoaWindows $p
-    $msg = if ($DumpForm) { "DumpForm completed safely without save" } else { "Treatment form awaits UI calibration from DumpForm before live Ctrl+S" }
-    foreach ($r in $rows) { Send-TreatReport $r "prepared_no_save" $msg }
+
+    if (-not $script:TreatFormCalibrated) {
+      Close-TreatFormDiscard $p
+      Send-TreatReport $row "prepared_no_save" "Treatment form calibration flag disabled"
+      $current = $null
+      $exitCode = 16
+      break
+    }
+
+    # Step 1: Date field (id=10, PBEDIT)
+    $dateInfo = Step-ToTreatCtrlId 10 14
+    if (-not $dateInfo) {
+      Save-Diag ("treat_nodate_" + $cow)
+      Close-TreatFormDiscard $p
+      Send-TreatReport $row "failed" "date field (id=10) not reached"
+      $current = $null
+      $exitCode = 15
+      break
+    }
+    Send ([string]$row.noa_date) 380
+    $gotDate = ([NOACore]::Text($dateInfo.Handle)) -replace '[^0-9]', ''
+    if ($gotDate -ne [string]$row.noa_date) {
+      Log ("date read-back mismatch wanted=" + $row.noa_date + " got=" + $gotDate)
+      Save-Diag ("treat_baddate_" + $cow)
+      Close-TreatFormDiscard $p
+      Send-TreatReport $row "failed" ("date read-back mismatch: " + $gotDate)
+      $current = $null
+      $exitCode = 15
+      break
+    }
+
+    # Step 2: Diagnosis code (id=13, Edit)
+    $diagInfo = Step-ToTreatCtrlId 13 10
+    if (-not $diagInfo) {
+      Close-TreatFormDiscard $p
+      Send-TreatReport $row "failed" "diagnosis field (id=13) not reached"
+      $current = $null
+      $exitCode = 15
+      break
+    }
+    Send ([string]$row.noa_diag_code) 380
+    Send "{TAB}" 320
+    if ((Get-TreatTopDialog $p) -ne [IntPtr]::Zero) {
+      Save-Diag ("treat_diagdlg_" + $cow)
+      Close-TreatFormDiscard $p
+      Send-TreatReport $row "failed" ("diagnosis rejected by NOA: " + $row.noa_diag_code)
+      $current = $null
+      $exitCode = 39
+      break
+    }
+
+    # Step 3: Treatment code (id=15, Edit)
+    $treatInfo = Get-TreatFocusInfo
+    if (-not $treatInfo -or $treatInfo.Id -ne 15) { $treatInfo = Step-ToTreatCtrlId 15 6 }
+    if (-not $treatInfo) {
+      Close-TreatFormDiscard $p
+      Send-TreatReport $row "failed" "treatment field (id=15) not reached"
+      $current = $null
+      $exitCode = 15
+      break
+    }
+    Send ([string]$row.noa_treat_code) 380
+    Send "{TAB}" 320
+    if ((Get-TreatTopDialog $p) -ne [IntPtr]::Zero) {
+      Save-Diag ("treat_treatdlg_" + $cow)
+      Close-TreatFormDiscard $p
+      Send-TreatReport $row "failed" ("treatment code rejected by NOA: " + $row.noa_treat_code)
+      $current = $null
+      $exitCode = 39
+      break
+    }
+
+    # Step 4: Drug code (id=14, Edit)
+    $drugInfo = Get-TreatFocusInfo
+    if (-not $drugInfo -or $drugInfo.Id -ne 14) { $drugInfo = Step-ToTreatCtrlId 14 6 }
+    if (-not $drugInfo) {
+      Close-TreatFormDiscard $p
+      Send-TreatReport $row "failed" "drug field (id=14) not reached"
+      $current = $null
+      $exitCode = 15
+      break
+    }
+    Send ([string]$row.noa_drug_code) 380
+    Send "{TAB}" 320
+    if ((Get-TreatTopDialog $p) -ne [IntPtr]::Zero) {
+      Save-Diag ("treat_drugdlg_" + $cow)
+      Close-TreatFormDiscard $p
+      Send-TreatReport $row "failed" ("drug code rejected by NOA: " + $row.noa_drug_code)
+      $current = $null
+      $exitCode = 39
+      break
+    }
+
+    # Step 5: Remark (id=16, Edit) via Unicode WM_SETTEXT + Space/Backspace EN_CHANGE trigger + TAB commit
+    $remInfo = Get-TreatFocusInfo
+    if (-not $remInfo -or $remInfo.Id -ne 16) { $remInfo = Step-ToTreatCtrlId 16 6 }
+    if (-not $remInfo) {
+      Close-TreatFormDiscard $p
+      Send-TreatReport $row "failed" "remark field (id=16) not reached"
+      $current = $null
+      $exitCode = 15
+      break
+    }
+    $remarkTxt = [string]$row.remark
+    if ($remarkTxt) {
+      [void][NOACore]::SetText($remInfo.Handle, $remarkTxt)
+      Start-Sleep -Milliseconds 120
+      # Append+remove a harmless space via real keystrokes so PowerBuilder registers ItemChanged on Ctrl+S
+      Phys-Key 0x20
+      Start-Sleep -Milliseconds 60
+      Phys-Key 0x08
+      Start-Sleep -Milliseconds 120
+      $gotRem = [NOACore]::Text($remInfo.Handle)
+      if ($gotRem -ne $remarkTxt) {
+        Log ("remark read-back mismatch wanted='" + $remarkTxt + "' got='" + $gotRem + "'")
+        Save-Diag ("treat_badrem_" + $cow)
+        Close-TreatFormDiscard $p
+        Send-TreatReport $row "failed" "remark read-back mismatch"
+        $current = $null
+        $exitCode = 15
+        break
+      }
+    }
+    Send "{TAB}" 250
+
+    if ($TestOne) {
+      Save-Diag ("treat_testone_" + $cow)
+      Log "TestOne: all fields verified cleanly, closing without Ctrl+S"
+      Close-TreatFormDiscard $p
+      Send-TreatReport $row "prepared_no_save" "TestOne verified without save"
+      $current = $null
+      break
+    }
+
+    Ctrl-Phys-Key 0x53
+    $saveSent = $true
+    $afterSave = Wait-Until -TimeoutMs 8000 -Why "10252 close or dialog after Ctrl+S" -Condition {
+      ((Get-NoaInnerList $p).Count -le $baseInners) -or ((Get-TreatTopDialog $p) -ne [IntPtr]::Zero)
+    }
+    $saveDlg = Get-TreatTopDialog $p
+    if ($saveDlg -ne [IntPtr]::Zero) {
+      $dt = Get-NoaTitle $saveDlg
+      if ($dt -match 'BKR0226') {
+        $btnOk = [BkTreatUi]::FindButton($saveDlg, $T_ISHUR)
+        if ($btnOk -ne [IntPtr]::Zero) {
+          Log ("advisory dialog after Ctrl+S cow=" + $cow + ": " + $dt + " -> clicking Ishur")
+          Front-Win $saveDlg
+          Mark-OwnInput 1500
+          [BkTreatUi]::Click($btnOk)
+          $null = Wait-Until -TimeoutMs 6000 -Why "10252 close after BKR0226" -Condition {
+            ((Get-TreatTopDialog $p) -eq [IntPtr]::Zero) -and ((Get-NoaInnerList $p).Count -le $baseInners)
+          }
+          $saveDlg = Get-TreatTopDialog $p
+        }
+      }
+      if ($saveDlg -ne [IntPtr]::Zero) {
+        Save-Diag ("treat_savedlg_" + $cow)
+        $dt = Get-NoaTitle $saveDlg
+        Log ("dialog after Ctrl+S cow=" + $cow + ": " + $dt)
+        Send-TreatReport $row "save_attempted" ("dialog after Ctrl+S: " + $dt)
+        $current = $null
+        $exitCode = 40
+        break
+      }
+    }
+    if ((Get-NoaInnerList $p).Count -gt $baseInners) {
+      # Check if NOA cleared the form/row and left the window open vs failed to save
+      Save-Diag ("treat_aftersave_" + $cow)
+      Send-TreatReport $row "save_attempted" "Ctrl+S sent and 10252 remained open - verify screenshot/DiagTreat"
+      $current = $null
+      $exitCode = 40
+      break
+    }
+    Send-TreatReport $row "saved_form_closed" "saved via 10252 and form closed"
     $current = $null
-    if (-not $DumpForm -and -not $TestOne) { $exitCode = 16 }
   }
+  if ($exitCode -eq 0) { $null = Close-NoaWindows $p }
 } catch {
   Log ("STOPPED: " + $_.Exception.Message)
   if ($exitCode -eq 0) { $exitCode = 1 }
-  if ($current) { Send-TreatReport $current "prepared_no_save" $_.Exception.Message }
+  if ($current) {
+    if ($saveSent) { Send-TreatReport $current "save_attempted" $_.Exception.Message }
+    else { Send-TreatReport $current "prepared_no_save" $_.Exception.Message }
+  }
 } finally {
+  if ($rows.Count -gt $processedCount) {
+    for ($j = $processedCount; $j -lt $rows.Count; $j++) {
+      Send-TreatReport $rows[$j] "prepared_no_save" "run ended before reaching row"
+    }
+  }
   try { Release-StuckKeys } catch {}
   try { Hide-Banner } catch {}
   Exit-BakaiRobotLock
