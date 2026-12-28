@@ -2417,7 +2417,7 @@ function Enter-BakaiRobotLock {
   }
   $parentId = 0
   try { $parentId = [int](Get-CimInstance Win32_Process -Filter ("ProcessId=" + $PID)).ParentProcessId } catch {}
-  $robotFile = '-File\s+\S*(Bakai2_InsemEntry|Bakai2_TreatmentEntry|Bakai2_Export|Bakai2_MilkDaily|Bakai2_MilkReviewDetail|Bakai2_HerdData|NOA_Export|NOA_Import|Run-DailyExports|Run-MilkReviewSync|Run-VetVisitSync|Run-HerdData)\.ps1'
+  $robotFile = '-File\s+\S*(Bakai2_InsemEntry|Bakai2_TreatmentEntry|Bakai2_Export|Bakai2_MilkDaily|Bakai2_MilkReviewDetail|Bakai2_HerdData|Bakai2_AfimilkLactation|Bakai2_AfimilkRumination|Run-AfimilkLactation|Run-AfimilkRumination|NOA_Export|NOA_Import|Run-DailyExports|Run-MilkReviewSync|Run-VetVisitSync|Run-HerdData)\.ps1'
   $others = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object {
     $_.ProcessId -ne $PID -and $_.ProcessId -ne $parentId -and $_.CommandLine -and ($_.CommandLine -match $robotFile)
   })
