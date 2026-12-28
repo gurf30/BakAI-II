@@ -1055,11 +1055,15 @@ def run_treatments_robot_endpoint(farm_id: str, body: RunTreatmentsRobotBody, re
     if selected_ids:
         candidates = [r for r in candidates if str(r.get("outbox_id") or "") in selected_ids]
 
+    def _is_valid_noa_code(val: Any) -> bool:
+        digs = re.sub(r"\D", "", str(val or ""))
+        return bool(digs) and int(digs) > 0
+
     ready_rows = [
         r for r in candidates
-        if str(r.get("noa_drug_code") or "").strip()
-        and r.get("noa_treat_code")
-        and r.get("noa_diag_code")
+        if _is_valid_noa_code(r.get("noa_drug_code"))
+        and _is_valid_noa_code(r.get("noa_treat_code"))
+        and _is_valid_noa_code(r.get("noa_diag_code"))
     ]
     unmapped_rows = [r for r in candidates if r not in ready_rows]
 

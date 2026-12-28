@@ -309,17 +309,24 @@
       if (ACTIVE_Q === 'treatments') updateTreatPrepBar();
     }
 
+    function isValidNoaCode(val) {
+      const s = String(val === null || val === undefined ? '' : val).trim();
+      if (!s) return false;
+      const n = Number(s);
+      return Number.isFinite(n) && n > 0;
+    }
+
     function isTreatRowIncomplete(r) {
       if (!r) return false;
       const dCode = Number(r.noa_diag_code || 0);
-      return !r.noa_drug_code || !r.noa_treat_code || !dCode || dCode === 999;
+      return !isValidNoaCode(r.noa_drug_code) || !isValidNoaCode(r.noa_treat_code) || !dCode || dCode === 999;
     }
 
     function isTreatRowReady(r) {
       return r && r.status === 'pending'
-        && Boolean(String(r.noa_drug_code || '').trim())
-        && Boolean(r.noa_treat_code)
-        && Boolean(r.noa_diag_code);
+        && isValidNoaCode(r.noa_drug_code)
+        && isValidNoaCode(r.noa_treat_code)
+        && isValidNoaCode(r.noa_diag_code);
     }
 
     function getFilteredTreatCandidates() {
@@ -367,7 +374,7 @@
       const ready = pend.filter(isTreatRowReady);
       const selected = getSelectedReadyTreatRows();
       const noDiag = pend.filter(r => !r.noa_diag_code || Number(r.noa_diag_code) === 999).length;
-      const needsMap = pend.filter(r => !r.noa_drug_code || !r.noa_treat_code).length;
+      const needsMap = pend.filter(r => !isValidNoaCode(r.noa_drug_code) || !isValidNoaCode(r.noa_treat_code)).length;
       el.innerHTML = `ממתינים: <strong>${pend.length}</strong> · מוכנים לרובוט: <strong>${ready.length}</strong> · מסומנים להרצה: <strong style="color:#065f46;">${selected.length}</strong> · ללא אבחנה (999): <strong style="color:${noDiag ? '#b45309' : '#065f46'};">${noDiag}</strong>${needsMap ? ` · חסר קוד 877/910: <strong style="color:#b91c1c;">${needsMap}</strong>` : ''}`;
 
       const jobActive = ACTIVE_TREAT_JOB && (ACTIVE_TREAT_JOB.status === 'pending' || ACTIVE_TREAT_JOB.status === 'running');
@@ -1015,14 +1022,16 @@
           const diagHtml = isVerified
             ? esc(diagLabel)
             : `<button type="button" class="btn" style="padding:3px 8px;font-size:11.5px;${diagMissing ? 'background:#fef3c7;border-color:#f59e0b;color:#92400e;' : 'background:#EFF4FA;border-color:#B6C7DE;color:#1B365D;'}" onclick="openTreatEditModal('${esc(r.outbox_id)}','diag')">${diagMissing ? '✏️ הוסף אבחנה (999)' : `${esc(diagLabel)} ✏️`}</button>`;
-          const treatLabel = `${r.noa_treat_code ? `${r.noa_treat_code} · ` : ''}${r.verb || r.treatment_type || 'חסר קוד טיפול'}`;
+          const treatOk = isValidNoaCode(r.noa_treat_code);
+          const treatLabel = `${treatOk ? `${r.noa_treat_code} · ` : ''}${r.verb || r.treatment_type || 'חסר קוד טיפול'}`;
           const treatHtml = isVerified
             ? esc(treatLabel)
-            : `<button type="button" class="btn" style="padding:3px 8px;font-size:11.5px;${!r.noa_treat_code ? 'background:#fef2f2;border-color:#fca5a5;color:#b91c1c;' : ''}" onclick="openTreatEditModal('${esc(r.outbox_id)}','treat')">${!r.noa_treat_code ? '⚠️ השלם טיפול' : `${esc(treatLabel)} ✏️`}</button>`;
-          const drugLabel = `${r.noa_drug_code ? `${r.noa_drug_code} · ` : ''}${r.noa_drug_name || 'חסר קוד תרופה'}`;
+            : `<button type="button" class="btn" style="padding:3px 8px;font-size:11.5px;${!treatOk ? 'background:#fef2f2;border-color:#fca5a5;color:#b91c1c;' : ''}" onclick="openTreatEditModal('${esc(r.outbox_id)}','treat')">${!treatOk ? '⚠️ השלם טיפול' : `${esc(treatLabel)} ✏️`}</button>`;
+          const drugOk = isValidNoaCode(r.noa_drug_code);
+          const drugLabel = `${drugOk ? `${r.noa_drug_code} · ` : ''}${r.noa_drug_name || 'חסר קוד תרופה'}`;
           const drugHtml = isVerified
             ? esc(drugLabel)
-            : `<button type="button" class="btn" style="padding:3px 8px;font-size:11.5px;${!r.noa_drug_code ? 'background:#fef2f2;border-color:#fca5a5;color:#b91c1c;' : ''}" onclick="openTreatEditModal('${esc(r.outbox_id)}','drug')">${!r.noa_drug_code ? '⚠️ השלם תרופה' : `${esc(drugLabel)} ✏️`}</button>`;
+            : `<button type="button" class="btn" style="padding:3px 8px;font-size:11.5px;${!drugOk ? 'background:#fef2f2;border-color:#fca5a5;color:#b91c1c;' : ''}" onclick="openTreatEditModal('${esc(r.outbox_id)}','drug')">${!drugOk ? '⚠️ השלם תרופה' : `${esc(drugLabel)} ✏️`}</button>`;
           const noteTxt = r.notes || r.reason_note || r.task_notes || '';
           const noteHtml = isVerified
             ? (noteTxt ? esc(noteTxt) : '—')

@@ -331,7 +331,11 @@ if (Test-Path -LiteralPath $JobRunnerScript) {
         -Argument "-NoProfile -WindowStyle Hidden -STA -ExecutionPolicy Bypass -File `"$JobRunnerScript`" -ConfigPath `"$ConfigPath`"" `
         -WorkingDirectory $RepoRoot
 
-    $JobRunnerTrigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+    $JobRunnerLogon = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+    $JobRunnerWatch = New-ScheduledTaskTrigger `
+        -Once `
+        -At ((Get-Date).AddMinutes(1)) `
+        -RepetitionInterval (New-TimeSpan -Minutes 5)
     $JobRunnerSettings = New-ScheduledTaskSettingsSet `
         -AllowStartIfOnBatteries `
         -DontStopIfGoingOnBatteries `
@@ -344,7 +348,7 @@ if (Test-Path -LiteralPath $JobRunnerScript) {
     Register-ScheduledTask `
         -TaskName $JobRunnerTaskName `
         -Action $JobRunnerAction `
-        -Trigger $JobRunnerTrigger `
+        -Trigger @($JobRunnerLogon, $JobRunnerWatch) `
         -Principal $Principal `
         -Settings $JobRunnerSettings `
         -Description "BakAI-II interactive remote robot job runner (Edge_JobRunner.ps1)" `

@@ -487,10 +487,41 @@ def _send_agent_heartbeat(cfg: dict, icba_age_hours: float | None, icba_status: 
         pass
 
 
+def _ensure_job_runner_alive():
+    """Self-healing watchdog: keep BakAI2-JobRunner enabled & running unless paused intentionally."""
+    if os.name != "nt":
+        return
+    pause_flag = ROOT_DIR / "PAUSE_JOBRUNNER"
+    if pause_flag.exists():
+        print("[Watchdog] BakAI2-JobRunner paused via PAUSE_JOBRUNNER flag")
+        return
+    try:
+        import subprocess
+        ps = (
+            "$t = Get-ScheduledTask -TaskName 'BakAI2-JobRunner' -ErrorAction SilentlyContinue; "
+            "if (-not $t) { Write-Output 'MISSING'; exit 0 }; "
+            "$act = @(); if ($t.State -eq 'Disabled') { Enable-ScheduledTask -TaskName 'BakAI2-JobRunner' | Out-Null; $act += 'ENABLED' }; "
+            "$alive = Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" -ErrorAction SilentlyContinue | "
+            "  Where-Object { $_.CommandLine -like '*Edge_JobRunner.ps1*' }; "
+            "if (-not $alive) { Start-ScheduledTask -TaskName 'BakAI2-JobRunner' -ErrorAction SilentlyContinue; $act += 'STARTED' }; "
+            "if ($act.Count -gt 0) { Write-Output ($act -join ',') } else { Write-Output 'OK' }"
+        )
+        res = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-Command", ps],
+            capture_output=True, text=True, timeout=8.0, creationflags=0x08000000,
+        )
+        out = (res.stdout or "").strip()
+        if out and out != "OK":
+            print(f"[Watchdog] BakAI2-JobRunner auto-healed: {out}")
+    except Exception as exc:
+        print(f"[Watchdog] BakAI2-JobRunner check error: {exc}")
+
+
 def run_cycle():
     cfg = load_config()
     state = load_state()
     print(f"=== BakAI-2 Edge Agent Cycle | Farm: {cfg['farm_id']} ({cfg['farm_name']}) ===")
+    _ensure_job_runner_alive()
     icba_age, icba_status = check_icba_freshness(_pick_latest_icba_source(cfg))
     stage_exports(cfg, state)
     flush_pending_queue(cfg, state)
