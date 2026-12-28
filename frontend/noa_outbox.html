@@ -124,6 +124,7 @@
           </select>
           <button id="insemMapBtn" class="btn" style="display:none;" onclick="openInsemMapModal()">⚙️ מיפוי מזריעים לנעה</button>
           <button id="runInsemBtn" class="btn btn-mint" style="display:none;" onclick="openInsemConfirmModal()">🤖 אשר והפעל רובוט לנעה</button>
+          <button id="runTreatBtn" class="btn btn-mint" style="display:none;" onclick="openTreatConfirmModal()">🤖 אשר והפעל רובוט טיפולים</button>
           <button type="button" class="btn" onclick="printOutboxTable()">🖨️ הדפס תור</button>
           <button class="btn" onclick="exportCsv()">📥 ייצא לאקסל / CSV</button>
         </div>
@@ -146,13 +147,15 @@
       <div id="treatPrepBar" style="display:none;background:linear-gradient(135deg,#EFF4FA,#F8FAFC);border:1px solid #B6C7DE;border-radius:14px;padding:11px 14px;margin-bottom:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
           <div>
-            <div style="font-weight:900;color:#1B365D;font-size:14.5px;">💉 השלמת פרטי טיפולים לפני הזנה לנעה</div>
+            <div style="font-weight:900;color:#1B365D;font-size:14.5px;">💉 הזנת טיפולים לנעה — השלמת פרטים והפעלת רובוט</div>
             <div id="treatPrepSummary" style="font-size:12.5px;color:#334155;margin-top:3px;font-weight:700;">לחץ על אבחנה, תרופה או הערה בכל שורה כדי להשלים מידע לפני ההזנה.</div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button id="treatIncompleteFilterBtn" type="button" class="btn" onclick="toggleTreatIncompleteFilter()">🔍 הצג רק שורות הדורשות השלמה</button>
+            <button id="treatBarRunBtn" type="button" class="btn btn-mint" style="padding:8px 14px;font-size:13.5px;" onclick="openTreatConfirmModal()">▶ אשר והפעל רובוט טיפולים לנעה</button>
           </div>
         </div>
+        <div id="treatRobotJobStatus" style="display:none;margin-top:10px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;font-size:12.5px;"></div>
       </div>
 
       <div class="card">
@@ -185,6 +188,17 @@
     </div>
   </div>
 
+  <!-- Confirm NOA Treatments Robot Modal -->
+  <div id="treatConfirmModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.62);z-index:85;align-items:center;justify-content:center;padding:14px;" onclick="if(event.target===this) closeTreatConfirmModal()">
+    <div style="background:#fff;border-radius:14px;max-width:920px;width:100%;padding:16px;max-height:88vh;overflow:auto;box-shadow:0 20px 45px rgba(15,23,42,0.28);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;color:#1B365D;">🤖 אישור הזנת טיפולים והזרקות לנעה</h3>
+        <button type="button" class="btn" onclick="closeTreatConfirmModal()">✕</button>
+      </div>
+      <div id="treatConfirmBody" style="font-size:13px;"></div>
+    </div>
+  </div>
+
   <!-- Confirm NOA Insemination Robot Modal -->
   <div id="insemConfirmModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.62);z-index:85;align-items:center;justify-content:center;padding:14px;" onclick="if(event.target===this) closeInsemConfirmModal()">
     <div style="background:#fff;border-radius:14px;max-width:860px;width:100%;padding:16px;max-height:88vh;overflow:auto;box-shadow:0 20px 45px rgba(15,23,42,0.28);">
@@ -211,6 +225,9 @@
     const UNCHECKED_INSEM_IDS = new Set();
     let ACTIVE_INSEM_JOB = null;
     let INSEM_POLL_TIMER = null;
+    const UNCHECKED_TREAT_IDS = new Set();
+    let ACTIVE_TREAT_JOB = null;
+    let TREAT_POLL_TIMER = null;
     let LAST_RUNNER_HB = null;
     let TREAT_ONLY_INCOMPLETE = false;
     const TREAT_CATALOGS = {};
@@ -277,11 +294,13 @@
       const wrap = document.getElementById('dateFilterWrap');
       const inp = document.getElementById('dateFilterInput');
       if (inp) inp.value = DATE_FILTER || '';
-      if (wrap) wrap.style.display = (DATE_FILTER || ACTIVE_Q === 'insem') ? 'inline-flex' : 'none';
+      if (wrap) wrap.style.display = (DATE_FILTER || ACTIVE_Q === 'insem' || ACTIVE_Q === 'treatments') ? 'inline-flex' : 'none';
       const mb = document.getElementById('insemMapBtn');
       if (mb) mb.style.display = (ACTIVE_Q === 'insem') ? 'inline-flex' : 'none';
       const rb = document.getElementById('runInsemBtn');
       if (rb) rb.style.display = (ACTIVE_Q === 'insem') ? 'inline-flex' : 'none';
+      const trb = document.getElementById('runTreatBtn');
+      if (trb) trb.style.display = (ACTIVE_Q === 'treatments') ? 'inline-flex' : 'none';
       const bar = document.getElementById('insemRobotBar');
       if (bar) bar.style.display = (ACTIVE_Q === 'insem') ? 'block' : 'none';
       const tbar = document.getElementById('treatPrepBar');
@@ -294,6 +313,41 @@
       if (!r) return false;
       const dCode = Number(r.noa_diag_code || 0);
       return !r.noa_drug_code || !r.noa_treat_code || !dCode || dCode === 999;
+    }
+
+    function isTreatRowReady(r) {
+      return r && r.status === 'pending'
+        && Boolean(String(r.noa_drug_code || '').trim())
+        && Boolean(r.noa_treat_code)
+        && Boolean(r.noa_diag_code);
+    }
+
+    function getFilteredTreatCandidates() {
+      let rows = DATA.treatments || [];
+      if (DATE_FILTER) rows = rows.filter(r => String(r.treatment_date || '').slice(0, 10) === DATE_FILTER);
+      return rows.filter(r => r.status === 'pending' || r.status === 'needs_review');
+    }
+
+    function getSelectedReadyTreatRows() {
+      return getFilteredTreatCandidates().filter(r => isTreatRowReady(r) && !UNCHECKED_TREAT_IDS.has(String(r.outbox_id)));
+    }
+
+    function toggleTreatSelect(outboxId, checked) {
+      const id = String(outboxId);
+      if (checked) UNCHECKED_TREAT_IDS.delete(id);
+      else UNCHECKED_TREAT_IDS.add(id);
+      updateTreatPrepBar();
+    }
+
+    function toggleAllTreatSelect(checked) {
+      for (const r of getFilteredTreatCandidates()) {
+        if (!isTreatRowReady(r)) continue;
+        const id = String(r.outbox_id);
+        if (checked) UNCHECKED_TREAT_IDS.delete(id);
+        else UNCHECKED_TREAT_IDS.add(id);
+      }
+      renderTable();
+      updateTreatPrepBar();
     }
 
     function toggleTreatIncompleteFilter() {
@@ -309,10 +363,29 @@
     function updateTreatPrepBar() {
       const el = document.getElementById('treatPrepSummary');
       if (!el) return;
-      const pend = (DATA.treatments || []).filter(r => r.status === 'pending' || r.status === 'needs_review');
+      const pend = getFilteredTreatCandidates();
+      const ready = pend.filter(isTreatRowReady);
+      const selected = getSelectedReadyTreatRows();
       const noDiag = pend.filter(r => !r.noa_diag_code || Number(r.noa_diag_code) === 999).length;
       const needsMap = pend.filter(r => !r.noa_drug_code || !r.noa_treat_code).length;
-      el.innerHTML = `ממתינים להזנה: <strong>${pend.length}</strong> · ללא אבחנה מפורטת (999): <strong style="color:${noDiag ? '#b45309' : '#065f46'};">${noDiag}</strong> · חסר קוד תרופה/טיפול בנעה: <strong style="color:${needsMap ? '#b91c1c' : '#065f46'};">${needsMap}</strong>`;
+      el.innerHTML = `ממתינים: <strong>${pend.length}</strong> · מוכנים לרובוט: <strong>${ready.length}</strong> · מסומנים להרצה: <strong style="color:#065f46;">${selected.length}</strong> · ללא אבחנה (999): <strong style="color:${noDiag ? '#b45309' : '#065f46'};">${noDiag}</strong>${needsMap ? ` · חסר קוד 877/910: <strong style="color:#b91c1c;">${needsMap}</strong>` : ''}`;
+
+      const jobActive = ACTIVE_TREAT_JOB && (ACTIVE_TREAT_JOB.status === 'pending' || ACTIVE_TREAT_JOB.status === 'running');
+      const runBtn = document.getElementById('treatBarRunBtn');
+      const topBtn = document.getElementById('runTreatBtn');
+      const label = jobActive
+        ? `🔄 רובוט טיפולים רץ (#${ACTIVE_TREAT_JOB.id})`
+        : `▶ אשר והפעל רובוט טיפולים (${selected.length})`;
+      if (runBtn) {
+        runBtn.textContent = label;
+        runBtn.disabled = jobActive || selected.length === 0;
+        runBtn.style.opacity = runBtn.disabled ? '0.6' : '1';
+      }
+      if (topBtn) {
+        topBtn.textContent = jobActive ? `🔄 משימה #${ACTIVE_TREAT_JOB.id}` : `🤖 אשר והפעל רובוט טיפולים (${selected.length})`;
+        topBtn.disabled = jobActive || selected.length === 0;
+      }
+      renderRobotJobBox('treatRobotJobStatus', ACTIVE_TREAT_JOB, () => { ACTIVE_TREAT_JOB = null; renderRobotJobBox('treatRobotJobStatus', null); }, 'הטיפולים');
     }
 
     function getFilteredInsemCandidates() {
@@ -382,38 +455,158 @@
       renderInsemJobBox();
     }
 
-    function renderInsemJobBox() {
-      const box = document.getElementById('insemRobotJobStatus');
+    function renderRobotJobBox(boxId, job, onDismiss, entityLabel) {
+      const box = document.getElementById(boxId);
       if (!box) return;
-      if (!ACTIVE_INSEM_JOB) { box.style.display = 'none'; return; }
-      const j = ACTIVE_INSEM_JOB;
-      const st = j.status || 'pending';
+      if (!job) { box.style.display = 'none'; return; }
+      const st = job.status || 'pending';
       let badgeHtml = '<span class="badge b-pending">⏳ ממתין ל-JobRunner בתחנה...</span>';
       let hint = LAST_RUNNER_HB && !LAST_RUNNER_HB.runner_online
         ? '<span style="color:#b91c1c;font-weight:800;"> · שים לב: נראה ש-BakAI2-JobRunner לא שלח דופק לאחרונה בתחנת הרפת</span>'
         : ' · מתחיל תוך כ-10 שניות (בכפוף לאישור 10 שניות בתחנה אם יש תנועת עכבר)';
       if (st === 'running') {
-        badgeHtml = '<span class="badge b-pending">🔄 הרובוט מזין כעת לתוך תוכנת נעה...</span>';
+        badgeHtml = '<span class="badge b-pending">🔄 הרובוט פועל כעת בתוכנת נעה...</span>';
         hint = ' · התור יתעדכן אוטומטית עם סיום ההזנה';
       } else if (st === 'completed') {
-        badgeHtml = '<span class="badge b-sent">✅ הרובוט השלים את הזנת ההזרעות בנעה</span>';
-        hint = j.completed_at_il ? ` · הסתיים ב-${esc(j.completed_at_il)}` : '';
+        badgeHtml = `<span class="badge b-sent">✅ הרובוט סיים את פעולת ${esc(entityLabel || '')}</span>`;
+        hint = job.completed_at_il ? ` · הסתיים ב-${esc(job.completed_at_il)}` : '';
       } else if (st === 'human_aborted') {
         badgeHtml = '<span class="badge" style="background:#fef3c7;color:#92400e;">⏸️ נעצר עקב פעילות משתמש בתחנה</span>';
-        hint = ' · יתחדש אוטומטית לאחר 5 דקות ללא פעילות בתחנה (או שלח מחדש כאן)';
+        hint = ' · ניתן לשלוח מחדש כששולחן העבודה פנוי';
       } else if (st === 'failed') {
         badgeHtml = '<span class="badge" style="background:#fef2f2;color:#b91c1c;">❌ הרצת הרובוט נכשלה</span>';
         hint = '';
       }
-      const logTail = (j.log_tail || '').trim();
+      const logTail = (job.log_tail || '').trim();
       box.style.display = 'block';
       box.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
-          <div><strong>משימה #${esc(j.id)}</strong> · ${badgeHtml}<span style="color:#475569;">${hint}</span></div>
-          ${st !== 'pending' && st !== 'running' ? `<button type="button" class="btn" style="padding:2px 8px;font-size:11px;" onclick="ACTIVE_INSEM_JOB=null;renderInsemJobBox();">הסתר</button>` : ''}
+          <div><strong>משימה #${esc(job.id)}</strong> · ${badgeHtml}<span style="color:#475569;">${hint}</span></div>
+          ${st !== 'pending' && st !== 'running' ? `<button type="button" class="btn" style="padding:2px 8px;font-size:11px;" id="${esc(boxId)}DismissBtn">הסתר</button>` : ''}
         </div>
         ${logTail ? `<details style="margin-top:6px;"><summary style="cursor:pointer;font-weight:800;color:#1B365D;">יומן ביצוע רובוט</summary><pre dir="ltr" style="margin:6px 0 0;background:#0f172a;color:#e2e8f0;padding:8px;border-radius:8px;max-height:180px;overflow:auto;font-size:11px;white-space:pre-wrap;">${esc(logTail)}</pre></details>` : ''}
       `;
+      const db = document.getElementById(boxId + 'DismissBtn');
+      if (db && typeof onDismiss === 'function') db.onclick = onDismiss;
+    }
+
+    function renderInsemJobBox() {
+      renderRobotJobBox('insemRobotJobStatus', ACTIVE_INSEM_JOB, () => { ACTIVE_INSEM_JOB = null; renderInsemJobBox(); }, 'הזנת ההזרעות');
+    }
+
+    function closeTreatConfirmModal() {
+      document.getElementById('treatConfirmModal').style.display = 'none';
+    }
+
+    function openTreatConfirmModal() {
+      const m = document.getElementById('treatConfirmModal');
+      const body = document.getElementById('treatConfirmBody');
+      const cand = getFilteredTreatCandidates();
+      const ready = getSelectedReadyTreatRows();
+      const unmapped = cand.filter(r => !isTreatRowReady(r));
+
+      if (!ready.length) {
+        body.innerHTML = `
+          <div style="background:#fef3c7;border:1px solid #f59e0b;border-radius:10px;padding:12px;color:#92400e;font-weight:700;">
+            אין כרגע טיפולים מסומנים ומוכנים להזנה${DATE_FILTER ? ` לתאריך ${esc(DATE_FILTER)}` : ''}.
+            ${unmapped.length ? `<br>קיימות ${unmapped.length} שורות שדורשות השלמת קוד תרופה (877) או טיפול (910).` : ''}
+          </div>
+        `;
+        m.style.display = 'flex';
+        return;
+      }
+
+      body.innerHTML = `
+        <div style="background:#EFF4FA;border:1px solid #B6C7DE;border-radius:10px;padding:10px 12px;margin-bottom:12px;color:#1B365D;font-weight:700;">
+          להלן ${ready.length} רשומות הטיפול שנבחרו להזנה לנעה${DATE_FILTER ? ` (תאריך ${esc(DATE_FILTER)})` : ''}:
+        </div>
+        ${unmapped.length ? `<div style="background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:8px 10px;margin-bottom:10px;color:#92400e;font-size:12px;font-weight:700;">⚠ ${unmapped.length} רשומות נוספות חסרות קוד 877/910 ולכן לא יוזנו בריצה זו.</div>` : ''}
+        <div style="overflow:auto;max-height:46vh;border:1px solid #e2e8f0;border-radius:10px;">
+          <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+            <thead><tr style="background:#EFF4FA;color:#1B365D;">
+              <th style="padding:7px;">#</th>
+              <th style="padding:7px;">תאריך</th>
+              <th style="padding:7px;">פרה</th>
+              <th style="padding:7px;">אבחנה (875)</th>
+              <th style="padding:7px;">טיפול (910)</th>
+              <th style="padding:7px;">תרופה (877)</th>
+              <th style="padding:7px;">מינון / ימים</th>
+              <th style="padding:7px;">הערות</th>
+            </tr></thead>
+            <tbody>${ready.map((r, idx) => `
+              <tr>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;">${idx + 1}</td>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;white-space:nowrap;">${esc(r.treatment_date)}</td>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;font-weight:900;color:#1B365D;">${esc(r.cow_number)}</td>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;"><strong dir="ltr">${esc(r.noa_diag_code)}</strong> · ${esc(r.noa_diag_name || 'כללי')}</td>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;"><strong dir="ltr">${esc(r.noa_treat_code)}</strong> · ${esc(r.verb || '')}</td>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;"><strong dir="ltr">${esc(r.noa_drug_code)}</strong> · ${esc(r.noa_drug_name || r.app_drug)}</td>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;">${esc(r.dose || '—')} · ${r.repeat_days || 1} ימים</td>
+                <td style="padding:6px;border-top:1px solid #e2e8f0;">${esc(r.notes || r.reason_note || '—')}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:14px;">
+          <button type="button" class="btn" style="background:#EFF4FA;color:#1B365D;border-color:#93B4D8;" onclick="confirmAndRunTreatmentsRobot({ dump_form: true, test_one: true })">🔬 צלם ומפה טופס טיפולים בנעה (DumpForm ללא שמירה)</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn" onclick="closeTreatConfirmModal()">ביטול</button>
+            <button type="button" class="btn" style="background:#fef3c7;border-color:#f59e0b;color:#92400e;" onclick="confirmAndRunTreatmentsRobot({ test_one: true })">🧪 בדיקה על פרה 1 (ללא שמירה)</button>
+            <button id="confirmLaunchTreatBtn" type="button" class="btn btn-mint" style="padding:8px 16px;font-size:14px;" onclick="confirmAndRunTreatmentsRobot({ test_one: false })">✓ אשר והפעל רובוט טיפולים</button>
+          </div>
+        </div>
+      `;
+      m.style.display = 'flex';
+    }
+
+    async function confirmAndRunTreatmentsRobot(opts) {
+      const btn = document.getElementById('confirmLaunchTreatBtn');
+      const ready = getSelectedReadyTreatRows();
+      if (!ready.length) { closeTreatConfirmModal(); return; }
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ משגר רובוט...'; }
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/run-treatments-robot`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            treatment_date: DATE_FILTER || null,
+            outbox_ids: ready.map(r => r.outbox_id),
+            test_one: Boolean(opts && opts.test_one),
+            dump_form: Boolean(opts && opts.dump_form),
+          }),
+        });
+        ACTIVE_TREAT_JOB = res.job;
+        closeTreatConfirmModal();
+        updateTreatPrepBar();
+        startTreatJobPolling(res.job.id);
+      } catch (e) {
+        alert(e.message);
+        if (btn) { btn.disabled = false; btn.textContent = '✓ אשר והפעל רובוט טיפולים'; }
+      }
+    }
+
+    function startTreatJobPolling(jobId) {
+      if (TREAT_POLL_TIMER) { clearTimeout(TREAT_POLL_TIMER); TREAT_POLL_TIMER = null; }
+      let tick = 0;
+      async function pollOnce() {
+        try {
+          const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/robot-job/${encodeURIComponent(jobId)}`);
+          ACTIVE_TREAT_JOB = res.job;
+          LAST_RUNNER_HB = { runner_online: res.runner_online, runner_last_seen_il: res.runner_last_seen_il };
+          updateTreatPrepBar();
+          const st = res.job && res.job.status;
+          tick++;
+          if (st === 'running' && tick % 4 === 0) loadQueues(true);
+          if (st === 'pending' || st === 'running') {
+            TREAT_POLL_TIMER = setTimeout(pollOnce, 2500);
+          } else {
+            loadQueues(true);
+          }
+        } catch (e) {
+          TREAT_POLL_TIMER = setTimeout(pollOnce, 4000);
+        }
+      }
+      pollOnce();
     }
 
     function closeInsemConfirmModal() {
@@ -804,13 +997,18 @@
     }
 
     function renderTreatmentsOutboxTable(rows, qSingular) {
+      const readyCount = rows.filter(isTreatRowReady).length;
+      const allSelected = readyCount > 0 && rows.filter(isTreatRowReady).every(r => !UNCHECKED_TREAT_IDS.has(String(r.outbox_id)));
       return `
         <thead><tr>
+          <th style="width:34px;text-align:center;" title="בחר להזנה אוטומטית"><input type="checkbox" ${allSelected ? 'checked' : ''} ${readyCount === 0 ? 'disabled' : ''} onchange="toggleAllTreatSelect(this.checked)" /></th>
           <th>תאריך</th><th>פרה</th><th>אבחנה בנעה (875)</th><th>טיפול בנעה (910)</th>
           <th>תרופה באפליקציה</th><th>תרופה בנעה (877)</th><th>מינון / תדירות / ימים</th><th>הערות לשורה</th><th>סטטוס</th><th>פעולה</th>
         </tr></thead>
         <tbody>${rows.map(r => {
           const isVerified = r.status === 'verified';
+          const ready = isTreatRowReady(r);
+          const checked = ready && !UNCHECKED_TREAT_IDS.has(String(r.outbox_id));
           const dCode = Number(r.noa_diag_code || 0);
           const diagMissing = !dCode || dCode === 999;
           const diagLabel = `${r.noa_diag_code ? `${r.noa_diag_code} · ` : ''}${r.noa_diag_name || r.reason || 'כללי'}`;
@@ -830,6 +1028,7 @@
             ? (noteTxt ? esc(noteTxt) : '—')
             : `<button type="button" class="btn" style="padding:3px 8px;font-size:11.5px;max-width:210px;white-space:normal;text-align:right;${noteTxt ? '' : 'color:#64748b;border-style:dashed;'}" onclick="openTreatEditModal('${esc(r.outbox_id)}','notes')">${noteTxt ? `${esc(noteTxt)} ✏️` : '+ הוסף הערה'}</button>`;
           return `<tr>
+            <td style="text-align:center;">${r.status === 'pending' ? `<input type="checkbox" ${checked ? 'checked' : ''} ${ready ? '' : 'disabled'} onchange="toggleTreatSelect('${esc(r.outbox_id)}', this.checked)" />` : ''}</td>
             <td>${esc(r.treatment_date)}</td>
             <td>${cowBtn(r.cow_number)}</td>
             <td>${diagHtml}</td>

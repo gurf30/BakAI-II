@@ -914,6 +914,38 @@ def export_outbox_csv(farm_id: str, queue: str, request: Request, status_filter:
         conn.close()
 
 
+def _find_active_robot_job(farm_id: str, script_name: str, action_name: str) -> dict[str, Any] | None:
+    core = get_core_conn()
+    try:
+        with core.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT id, farm_id, script_name, status, created_at
+                FROM robot_jobs
+                WHERE farm_id = %s
+                  AND script_name = %s
+                  AND status IN ('pending', 'running')
+                  AND created_at > NOW() - INTERVAL '2 hours'
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (farm_id, script_name),
+            )
+            active_row = cur.fetchone()
+        if not active_row:
+            return None
+        return {
+            "id": active_row["id"],
+            "farm_id": active_row["farm_id"],
+            "action": action_name,
+            "script_name": active_row["script_name"],
+            "status": active_row["status"],
+            "created_at_il": _iso(active_row["created_at"]),
+        }
+    finally:
+        core.close()
+
+
 class RunInsemRobotBody(BaseModel):
     work_date: str | None = None
     outbox_ids: list[str] = []
@@ -960,41 +992,16 @@ def run_insem_robot_endpoint(farm_id: str, body: RunInsemRobotBody, request: Req
             )
         raise HTTPException(status_code=400, detail="אין הזרעות ממתינות ומוכנות להזנה עבור הסינון שנבחר.")
 
-    core = get_core_conn()
-    try:
-        with core.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute(
-                """
-                SELECT id, farm_id, script_name, status, created_at
-                FROM robot_jobs
-                WHERE farm_id = %s
-                  AND script_name = 'cloud_insem_entry.ps1'
-                  AND status IN ('pending', 'running')
-                  AND created_at > NOW() - INTERVAL '2 hours'
-                ORDER BY id DESC
-                LIMIT 1
-                """,
-                (farm_id,),
-            )
-            active_row = cur.fetchone()
-        if active_row:
-            return {
-                "ok": True,
-                "already_running": True,
-                "job": {
-                    "id": active_row["id"],
-                    "farm_id": active_row["farm_id"],
-                    "action": "insem_entry",
-                    "script_name": active_row["script_name"],
-                    "status": active_row["status"],
-                    "created_at_il": _iso(active_row["created_at"]),
-                },
-                "ready_count": len(ready_rows),
-                "skipped_unmapped": len(unmapped_rows),
-                "cows": [r.get("cow_number") for r in ready_rows],
-            }
-    finally:
-        core.close()
+    active_job = _find_active_robot_job(farm_id, "cloud_insem_entry.ps1", "insem_entry")
+    if active_job:
+        return {
+            "ok": True,
+            "already_running": True,
+            "job": active_job,
+            "ready_count": len(ready_rows),
+            "skipped_unmapped": len(unmapped_rows),
+            "cows": [r.get("cow_number") for r in ready_rows],
+        }
 
     dispatch_res = dispatch_farm_remote_action(
         farm_id,
@@ -1003,6 +1010,86 @@ def run_insem_robot_endpoint(farm_id: str, body: RunInsemRobotBody, request: Req
             "work_date": clean_wd,
             "outbox_ids": [str(r["outbox_id"]) for r in ready_rows],
             "test_one": bool(body.test_one),
+        },
+    )
+    return {
+        "ok": True,
+        "already_running": False,
+        "job": dispatch_res["job"],
+        "ready_count": len(ready_rows),
+        "skipped_unmapped": len(unmapped_rows),
+        "cows": [r.get("cow_number") for r in ready_rows],
+    }
+
+
+class RunTreatmentsRobotBody(BaseModel):
+    treatment_date: str | None = None
+    outbox_ids: list[str] = []
+    test_one: bool = False
+    dump_form: bool = False
+
+
+@router.post("/run-treatments-robot")
+def run_treatments_robot_endpoint(farm_id: str, body: RunTreatmentsRobotBody, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=False, allow_worker=True)
+
+    clean_td = (body.treatment_date or "").strip()[:10] or None
+    if clean_td and not re.match(r"^\d{4}-\d{2}-\d{2}$", clean_td):
+        raise HTTPException(status_code=400, detail="תאריך לא תקין (נדרש YYYY-MM-DD)")
+
+    selected_ids = {str(x).strip() for x in (body.outbox_ids or []) if str(x).strip()}
+    for oid in selected_ids:
+        if not re.match(r"^[0-9a-fA-F-]{16,40}$", oid):
+            raise HTTPException(status_code=400, detail=f"מזהה שורה לא תקין: {oid}")
+
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        tr_rows = _fetch_all_queues(cur, farm_id).get("treatments", [])
+    finally:
+        conn.close()
+
+    candidates = [r for r in tr_rows if r.get("status") == "pending"]
+    if clean_td:
+        candidates = [r for r in candidates if str(r.get("treatment_date") or "")[:10] == clean_td]
+    if selected_ids:
+        candidates = [r for r in candidates if str(r.get("outbox_id") or "") in selected_ids]
+
+    ready_rows = [
+        r for r in candidates
+        if str(r.get("noa_drug_code") or "").strip()
+        and r.get("noa_treat_code")
+        and r.get("noa_diag_code")
+    ]
+    unmapped_rows = [r for r in candidates if r not in ready_rows]
+
+    if not ready_rows:
+        if unmapped_rows:
+            raise HTTPException(
+                status_code=400,
+                detail="לרשומות הממתינות חסר קוד תרופה (877), קוד טיפול (910) או קוד אבחנה (875) — יש להשלים לפני הפעלת הרובוט.",
+            )
+        raise HTTPException(status_code=400, detail="אין טיפולים ממתינים ומוכנים להזנה עבור הסינון שנבחר.")
+
+    active_job = _find_active_robot_job(farm_id, "cloud_treatment_entry.ps1", "treatment_entry")
+    if active_job:
+        return {
+            "ok": True,
+            "already_running": True,
+            "job": active_job,
+            "ready_count": len(ready_rows),
+            "skipped_unmapped": len(unmapped_rows),
+            "cows": [r.get("cow_number") for r in ready_rows],
+        }
+
+    dispatch_res = dispatch_farm_remote_action(
+        farm_id,
+        "treatment_entry",
+        params={
+            "treatment_date": clean_td,
+            "outbox_ids": [str(r["outbox_id"]) for r in ready_rows],
+            "test_one": bool(body.test_one),
+            "dump_form": bool(body.dump_form),
         },
     )
     return {

@@ -33,6 +33,7 @@ ALLOWED_REMOTE_ACTIONS = (
     "vet_visit_sync",
     "cattleeye_sync",
     "insem_entry",
+    "treatment_entry",
 )
 
 _FORBIDDEN_SQL_RE = re.compile(
@@ -483,6 +484,37 @@ def _build_remote_action_script(action: str, params: dict[str, Any] | None = Non
             "exit $LASTEXITCODE\r\n"
         )
         return "cloud_insem_entry.ps1", script
+
+    if act == "treatment_entry":
+        td = str(p.get("treatment_date") or "").strip()
+        if td and not re.match(r"^\d{4}-\d{2}-\d{2}$", td):
+            raise ValueError("treatment_date must be YYYY-MM-DD")
+        raw_ids = p.get("outbox_ids") or []
+        if isinstance(raw_ids, str):
+            raw_ids = [x.strip() for x in raw_ids.split(",") if x.strip()]
+        clean_ids = []
+        for oid in raw_ids:
+            s_oid = str(oid).strip()
+            if not re.match(r"^[0-9a-fA-F-]{16,40}$", s_oid):
+                raise ValueError(f"Invalid outbox_id: {s_oid}")
+            clean_ids.append(s_oid)
+        args_list = ["-ConfigPath $CfgPath"]
+        if td:
+            args_list.append(f"-TreatmentDate '{td}'")
+        if clean_ids:
+            args_list.append(f"-OutboxIds '{','.join(clean_ids)}'")
+        if bool(p.get("test_one", False)):
+            args_list.append("-TestOne")
+        if bool(p.get("dump_form", False)):
+            args_list.append("-DumpForm")
+        args_str = " ".join(args_list)
+        script = hdr + (
+            "$s = Join-Path $RepoRoot 'edge_agent\\robot_runner\\Bakai2_TreatmentEntry.ps1'\r\n"
+            "if (-not (Test-Path -LiteralPath $s)) { Write-Error \"Missing $s\"; exit 1 }\r\n"
+            f"& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $s {args_str}\r\n"
+            "exit $LASTEXITCODE\r\n"
+        )
+        return "cloud_treatment_entry.ps1", script
 
     runner_map = {
         "daily_exports": ("cloud_daily_exports.ps1", "edge_agent\\robot_runner\\Run-DailyExports.ps1"),

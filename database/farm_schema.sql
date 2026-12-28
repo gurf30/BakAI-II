@@ -578,6 +578,10 @@ CREATE TABLE IF NOT EXISTS noa_treatment_outbox (
     queue_line TEXT,
     status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'needs_review', 'sent', 'verified', 'skipped', 'failed')),
     error_message TEXT,
+    claim_token TEXT,
+    lease_until TIMESTAMPTZ,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    write_stage TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     UNIQUE (farm_id, cow_number, treatment_date, app_drug)
