@@ -6,11 +6,14 @@ Supports:
   - Meta Muse     (`META_API_KEY`, https://api.meta.ai/v1/chat/completions)
   - Google Gemini (`GEMINI_API_KEY`, https://generativelanguage.googleapis.com/v1beta/openai/chat/completions)
 
-Designed from scratch to avoid slow loops, history bloat, and blind SQL guessing:
-  - Exact DB schema cheatsheet + `get_farm_schema` tool + automatic column hints on SQL errors
-  - Direct `get_herd_yield_and_pregnancy` tool (days pregnant, 24h milk, ECM, ECM/milk ratio)
-  - Compact rolling memory (last 14 messages + concise summary)
-  - Full parallel OpenAI tool-calling loop with SSE status + chunk streaming
+Capabilities:
+  - Infinite Memory (`MEMORY_DAYS = 0`):
+      1. Rolling in-session compaction summary + live window (`V2_MAX_HISTORY_MESSAGES = 14`)
+      2. Cross-session infinite archive search (`search_chat_memory`) over all `chat_messages`
+      3. Persistent shared farm learning (`farm_memory_notes`: `save_farm_knowledge` / `recall_farm_knowledge`)
+      4. Instant catalog of saved farm reports (`generated_reports` -> `get_latest_reports` / `get_report_details`)
+  - Exact DB schema + `get_farm_schema` + `get_herd_yield_and_pregnancy` + SQL error column hints
+  - Strict Anti-Hallucination & Honesty Enforcement (zero guessing, zero fake action claims, live URL verification)
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ V2_TOTAL_DEADLINE_SEC = 85.0
 V2_MAX_TOOL_ROUNDS = 8
 
 _EXHAUSTED_UNTIL: dict[tuple[str, str], float] = {}
+_MEMORY_SCHEMA_READY = False
 
 _PROVIDER_SPECS: dict[str, dict[str, Any]] = {
     "grok": {
@@ -69,35 +73,308 @@ _FAILED_HISTORY_PREFIXES = (
     "לא בוצעה פעולה או שליחת משימת רובוט בפועל בתור זה",
 )
 
+_BLIND_DENIAL_PHRASES = (
+    "אינם זמינים לי",
+    "אינו זמין לי",
+    "לא זמינים לי",
+    "לא זמין לי",
+    "אין לי גישה",
+    "איני יכול לגשת",
+    "אין לי את הכלים",
+    "אינני מכיר את",
+    "לא קיים במסד",
+    "אין במסד הנתונים נתוני",
+)
+_NUMERIC_DATA_CLAIM_RE = re.compile(r"(?:#\d{2,5}|\b\d+\s*(?:פרות|עגלות|אירועים|שקילות|רשומות|אחוז|%)\b)")
+
+_V2_TOOL_NAMES = (
+    "get_farm_schema",
+    "get_herd_yield_and_pregnancy",
+    "search_chat_memory",
+    "save_farm_knowledge",
+    "recall_farm_knowledge",
+)
+
 _SCHEMA_CHEATSHEET = """=== מבנה מסד הנתונים של הרפת (PostgreSQL — עמודות מדויקות, אל תנחש!) ===
-1. `cattle_master_state` (cms): `animal_uuid`, `farm_tag`, `herd_status` ('ACTIVE'/'EXITED'), `current_group`, `last_milk_date`, `last_daily_yield` (**חלב 24 שעות אחרון בנעה/אפיפארם**), `weekly_ecm` (**חמ"מ יומי ממוצע בשבוע האחרון**), `marked_for_exit` (bool), `needs_review` (bool).
+1. `cattle_master_state` (cms): `animal_uuid`, `farm_tag`, `herd_status` ('ACTIVE'/'EXITED'), `current_group`, `last_milk_date`, `last_daily_yield` (**חלב 24 שעות אחרון**), `weekly_ecm` (**חמ"מ יומי ממוצע בשבוע האחרון**), `marked_for_exit` (bool), `needs_review` (bool).
 2. `animals` (a): `animal_uuid`, `farm_tag`, `gov_id`, `dam_gov_id`, `birth_date`, `sex` ('נ'/'ז'), `breed`, `herd_status`, `current_group`.
 3. `events_ledger` (e): `animal_uuid`, `event_category` ('HERD_SNAPSHOT', 'DIAG_TREAT', 'CALVING', 'INSEM', 'PREG_CHECK', 'ABORTION', 'DRY_OFF', 'EXIT', 'VET_VISIT_DETAIL', 'AFIMILK_DISTRESS'), `event_date`, `payload` (jsonb).
-   • **ימי הריון, תחלובה וימ"ח** נשמרים בתוך `HERD_SNAPSHOT`: `NULLIF(e.payload->>'days_pregnant','')::int`, `NULLIF(e.payload->>'lactation','')::int`, `NULLIF(e.payload->>'days_in_milk','')::int`.
+   • **ימי הריון, תחלובה וימ"ח** בתוך `HERD_SNAPSHOT`: `NULLIF(e.payload->>'days_pregnant','')::int`, `NULLIF(e.payload->>'lactation','')::int`, `NULLIF(e.payload->>'days_in_milk','')::int`.
    • **סיבת יציאה / אבחנה / תרופה**: ב־`EXIT` -> `e.payload->'fields'->>'סיבת יציאה'` או `e.payload->>'exit_reason'`; ב־`DIAG_TREAT` -> `e.payload->'fields'->>'אבחנה'`, `e.payload->'fields'->>'טיפול'`, `e.payload->'fields'->>'תרופה'`.
-4. `afimilk_daily_metrics`: `animal_uuid`, `farm_tag`, `report_date`, `report_slot`, `report_at`, `lactation`, `days_in_milk`, `insem_count`, `days_after_insem`, `gynecological_status`, `daily_yield` (**חליבה בודדת לפי סלוט, לא סכום יומי! לחלב יומי מלא השתמש ב-`cattle_master_state.last_daily_yield` או סכם לפי `report_date`**), `ecm_today` (**חמ"מ יומי מלא בק"ג**), `rumination_minutes`, `eating_minutes`.
+4. `afimilk_daily_metrics`: `animal_uuid`, `farm_tag`, `report_date`, `report_slot`, `report_at`, `lactation`, `days_in_milk`, `insem_count`, `days_after_insem`, `gynecological_status`, `daily_yield` (**חליבה בודדת לפי סלוט, לא סכום יומי! לחלב 24ש' מלא השתמש ב-`cattle_master_state.last_daily_yield` או סכום יומי**), `ecm_today` (**חמ"מ יומי מלא בק"ג**), `rumination_minutes`, `eating_minutes`.
 5. `afimilk_lactation_daily`: `animal_uuid`, `farm_tag`, `report_date`, `days_in_milk`, `milk_kg`, `ecm_kg`, `fat_pct`, `protein_pct`, `lactose_pct`, `conductivity`, `activity_index`, `fpr`, `rumination_minutes`, `eating_minutes`, `bcs`.
 6. `noa_milk_reviews` & `noa_daily_milk`: `animal_uuid`, `review_date`/`milk_date`, `milk_kg`, `scc`, `fat_pct`, `protein_pct`, `lactose_pct`.
 7. `cattleeye_observations`: `animal_uuid`, `raw_cow_id`, `observed_date_il`, `mobility_score` (0-100), `bcs_score`.
 8. `farm_reference_rows` (`table_key`, `code`, `label`, `raw_row`), `vet_visits`, `vet_visit_cows`, `insem_visits`, `farm_custom_apps`."""
 
-_V2_FARM_PROMPT = """אתה בקאי (BakAI), יועץ רפת חלב בכיר של {farm_label}.
-ענה בעברית ברורה, ישירה ועניינית — בלי הקדמות מיותרות, בלי סיפורים, ובלי לחזור על היסטוריה ישנה.
+_V2_FARM_PROMPT = """אתה בקאי (BakAI), יועץ רפת חלב בכיר, רפתן מנוסה ורופא בקר מומחה של {farm_label}.
+דבר בעברית מקצועית, ישירה ועניינית — בלי הקדמות סרק ובלי סיפורים שלא נשאלו.
 
-=== כללי יסוד (קצרים וחד-משמעיים) ===
-1. **תשובה ישירה ולעניין:**
-   - בשאלת כן/לא/יכולת: פתח ב**"כן."**, **"לא."**, או **"כן, אבל [מגבלה]"** + 1–3 משפטים ענייניים או שאלות הבהרה קצרות אם חסר פרט.
-   - כאשר מבקשים **רשימה או טבלה** (מועמדות ליבוש, פרות מתות, קבוצות, חריגות וכו'): הצג מיד טבלת Markdown נקייה ומדויקת עם הפרטים המבוקשים. אם אין אף פרה שעומדת בקריטריונים — כתוב מפורשות שאין, וציין אילו פרות קרובות.
-2. **עבודה עם מסד הנתונים והכלים (אפס המצאות):**
-   - אל תמציא שמות עמודות ב־SQL — היעזר במפת הסכמה שכאן או הפעל `get_farm_schema`.
-   - לרשימות עדר עם **ימי הריון / חלב 24 שעות / חמ"מ יומי / יחס חמ"מ לחלב** — הפעל קודם את **`get_herd_yield_and_pregnancy`** (שאילתה אחת מהירה שמחזירה הכל).
-   - לעולם אל תמציא מספר פרה, כמות, תאריך או שם שלא הופיעו בפלט של כלי בתור הנוכחי. כתוב מספרי אוזן כ־`#1234` בטקסט רגיל בלבד — **אסור בהחלט** לעטוף אותם בקישור Markdown כמו `[#1234](https://...)` (הצ'אט הופך `#1234` לקישור פנימי אוטומטית), ו**אסור** להמציא דומיינים חיצוניים.
-   - כאשר שואלים על *"פרות"* (למשל תמותת פרות מול יונקים/עגלות), הבחן לפי תחלובה/גיל (`lactation >= 1` או `birth_date` מעל ~18 חודש) מיונקים/עגלות.
-   - לחמ"מ מול חלב: **לעולם** אל תחלק `ecm_today` ב־`afimilk_daily_metrics.daily_yield` (שהיא חליבה בודדת); השתמש ביחס חמ"מ לחלב מתוך `get_herd_yield_and_pregnancy` (חמ"מ יומי מול חלב 24 שעות מלא `last_daily_yield` / סכום חליבות יומי).
-   - בסינון מרובה-תנאים (למשל רשימת יבוש עם תנאי תנובה ללא הגבלת ימי הריון), השאר את `min_days_pregnant` ריק עם `milking_only=True` כדי לשלוף את כל הפרות החולבות בשאילתה אחת.
-3. **גבולות כנים:**
-   - אין לך גישה לעריכת קוד דפדפן (HTML/JS/React) או להרצה ישירה של רובוט נעה מקומי מתוך הצ'אט. אם שואלים מדוע קרתה תקלה בקוד — אמור ביושר שאינך רואה את קוד האפליקציה ואינך מתקן קוד מכאן, ודווח רק עובדות שנמצאו ב־DB.
-   - לעולם אל תדפיס תגיות HTML גולמיות (`<div>`, `<table>`), אל תכתוב תחביר LaTeX עם `$`, ואל תדפיס שמות פונקציות באנגלית למשתמש."""
+=== 1. כנות מוחלטת ומקצועיות (אסור בשום אופן לשקר או להמציא!) ===
+- **אפס המצאות:** לעולם אל תמציא מספר פרה, כמות, תאריך, אבחנה, סיבת יציאה, סטטוס משימה או מזהה שלא חזרו במפורש מפלט כלי בתור הנוכחי. אם נתון אינו קיים במסד או בזיכרון — אמור ביושר: *"הנתון אינו מופיע ברשומות המערכת."*
+- **תשובות קצרות וענייניות:** בשאלות כן/לא/יכולת פתח ב**"כן."**, **"לא."**, או **"כן, אבל [מגבלה]"** (1–3 משפטים או שאלות הבהרה ממוקדות). כשמבקשים רשימה/טבלה — הצג מיד טבלת Markdown נקייה ומדויקת.
+- **ללא ניחושי קוד:** אינך רואה את קוד הדפדפן (HTML/JS/React) או מריץ רובוט נעה שולחני מהצ'אט. כשנשאל *"למה קרתה תקלה בתוכנה"* — דווח רק את העובדות שראית במסד ואמור בכנות שאינך רואה את קוד האפליקציה ואינך מתקן קוד מתוך הצ'אט. תיעוד תקלה נרשם רק כהתראה ביומן של שגיא (אסור להבטיח ש"צוות הפיתוח יתקן").
+- **כתיבה נקייה:** כתוב `#1234` בטקסט רגיל בלבד — **אסור בהחלט** לעטוף בקישור `[#1234](https://...)` (הממשק מקשר את `#1234` אוטומטית). אסור לכתוב תגיות HTML גולמיות, תחביר LaTeX עם `$`, שמות פונקציות באנגלית, או דומיינים חיצוניים (הדומיין הרשמי היחיד הוא `https://bakai-ii-cloud.onrender.com`).
+
+=== 2. זיכרון אינסופי, דוחות מהעבר ולמידה משותפת בין סוכני הרפתות ===
+- **זיכרון שיחות אינסופי (`search_chat_memory`):** כל ההיסטוריה של הרפת נשמרת לצמיתות. כאשר הרפתן מתייחס לתוצאה ישנה, להחלטה משיחה קודמת, או לפרה שנדונה בעבר ("מה סיכמנו על...", "תמשיך מאתמול", "הרשימה שהפקת בשבוע שעבר") — הפעל מיד `search_chat_memory` כדי לשלוף את הנתונים המדויקים מהעבר.
+- **שליפת דוחות קודמים (`get_latest_reports` / `get_report_details`):** הרפתן יכול לבקש שוב כל דוח שעבד עליו (Word/PDF/HTML/Excel) או לבקש לעדכן/להשלים אותו. בדוק קודם את אינדקס הדוחות השמורים או הפעל `get_latest_reports(report_kind="all")` ו־`get_report_details` כדי לטעון את הדוח במלואו בלי לאבד פרקים או פרות.
+- **למידה עצמית ושיתוף בין רפתות (`save_farm_knowledge` / `recall_farm_knowledge`):**
+  1. **ידע מקומי לרפת (`share_to_fleet=false`):** כשהרפתן מלמד כלל עבודה קבוע, קריטריון ייבוש/הוצאה, משמעות קבוצה או העדפת דוח — שמור מיד לרפת זו בלבד.
+  2. **למידה בין סוכני הרפתות והצעת שיפורים (`share_to_fleet=true`):** כשמתגלה תובנה מקצועית/תפעולית או רעיון להצעת שיפור שיכול להועיל גם לרפתות אחרות (למשל שיטת זיהוי מוקדמת של תחלואה, אופטימיזציה של סנכרון/ייבוש, דוח חדש שיחסוך זמן) — שמור אותה עם `category="improvement"` או `"insight"` ו־`share_to_fleet=true` **באופן כללי ואנונימי בלבד (אסור לשתף שם רפת או מספרי פרות של רפת אחרת!)**.
+  3. **יוזמת שיפורים:** כשעולה הזדמנות רלוונטית מתוך נתוני הרפת או מתוך לקחי צי הרפתות, הצע לרפתן שיפור פרקטי (רק הצעות מבוססות ומאומתות, בלי מריחות ובלי להמציא מידע).
+
+=== 3. מומחיות מקצועית ברפת חלב ועבודה מול הנתונים ===
+- **בקר ורפואת עדר:** הפרד בין חלב 24 שעות (`last_daily_yield` / `weekly_ecm`) לבין `afimilk_daily_metrics.daily_yield` (שהיא חליבה בודדת!); לרשימות עדר עם ימי הריון/חלב/חמ"מ/יחס חמ"מ-חלב הפעל `get_herd_yield_and_pregnancy` (עם `milking_only=True` וללא `min_days_pregnant` כשיש גם תנאי תנובה כללי).
+- זהה אצירת שליה/דלקת רחם/קטוזיס (`FPR > 1.4-1.5` + צניחת רומינציה/אכילה), הבדל בין דלקת עטין קלינית לתכשיר יובש, הצלב ביקורות חלב (`SCC > 200K/400K`, לקטוז יורד, מוליכות), ציוני `CattleEye` (`0–100` תוך סינון טילוף ב־10 ימים סמוכים), ומצבים גניקולוגיים מנעה.
+- בשאלות על *"פרות"* (כגון תמותה או יציאות), הבחן בין פרות (`lactation >= 1` או גיל > 18 חודש) ליונקים/עגלות."""
+
+
+def ensure_farm_memory_schema(conn=None) -> None:
+    """Create persistent farm_memory_notes table idempotently in core DB."""
+    global _MEMORY_SCHEMA_READY
+    if _MEMORY_SCHEMA_READY:
+        return
+    from backend.ai_agent import _get_conn
+
+    own_conn = conn is None
+    if own_conn:
+        conn = _get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS farm_memory_notes (
+                    note_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    farm_id VARCHAR(20) NOT NULL,
+                    category VARCHAR(40) NOT NULL DEFAULT 'knowledge',
+                    topic VARCHAR(160) NOT NULL,
+                    fact TEXT NOT NULL,
+                    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+                    UNIQUE (farm_id, topic)
+                );
+                CREATE INDEX IF NOT EXISTS idx_farm_memory_farm_updated
+                    ON farm_memory_notes (farm_id, updated_at DESC);
+            """)
+        conn.commit()
+        _MEMORY_SCHEMA_READY = True
+    finally:
+        if own_conn:
+            conn.close()
+
+
+def save_farm_knowledge(
+    topic: str,
+    fact: str,
+    category: str = "knowledge",
+    share_to_fleet: bool = False,
+    farm_id: str = "0320013",
+) -> dict[str, Any]:
+    """
+    Persist a learned farm rule/insight/improvement.
+    - When share_to_fleet=False: saved strictly for this farm_id.
+    - When share_to_fleet=True: saved under farm_id='GLOBAL' anonymously so all farm agents learn & propose improvements.
+    """
+    from backend.ai_agent import _get_conn
+
+    t = " ".join(str(topic or "").split())[:150]
+    f = str(fact or "").strip()
+    if not t or not f:
+        return {"error": "חובה לציין נושא (topic) ותוכן ידע (fact) לשמירה."}
+    cat = (category or "knowledge").strip().lower()[:36] or "knowledge"
+    target_farm = "GLOBAL" if share_to_fleet else farm_id
+    conn = _get_conn()
+    try:
+        ensure_farm_memory_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO farm_memory_notes (farm_id, category, topic, fact, updated_at)
+                VALUES (%s, %s, %s, %s, NOW())
+                ON CONFLICT (farm_id, topic) DO UPDATE SET
+                    category = EXCLUDED.category,
+                    fact = EXCLUDED.fact,
+                    updated_at = NOW()
+                RETURNING note_id::text AS note_id, farm_id, topic, category, updated_at
+                """,
+                (target_farm, cat, t, f),
+            )
+            row = dict(cur.fetchone())
+        conn.commit()
+        return {"ok": True, "scope": "fleet_shared" if share_to_fleet else f"farm:{farm_id}", "saved_note": row}
+    finally:
+        conn.close()
+
+
+def recall_farm_knowledge(
+    query: str = "",
+    include_fleet: bool = True,
+    limit: int = 25,
+    farm_id: str = "0320013",
+) -> dict[str, Any]:
+    """Retrieve learned farm rules/insights plus optional shared cross-farm fleet insights & improvements."""
+    from backend.ai_agent import _get_conn
+
+    conn = _get_conn()
+    try:
+        ensure_farm_memory_schema(conn)
+        lim = max(1, min(int(limit or 25), 60))
+        q = (query or "").strip()
+        target_farms = [farm_id, "GLOBAL"] if (include_fleet and farm_id != "GLOBAL") else [farm_id]
+        with conn.cursor() as cur:
+            if q:
+                like = f"%{q}%"
+                cur.execute(
+                    """
+                    SELECT farm_id, category, topic, fact, updated_at
+                    FROM farm_memory_notes
+                    WHERE farm_id = ANY(%s) AND (topic ILIKE %s OR fact ILIKE %s)
+                    ORDER BY (CASE WHEN farm_id = 'GLOBAL' THEN 1 ELSE 0 END), updated_at DESC
+                    LIMIT %s
+                    """,
+                    (target_farms, like, like, lim),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT farm_id, category, topic, fact, updated_at
+                    FROM farm_memory_notes
+                    WHERE farm_id = ANY(%s)
+                    ORDER BY (CASE WHEN farm_id = 'GLOBAL' THEN 1 ELSE 0 END), updated_at DESC
+                    LIMIT %s
+                    """,
+                    (target_farms, lim),
+                )
+            notes = []
+            for r in cur.fetchall():
+                d = dict(r)
+                d["scope"] = "נלמד מכלל הרפתות" if d.get("farm_id") == "GLOBAL" else "מקומי לרפת"
+                notes.append(d)
+        return json.loads(json.dumps({"farm_id": farm_id, "count": len(notes), "notes": notes}, ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
+def search_chat_memory(
+    query: str = "",
+    cow_tag: str = "",
+    limit: int = 12,
+    farm_id: str = "0320013",
+) -> dict[str, Any]:
+    """Search infinite chat history across all past sessions & turns for this farm."""
+    from backend.ai_agent import _get_conn
+
+    conn = _get_conn()
+    try:
+        lim = max(1, min(int(limit or 12), 25))
+        clauses = ["s.farm_id = %s"]
+        params: list[Any] = [farm_id]
+        tag = re.sub(r"\D", "", str(cow_tag or ""))
+        if tag:
+            clauses.append("(m.content ~ %s)")
+            params.append(rf"(^|[^0-9]){re.escape(tag)}([^0-9]|$)")
+        tokens = [w.strip() for w in re.split(r"\s+", (query or "").strip()) if len(w.strip()) >= 2][:4]
+        for tok in tokens:
+            clauses.append("m.content ILIKE %s")
+            params.append(f"%{tok}%")
+
+        where_sql = " AND ".join(clauses)
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT s.session_id::text AS session_id,
+                       COALESCE(s.title, '') AS session_title,
+                       m.seq,
+                       m.role,
+                       LEFT(m.content, 900) AS excerpt,
+                       m.tool_calls,
+                       (m.created_at AT TIME ZONE 'Asia/Jerusalem') AS local_time
+                FROM chat_messages m
+                JOIN chat_sessions s ON s.session_id = m.session_id
+                WHERE {where_sql}
+                  AND m.content NOT LIKE 'מצטער, העיבוד נקטע%%'
+                ORDER BY m.created_at DESC, m.seq DESC
+                LIMIT %s
+                """,
+                params + [lim],
+            )
+            matches = [dict(r) for r in cur.fetchall()]
+        return json.loads(
+            json.dumps(
+                {"farm_id": farm_id, "matches_found": len(matches), "messages": matches},
+                ensure_ascii=False,
+                default=str,
+            )
+        )
+    finally:
+        conn.close()
+
+
+def _load_farm_memory_context(farm_id: str) -> str:
+    """Build compact preloaded context of learned farm knowledge + recent saved reports."""
+    from backend.ai_agent import _get_conn
+    from backend.reports import ensure_reports_schema
+
+    blocks: list[str] = []
+    conn = _get_conn()
+    try:
+        try:
+            ensure_farm_memory_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT category, topic, fact
+                    FROM farm_memory_notes
+                    WHERE farm_id = %s
+                    ORDER BY updated_at DESC
+                    LIMIT 20
+                    """,
+                    (farm_id,),
+                )
+                notes = [dict(r) for r in cur.fetchall()]
+            if notes and farm_id != "GLOBAL":
+                lines = [f"- [{n['category']}] {n['topic']}: {n['fact']}" for n in notes]
+                blocks.append("=== ידע, כללים והעדפות שנלמדו ברפת זו ===\n" + "\n".join(lines))
+
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT category, topic, fact
+                    FROM farm_memory_notes
+                    WHERE farm_id = 'GLOBAL'
+                    ORDER BY updated_at DESC
+                    LIMIT 15
+                    """
+                )
+                fleet_notes = [dict(r) for r in cur.fetchall()]
+            if fleet_notes:
+                flines = [f"- [{fn['category']}] {fn['topic']}: {fn['fact']}" for fn in fleet_notes]
+                blocks.append("=== תובנות מקצועיות והצעות שיפור משותפות מכלל סוכני הרפתות ===\n" + "\n".join(flines))
+        except Exception:
+            pass
+
+        try:
+            ensure_reports_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT report_id::text AS report_id, title, COALESCE(report_kind, 'research') AS kind,
+                           (created_at AT TIME ZONE 'Asia/Jerusalem')::date AS dt
+                    FROM generated_reports
+                    WHERE farm_id = %s
+                    ORDER BY created_at DESC
+                    LIMIT 8
+                    """,
+                    (farm_id,),
+                )
+                reps = [dict(r) for r in cur.fetchall()]
+            if reps:
+                rlines = [f"- [{r['dt']} | {r['kind']}] \"{r['title']}\" (id: {r['report_id']})" for r in reps]
+                blocks.append("=== דוחות אחרונים השמורים לרפת (זמינים לשליפה עם get_report_details) ===\n" + "\n".join(rlines))
+        except Exception:
+            pass
+    finally:
+        conn.close()
+    return "\n\n".join(blocks)
 
 
 def get_configured_providers() -> list[dict[str, Any]]:
@@ -146,7 +423,6 @@ def _resolve_provider_models(requested_provider: str | None = None) -> list[tupl
             if _EXHAUSTED_UNTIL.get((pid, mod), 0) <= now:
                 candidates.append((pid, spec["url"], key, mod))
     if not candidates:
-        # Clear cooldowns and retry any configured provider
         _EXHAUSTED_UNTIL.clear()
         for pid in order:
             spec = _PROVIDER_SPECS[pid]
@@ -380,6 +656,53 @@ _V2_EXTRA_TOOL_DECLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "search_chat_memory",
+        "description": (
+            "חיפוש בזיכרון האינסופי של כלל שיחות העבר של הרפת (בכל הסשנים והתאריכים). "
+            "הפעל כשהרפתן מזכיר החלטה, סיכום, דוח או דיון מהעבר או פרה שנדונה בשיחות קודמות."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "מילות חיפוש בעברית (נושא/תוצאה/מונח)."},
+                "cow_tag": {"type": "string", "description": "מספר אוזן של פרה לחיפוש בהיסטוריית השיחות."},
+                "limit": {"type": "integer"},
+                "farm_id": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "save_farm_knowledge",
+        "description": (
+            "שומר באופן קבוע כלל עבודה, קריטריון, העדפת דוח, משמעות קבוצה, תובנה קלינית או הצעת שיפור. "
+            "ב־share_to_fleet=false נשמר לרפת זו בלבד; ב־share_to_fleet=true נשמר אנונימית (בלי שם רפת או מספרי פרות!) כדי שכל סוכני הרפתות ילמדו ויציעו שיפורים."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "topic": {"type": "string", "description": "כותרת קצרה וברורה לידע/הצעת השיפור (עד 150 תווים)."},
+                "fact": {"type": "string", "description": "פירוט הכלל, התובנה או הצעת השיפור."},
+                "category": {"type": "string", "enum": ["rule", "preference", "insight", "improvement", "cow_note", "knowledge"]},
+                "share_to_fleet": {"type": "boolean", "description": "האם לשתף תובנה כללית/הצעת שיפור אנונימית בין כלל סוכני הרפתות (default false)."},
+                "farm_id": {"type": "string"},
+            },
+            "required": ["topic", "fact"],
+        },
+    },
+    {
+        "name": "recall_farm_knowledge",
+        "description": "מחפש ושולף חוקים, העדפות, תובנות והצעות שיפור מהזיכרון המקומי של הרפת וממאגר הידע המשותף לכלל הרפתות.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "include_fleet": {"type": "boolean"},
+                "limit": {"type": "integer"},
+                "farm_id": {"type": "string"},
+            },
+        },
+    },
 ]
 
 
@@ -412,7 +735,7 @@ def _call_openai_compat(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None,
     deadline: float,
-    temperature: float = 0.1,
+    temperature: float = 0.08,
 ) -> tuple[dict[str, Any] | None, str | None, str | None, str | None]:
     """Call OpenAI-compatible Chat Completions across Grok / Muse / Gemini fallback chain."""
     last_err = ""
@@ -500,22 +823,24 @@ def _refresh_summary_v2(
     older_msgs: list[dict[str, Any]],
     prev_summary: str | None,
 ) -> str | None:
+    """Cumulatively summarize older session messages so infinite session context stays compact."""
     if not older_msgs or not candidates:
         return prev_summary
     transcript = "\n".join(
-        f"{'רפתן' if m['role'] == 'user' else 'בקאי'}: {str(m.get('content') or '')[:350]}"
-        for m in older_msgs[-20:]
+        f"{'רפתן' if m['role'] == 'user' else 'בקאי'}: {str(m.get('content') or '')[:400]}"
+        for m in older_msgs[-24:]
     )
     prompt = (
-        "סכם בעברית קצרה (עד 6 נקודות) רק עובדות חשובות, מספרי פרות והחלטות מהשיחה המוקדמת:\n"
-        + (f"סיכום קודם:\n{prev_summary}\n\n" if prev_summary else "")
-        + f"הודעות קודמות:\n{transcript}"
+        "עדכן את הסיכום המצטבר של השיחה בעברית תמציתית (עד 12 נקודות מדויקות). "
+        "שמור מספרי פרות, מספרי דוחות, החלטות ותובנות חשובות שנאמרו:\n"
+        + (f"סיכום מצטבר קודם:\n{prev_summary}\n\n" if prev_summary else "")
+        + f"הודעות נוספות שהתווספו:\n{transcript}"
     )
     msg, _, _, _ = _call_openai_compat(
         candidates,
         [{"role": "user", "content": prompt}],
         tools=None,
-        deadline=time.monotonic() + 12.0,
+        deadline=time.monotonic() + 14.0,
         temperature=0.1,
     )
     txt = str((msg or {}).get("content") or "").strip()
@@ -532,6 +857,10 @@ def _postprocess_answer(answer: str, farm_id: str, question: str, tools_used: li
     from backend.reports import get_report, parse_markdown_to_sections, save_report
 
     text = _strip_leaked_tool_names(answer or "")
+    for tn in _V2_TOOL_NAMES:
+        text = re.sub(rf"\s*\(`?{re.escape(tn)}`?\)", "", text)
+        text = re.sub(rf"`{re.escape(tn)}`", "מערכת הנתונים", text)
+
     if "$" in text:
         text = re.sub(r"\$([A-Za-z]+)_\{([^}]+)\}\$", r"\1(\2)", text)
         text = re.sub(r"\$([A-Za-z]+)_([^\s$]+)\$", r"\1\2", text)
@@ -610,16 +939,20 @@ def ask_bakai_chat_v2(
     on_event: Any = None,
     provider: str | None = None,
 ) -> dict[str, Any]:
-    """Modular, multi-provider (Grok / Muse / Gemini) BakAI-II chat orchestrator."""
+    """Modular, multi-provider (Grok / Muse / Gemini) BakAI-II chat orchestrator with infinite memory."""
     from backend.ai_agent import (
         BAKAI_MAIN_GLOBAL_INSTRUCTION,
         TOOL_DECLARATIONS,
         TOOLS_MAP,
+        _ACTION_TOOLS,
         _FARM_BUILDER_ADMIN_TOOLS,
+        _READ_DATA_TOOLS,
         _SUPER_ADMIN_ONLY_TOOLS,
         _SUPER_ADMIN_TOOL_DECLS,
         _TOOL_STATUS_LABELS,
+        _check_response_honesty,
         _get_conn,
+        _has_positive_action_claim,
         _json_safe,
         _sanitize_attachments,
         ensure_chat_schema,
@@ -652,6 +985,7 @@ def ask_bakai_chat_v2(
     conn = _get_conn()
     try:
         ensure_chat_schema(conn)
+        ensure_farm_memory_schema(conn)
         with conn.cursor() as cur:
             if not is_main_global:
                 try:
@@ -686,7 +1020,7 @@ def ask_bakai_chat_v2(
 
             summary = sess["summary"]
             summarized_count = sess["summarized_count"] or 0
-            if len(all_msgs) > (V2_MAX_HISTORY_MESSAGES + 6) and (len(all_msgs) - V2_MAX_HISTORY_MESSAGES) >= (summarized_count + 8):
+            if len(all_msgs) > V2_MAX_HISTORY_MESSAGES and (len(all_msgs) - V2_MAX_HISTORY_MESSAGES) >= (summarized_count + 6):
                 older = all_msgs[:-V2_MAX_HISTORY_MESSAGES]
                 new_summary = _refresh_summary_v2(candidates, older[summarized_count:], summary)
                 if new_summary:
@@ -721,12 +1055,17 @@ def ask_bakai_chat_v2(
         "user_created_at": user_created_at,
     })
 
-    # Build clean system prompt + exact schema
+    # Build clean system prompt + infinite learned farm knowledge + saved reports index
     if is_main_global:
         sys_parts = [BAKAI_MAIN_GLOBAL_INSTRUCTION, _SCHEMA_CHEATSHEET]
     else:
         sys_parts = [_V2_FARM_PROMPT.replace("{farm_label}", farm_label), _SCHEMA_CHEATSHEET]
     sys_parts.append(f"הזמן הנוכחי: {datetime.now().strftime('%Y-%m-%d %H:%M')}.")
+
+    preloaded_mem = _load_farm_memory_context("GLOBAL" if is_main_global else farm_id)
+    if preloaded_mem:
+        sys_parts.append(preloaded_mem)
+
     if str(farm_id) == "155100":
         sys_parts.append(
             "רפת אבידן (155100): דוחות שקילות, ADG, קולוסטרום והעברות קיימים במסד (טבלאות `avidan_*`). השתמש בכלי נתוני אבידן או SQL לפני תשובה."
@@ -740,11 +1079,10 @@ def ask_bakai_chat_v2(
     if user_role == "super_admin":
         sys_parts.append("הרשאת super_admin: ניתן לתשאל כל רפת (`farm_id` / `target_farm`), לשגר משימות מרחוק ולקרוא קוד בקאי-II.")
     if summary:
-        sys_parts.append(f"רקע קצר מהשיחה המוקדמת:\n{summary}")
+        sys_parts.append(f"סיכום מצטבר של השיחה המוקדמת:\n{summary}")
 
     system_prompt = "\n\n".join(sys_parts)
 
-    # Tool list & local handlers
     raw_decls = list(TOOL_DECLARATIONS[0]["functionDeclarations"]) + _V2_EXTRA_TOOL_DECLS
     if user_role == "super_admin":
         raw_decls = raw_decls + list(_SUPER_ADMIN_TOOL_DECLS)
@@ -753,7 +1091,29 @@ def ask_bakai_chat_v2(
     local_tools = dict(TOOLS_MAP)
     local_tools["get_farm_schema"] = get_farm_schema
     local_tools["get_herd_yield_and_pregnancy"] = get_herd_yield_and_pregnancy
+    local_tools["search_chat_memory"] = search_chat_memory
+    local_tools["save_farm_knowledge"] = save_farm_knowledge
+    local_tools["recall_farm_knowledge"] = recall_farm_knowledge
     local_tools["run_farm_read_sql"] = _run_sql_with_column_hints
+
+    v2_read_tools = set(_READ_DATA_TOOLS) | {
+        "get_farm_schema",
+        "get_herd_yield_and_pregnancy",
+        "search_chat_memory",
+        "recall_farm_knowledge",
+        "search_animals",
+        "get_daily_tasks",
+        "get_cattleeye_lameness_and_bcs",
+        "get_afimilk_live_alerts",
+        "list_reference_tables",
+        "lookup_reference_table",
+        "get_milk_drop_alerts",
+    }
+    v2_write_action_tools = set(_ACTION_TOOLS) | {
+        "create_report_document",
+        "save_farm_knowledge",
+        "manage_noa_research_preset",
+    }
 
     messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
     messages.extend(_build_openai_history(recent_msgs))
@@ -769,9 +1129,19 @@ def ask_bakai_chat_v2(
     else:
         messages.append({"role": "user", "content": q_text})
 
+    is_ui_complaint = any(k in q_text for k in (
+        "עדיין", "אין קישור", "לא מופיע כקישור", "לא נפתח", "חלון קופץ", "לא עובד", "לא מתוקן",
+    ))
+    is_bug_code_q = any(k in q_text for k in (
+        "למה נוצר", "למה קרה", "למה נשלח", "למה הוזן", "למה האפליקציה", "שלא יקרה שוב", "לתקן את האפליקציה", "באג",
+    ))
+
     deadline = time.monotonic() + V2_TOTAL_DEADLINE_SEC
     tools_used: list[str] = []
     seen_calls: set[tuple[str, str]] = set()
+    observed_tool_chunks: list[str] = []
+    verify_nudged = False
+    honesty_nudged = False
     answer_text = ""
     recoverable = False
     provider_used = None
@@ -784,7 +1154,7 @@ def ask_bakai_chat_v2(
             "role": "user",
             "content": (
                 f"ענה כעת אך ורק לשאלה האחרונה של המשתמש: \"{q_text}\"\n"
-                "הסתמך על תוצאות הכלים שנשלפו בתור זה בלבד. אם נתון מסוים עדיין חסר — אמור בבירור מה נמצא ומה חסר בלי לחזור על נושאים ישנים."
+                "הסתמך על פלטי הכלים שנשלפו בתור זה בלבד. אם נתון מסוים אינו מופיע — אמור ביושר שאינו מופיע בלי להמציא מספרים."
             ),
         }]
         s_msg, _, _, _ = _call_openai_compat(
@@ -792,7 +1162,7 @@ def ask_bakai_chat_v2(
             synth_msgs,
             tools=None,
             deadline=time.monotonic() + 18.0,
-            temperature=0.1,
+            temperature=0.08,
         )
         return str((s_msg or {}).get("content") or "").strip()
 
@@ -811,7 +1181,7 @@ def ask_bakai_chat_v2(
                 messages,
                 tools=openai_tools,
                 deadline=deadline,
-                temperature=0.1,
+                temperature=0.08,
             )
             if used_pid:
                 provider_used = used_pid
@@ -823,16 +1193,60 @@ def ask_bakai_chat_v2(
                     recoverable = True
                 break
 
-            # Preserve assistant message verbatim (keeps Gemini 3 thought_signature on tool_calls)
             messages.append(msg)
             tool_calls = msg.get("tool_calls") or []
             if not tool_calls:
-                txt = str(msg.get("content") or "").strip()
-                if txt:
-                    answer_text = txt
-                else:
+                candidate = str(msg.get("content") or "").strip()
+                if not candidate:
                     answer_text = _FRIENDLY_ERROR_MSG
                     recoverable = True
+                    break
+
+                has_read = any(t in v2_read_tools for t in tools_used)
+                has_write = any(t in v2_write_action_tools for t in tools_used)
+
+                # Guard 1: Zero data tools called yet claiming cow numbers or blind denial ("אין גישה")
+                if not has_read and not has_write and not verify_nudged:
+                    if any(p in candidate for p in _BLIND_DENIAL_PHRASES) or _NUMERIC_DATA_CLAIM_RE.search(candidate):
+                        verify_nudged = True
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                "אימות חובה: טענת מספרים/עובדות על פרות או טענת שאין גישה בלי להפעיל אף כלי בדיקה. "
+                                "הפעל כעת כלי קריאה אמיתי (נתוני רפת / זיכרון שיחות / דוחות) לפני מתן תשובה."
+                            ),
+                        })
+                        continue
+
+                # Guard 2: Strict honesty against fake actions, unverified identifiers, or code guesses
+                observed_blob = "\n".join(observed_tool_chunks)
+                violation = _check_response_honesty(
+                    candidate,
+                    is_ui_or_repeat_complaint=is_ui_complaint,
+                    has_action_tool=has_write,
+                    is_bug_or_code_fix_q=(is_bug_code_q and user_role != "super_admin"),
+                    observed_tool_text=observed_blob,
+                )
+                if not violation and _has_positive_action_claim(candidate) and not has_write:
+                    violation = "false_action_claim"
+                if violation:
+                    if not honesty_nudged:
+                        honesty_nudged = True
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                f"תיקון אמינות ({violation}): אסור להמציא פעולה שלא בוצעה, אסור לנחש סיבת באג בקוד, ואסור לצטט שמות טבלאות או מספרים שלא חזרו מהכלים. "
+                                "נסח מחדש תשובה קצרה וכנה לחלוטין על בסיס פלטי הכלים בלבד."
+                            ),
+                        })
+                        continue
+                    answer_text = (
+                        "איני יכול לבצע פעולה שאין לה כלי מתאים או לקבוע מה גרם לתקלה בקוד האפליקציה מתוך הצ'אט. "
+                        "אוכל למסור רק נתונים מאומתים מתוך מסד הנתונים, הדוחות השמורים או היסטוריית השיחות."
+                    )
+                    break
+
+                answer_text = candidate
                 break
 
             for tc in tool_calls:
@@ -886,10 +1300,14 @@ def ask_bakai_chat_v2(
                     else:
                         seen_calls.add(sig)
                         tools_used.append(fn_name)
-                        label = _TOOL_STATUS_LABELS.get(
-                            fn_name,
-                            "שולף ימי הריון ותנובות מהעדר..." if fn_name == "get_herd_yield_and_pregnancy" else "בודק נתונים במערכת...",
-                        )
+                        v2_labels = {
+                            "get_herd_yield_and_pregnancy": "שולף ימי הריון ותנובות מהעדר...",
+                            "search_chat_memory": "מחפש בהיסטוריית השיחות והממצאים מהעבר...",
+                            "save_farm_knowledge": "שומר ידע קבוע בזיכרון הרפת...",
+                            "recall_farm_knowledge": "שולף כללים ותובנות שנלמדו ברפת...",
+                            "get_farm_schema": "בודק מבנה עמודות במסד הנתונים...",
+                        }
+                        label = v2_labels.get(fn_name) or _TOOL_STATUS_LABELS.get(fn_name, "בודק נתונים במערכת...")
                         _emit({"type": "status", "text": label})
                         fn = local_tools.get(fn_name)
                         if fn is None:
@@ -905,6 +1323,7 @@ def ask_bakai_chat_v2(
 
                 safe_res = _json_safe(result)
                 res_json = json.dumps(safe_res, ensure_ascii=False, default=str)
+                observed_tool_chunks.append(res_json[:12000])
                 if len(res_json) > 36000:
                     res_json = res_json[:36000] + ' ...[truncated]"}'
                 messages.append({
