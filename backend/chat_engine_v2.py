@@ -1069,7 +1069,12 @@ def ask_bakai_chat_v2(
 
     if str(farm_id) == "155100":
         sys_parts.append(
-            "רפת אבידן (155100): דוחות שקילות, ADG, קולוסטרום והעברות קיימים במסד (טבלאות `avidan_*`). השתמש בכלי נתוני אבידן או SQL לפני תשובה."
+            "רפת אבידן (155100): דוחות שקילות, ADG, קולוסטרום והעברות קיימים במסד (טבלאות `avidan_*`). השתמש בכלי נתוני אבידן או SQL לפני תשובה.\n"
+            "לשינוי הגדרות מיידי באפליקציות אבידן (`update_farm_app_settings`), השתמש במפתחות המדויקים:\n"
+            "• `avidan_calf_view`: `title`, `subtitle`, `visible_columns`, `extra_columns`, `hidden_columns`, `column_labels`, `thresholds.serum_brix_min`, `thresholds.colostrum_delay_max_min`\n"
+            "• `avidan_adg`: `title`, `thresholds.target_adg_lo`, `thresholds.target_adg_hi`, `thresholds.heavy_birth_kg`\n"
+            "• `avidan_colostrum`: `title`, `thresholds.good_brix`, `thresholds.serum_brix_min`\n"
+            "• `avidan_dry_move`: `dry_group_cap`, `rules` (`g5_to_6_min/max`, `g5b_to_5_min/max`, `g7_to_6_min/max`, `g7_to_5_min/max/max_batch`, `g9_to_8_months`, `g10_to_9_months`, `g12_to_10_months`, `g14_to_12_days`, `g15_to_14_days`)."
         )
     if studio_mode:
         sys_parts.append(
