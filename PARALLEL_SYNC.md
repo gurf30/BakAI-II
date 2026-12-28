@@ -21,6 +21,10 @@
 | Parallel Chat (`c623d419`) | *(none — released after commit)* | 2026-12-28 20:05 | Idle / Committed |
 
 ## Completed Work Log
+- **2026-12-28 21:13 | Parallel Chat (`c623d419`) — Mobile PWA Installation Support for Standalone Chat App (`/app/chat/`)**
+  - **Files changed:** `backend/main.py` (`/app/chat/sw.js`, `/app/chat/manifest.json`), `frontend/bakai_pwa.js` (added `/app/chat` scope), `frontend/chat.html` (manifest, `apple-touch-icon`, `theme-color`, `bakai_pwa.js` guided install banner + one-tap install button).
+  - **DB / API / Version impact:** Added PWA static endpoints `/app/chat/manifest.json` & `/app/chat/sw.js` only; no DB or `version_info.py` touched.
+
 - **2026-12-28 19:58 | Main Chat (`7287238b`) — NOA Outbox Optimization (`v2.75`), Treatments Entry Robot Infrastructure (`v2.76`), and AfiFarm/NOA Desktop Mutual-Exclusion Guard**
   - **Files changed & committed:**
     - `backend/noa_outbox_api.py`, `backend/treatments_api.py`, `frontend/noa_outbox.html`, `backend/version_info.py` (`v2.75`, commit `bd84f98`): Optimistic UI (`0ms` status/delete/edit updates + background sync queue, `localStorage` boot hydration, `_TREAT_CAT_CACHE` 300s backend cache, full 334/118/817 NOA catalog search-by-name-or-code comboboxes + subject filter).

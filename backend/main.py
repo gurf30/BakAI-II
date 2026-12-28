@@ -5039,6 +5039,31 @@ def serve_standalone_chat():
     return FileResponse("frontend/chat.html", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/app/chat/sw.js")
+def sw_chat():
+    return _sw_response("/app/chat/")
+
+
+@app.get("/app/chat/manifest.json")
+def chat_pwa_manifest():
+    return _manifest_json({
+        "id": "/app/chat/",
+        "name": "BakAI-II | צ׳אט חכם",
+        "short_name": "BakAI צ׳אט",
+        "start_url": "/app/chat/",
+        "scope": "/app/chat/",
+        "display": "standalone",
+        "background_color": "#F4F7FC",
+        "theme_color": "#1B365D",
+        "dir": "rtl",
+        "lang": "he",
+        "icons": [
+            {"src": "/logo-192.png?v=4", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/logo-512.png?v=4", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        ],
+    })
+
+
 def _brand_png(filename: str) -> FileResponse:
     p = Path("frontend/brand/logos") / filename
     return FileResponse(

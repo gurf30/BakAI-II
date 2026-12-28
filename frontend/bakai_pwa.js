@@ -13,6 +13,7 @@
       '/app/milk-tests',
       '/app/hoof',
       '/app/worker',
+      '/app/chat',
       '/app/security',
       '/app/bakai-main',
     ];
