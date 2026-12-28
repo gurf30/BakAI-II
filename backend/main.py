@@ -5230,7 +5230,7 @@ def _resolve_bakai_git_sha() -> str:
         return ""
 
 
-BAKAI_APP_VERSION = "v2.66"
+BAKAI_APP_VERSION = "v2.67"
 _BAKAI_GIT_SHA = _resolve_bakai_git_sha()
 BAKAI_VERSION_DISPLAY = f"{BAKAI_APP_VERSION} · {_BAKAI_GIT_SHA}" if _BAKAI_GIT_SHA else BAKAI_APP_VERSION
 

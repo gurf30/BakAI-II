@@ -165,6 +165,10 @@
     left: 0;
     top: calc(100% + 6px);
     min-width: 240px;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 80px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     background: #fff;
     border: 1px solid var(--border);
     border-radius: 14px;
@@ -2060,11 +2064,44 @@ async function switchFarm(newFarmId) {
   }
 }
 
+function positionMoreMenu() {
+  const el = document.getElementById('moreDropdown');
+  const btn = document.getElementById('moreMenuBtn');
+  if (!el || !btn || !el.classList.contains('open')) return;
+  const parent = el.offsetParent || el.parentElement;
+  if (!parent) return;
+  el.style.left = '0px';
+  el.style.right = 'auto';
+  const vw = document.documentElement.clientWidth || window.innerWidth;
+  const vh = document.documentElement.clientHeight || window.innerHeight;
+  const btnRect = btn.getBoundingClientRect();
+  const parentRect = parent.getBoundingClientRect();
+  const menuRect = el.getBoundingClientRect();
+  const menuW = Math.min(menuRect.width || 240, Math.max(160, vw - 16));
+  const isRtl = getComputedStyle(document.documentElement).direction === 'rtl';
+  const alignRightEdge = isRtl ? (btnRect.right - menuW >= 8) : (btnRect.left + menuW > vw - 8);
+  let targetVpLeft = alignRightEdge ? (btnRect.right - menuW) : btnRect.left;
+  targetVpLeft = Math.max(8, Math.min(targetVpLeft, vw - menuW - 8));
+  el.style.left = `${Math.round(targetVpLeft - parentRect.left)}px`;
+  el.style.right = 'auto';
+  el.style.top = `${Math.round(btnRect.bottom - parentRect.top + 6)}px`;
+  el.style.maxHeight = `${Math.max(180, Math.floor(vh - btnRect.bottom - 16))}px`;
+}
+
 function toggleMoreMenu(forceState) {
   const el = document.getElementById('moreDropdown');
   const open = (typeof forceState === 'boolean') ? forceState : !el.classList.contains('open');
   el.classList.toggle('open', open);
+  if (open) {
+    positionMoreMenu();
+  } else {
+    el.style.left = '';
+    el.style.right = '';
+    el.style.top = '';
+    el.style.maxHeight = '';
+  }
 }
+window.addEventListener('resize', positionMoreMenu);
 document.addEventListener('click', (e) => {
   const dd = document.getElementById('moreDropdown');
   const btn = document.getElementById('moreMenuBtn');
