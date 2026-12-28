@@ -574,6 +574,7 @@ CREATE TABLE IF NOT EXISTS noa_treatment_outbox (
     dose TEXT,
     times_per_day TEXT,
     repeat_days INTEGER DEFAULT 1,
+    notes TEXT,
     queue_line TEXT,
     status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'needs_review', 'sent', 'verified', 'skipped', 'failed')),
     error_message TEXT,

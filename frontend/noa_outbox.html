@@ -66,6 +66,7 @@
         <div style="font-size:11px;color:#E7EEF6;">תור מאוחד להזרקות, ביקורי וטרינר והזרעות — מוכן להזנה ידנית ולאוטומציה</div>
       </div>
       <span class="pill-tag" dir="ltr">BakAI-II</span>
+      <span class="pill-tag" id="noaVersionPill" dir="ltr" style="background:#EFF4FA;color:#1B365D;">v2.74</span>
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;">
       <button class="btn btn-mint" onclick="loadQueues()">🔄 רענן תורים</button>
@@ -129,11 +130,34 @@
         <div id="insemRobotJobStatus" style="display:none;margin-top:10px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;font-size:12.5px;"></div>
       </div>
 
+      <div id="treatPrepBar" style="display:none;background:linear-gradient(135deg,#EFF4FA,#F8FAFC);border:1px solid #B6C7DE;border-radius:14px;padding:11px 14px;margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div>
+            <div style="font-weight:900;color:#1B365D;font-size:14.5px;">💉 השלמת פרטי טיפולים לפני הזנה לנעה</div>
+            <div id="treatPrepSummary" style="font-size:12.5px;color:#334155;margin-top:3px;font-weight:700;">לחץ על אבחנה, תרופה או הערה בכל שורה כדי להשלים מידע לפני ההזנה.</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button id="treatIncompleteFilterBtn" type="button" class="btn" onclick="toggleTreatIncompleteFilter()">🔍 הצג רק שורות הדורשות השלמה</button>
+          </div>
+        </div>
+      </div>
+
       <div class="card">
         <div class="table-wrap">
           <table id="outboxTable"></table>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Treatment Row Edit / Enrichment Modal -->
+  <div id="treatEditModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.58);z-index:86;align-items:center;justify-content:center;padding:14px;" onclick="if(event.target===this) closeTreatEditModal()">
+    <div style="background:#fff;border-radius:14px;max-width:680px;width:100%;padding:16px;max-height:90vh;overflow:auto;box-shadow:0 20px 45px rgba(15,23,42,0.28);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;color:#1B365D;">✏️ השלמת פרטים לטיפול לפני הזנה לנעה</h3>
+        <button type="button" class="btn" onclick="closeTreatEditModal()">✕</button>
+      </div>
+      <div id="treatEditBody" style="font-size:13px;">טוען...</div>
     </div>
   </div>
 
@@ -175,6 +199,9 @@
     let ACTIVE_INSEM_JOB = null;
     let INSEM_POLL_TIMER = null;
     let LAST_RUNNER_HB = null;
+    let TREAT_ONLY_INCOMPLETE = false;
+    const TREAT_CATALOGS = {};
+    let EDITING_TREAT_ROW = null;
 
     function esc(s) {
       return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -244,7 +271,35 @@
       if (rb) rb.style.display = (ACTIVE_Q === 'insem') ? 'inline-flex' : 'none';
       const bar = document.getElementById('insemRobotBar');
       if (bar) bar.style.display = (ACTIVE_Q === 'insem') ? 'block' : 'none';
+      const tbar = document.getElementById('treatPrepBar');
+      if (tbar) tbar.style.display = (ACTIVE_Q === 'treatments') ? 'block' : 'none';
       if (ACTIVE_Q === 'insem') updateInsemRobotBar();
+      if (ACTIVE_Q === 'treatments') updateTreatPrepBar();
+    }
+
+    function isTreatRowIncomplete(r) {
+      if (!r) return false;
+      const dCode = Number(r.noa_diag_code || 0);
+      return !r.noa_drug_code || !r.noa_treat_code || !dCode || dCode === 999;
+    }
+
+    function toggleTreatIncompleteFilter() {
+      TREAT_ONLY_INCOMPLETE = !TREAT_ONLY_INCOMPLETE;
+      const btn = document.getElementById('treatIncompleteFilterBtn');
+      if (btn) {
+        btn.classList.toggle('btn-brand', TREAT_ONLY_INCOMPLETE);
+        btn.textContent = TREAT_ONLY_INCOMPLETE ? '✓ מציג שורות הדורשות השלמה (לחץ לכל)' : '🔍 הצג רק שורות הדורשות השלמה';
+      }
+      renderTable();
+    }
+
+    function updateTreatPrepBar() {
+      const el = document.getElementById('treatPrepSummary');
+      if (!el) return;
+      const pend = (DATA.treatments || []).filter(r => r.status === 'pending' || r.status === 'needs_review');
+      const noDiag = pend.filter(r => !r.noa_diag_code || Number(r.noa_diag_code) === 999).length;
+      const needsMap = pend.filter(r => !r.noa_drug_code || !r.noa_treat_code).length;
+      el.innerHTML = `ממתינים להזנה: <strong>${pend.length}</strong> · ללא אבחנה מפורטת (999): <strong style="color:${noDiag ? '#b45309' : '#065f46'};">${noDiag}</strong> · חסר קוד תרופה/טיפול בנעה: <strong style="color:${needsMap ? '#b91c1c' : '#065f46'};">${needsMap}</strong>`;
     }
 
     function getFilteredInsemCandidates() {
@@ -522,8 +577,12 @@
     }
 
     function actionBtns(qKey, r) {
+      const editBtn = (qKey === 'treatment' && r.status !== 'verified')
+        ? `<button class="btn" style="background:#EFF4FA;color:#1B365D;border-color:#93B4D8;" onclick="openTreatEditModal('${esc(r.outbox_id)}')">✏️ ערוך</button>`
+        : '';
       if (r.status === 'pending' || r.status === 'needs_review') {
         return `
+          ${editBtn}
           <button class="btn btn-mint" onclick="setStatus('${qKey}','${r.outbox_id}','sent')">✓ הוזן בנעה</button>
           <button class="btn" onclick="setStatus('${qKey}','${r.outbox_id}','skipped')">⏭️ דלג</button>
           <button class="btn btn-danger" title="מחק אירוע מיותר" onclick="deleteOutboxRow('${qKey}','${r.outbox_id}','${esc(r.cow_number)}')">🗑️ מחק</button>
@@ -533,6 +592,7 @@
         return `<span style="font-size:11px;color:#1B365D;font-weight:700;">אומת בנעה</span>`;
       }
       return `
+        ${editBtn}
         <button class="btn" onclick="setStatus('${qKey}','${r.outbox_id}','pending')">↩️ החזר לממתין</button>
         <button class="btn btn-danger" title="מחק אירוע מיותר" onclick="deleteOutboxRow('${qKey}','${r.outbox_id}','${esc(r.cow_number)}')">🗑️ מחק</button>
       `;
@@ -594,6 +654,7 @@
         rows = rows.filter(r => String(r[dKey] || '').slice(0, 10) === DATE_FILTER);
       }
       if (sf === 'pending') rows = rows.filter(r => r.status === 'pending' || r.status === 'needs_review');
+      if (ACTIVE_Q === 'treatments' && TREAT_ONLY_INCOMPLETE) rows = rows.filter(isTreatRowIncomplete);
 
       const qSingular = ACTIVE_Q === 'treatments' ? 'treatment' : ACTIVE_Q;
       if (!rows.length) {
@@ -602,23 +663,10 @@
       }
 
       if (ACTIVE_Q === 'treatments') {
-        tbl.innerHTML = `
-          <thead><tr>
-            <th>תאריך</th><th>פרה</th><th>אבחנה (קוד/שם)</th><th>טיפול (קוד/שם)</th>
-            <th>תרופה באפליקציה</th><th>תרופה בנעה (קוד/שם)</th><th>מינון / תדירות / ימים</th><th>סטטוס</th><th>פעולה</th>
-          </tr></thead>
-          <tbody>${rows.map(r => `<tr>
-            <td>${esc(r.treatment_date)}</td>
-            <td>${cowBtn(r.cow_number)}</td>
-            <td>${r.noa_diag_code ? `<strong>${r.noa_diag_code}</strong> · ` : ''}${esc(r.noa_diag_name || r.reason || '—')}</td>
-            <td>${r.noa_treat_code ? `<strong>${r.noa_treat_code}</strong> · ` : ''}${esc(r.verb || r.treatment_type || '—')}</td>
-            <td><strong>${esc(r.app_drug)}</strong></td>
-            <td>${r.noa_drug_code ? `<strong>${esc(r.noa_drug_code)}</strong> · ` : ''}${esc(r.noa_drug_name || '—')}</td>
-            <td>${esc(r.dose || '—')} · ${esc(r.times_per_day || '1')}x · ${r.repeat_days || 1} ימים</td>
-            <td>${statusBadge(r.status, r.error_message)}</td>
-            <td style="white-space:nowrap;">${actionBtns(qSingular, r)}</td>
-          </tr>`).join('')}</tbody>`;
-      } else if (ACTIVE_Q === 'vet') {
+        tbl.innerHTML = renderTreatmentsOutboxTable(rows, qSingular);
+        return;
+      }
+      if (ACTIVE_Q === 'vet') {
         tbl.innerHTML = `
           <thead><tr>
             <th>תאריך ביקור</th><th>פרה</th><th>סיבת זימון</th><th>אבחנה</th><th>טיפול</th>
@@ -678,6 +726,260 @@
           }).join('')}</tbody>`;
       }
       if (ACTIVE_Q === 'insem') updateInsemRobotBar();
+    }
+
+    function renderTreatmentsOutboxTable(rows, qSingular) {
+      return `
+        <thead><tr>
+          <th>תאריך</th><th>פרה</th><th>אבחנה בנעה (875)</th><th>טיפול בנעה (910)</th>
+          <th>תרופה באפליקציה</th><th>תרופה בנעה (877)</th><th>מינון / תדירות / ימים</th><th>הערות לשורה</th><th>סטטוס</th><th>פעולה</th>
+        </tr></thead>
+        <tbody>${rows.map(r => {
+          const isVerified = r.status === 'verified';
+          const dCode = Number(r.noa_diag_code || 0);
+          const diagMissing = !dCode || dCode === 999;
+          const diagLabel = `${r.noa_diag_code ? `${r.noa_diag_code} · ` : ''}${r.noa_diag_name || r.reason || 'כללי'}`;
+          const diagHtml = isVerified
+            ? esc(diagLabel)
+            : `<button type="button" class="btn" style="padding:3px 8px;font-size:11.5px;${diagMissing ? 'background:#fef3c7;border-color:#f59e0b;color:#92400e;' : 'background:#EFF4FA;border-color:#B6C7DE;color:#1B365D;'}" onclick="openTreatEditModal('${esc(r.outbox_id)}','diag')">${diagMissing ? '✏️ הוסף אבחנה (999)' : `${esc(diagLabel)} ✏️`}</button>`;
+          const treatLabel = `${r.noa_treat_code ? `${r.noa_treat_code} · ` : ''}${r.verb || r.treatment_type || 'חסר קוד טיפול'}`;
+          const treatHtml = isVerified
+            ? esc(treatLabel)
+            : `<button type="button" class="btn" style="padding:3px 8px;font-size:11.5px;${!r.noa_treat_code ? 'background:#fef2f2;border-color:#fca5a5;color:#b91c1c;' : ''}" onclick="openTreatEditModal('${esc(r.outbox_id)}','treat')">${!r.noa_treat_code ? '⚠️ השלם טיפול' : `${esc(treatLabel)} ✏️`}</button>`;
+          const drugLabel = `${r.noa_drug_code ? `${r.noa_drug_code} · ` : ''}${r.noa_drug_name || 'חסר קוד תרופה'}`;
+          const drugHtml = isVerified
+            ? esc(drugLabel)
+            : `<button type="button" class="btn" style="padding:3px 8px;font-size:11.5px;${!r.noa_drug_code ? 'background:#fef2f2;border-color:#fca5a5;color:#b91c1c;' : ''}" onclick="openTreatEditModal('${esc(r.outbox_id)}','drug')">${!r.noa_drug_code ? '⚠️ השלם תרופה' : `${esc(drugLabel)} ✏️`}</button>`;
+          const noteTxt = r.notes || r.reason_note || r.task_notes || '';
+          const noteHtml = isVerified
+            ? (noteTxt ? esc(noteTxt) : '—')
+            : `<button type="button" class="btn" style="padding:3px 8px;font-size:11.5px;max-width:210px;white-space:normal;text-align:right;${noteTxt ? '' : 'color:#64748b;border-style:dashed;'}" onclick="openTreatEditModal('${esc(r.outbox_id)}','notes')">${noteTxt ? `${esc(noteTxt)} ✏️` : '+ הוסף הערה'}</button>`;
+          return `<tr>
+            <td>${esc(r.treatment_date)}</td>
+            <td>${cowBtn(r.cow_number)}</td>
+            <td>${diagHtml}</td>
+            <td>${treatHtml}</td>
+            <td><strong>${esc(r.app_drug)}</strong></td>
+            <td>${drugHtml}</td>
+            <td>${esc(r.dose || '—')} · ${esc(r.times_per_day || '1')}x · ${r.repeat_days || 1} ימים</td>
+            <td>${noteHtml}</td>
+            <td>${statusBadge(r.status, r.error_message)}</td>
+            <td style="white-space:nowrap;">${actionBtns(qSingular, r)}</td>
+          </tr>`;
+        }).join('')}</tbody>`;
+    }
+
+    function closeTreatEditModal() {
+      document.getElementById('treatEditModal').style.display = 'none';
+      EDITING_TREAT_ROW = null;
+    }
+
+    async function ensureTreatCatalogs() {
+      if (TREAT_CATALOGS[FARM_ID]) return TREAT_CATALOGS[FARM_ID];
+      const d = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/treatment-catalogs`);
+      TREAT_CATALOGS[FARM_ID] = d;
+      return d;
+    }
+
+    function fillFilteredSelect(selId, items, query, selectedCode, emptyLabel) {
+      const sel = document.getElementById(selId);
+      if (!sel) return;
+      const q = String(query || '').trim().toLowerCase();
+      let filtered = items || [];
+      if (q) {
+        filtered = filtered.filter(x =>
+          String(x.item_code || '').toLowerCase().includes(q) ||
+          String(x.item_name || '').toLowerCase().includes(q) ||
+          String(x.subject || x.group_name || '').toLowerCase().includes(q)
+        );
+      }
+      const curStr = String(selectedCode || '').trim();
+      const shown = filtered.slice(0, 120);
+      if (curStr && !shown.some(x => String(x.item_code) === curStr)) {
+        const hit = (items || []).find(x => String(x.item_code) === curStr);
+        if (hit) shown.unshift(hit);
+      }
+      sel.innerHTML = `<option value="">${esc(emptyLabel)}</option>` + shown.map(x => {
+        const sub = x.subject || x.group_name || '';
+        const lbl = `${x.item_code} · ${x.item_name}${sub ? ` (${sub})` : ''}${x.in_use === false ? '' : ' ✓'}`;
+        return `<option value="${esc(x.item_code)}" data-name="${esc(x.item_name)}">${esc(lbl)}</option>`;
+      }).join('');
+      if (curStr) sel.value = curStr;
+    }
+
+    function updateTreatLinePreview() {
+      const pv = document.getElementById('tePreview');
+      if (!pv || !EDITING_TREAT_ROW) return;
+      const r = EDITING_TREAT_ROW;
+      const dCode = document.getElementById('teDiagSel')?.value || '999';
+      const tCode = document.getElementById('teTreatSel')?.value || '—';
+      const mCode = document.getElementById('teDrugSel')?.value || '—';
+      const dose = document.getElementById('teDose')?.value.trim() || '';
+      const rep = Math.max(1, Number(document.getElementById('teRepeat')?.value || 1));
+      const notes = document.getElementById('teNotes')?.value.trim() || '';
+      const dtParts = String(r.treatment_date || '').split('-');
+      const ddmmyy = dtParts.length === 3 ? (dtParts[2] + dtParts[1] + dtParts[0].slice(2)) : (r.treatment_date || '');
+      const tail = rep === 1 ? 'חזרה אחת' : `${rep} חזרות`;
+      const rem = [dose, tail, notes].filter(Boolean).join(' · ');
+      pv.textContent = `${r.cow_number};${ddmmyy};${dCode}@${tCode}@${mCode}${rem ? '  [' + rem + ']' : ''}`;
+    }
+
+    function pickQuickDiag(code) {
+      const inp = document.getElementById('teDiagSearch');
+      if (inp) inp.value = '';
+      const cat = TREAT_CATALOGS[FARM_ID];
+      fillFilteredSelect('teDiagSel', cat?.diagnoses || [], '', code, 'בחר אבחנה מנעה (875)...');
+      const sel = document.getElementById('teDiagSel');
+      if (sel) sel.value = String(code);
+      updateTreatLinePreview();
+    }
+
+    async function openTreatEditModal(outboxId, focusField) {
+      const r = (DATA.treatments || []).find(x => String(x.outbox_id) === String(outboxId));
+      if (!r) return;
+      EDITING_TREAT_ROW = r;
+      const m = document.getElementById('treatEditModal');
+      const body = document.getElementById('treatEditBody');
+      m.style.display = 'flex';
+      body.innerHTML = 'טוען טבלאות אבחנה, טיפול ותרופות מנעה...';
+      try {
+        const cat = await ensureTreatCatalogs();
+        const diags = cat.diagnoses || [];
+        const quickTerms = ['ד.עטין', 'עטין', 'רחם', 'מטריטיס', 'קטוזיס', 'צליעה', 'שליה', 'קדחת', 'חום'];
+        const quickChips = [];
+        for (const term of quickTerms) {
+          const hit = diags.find(d => d.in_use && d.item_name.includes(term)) || diags.find(d => d.item_name.includes(term));
+          if (hit && !quickChips.some(c => c.item_code === hit.item_code)) quickChips.push(hit);
+          if (quickChips.length >= 6) break;
+        }
+        const curNotes = r.notes || r.reason_note || r.task_notes || '';
+        const missingDrug = !r.noa_drug_code;
+        body.innerHTML = `
+          <div style="background:#EFF4FA;border:1px solid #B6C7DE;border-radius:10px;padding:9px 12px;margin-bottom:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+            <div><strong>פרה #${esc(r.cow_number)}</strong> · תאריך: <strong>${esc(r.treatment_date)}</strong> · תרופה באפליקציה: <strong>${esc(r.app_drug)}</strong></div>
+            ${r.done_by ? `<div style="color:#475569;font-size:12px;">בוצע ע״י: ${esc(r.done_by)}</div>` : ''}
+          </div>
+
+          <div style="margin-bottom:12px;">
+            <label style="display:block;font-weight:800;color:#1B365D;margin-bottom:4px;">אבחנה רפואית בנעה (טבלה 875):</label>
+            ${quickChips.length ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px;">${quickChips.map(c => `<button type="button" class="btn" style="padding:3px 8px;font-size:11.5px;background:#f8fafc;" onclick="pickQuickDiag('${esc(c.item_code)}')">${esc(c.item_code)} · ${esc(c.item_name)}</button>`).join('')}</div>` : ''}
+            <input id="teDiagSearch" type="text" placeholder="חפש אבחנה לפי שם או קוד (למשל עטין, רחם, צליעה, 310)..." style="width:100%;padding:6px 9px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:5px;" />
+            <select id="teDiagSel" style="width:100%;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font-weight:700;"></select>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
+            <div>
+              <label style="display:block;font-weight:800;color:#1B365D;margin-bottom:4px;">טיפול רפואי בנעה (טבלה 910):</label>
+              <input id="teTreatSearch" type="text" placeholder="חפש קוד/סוג טיפול (591 הזרקה)..." style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:5px;" />
+              <select id="teTreatSel" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;"></select>
+            </div>
+            <div>
+              <label style="display:block;font-weight:800;color:#1B365D;margin-bottom:4px;">תרופה בנעה (טבלה 877):</label>
+              <input id="teDrugSearch" type="text" placeholder="חפש תרופה בקטלוג נעה..." style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:5px;" />
+              <select id="teDrugSel" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;"></select>
+            </div>
+          </div>
+
+          <label style="display:flex;align-items:center;gap:6px;margin-bottom:12px;font-size:12px;font-weight:700;color:#1B365D;cursor:pointer;">
+            <input type="checkbox" id="teSaveDrugMap" ${missingDrug ? 'checked' : ''} />
+            <span>שמור שיוך קבוע של "${esc(r.app_drug)}" לתרופה שנבחרה (יעדכן גם שורות ממתינות דומות)</span>
+          </label>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px;">
+            <div>
+              <label style="display:block;font-size:12px;font-weight:800;margin-bottom:3px;">מינון:</label>
+              <input id="teDose" type="text" value="${esc(r.dose || '')}" placeholder="18CC / מזרק" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;" />
+            </div>
+            <div>
+              <label style="display:block;font-size:12px;font-weight:800;margin-bottom:3px;">פעמים ביום:</label>
+              <input id="teTimes" type="text" value="${esc(r.times_per_day || '1')}" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;" />
+            </div>
+            <div>
+              <label style="display:block;font-size:12px;font-weight:800;margin-bottom:3px;">ימי חזרה:</label>
+              <input id="teRepeat" type="number" min="1" max="30" value="${esc(r.repeat_days || 1)}" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;" />
+            </div>
+          </div>
+
+          <div style="margin-bottom:12px;">
+            <label style="display:block;font-weight:800;color:#1B365D;margin-bottom:4px;">הערה / פירוט נוסף לשורה (למשל רבע עטין, רגל, הקשר):</label>
+            <input id="teNotes" type="text" value="${esc(curNotes)}" maxlength="240" placeholder="הוסף הערה לטיפול שתישמר עם השורה ותיכלל בהזנה לנעה..." style="width:100%;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;" />
+          </div>
+
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:7px 10px;margin-bottom:12px;font-size:12px;">
+            <span style="color:#475569;font-weight:700;">תצוגת שורה לנעה: </span>
+            <code id="tePreview" dir="ltr" style="font-weight:800;color:#1B365D;"></code>
+          </div>
+
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button type="button" class="btn" onclick="closeTreatEditModal()">ביטול</button>
+            <button type="button" id="teSaveBtn" class="btn btn-mint" style="padding:8px 16px;" onclick="saveTreatRowEdit()">💾 שמור פרטים</button>
+          </div>
+        `;
+
+        fillFilteredSelect('teDiagSel', diags, '', r.noa_diag_code || 999, 'בחר אבחנה מנעה (875)...');
+        fillFilteredSelect('teTreatSel', cat.treatments || [], '', r.noa_treat_code || '', 'בחר קוד טיפול מנעה (910)...');
+        fillFilteredSelect('teDrugSel', cat.medicines || [], '', r.noa_drug_code || '', 'בחר תרופה מנעה (877)...');
+
+        document.getElementById('teDiagSearch').addEventListener('input', (e) => {
+          fillFilteredSelect('teDiagSel', diags, e.target.value, document.getElementById('teDiagSel').value, 'בחר אבחנה מנעה (875)...');
+        });
+        document.getElementById('teTreatSearch').addEventListener('input', (e) => {
+          fillFilteredSelect('teTreatSel', cat.treatments || [], e.target.value, document.getElementById('teTreatSel').value, 'בחר קוד טיפול מנעה (910)...');
+        });
+        document.getElementById('teDrugSearch').addEventListener('input', (e) => {
+          fillFilteredSelect('teDrugSel', cat.medicines || [], e.target.value, document.getElementById('teDrugSel').value, 'בחר תרופה מנעה (877)...');
+        });
+        ['teDiagSel', 'teTreatSel', 'teDrugSel', 'teDose', 'teRepeat', 'teNotes'].forEach(id => {
+          document.getElementById(id)?.addEventListener('input', updateTreatLinePreview);
+          document.getElementById(id)?.addEventListener('change', updateTreatLinePreview);
+        });
+        updateTreatLinePreview();
+
+        const focusMap = { diag: 'teDiagSearch', treat: 'teTreatSearch', drug: 'teDrugSearch', notes: 'teNotes' };
+        setTimeout(() => document.getElementById(focusMap[focusField] || 'teDiagSearch')?.focus(), 40);
+      } catch (e) {
+        body.innerHTML = `<div style="color:#b91c1c;">${esc(e.message)}</div>`;
+      }
+    }
+
+    async function saveTreatRowEdit() {
+      if (!EDITING_TREAT_ROW) return;
+      const btn = document.getElementById('teSaveBtn');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ שומר...'; }
+      try {
+        const dSel = document.getElementById('teDiagSel');
+        const tSel = document.getElementById('teTreatSel');
+        const mSel = document.getElementById('teDrugSel');
+        const dOpt = dSel?.options[dSel.selectedIndex];
+        const tOpt = tSel?.options[tSel.selectedIndex];
+        const mOpt = mSel?.options[mSel.selectedIndex];
+        const payload = {
+          noa_diag_code: dSel?.value ? Number(dSel.value) : null,
+          noa_diag_name: dOpt?.dataset?.name || null,
+          noa_treat_code: tSel?.value ? Number(tSel.value) : null,
+          verb: tOpt?.dataset?.name || null,
+          noa_drug_code: mSel?.value || null,
+          noa_drug_name: mOpt?.dataset?.name || null,
+          dose: document.getElementById('teDose')?.value.trim() || null,
+          times_per_day: document.getElementById('teTimes')?.value.trim() || '1',
+          repeat_days: Math.max(1, Number(document.getElementById('teRepeat')?.value || 1)),
+          notes: document.getElementById('teNotes')?.value.trim() || null,
+          save_drug_mapping: Boolean(document.getElementById('teSaveDrugMap')?.checked),
+        };
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/treatments/${encodeURIComponent(EDITING_TREAT_ROW.outbox_id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        closeTreatEditModal();
+        await loadQueues();
+        if (res.propagated_count > 0) {
+          alert(`✓ הפרטים נשמרו ועודכנו אוטומטית עוד ${res.propagated_count} שורות דומות לתרופה זו.`);
+        }
+      } catch (e) {
+        alert(e.message);
+        if (btn) { btn.disabled = false; btn.textContent = '💾 שמור פרטים'; }
+      }
     }
 
     let INSEM_MAP_DATA = null;
@@ -848,6 +1150,10 @@
       const msg = String((err && err.message) || '');
       if (!msg || msg.includes('קוד גישה') || msg.includes('401')) showGate();
     });
+    fetch('/api/version', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).then(d => {
+      const p = document.getElementById('noaVersionPill');
+      if (p && d && d.display) p.textContent = d.display;
+    }).catch(() => {});
   </script>
 </body>
 </html>

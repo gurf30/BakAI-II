@@ -389,8 +389,55 @@ def _write_through_event_ledger(
         )
 
 
+_OUTBOX_NOTES_READY: set[str] = set()
+
+
+def ensure_treatment_outbox_schema(cur, farm_id: str) -> None:
+    """Idempotently add notes column on noa_treatment_outbox once per farm."""
+    if farm_id in _OUTBOX_NOTES_READY:
+        return
+    cur.execute("ALTER TABLE noa_treatment_outbox ADD COLUMN IF NOT EXISTS notes TEXT;")
+    _OUTBOX_NOTES_READY.add(farm_id)
+
+
+def build_treatment_queue_line(
+    cow_number: str,
+    treatment_date: str | dt.date | None,
+    diag_code: int | str | None,
+    noa_treat_code: int | str | None,
+    noa_drug_code: str | None,
+    verb: str | None = None,
+    dose: str | None = None,
+    repeat_days: int | None = 1,
+    notes: str | None = None,
+) -> str | None:
+    """Build deterministic NOA treatment queue line with cp1255 hex remark."""
+    if not noa_drug_code or not noa_treat_code:
+        return None
+    tdate = _d10(treatment_date)
+    if not tdate:
+        return None
+    try:
+        ddmmyy = dt.date.fromisoformat(tdate).strftime("%d%m%y")
+    except ValueError:
+        return None
+    d_code = int(diag_code) if str(diag_code or "").isdigit() else 999
+    n_days = max(1, int(repeat_days or 1))
+    dose_txt = str(dose or "").strip()
+    tail = "חזרה אחת" if n_days == 1 else f"{n_days} חזרות"
+    v_txt = str(verb or "").strip() or "הזרקה"
+    body = f"{v_txt} {dose_txt}" if dose_txt and v_txt not in dose_txt else (dose_txt or v_txt)
+    remark = f"{body}, {tail}"
+    note_txt = " ".join(str(notes or "").split())[:120]
+    if note_txt:
+        remark = f"{remark} | {note_txt}"
+    hx = remark.encode("cp1255", "replace").hex().upper()
+    return f"{str(cow_number or '').strip()};{ddmmyy};{d_code}@{noa_treat_code}@{noa_drug_code};hx:{hx}"
+
+
 def _enqueue_noa_outbox(cur, farm_id: str, task: dict[str, Any]) -> None:
     """Queue app-born manual treatments into noa_treatment_outbox with strict validation."""
+    ensure_treatment_outbox_schema(cur, farm_id)
     if str(task.get("section") or "") != "treatment":
         return
     if str(task.get("source") or "") not in ("manual", "vet", "calf"):
@@ -490,37 +537,49 @@ def _enqueue_noa_outbox(cur, farm_id: str, task: dict[str, Any]) -> None:
     except ValueError:
         n_days = 1
 
+    note_val = " ".join(str(task.get("reason_note") or task.get("notes") or "").split()) or None
     status = "needs_review" if review_issues else "pending"
-    queue_line = None
-    if noa_drug_code and noa_treat_code:
-        dose_txt = str(task.get("dose") or "").strip()
-        tail = "חזרה אחת" if n_days == 1 else f"{n_days} חזרות"
-        v_txt = verb or "הזרקה"
-        body = f"{v_txt} {dose_txt}" if dose_txt and v_txt not in dose_txt else (dose_txt or v_txt)
-        remark = f"{body}, {tail}"
-        hx = remark.encode("cp1255", "replace").hex().upper()
-        queue_line = f"{cow};{ddmmyy};{diag_code}@{noa_treat_code}@{noa_drug_code};hx:{hx}"
+    queue_line = build_treatment_queue_line(
+        cow_number=cow,
+        treatment_date=tdate,
+        diag_code=diag_code,
+        noa_treat_code=noa_treat_code,
+        noa_drug_code=noa_drug_code,
+        verb=verb,
+        dose=task.get("dose"),
+        repeat_days=n_days,
+        notes=note_val,
+    )
 
     cur.execute(
         """
         INSERT INTO noa_treatment_outbox (
             farm_id, task_id, cow_number, treatment_date, app_drug,
             noa_drug_code, noa_drug_name, noa_diag_code, noa_diag_name,
-            noa_treat_code, verb, dose, times_per_day, repeat_days, queue_line, status, error_message
+            noa_treat_code, verb, dose, times_per_day, repeat_days, notes, queue_line, status, error_message
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (farm_id, cow_number, treatment_date, app_drug) DO UPDATE SET
             task_id = EXCLUDED.task_id,
             noa_drug_code = COALESCE(EXCLUDED.noa_drug_code, noa_treatment_outbox.noa_drug_code),
             noa_drug_name = COALESCE(EXCLUDED.noa_drug_name, noa_treatment_outbox.noa_drug_name),
-            noa_diag_code = EXCLUDED.noa_diag_code,
-            noa_diag_name = EXCLUDED.noa_diag_name,
+            noa_diag_code = CASE
+                WHEN COALESCE(noa_treatment_outbox.noa_diag_code, 999) <> 999 AND COALESCE(EXCLUDED.noa_diag_code, 999) = 999
+                THEN noa_treatment_outbox.noa_diag_code
+                ELSE EXCLUDED.noa_diag_code
+            END,
+            noa_diag_name = CASE
+                WHEN COALESCE(noa_treatment_outbox.noa_diag_code, 999) <> 999 AND COALESCE(EXCLUDED.noa_diag_code, 999) = 999
+                THEN noa_treatment_outbox.noa_diag_name
+                ELSE EXCLUDED.noa_diag_name
+            END,
             noa_treat_code = EXCLUDED.noa_treat_code,
             verb = EXCLUDED.verb,
             dose = EXCLUDED.dose,
             times_per_day = EXCLUDED.times_per_day,
             repeat_days = EXCLUDED.repeat_days,
-            queue_line = EXCLUDED.queue_line,
+            notes = COALESCE(NULLIF(noa_treatment_outbox.notes, ''), EXCLUDED.notes),
+            queue_line = COALESCE(EXCLUDED.queue_line, noa_treatment_outbox.queue_line),
             status = EXCLUDED.status,
             error_message = EXCLUDED.error_message,
             updated_at = NOW()
@@ -540,6 +599,7 @@ def _enqueue_noa_outbox(cur, farm_id: str, task: dict[str, Any]) -> None:
             task.get("dose"),
             task.get("times_per_day") or "1",
             n_days,
+            note_val,
             queue_line,
             status,
             "; ".join(review_issues) if review_issues else None,

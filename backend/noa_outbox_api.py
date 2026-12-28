@@ -24,7 +24,12 @@ from pydantic import BaseModel
 from backend.auth import get_core_conn, require_farm_access, resolve_farm_db_conn
 from backend.cloud_ops import _iso, dispatch_farm_remote_action
 from backend.insem_api import resolve_inseminator_noa_code, resolve_submission_reason_code
-from backend.treatments_api import _enqueue_noa_outbox
+from backend.treatments_api import (
+    _enqueue_noa_outbox,
+    _invalidate_treat_cache,
+    build_treatment_queue_line,
+    ensure_treatment_outbox_schema,
+)
 
 try:
     IL_TZ = ZoneInfo("Asia/Jerusalem")
@@ -44,6 +49,7 @@ def _ensure_outbox_columns(cur, farm_id: str) -> None:
     with _RECONCILE_LOCK:
         if farm_id in _SCHEMA_OUTBOX_READY:
             return
+    ensure_treatment_outbox_schema(cur, farm_id)
     cur.execute("""
         ALTER TABLE insem_executions ADD COLUMN IF NOT EXISTS insem_code TEXT;
         ALTER TABLE insem_executions ADD COLUMN IF NOT EXISTS inseminator_noa_code TEXT;
@@ -509,12 +515,14 @@ def _reconcile_recent_unreported(cur, farm_id: str, days: int = 7) -> dict[str, 
 def _fetch_all_queues(cur, farm_id: str) -> dict[str, Any]:
     # 1. Treatments Outbox
     cur.execute("""
-        SELECT o.outbox_id::text AS outbox_id, o.cow_number, o.treatment_date,
+        SELECT o.outbox_id::text AS outbox_id, o.task_id::text AS task_id,
+               o.cow_number, o.treatment_date,
                o.app_drug, o.noa_drug_code, o.noa_drug_name,
                o.noa_diag_code, o.noa_diag_name, o.noa_treat_code, o.verb,
-               o.dose, o.times_per_day, o.repeat_days, o.queue_line,
+               o.dose, o.times_per_day, o.repeat_days, o.notes, o.queue_line,
                o.status, o.error_message, o.created_at, o.updated_at,
-               t.section, t.reason, t.treatment_type, t.done AS task_done, t.done_by
+               t.section, t.reason, t.reason_note, t.reason_leg, t.notes AS task_notes,
+               t.treatment_type, t.done AS task_done, t.done_by
         FROM noa_treatment_outbox o
         LEFT JOIN treatment_tasks t ON t.id = o.task_id
         WHERE o.farm_id = %s
@@ -891,9 +899,10 @@ def export_outbox_csv(farm_id: str, queue: str, request: Request, status_filter:
             for r in rows:
                 writer.writerow([r.get("work_date"), r.get("insem_time"), r.get("cow_number"), r.get("company"), r.get("bull_id"), r.get("bull_name"), "כן" if r.get("is_sexed") else "לא", r.get("inseminator_name"), r.get("inseminator_noa_code"), r.get("submission_reason"), r.get("submission_reason_code"), r.get("embryo_ecm_bv"), r.get("inbreeding_pct"), r.get("status")])
         else:
-            writer.writerow(["תאריך", "פרה", "תרופה באפליקציה", "קוד תרופה נעה", "שם תרופה נעה", "אבחנה", "קוד אבחנה", "קוד טיפול", "פועל", "מינון", "פעמים ביום", "ימים", "סטטוס", "שורה להזנה"])
+            writer.writerow(["תאריך", "פרה", "תרופה באפליקציה", "קוד תרופה נעה", "שם תרופה נעה", "אבחנה", "קוד אבחנה", "קוד טיפול", "פועל", "מינון", "פעמים ביום", "ימים", "הערות", "סטטוס", "שורה להזנה"])
             for r in rows:
-                writer.writerow([r.get("treatment_date"), r.get("cow_number"), r.get("app_drug"), r.get("noa_drug_code"), r.get("noa_drug_name"), r.get("noa_diag_name"), r.get("noa_diag_code"), r.get("noa_treat_code"), r.get("verb"), r.get("dose"), r.get("times_per_day"), r.get("repeat_days"), r.get("status"), r.get("queue_line")])
+                note_out = r.get("notes") or r.get("reason_note") or r.get("task_notes") or ""
+                writer.writerow([r.get("treatment_date"), r.get("cow_number"), r.get("app_drug"), r.get("noa_drug_code"), r.get("noa_drug_name"), r.get("noa_diag_name"), r.get("noa_diag_code"), r.get("noa_treat_code"), r.get("verb"), r.get("dose"), r.get("times_per_day"), r.get("repeat_days"), note_out, r.get("status"), r.get("queue_line")])
 
         return Response(
             content=buf.getvalue().encode("utf-8"),
@@ -1060,3 +1069,397 @@ def get_outbox_robot_job(farm_id: str, job_id: int, request: Request):
         }
     finally:
         core.close()
+
+
+def _lookup_ref_item(cur, table_key: str, code: str | int | None) -> tuple[str | None, str | None]:
+    c_str = str(code or "").strip()
+    if not c_str:
+        return None, None
+    cur.execute(
+        """
+        SELECT item_code, item_name
+        FROM farm_reference_rows
+        WHERE table_key = %s AND item_code = %s
+        LIMIT 1
+        """,
+        (table_key, c_str),
+    )
+    row = cur.fetchone()
+    if row:
+        return str(row["item_code"]).strip(), row.get("item_name")
+    return c_str, None
+
+
+@router.get("/treatment-catalogs")
+def get_treatment_outbox_catalogs(farm_id: str, request: Request):
+    """Return NOA diagnoses (875), medical treatments (910), medicines (877), and farm mappings."""
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=True)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        _ensure_outbox_columns(cur, farm_id)
+
+        cur.execute("""
+            SELECT item_code, item_name, row_data
+            FROM farm_reference_rows
+            WHERE table_key = 'diagnoses' AND NULLIF(TRIM(item_code), '') IS NOT NULL
+            ORDER BY CASE WHEN row_data->>'בשימוש' = '1' THEN 0 ELSE 1 END,
+                     item_name ASC, item_code ASC;
+        """)
+        diagnoses = [
+            {
+                "item_code": str(r["item_code"]).strip(),
+                "item_name": str(r.get("item_name") or "").strip(),
+                "subject": str((r.get("row_data") or {}).get("נושא") or "").strip(),
+                "in_use": str((r.get("row_data") or {}).get("בשימוש") or "") == "1",
+            }
+            for r in cur.fetchall()
+        ]
+
+        cur.execute("""
+            SELECT item_code, item_name, row_data
+            FROM farm_reference_rows
+            WHERE table_key = 'medical_treatments' AND NULLIF(TRIM(item_code), '') IS NOT NULL
+            ORDER BY CASE WHEN row_data->>'בשימוש' = '1' THEN 0 ELSE 1 END,
+                     item_name ASC, item_code ASC;
+        """)
+        treatments = [
+            {
+                "item_code": str(r["item_code"]).strip(),
+                "item_name": str(r.get("item_name") or "").strip(),
+                "group_name": str((r.get("row_data") or {}).get("קבוצת טיפולים") or "").strip(),
+                "in_use": str((r.get("row_data") or {}).get("בשימוש") or "") == "1",
+            }
+            for r in cur.fetchall()
+        ]
+
+        cur.execute("""
+            SELECT item_code, item_name, is_active, row_data
+            FROM farm_reference_rows
+            WHERE table_key = 'medicines' AND NULLIF(TRIM(item_code), '') IS NOT NULL
+            ORDER BY CASE WHEN COALESCE(is_active, FALSE) OR row_data->>'בשימוש רפתן' = '1' THEN 0 ELSE 1 END,
+                     item_name ASC, item_code ASC;
+        """)
+        medicines = [
+            {
+                "item_code": str(r["item_code"]).strip(),
+                "item_name": str(r.get("item_name") or "").strip(),
+                "group_name": str((r.get("row_data") or {}).get("קבוצה") or "").strip(),
+                "in_use": bool(r.get("is_active")) or str((r.get("row_data") or {}).get("בשימוש רפתן") or "") == "1",
+                "wait_milk": (r.get("row_data") or {}).get("ימי המתנה חלב"),
+                "wait_meat": (r.get("row_data") or {}).get("ימי המתנה בשר"),
+            }
+            for r in cur.fetchall()
+        ]
+
+        cur.execute(
+            "SELECT name, noa_treatment_code, verb FROM method_catalog WHERE farm_id = %s ORDER BY name;",
+            (farm_id,),
+        )
+        methods = [dict(r) for r in cur.fetchall()]
+
+        cur.execute(
+            "SELECT app_drug, noa_code, noa_name, confidence FROM drug_code_map WHERE farm_id = %s ORDER BY app_drug;",
+            (farm_id,),
+        )
+        drug_aliases = [dict(r) for r in cur.fetchall()]
+
+        return {
+            "farm_id": farm_id,
+            "diagnoses": diagnoses,
+            "treatments": treatments,
+            "medicines": medicines,
+            "methods": methods,
+            "drug_aliases": drug_aliases,
+        }
+    finally:
+        conn.close()
+
+
+class UpdateTreatmentOutboxBody(BaseModel):
+    noa_diag_code: int | None = None
+    noa_diag_name: str | None = None
+    noa_treat_code: int | None = None
+    verb: str | None = None
+    noa_drug_code: str | None = None
+    noa_drug_name: str | None = None
+    dose: str | None = None
+    times_per_day: str | None = None
+    repeat_days: int | None = None
+    notes: str | None = None
+    save_drug_mapping: bool = False
+
+
+@router.patch("/treatments/{outbox_id}")
+@router.post("/treatments/{outbox_id}")
+def update_treatment_outbox_row(
+    farm_id: str,
+    outbox_id: str,
+    body: UpdateTreatmentOutboxBody,
+    request: Request,
+):
+    """Allow farmer/operator to enrich or edit a treatment outbox row before NOA entry."""
+    require_farm_access(request, farm_id, allow_worker=True)
+    if not re.match(r"^[0-9a-fA-F-]{16,40}$", str(outbox_id or "").strip()):
+        raise HTTPException(status_code=400, detail="מזהה שורה לא תקין")
+
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        _ensure_outbox_columns(cur, farm_id)
+        cur.execute(
+            """
+            SELECT outbox_id::text AS outbox_id, task_id::text AS task_id,
+                   cow_number, treatment_date, app_drug,
+                   noa_drug_code, noa_drug_name,
+                   noa_diag_code, noa_diag_name,
+                   noa_treat_code, verb, dose, times_per_day, repeat_days, notes, status
+            FROM noa_treatment_outbox
+            WHERE farm_id = %s AND outbox_id = %s::uuid
+            LIMIT 1;
+            """,
+            (farm_id, outbox_id),
+        )
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="רשומת טיפול לא נמצאה בתור")
+        if row["status"] == "verified":
+            raise HTTPException(status_code=400, detail="לא ניתן לערוך טיפול שכבר אומת בדוח נעה")
+
+        fields = body.model_fields_set
+
+        diag_code = row.get("noa_diag_code")
+        diag_name = row.get("noa_diag_name")
+        if "noa_diag_code" in fields:
+            if body.noa_diag_code is not None:
+                diag_code = int(body.noa_diag_code)
+                _, resolved_dname = _lookup_ref_item(cur, "diagnoses", diag_code)
+                diag_name = (body.noa_diag_name or "").strip() or resolved_dname or diag_name or ("כללי" if diag_code == 999 else None)
+            else:
+                diag_code = None
+                diag_name = (body.noa_diag_name or "").strip() or None
+        elif "noa_diag_name" in fields:
+            diag_name = (body.noa_diag_name or "").strip() or None
+
+        treat_code = row.get("noa_treat_code")
+        verb = row.get("verb")
+        if "noa_treat_code" in fields:
+            if body.noa_treat_code is not None:
+                treat_code = int(body.noa_treat_code)
+                _, resolved_tname = _lookup_ref_item(cur, "medical_treatments", treat_code)
+                verb = (body.verb or "").strip() or resolved_tname or verb
+            else:
+                treat_code = None
+                if "verb" in fields:
+                    verb = (body.verb or "").strip() or None
+        elif "verb" in fields:
+            verb = (body.verb or "").strip() or None
+
+        drug_code = row.get("noa_drug_code")
+        drug_name = row.get("noa_drug_name")
+        if "noa_drug_code" in fields:
+            dc = str(body.noa_drug_code or "").strip()
+            if dc:
+                drug_code = dc
+                _, resolved_mname = _lookup_ref_item(cur, "medicines", dc)
+                drug_name = (body.noa_drug_name or "").strip() or resolved_mname or drug_name
+            else:
+                drug_code = None
+                drug_name = (body.noa_drug_name or "").strip() or None
+        elif "noa_drug_name" in fields:
+            drug_name = (body.noa_drug_name or "").strip() or None
+
+        dose = (body.dose or "").strip() or None if "dose" in fields else row.get("dose")
+        times_per_day = (body.times_per_day or "").strip() or "1" if "times_per_day" in fields else (row.get("times_per_day") or "1")
+        repeat_days = max(1, min(30, int(body.repeat_days or 1))) if "repeat_days" in fields else int(row.get("repeat_days") or 1)
+        notes = " ".join(str(body.notes or "").split())[:240] or None if "notes" in fields else row.get("notes")
+
+        review_issues: list[str] = []
+        if not drug_code:
+            review_issues.append("חסר קוד תרופה 877 (DrugCodeMap)")
+        if not treat_code:
+            review_issues.append("שיטת מתן ללא קוד 910")
+
+        new_status = row["status"]
+        if new_status in ("pending", "needs_review", "failed"):
+            new_status = "needs_review" if review_issues else "pending"
+        err_msg = "; ".join(review_issues) if review_issues else None
+
+        queue_line = build_treatment_queue_line(
+            cow_number=row["cow_number"],
+            treatment_date=row["treatment_date"],
+            diag_code=diag_code,
+            noa_treat_code=treat_code,
+            noa_drug_code=drug_code,
+            verb=verb,
+            dose=dose,
+            repeat_days=repeat_days,
+            notes=notes,
+        )
+
+        cur.execute(
+            """
+            UPDATE noa_treatment_outbox
+            SET noa_diag_code = %s,
+                noa_diag_name = %s,
+                noa_treat_code = %s,
+                verb = %s,
+                noa_drug_code = %s,
+                noa_drug_name = %s,
+                dose = %s,
+                times_per_day = %s,
+                repeat_days = %s,
+                notes = %s,
+                queue_line = %s,
+                status = %s,
+                error_message = %s,
+                updated_at = NOW()
+            WHERE farm_id = %s AND outbox_id = %s::uuid;
+            """,
+            (
+                diag_code,
+                diag_name,
+                treat_code,
+                verb,
+                drug_code,
+                drug_name,
+                dose,
+                times_per_day,
+                repeat_days,
+                notes,
+                queue_line,
+                new_status,
+                err_msg,
+                farm_id,
+                outbox_id,
+            ),
+        )
+
+        if row.get("task_id"):
+            cur.execute(
+                """
+                UPDATE treatment_tasks
+                SET reason_noa_code = %s,
+                    reason_noa_name = %s,
+                    reason = COALESCE(NULLIF(%s, ''), reason),
+                    dose = COALESCE(%s, dose),
+                    times_per_day = COALESCE(%s, times_per_day),
+                    reason_note = %s,
+                    notes = %s,
+                    updated_at = NOW()
+                WHERE farm_id = %s AND id = %s::uuid;
+                """,
+                (
+                    diag_code,
+                    diag_name,
+                    diag_name or "",
+                    dose,
+                    times_per_day,
+                    notes,
+                    notes,
+                    farm_id,
+                    row["task_id"],
+                ),
+            )
+
+        propagated_count = 0
+        if body.save_drug_mapping and drug_code and str(row.get("app_drug") or "").strip():
+            app_drug_raw = str(row["app_drug"]).strip()
+            cur.execute(
+                """
+                INSERT INTO drug_code_map (farm_id, app_drug, noa_code, noa_name, confidence, updated_at)
+                VALUES (%s, %s, %s, %s, 'high', NOW())
+                ON CONFLICT (farm_id, app_drug) DO UPDATE SET
+                    noa_code = EXCLUDED.noa_code,
+                    noa_name = COALESCE(EXCLUDED.noa_name, drug_code_map.noa_name),
+                    confidence = 'high',
+                    updated_at = NOW();
+                """,
+                (farm_id, app_drug_raw, drug_code, drug_name),
+            )
+            alpha_target = re.sub(r"[^A-Za-z]", "", app_drug_raw).upper()
+            cur.execute(
+                """
+                SELECT outbox_id::text AS outbox_id, cow_number, treatment_date, app_drug,
+                       noa_diag_code, noa_treat_code, verb, dose, repeat_days, notes, status
+                FROM noa_treatment_outbox
+                WHERE farm_id = %s
+                  AND outbox_id <> %s::uuid
+                  AND status IN ('pending', 'needs_review')
+                  AND COALESCE(noa_drug_code, '') = '';
+                """,
+                (farm_id, outbox_id),
+            )
+            for sibling in cur.fetchall():
+                s_alpha = re.sub(r"[^A-Za-z]", "", str(sibling.get("app_drug") or "")).upper()
+                if str(sibling.get("app_drug") or "").strip().upper() == app_drug_raw.upper() or (alpha_target and s_alpha == alpha_target):
+                    sib_missing_treat = not sibling.get("noa_treat_code")
+                    sib_issues = ["שיטת מתן ללא קוד 910"] if sib_missing_treat else []
+                    sib_status = "needs_review" if sib_issues else "pending"
+                    sib_ql = build_treatment_queue_line(
+                        cow_number=sibling["cow_number"],
+                        treatment_date=sibling["treatment_date"],
+                        diag_code=sibling.get("noa_diag_code"),
+                        noa_treat_code=sibling.get("noa_treat_code"),
+                        noa_drug_code=drug_code,
+                        verb=sibling.get("verb"),
+                        dose=sibling.get("dose"),
+                        repeat_days=sibling.get("repeat_days"),
+                        notes=sibling.get("notes"),
+                    )
+                    cur.execute(
+                        """
+                        UPDATE noa_treatment_outbox
+                        SET noa_drug_code = %s,
+                            noa_drug_name = %s,
+                            queue_line = %s,
+                            status = %s,
+                            error_message = %s,
+                            updated_at = NOW()
+                        WHERE farm_id = %s AND outbox_id = %s::uuid;
+                        """,
+                        (
+                            drug_code,
+                            drug_name,
+                            sib_ql,
+                            sib_status,
+                            "; ".join(sib_issues) if sib_issues else None,
+                            farm_id,
+                            sibling["outbox_id"],
+                        ),
+                    )
+                    propagated_count += 1
+
+        cur.execute(
+            """
+            INSERT INTO app_state_versions (farm_id, app_key, version, updated_at)
+            VALUES (%s, 'treatments', 1, NOW())
+            ON CONFLICT (farm_id, app_key) DO UPDATE SET
+                version = app_state_versions.version + 1, updated_at = NOW();
+            """,
+            (farm_id,),
+        )
+        conn.commit()
+        _invalidate_treat_cache(farm_id, include_catalogs=True)
+        invalidate_outbox_verify_cache(farm_id)
+
+        return {
+            "ok": True,
+            "outbox_id": outbox_id,
+            "status": new_status,
+            "error_message": err_msg,
+            "noa_diag_code": diag_code,
+            "noa_diag_name": diag_name,
+            "noa_treat_code": treat_code,
+            "verb": verb,
+            "noa_drug_code": drug_code,
+            "noa_drug_name": drug_name,
+            "dose": dose,
+            "times_per_day": times_per_day,
+            "repeat_days": repeat_days,
+            "notes": notes,
+            "queue_line": queue_line,
+            "propagated_count": propagated_count,
+        }
+    finally:
+        conn.close()
