@@ -46,6 +46,16 @@
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { padding: 8px 7px; border-bottom: 1px solid #eef2f7; text-align: right; }
     th { background: #EFF4FA; color: var(--brand); font-weight: 800; white-space: nowrap; }
+    th.sortable { cursor: pointer; user-select: none; }
+    th.sortable:hover { background: #e2eaf4; }
+    .dt-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .dt-search { flex: 1; min-width: 180px; max-width: 320px; padding: 6px 10px; border: 1.5px solid #cbd5e1; border-radius: 9px; font-size: 13px; font-family: inherit; }
+    tr.tone-warn td { background: #FFFBEB; }
+    tr.tone-danger td { background: #FEF2F2; }
+    tr.tone-ok td { background: #ECFDF5; }
+    td.cell-warn { background: #FEF3C7; color: #92400E; font-weight: 800; }
+    td.cell-danger { background: #FEE2E2; color: #991B1B; font-weight: 800; }
+    td.cell-ok { background: #D1FAE5; color: #065F46; font-weight: 800; }
     .cow-btn { background: #EFF4FA; color: var(--brand); border: 1px solid #B6C7DE; border-radius: 8px; padding: 2px 8px; font-weight: 800; cursor: pointer; font-family: inherit; }
     .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
     .fld label { display: block; font-size: 12.5px; font-weight: 800; color: var(--muted); margin-bottom: 4px; }
@@ -241,9 +251,22 @@ function renderBlocks(appObj) {
     if (b.type === 'data_table') {
       const cols = b.columns || [];
       const rows = b.rows || [];
+      window.__DATA_TABLES = window.__DATA_TABLES || {};
+      window.__DATA_TABLES[bid] = { cols, rows, highlight: b.highlight || {}, sortCol: -1, sortDir: 1, q: '' };
       return `<section class="card" data-custom-title="${esc(b.title || 'דוח נתונים')}">
-        <h2><span>${esc(b.title || 'דוח נתונים')}</span><span style="display:inline-flex;align-items:center;gap:8px;"><span style="font-size:12px;color:var(--muted);">${rows.length} שורות</span>${rows.length ? `<button type="button" class="btn" style="padding:4px 9px;font-size:12px;background:#eef3f7;color:var(--brand);border:1px solid #cbd5e1;" onclick="printCustomSection(this)">🖨️ הדפס</button>` : ''}</span></h2>
-        ${b.error ? `<div class="note-box warn">${esc(b.error)}</div>` : (rows.length ? `<div class="tbl-wrap"><table><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(v => `<td>${formatCell(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div style="color:var(--muted);font-size:13px;">אין רשומות להצגה כרגע.</div>')}
+        <h2>
+          <span>${esc(b.title || 'דוח נתונים')}</span>
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            <span id="dt_cnt_${esc(bid)}" style="font-size:12px;color:var(--muted);">${rows.length} שורות</span>
+            ${rows.length ? `<button type="button" class="btn" style="padding:4px 9px;font-size:12px;background:#eef3f7;color:var(--brand);border:1px solid #cbd5e1;" onclick="printCustomSection(this)">🖨️ הדפס / ווטסאפ</button>` : ''}
+          </span>
+        </h2>
+        ${b.error ? `<div class="note-box warn">${esc(b.error)}</div>` : (rows.length ? `
+          <div class="dt-bar">
+            <input type="search" class="dt-search" placeholder="🔍 סינון מהיר בטבלה..." oninput="filterDataTable('${esc(bid)}', this.value)" />
+          </div>
+          <div class="tbl-wrap" id="dt_wrap_${esc(bid)}">${buildDataTableHtml(bid)}</div>
+        ` : '<div style="color:var(--muted);font-size:13px;">אין רשומות להצגה כרגע.</div>')}
       </section>`;
     }
     if (b.type === 'custom_form') {
@@ -313,6 +336,87 @@ async function init() {
     }
   }
 }
+function matchThreshold(val, rule) {
+  if (!rule || val === null || val === undefined || val === '') return false;
+  const n = Number(String(val).replace(/,/g, ''));
+  const hasNum = !Number.isNaN(n) && String(val).trim() !== '';
+  if (rule.lt !== undefined && (!hasNum || !(n < Number(rule.lt)))) return false;
+  if (rule.lte !== undefined && (!hasNum || !(n <= Number(rule.lte)))) return false;
+  if (rule.gt !== undefined && (!hasNum || !(n > Number(rule.gt)))) return false;
+  if (rule.gte !== undefined && (!hasNum || !(n >= Number(rule.gte)))) return false;
+  if (rule.eq !== undefined && String(val).trim() !== String(rule.eq).trim()) return false;
+  if (rule.contains !== undefined && !String(val).includes(String(rule.contains))) return false;
+  return (rule.lt !== undefined || rule.lte !== undefined || rule.gt !== undefined || rule.gte !== undefined || rule.eq !== undefined || rule.contains !== undefined);
+}
+
+function buildDataTableHtml(bid) {
+  const st = (window.__DATA_TABLES || {})[bid];
+  if (!st) return '';
+  const cols = st.cols || [];
+  let viewRows = st.rows || [];
+  const q = (st.q || '').trim().toLowerCase();
+  if (q) {
+    viewRows = viewRows.filter(r => r.some(v => String(v ?? '').toLowerCase().includes(q)));
+  }
+  if (st.sortCol >= 0 && st.sortCol < cols.length) {
+    const idx = st.sortCol;
+    const dir = st.sortDir || 1;
+    viewRows = [...viewRows].sort((a, b) => {
+      const av = String(a[idx] ?? '').trim();
+      const bv = String(b[idx] ?? '').trim();
+      const an = Number(av.replace(/^#/, '').replace(/,/g, ''));
+      const bn = Number(bv.replace(/^#/, '').replace(/,/g, ''));
+      if (!Number.isNaN(an) && !Number.isNaN(bn) && av !== '' && bv !== '') return (an - bn) * dir;
+      return av.localeCompare(bv, 'he') * dir;
+    });
+  }
+  const cntEl = document.getElementById(`dt_cnt_${bid}`);
+  if (cntEl) cntEl.textContent = q ? `${viewRows.length} מתוך ${st.rows.length} שורות` : `${st.rows.length} שורות`;
+
+  const rules = Array.isArray(st.highlight?.rules) ? st.highlight.rules : (st.highlight?.col ? [st.highlight] : []);
+  const colIndexMap = {};
+  cols.forEach((c, i) => { colIndexMap[String(c)] = i; });
+
+  const thHtml = cols.map((c, i) => {
+    const arrow = st.sortCol === i ? (st.sortDir > 0 ? ' ▲' : ' ▼') : '';
+    return `<th class="sortable" onclick="sortDataTable('${esc(bid)}', ${i})">${esc(c)}${arrow}</th>`;
+  }).join('');
+
+  const bodyHtml = viewRows.map(r => {
+    const cellClasses = new Array(cols.length).fill('');
+    let rowTone = '';
+    for (const rule of rules) {
+      const ci = colIndexMap[String(rule.col || '')];
+      if (ci === undefined) continue;
+      if (matchThreshold(r[ci], rule)) {
+        const tone = (rule.tone === 'danger' || rule.tone === 'ok' || rule.tone === 'warn') ? rule.tone : 'warn';
+        if (rule.scope === 'row') rowTone = `tone-${tone}`;
+        else cellClasses[ci] = `cell-${tone}`;
+      }
+    }
+    return `<tr class="${rowTone}">${r.map((v, ci) => `<td class="${cellClasses[ci]}">${formatCell(v)}</td>`).join('')}</tr>`;
+  }).join('');
+
+  return `<table><thead><tr>${thHtml}</tr></thead><tbody>${bodyHtml}</tbody></table>`;
+}
+
+function filterDataTable(bid, q) {
+  const st = (window.__DATA_TABLES || {})[bid];
+  if (!st) return;
+  st.q = q || '';
+  const wrap = document.getElementById(`dt_wrap_${bid}`);
+  if (wrap) wrap.innerHTML = buildDataTableHtml(bid);
+}
+
+function sortDataTable(bid, colIdx) {
+  const st = (window.__DATA_TABLES || {})[bid];
+  if (!st) return;
+  if (st.sortCol === colIdx) st.sortDir = -(st.sortDir || 1);
+  else { st.sortCol = colIdx; st.sortDir = 1; }
+  const wrap = document.getElementById(`dt_wrap_${bid}`);
+  if (wrap) wrap.innerHTML = buildDataTableHtml(bid);
+}
+
 function printCustomSection(btn) {
   if (!window.BakaiPrintKit || !btn) return;
   const host = btn.closest('[data-custom-title]') || btn.closest('section');

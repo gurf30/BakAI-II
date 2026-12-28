@@ -32,10 +32,13 @@ from backend.farm_studio_api import (
     run_farm_read_sql as _studio_run_farm_sql,
     studio_delete_app,
     studio_get_app,
+    studio_get_app_settings,
     studio_list_apps,
     studio_rollback_app,
+    studio_rollback_app_settings,
     studio_save_app,
     studio_templates_for_farm,
+    studio_update_app_settings,
 )
 from backend.reports import ensure_reports_schema, get_report, parse_markdown_to_sections, save_report, update_report
 from backend.research_engine import (
@@ -1419,6 +1422,45 @@ def delete_farm_custom_app(slug: str, farm_id: str = "0320013") -> dict:
     return studio_delete_app(farm_id=farm_id, slug=slug)
 
 
+def get_farm_app_settings(app_key: str = "", farm_id: str = "0320013") -> dict:
+    """Read dynamic per-farm app/report configuration (columns, thresholds, caps, titles) for this farm."""
+    return studio_get_app_settings(farm_id=farm_id, app_key=(app_key or None))
+
+
+def update_farm_app_settings(
+    app_key: str,
+    settings: dict,
+    merge: bool = True,
+    change_note: str = "",
+    farm_id: str = "0320013",
+    _actor_label: str = "סוכן הרפת",
+) -> dict:
+    """Update per-farm app/report dynamic settings immediately (no super_admin approval required) with version history."""
+    return studio_update_app_settings(
+        farm_id=farm_id,
+        app_key=app_key,
+        settings=settings,
+        merge=merge,
+        actor_label=_actor_label,
+        change_note=change_note,
+    )
+
+
+def rollback_farm_app_settings(
+    app_key: str,
+    version: int,
+    farm_id: str = "0320013",
+    _actor_label: str = "סוכן הרפת",
+) -> dict:
+    """Restore per-farm app/report dynamic settings to a prior version."""
+    return studio_rollback_app_settings(
+        farm_id=farm_id,
+        app_key=app_key,
+        version=version,
+        actor_label=_actor_label,
+    )
+
+
 def report_farm_issue_to_main(
     summary: str,
     details: str = "",
@@ -1717,6 +1759,9 @@ TOOLS_MAP.update({
     "save_farm_custom_app": save_farm_custom_app,
     "rollback_farm_custom_app": rollback_farm_custom_app,
     "delete_farm_custom_app": delete_farm_custom_app,
+    "get_farm_app_settings": get_farm_app_settings,
+    "update_farm_app_settings": update_farm_app_settings,
+    "rollback_farm_app_settings": rollback_farm_app_settings,
     "report_farm_issue_to_main": report_farm_issue_to_main,
 })
 
@@ -2314,6 +2359,48 @@ TOOL_DECLARATIONS = [{
             },
         },
         {
+            "name": "get_farm_app_settings",
+            "description": "קורא הגדרות דינמיות של אפליקציות/דוחות ברפת (עמודות מוצגות/מוסתרות, ספי צבע והתרעה, תקרת יבשות/קבוצות, כותרות). השאר app_key ריק לקבלת כל ההגדרות.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "app_key": {"type": "STRING", "description": "מזהה האפליקציה (למשל 'avidan_calf_view', 'avidan_colostrum', 'avidan_dry_move', או ריק להכל)."},
+                    "farm_id": {"type": "STRING"},
+                },
+            },
+        },
+        {
+            "name": "update_farm_app_settings",
+            "description": (
+                "מעדכן מיידית (בלי צורך באישור מנהל-על!) הגדרות דינמיות של אפליקציות ודוחות ברפת עם שמירת גרסאות ו-rollback אוטומטי: "
+                "עמודות מוצגות/מוסתרות (visible_columns / extra_columns / hidden_columns), ספי התראה/צביעה (thresholds), תקרת קבוצות/יבשות, יעדי ADG/בריקס/סרום, וכותרות."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "app_key": {"type": "STRING", "description": "מזהה האפליקציה לעדכון."},
+                    "settings": {"type": "OBJECT", "description": "אובייקט הגדרות JSON לעדכון/מיזוג."},
+                    "merge": {"type": "BOOLEAN", "description": "ברירת מחדל true למיזוג חכם עם ההגדרות הקיימות."},
+                    "change_note": {"type": "STRING"},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["app_key", "settings"],
+            },
+        },
+        {
+            "name": "rollback_farm_app_settings",
+            "description": "משחזר הגדרות דינמיות של אפליקציה ברפת לגרסה קודמת לפי מספר גרסה.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "app_key": {"type": "STRING"},
+                    "version": {"type": "INTEGER"},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["app_key", "version"],
+            },
+        },
+        {
             "name": "update_report_document",
             "description": "מעדכן דוח/מסמך קיים (Word/HTML/Excel) של הרפת לפי report_id (למנהל הרפת בלבד).",
             "parameters": {
@@ -2408,11 +2495,13 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב ב�
 7. **ניתוח תמונות ולכידות מסך**:
    - כשהמשתמש מצרף צילום מסך (מאפיפארם, נעה, גרף או טבלה) או תמונה מהרפת (עטין, טלף, פרה, תווית תרופה), נתח בקפידה את כל הפרטים, המספרים והסימנים החזותיים בתמונה, ואם מופיעים מספרי פרות או מדדים — צלוב אותם מיד מול מסד הנתונים ב־Neon לפני מתן המלצה.
 8. **עיצוב ברור בעברית נקייה ותשובות מדויקות**: כתוב `#1234` למספרי אוזן כדי שייפתחו בלחיצה, הימנע מתחביר LaTeX עם `$` (כתוב `T-3 עד T-1`), פתח בתובנה מרכזית, סדר טבלאות נקיות וסיים בהמלצה תפעולית קצרה לרפתן. כשנשאלת שאלה קצרה וממוקדת — ענה קצר וישיר לעניין בלי לחזור על מידע שלא נשאל; זכור שבנעה מועברת לעיתים גם היסטוריה קודמת (כולל לידה ומשקלים) של פרה שנקנתה ממשק אחר, לכן אם `entry_purchase_events` ריק — ציין ביושר שתאריך הרכישה/כניסה אינו מתועד במערכת והצג את התאריך המוקדם ביותר שכן קיים.
-9. **יכולות עדכון ברפת וכנות מוחלטת (אסור לשקר או להמציא!)**:
-   - **מותר לך לבדוק הכל ולהסביר הכל ברפת שלך**, וגם **ליצור ולעדכן אפליקציות מותאמות, דשבורדים (למשל דשבורד עובדים ייעודי או דף פתיחה המאחד מספר דוחות וטפסים), טפסים, דוחות חיים ומסמכים השייכים לרפת זו בלבד** (עבור מנהל הרפת). כלים אלו פועלים מיד על טבלאות הרפת בלבד ומחזירים כתובת חיה תחת `/app/custom/...`.
-   - אם חסר נתון בקובץ או נדרש שינוי בקוד הממשק המרכזי של אפליקציות הליבה (או רובוט שולחני בנעה), תוכל לתעד פנייה מסודרת לבקאי ראשי / צוות הפיתוח ולהציג למשתמש את מזהה הפנייה שנוצר.
-   - **אסור בהחלט** לטעון שביצעת שינוי, תיקון, איחוד מסכים, עדכון קישורים או דיווח אם לא הפעלת בפועל את כלי הבנייה/עדכון/תיעוד וראית תשובה מוצלחת (`ok: true`) וכתובת מאומתת. לעולם אל תציג למשתמש שמות של פונקציות וכלי קוד באנגלית (כגון `get_cow_details` או `save_farm_custom_app`).
-   - אינך משנה ישירות קוד דפדן קיים (React/JS של אפליקציית הטיפולים או HTML של הצ'אט) ואינך מפעיל הזנה ישירה בנעה המקומית מתוך הצ'אט. אם מבקשים לשנות מסך ליבה קיים, הסבר בכנות והצע לבנות דף משלים מותאם בסטודיו או לתעד בקשה לצוות הפיתוח.
+9. **יכולות עדכון מיידיות ברפת וכנות מוחלטת (טיפול במקום ללא אישור מנהל-על!)**:
+   - **כל בקשה של מנהל הרפת לשינוי בדוח של הרפת או באפליקציה של הרפת חייבת להיות מטופלת מיידית על ידך — ללא המתנה וללא העברה לאישור שגיא / מנהל-על!**
+   - יש לך שני כלים ישירים שפועלים מיידית במסד הרפת המבודד בלבד (עם שמירת גרסאות ו-rollback אוטומטי):
+     1. **`update_farm_app_settings`**: עדכון חי של עמודות מוצגות/מוסתרות, הוספת עמודה (כגון סרום נוגדנים), ספי צביעה/התראה (בריקס, סרום, ADG), תקרות קבוצות (כמו תקרת יבשות), כותרות וסדר לשוניות באפליקציות הרפת.
+     2. **`save_farm_custom_app`**: יצירה/עדכון של דפי הרפת המאוחדים, טפסים, דוחות חיים ודשבורדים; אם בדף משולב (כמו `embed_tabs`) חסרה עמודה או חיתוך שביקש הרפתן — החלף או הוסף מיד לשונית/בלוק **`data_table` עם שאילתת `sql` חיה** שמציג את כל העמודות החדשות במקום לשלוח פנייה לשגיא!
+   - השתמש ב־`report_farm_issue_to_main` **אך ורק** כאשר נדרש שינוי תשתיתי בלתי־אפשרי דרך שני הכלים האלה (למשל רובוט Windows בנעה או פיצ'ר צד־שרת חדש לגמרי).
+   - **אסור בהחלט** לטעון שביצעת שינוי אם לא הפעלת בפועל את כלי העדכון וראית תשובה מוצלחת (`ok: true`). לעולם אל תציג למשתמש שמות של פונקציות וכלי קוד באנגלית.
    - **אל תנחש סיבות לא מאומתות:** אל תקשור תקלת `Error 500` מרכיב אחר לבעיית תצוגה בדפדפן בלי הוכחה, ואל תטען שבדקת קישורים בדפדפן אם בדקת רק את מספרי הפרות במסד הנתונים.
 """
 
@@ -2489,6 +2578,7 @@ _READ_DATA_TOOLS = {
     "run_farm_read_sql",
     "list_farm_custom_apps",
     "get_farm_custom_app",
+    "get_farm_app_settings",
 }
 _ACTION_TOOLS = {
     "dispatch_farm_remote_action",
@@ -2498,6 +2588,8 @@ _ACTION_TOOLS = {
     "save_farm_custom_app",
     "rollback_farm_custom_app",
     "delete_farm_custom_app",
+    "update_farm_app_settings",
+    "rollback_farm_app_settings",
     "update_report_document",
     "report_farm_issue_to_main",
 }
@@ -2505,6 +2597,8 @@ _FARM_BUILDER_ADMIN_TOOLS = {
     "save_farm_custom_app",
     "rollback_farm_custom_app",
     "delete_farm_custom_app",
+    "update_farm_app_settings",
+    "rollback_farm_app_settings",
     "update_report_document",
 }
 
@@ -2976,6 +3070,9 @@ _TOOL_STATUS_LABELS: dict[str, str] = {
     "save_farm_custom_app": "בונה ושומר דף מותאם לרפת...",
     "rollback_farm_custom_app": "משחזר גרסה קודמת של הדף...",
     "delete_farm_custom_app": "מוחק דף מותאם...",
+    "get_farm_app_settings": "קורא הגדרות דינמיות של אפליקציות הרפת...",
+    "update_farm_app_settings": "מעדכן מיידית הגדרות דוח ואפליקציה לרפת...",
+    "rollback_farm_app_settings": "משחזר גרסה קודמת של הגדרות האפליקציה...",
     "get_herd_summary": "בודק תמונת מצב כללית של העדר...",
     "get_group_breakdown": "מחשב חלוקה לקבוצות נעה וחמ\"מ...",
     "get_daily_tasks": "בודק טיפולים ומשימות רופא יומיות...",

@@ -109,6 +109,31 @@ def _ensure_studio_schema(conn, farm_id: str) -> None:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
             CREATE INDEX IF NOT EXISTS idx_fcs_farm_slug ON farm_custom_submissions (farm_id, app_slug, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS farm_app_settings (
+                setting_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                farm_id VARCHAR(20) NOT NULL,
+                app_key VARCHAR(64) NOT NULL,
+                settings_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                version INT NOT NULL DEFAULT 1,
+                updated_by TEXT DEFAULT '',
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE (farm_id, app_key)
+            );
+            CREATE INDEX IF NOT EXISTS idx_fas_farm_key ON farm_app_settings (farm_id, app_key);
+
+            CREATE TABLE IF NOT EXISTS farm_app_settings_revisions (
+                rev_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                setting_id UUID NOT NULL REFERENCES farm_app_settings(setting_id) ON DELETE CASCADE,
+                farm_id VARCHAR(20) NOT NULL,
+                app_key VARCHAR(64) NOT NULL,
+                version INT NOT NULL,
+                settings_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                change_note TEXT DEFAULT '',
+                created_by TEXT DEFAULT '',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE INDEX IF NOT EXISTS idx_fasr_app_ver ON farm_app_settings_revisions (farm_id, app_key, version DESC);
         """)
     conn.commit()
     with _STUDIO_LOCK:
@@ -853,9 +878,210 @@ def studio_delete_app(farm_id: str, slug: str) -> dict[str, Any]:
         conn.close()
 
 
+def _normalize_app_key(app_key: str | None) -> str:
+    s = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(app_key or "").strip().lower()).strip("_")
+    return s[:64]
+
+
+def _deep_merge_settings(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    out = dict(base or {})
+    for k, v in (patch or {}).items():
+        if v is None:
+            out.pop(k, None)
+        elif isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge_settings(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def studio_get_app_settings(farm_id: str, app_key: str | None = None) -> dict[str, Any]:
+    """Read dynamic per-farm app/report configuration (columns, thresholds, group caps, titles) with revisions."""
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_studio_schema(conn, farm_id)
+        key = _normalize_app_key(app_key)
+        with conn.cursor() as cur:
+            if key:
+                cur.execute(
+                    """
+                    SELECT setting_id::text, farm_id, app_key, settings_json, version, updated_by, updated_at
+                    FROM farm_app_settings
+                    WHERE farm_id = %s AND app_key = %s
+                    """,
+                    (farm_id, key),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return {
+                        "farm_id": farm_id,
+                        "app_key": key,
+                        "exists": False,
+                        "settings": {},
+                        "version": 0,
+                        "revisions": [],
+                    }
+                item = dict(row)
+                cur.execute(
+                    """
+                    SELECT version, change_note, created_by, created_at
+                    FROM farm_app_settings_revisions
+                    WHERE farm_id = %s AND app_key = %s
+                    ORDER BY version DESC
+                    LIMIT 15
+                    """,
+                    (farm_id, key),
+                )
+                revs = [dict(r) for r in cur.fetchall()]
+                return json.loads(json.dumps({
+                    "farm_id": farm_id,
+                    "app_key": key,
+                    "exists": True,
+                    "settings": item.get("settings_json") or {},
+                    "version": int(item.get("version") or 1),
+                    "updated_by": item.get("updated_by") or "",
+                    "updated_at": item.get("updated_at"),
+                    "revisions": revs,
+                }, ensure_ascii=False, default=str))
+
+            cur.execute(
+                """
+                SELECT app_key, settings_json, version, updated_by, updated_at
+                FROM farm_app_settings
+                WHERE farm_id = %s
+                ORDER BY app_key ASC
+                """,
+                (farm_id,),
+            )
+            all_rows = [dict(r) for r in cur.fetchall()]
+            by_key = {
+                r["app_key"]: {
+                    "settings": r.get("settings_json") or {},
+                    "version": int(r.get("version") or 1),
+                    "updated_by": r.get("updated_by") or "",
+                    "updated_at": r.get("updated_at"),
+                }
+                for r in all_rows
+            }
+            return json.loads(json.dumps({
+                "farm_id": farm_id,
+                "settings_by_app": by_key,
+            }, ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
+def studio_update_app_settings(
+    farm_id: str,
+    app_key: str,
+    settings: dict[str, Any],
+    merge: bool = True,
+    actor_label: str = "סוכן הרפת",
+    change_note: str = "",
+) -> dict[str, Any]:
+    """Update per-farm app/report dynamic configuration with automatic revision history."""
+    key = _normalize_app_key(app_key)
+    if not key:
+        raise ValueError("מזהה אפליקציה (app_key) לא תקין")
+    if not isinstance(settings, dict):
+        raise ValueError("הגדרות חייבות להיות אובייקט JSON תקין")
+
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_studio_schema(conn, farm_id)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT setting_id::text, settings_json, version FROM farm_app_settings WHERE farm_id = %s AND app_key = %s",
+                (farm_id, key),
+            )
+            existing = cur.fetchone()
+            base_settings = (existing.get("settings_json") or {}) if (existing and merge) else {}
+            final_settings = _deep_merge_settings(base_settings, settings)
+            payload_str = json.dumps(final_settings, ensure_ascii=False)
+            cur.execute(
+                """
+                INSERT INTO farm_app_settings (farm_id, app_key, settings_json, version, updated_by, updated_at)
+                VALUES (%s, %s, %s::jsonb, 1, %s, NOW())
+                ON CONFLICT (farm_id, app_key) DO UPDATE SET
+                    settings_json = EXCLUDED.settings_json,
+                    version = farm_app_settings.version + 1,
+                    updated_by = EXCLUDED.updated_by,
+                    updated_at = NOW()
+                RETURNING setting_id::text, version
+                """,
+                (farm_id, key, payload_str, str(actor_label or "סוכן הרפת")[:80]),
+            )
+            up_row = cur.fetchone()
+            ver = int(up_row["version"])
+            cur.execute(
+                """
+                INSERT INTO farm_app_settings_revisions (setting_id, farm_id, app_key, version, settings_json, change_note, created_by)
+                VALUES (%s::uuid, %s, %s, %s, %s::jsonb, %s, %s)
+                """,
+                (
+                    up_row["setting_id"],
+                    farm_id,
+                    key,
+                    ver,
+                    payload_str,
+                    str(change_note or f"עדכון {key} v{ver}")[:240],
+                    str(actor_label or "סוכן הרפת")[:80],
+                ),
+            )
+        conn.commit()
+        return json.loads(json.dumps({
+            "ok": True,
+            "farm_id": farm_id,
+            "app_key": key,
+            "version": ver,
+            "settings": final_settings,
+        }, ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
+def studio_rollback_app_settings(
+    farm_id: str,
+    app_key: str,
+    version: int,
+    actor_label: str = "סוכן הרפת",
+) -> dict[str, Any]:
+    """Restore per-farm app/report dynamic configuration to a previous version."""
+    key = _normalize_app_key(app_key)
+    if not key:
+        raise ValueError("מזהה אפליקציה (app_key) לא תקין")
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_studio_schema(conn, farm_id)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT settings_json FROM farm_app_settings_revisions WHERE farm_id = %s AND app_key = %s AND version = %s LIMIT 1",
+                (farm_id, key, int(version)),
+            )
+            rev = cur.fetchone()
+            if not rev:
+                raise ValueError(f"גרסה {version} לא נמצאה עבור '{key}'")
+            target_settings = rev.get("settings_json") or {}
+        return studio_update_app_settings(
+            farm_id=farm_id,
+            app_key=key,
+            settings=target_settings,
+            merge=False,
+            actor_label=actor_label,
+            change_note=f"שחזור אוטומטי לגרסה {int(version)}",
+        )
+    finally:
+        conn.close()
+
+
 # ---------------------------------------------------------------------------
 # FastAPI Routes
 # ---------------------------------------------------------------------------
+
+class UpdateAppSettingsReq(BaseModel):
+    settings: dict[str, Any]
+    merge: bool = True
+    change_note: str = ""
 
 class SaveCustomAppReq(BaseModel):
     slug: str | None = None
@@ -963,6 +1189,48 @@ def api_rollback_custom_app(farm_id: str, slug: str, body: RollbackReq, request:
 def api_delete_custom_app(farm_id: str, slug: str, request: Request):
     require_farm_access(request, farm_id, allow_viewer=False, allow_worker=False)
     return studio_delete_app(farm_id, slug)
+
+
+@router.get("/api/farms/{farm_id}/app-settings")
+def api_list_farm_app_settings(farm_id: str, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
+    return studio_get_app_settings(farm_id, app_key=None)
+
+
+@router.get("/api/farms/{farm_id}/app-settings/{app_key}")
+def api_get_farm_app_settings(farm_id: str, app_key: str, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
+    return studio_get_app_settings(farm_id, app_key=app_key)
+
+
+@router.post("/api/farms/{farm_id}/app-settings/{app_key}")
+def api_update_farm_app_settings(farm_id: str, app_key: str, body: UpdateAppSettingsReq, request: Request):
+    user = require_farm_access(request, farm_id, allow_viewer=False, allow_worker=False)
+    try:
+        return studio_update_app_settings(
+            farm_id=farm_id,
+            app_key=app_key,
+            settings=body.settings,
+            merge=body.merge,
+            actor_label=str(user.get("label") or user.get("role") or "מנהל רפת"),
+            change_note=body.change_note,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/api/farms/{farm_id}/app-settings/{app_key}/rollback")
+def api_rollback_farm_app_settings(farm_id: str, app_key: str, body: RollbackReq, request: Request):
+    user = require_farm_access(request, farm_id, allow_viewer=False, allow_worker=False)
+    try:
+        return studio_rollback_app_settings(
+            farm_id=farm_id,
+            app_key=app_key,
+            version=body.version,
+            actor_label=str(user.get("label") or user.get("role") or "מנהל רפת"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/api/farms/{farm_id}/custom-apps/{slug}/submit")
