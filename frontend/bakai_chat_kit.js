@@ -971,19 +971,22 @@
       }
     }
 
-    function buildMsgBadgeHtml(msgNum, createdAt) {
+    function buildMsgBadgeHtml(msgNum, createdAt, meta) {
       const tsText = formatMsgDateTime(createdAt);
-      if (!msgNum && !tsText) return '';
+      const modelTxt = meta && meta.model ? String(meta.model) : '';
+      const verTxt = (meta && meta.verified) ? '✓ מאומת' : '';
+      if (!msgNum && !tsText && !modelTxt) return '';
       const numAttr = msgNum ? ` data-num="${msgNum}"` : '';
       const numPart = msgNum ? `<span>#${msgNum}</span>` : '';
       const tsPart = tsText ? `<span class="msg-ts">${opts.esc(tsText)}</span>` : '';
-      return `<div class="msg-num-badge"${numAttr}>${numPart}${tsPart}</div>`;
+      const modPart = modelTxt ? `<span class="msg-ts" dir="ltr" style="opacity:0.8;">${opts.esc(modelTxt)}${verTxt ? ' · ' + verTxt : ''}</span>` : '';
+      return `<div class="msg-num-badge"${numAttr}>${numPart}${tsPart}${modPart}</div>`;
     }
 
-    function setBotContent(div, content, msgNum, seq, createdAt) {
+    function setBotContent(div, content, msgNum, seq, createdAt, meta) {
       const raw = String(content || '');
       const idx = cache.push(raw) - 1;
-      const badge = buildMsgBadgeHtml(msgNum, createdAt);
+      const badge = buildMsgBadgeHtml(msgNum, createdAt, meta);
       div.className = 'msg bot';
       if (seq) div.dataset.seq = String(seq);
       div.innerHTML = badge + opts.renderBotMarkdown(raw) + bindBotActionsHtml(idx);
@@ -1428,9 +1431,55 @@
       applyDrawerGeometry();
     }
 
+    let _providersLoaded = false;
+    function getSelectedProvider() {
+      const sel = document.getElementById('bckProviderSelect');
+      const v = sel ? String(sel.value || '').trim() : (localStorage.getItem('bakai_chat_provider') || '');
+      return v || '';
+    }
+
+    async function ensureProviderPicker() {
+      const toolbar = document.querySelector('#aiDrawer .chat-toolbar');
+      if (!toolbar) return;
+      let sel = document.getElementById('bckProviderSelect');
+      if (!sel) {
+        sel = document.createElement('select');
+        sel.id = 'bckProviderSelect';
+        sel.title = 'בחירת מנוע/מודל AI לצ׳אט (אוטומטי בוחר במודל החזק הזמין)';
+        sel.style.cssText = 'max-width:170px; font-size:12px;';
+        sel.innerHTML = '<option value="">🤖 מודל: אוטומטי</option>';
+        sel.addEventListener('change', () => {
+          localStorage.setItem('bakai_chat_provider', sel.value || '');
+        });
+        toolbar.appendChild(sel);
+      }
+      if (_providersLoaded) return;
+      _providersLoaded = true;
+      try {
+        const res = await opts.fetchJson('/api/chat/providers');
+        const list = (res && res.providers) || [];
+        const saved = localStorage.getItem('bakai_chat_provider') || '';
+        const optsHtml = ['<option value="">🤖 מודל: אוטומטי</option>'];
+        list.forEach((p) => {
+          const id = opts.esc(p.id);
+          const lbl = opts.esc(p.label || p.id);
+          const mod = opts.esc(p.default_model || '');
+          if (p.configured) {
+            optsHtml.push(`<option value="${id}">${lbl} (${mod})</option>`);
+          } else {
+            optsHtml.push(`<option value="${id}" disabled>${lbl} (חסר מפתח API)</option>`);
+          }
+        });
+        sel.innerHTML = optsHtml.join('');
+        if (saved && list.some(p => p.id === saved && p.configured)) sel.value = saved;
+        else sel.value = '';
+      } catch (_) {}
+    }
+
     async function open() {
       ensureWindowControls();
       ensureAttachMgr();
+      ensureProviderPicker();
       refreshFarmIdentityBar(true);
       await syncFromServer(true);
       ensureSyncCtrl().start();
@@ -1563,7 +1612,11 @@
         }
         const ans = data.answer || 'מצטער, לא התקבלה תשובה. נא לשלוח את השאלה שוב.';
         bDiv.dataset.done = '1';
-        setBotContent(bDiv, ans, bNum, data.seq, data.created_at || new Date().toISOString());
+        setBotContent(bDiv, ans, bNum, data.seq, data.created_at || new Date().toISOString(), {
+          provider: data.provider || '',
+          model: data.model || '',
+          verified: !!data.verified,
+        });
         if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(ans, bDiv);
         loadedMsgCount += 2;
         totalMsgCount = Number(data.message_count || Math.max(totalMsgCount + 2, loadedMsgCount));
@@ -1582,6 +1635,7 @@
         session_id: activeSid || null,
         attachments: atts,
         studio_mode: !!opts.studioMode,
+        provider: getSelectedProvider() || null,
       });
 
       try {

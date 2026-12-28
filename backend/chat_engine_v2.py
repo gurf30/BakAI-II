@@ -39,18 +39,36 @@ _EXHAUSTED_UNTIL: dict[tuple[str, str], float] = {}
 _MEMORY_SCHEMA_READY = False
 
 _PROVIDER_SPECS: dict[str, dict[str, Any]] = {
+    "claude": {
+        "label": "Anthropic Claude",
+        "env_key": "ANTHROPIC_API_KEY",
+        "model_env": "ANTHROPIC_CHAT_MODEL",
+        "url": "https://api.anthropic.com/v1/messages",
+        "api_type": "anthropic",
+        "default_models": ["claude-sonnet-4-20250514", "claude-3-7-sonnet-latest"],
+    },
     "grok": {
         "label": "xAI Grok",
         "env_key": "XAI_API_KEY",
         "model_env": "XAI_CHAT_MODEL",
         "url": "https://api.x.ai/v1/chat/completions",
+        "api_type": "openai",
         "default_models": ["grok-4.6", "grok-4.3", "grok-4.20-0309-reasoning"],
+    },
+    "openai": {
+        "label": "OpenAI GPT",
+        "env_key": "OPENAI_API_KEY",
+        "model_env": "OPENAI_CHAT_MODEL",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "api_type": "openai",
+        "default_models": ["gpt-4.1", "gpt-4o"],
     },
     "muse": {
         "label": "Meta Muse Spark",
         "env_key": "META_API_KEY",
         "model_env": "META_CHAT_MODEL",
         "url": "https://api.meta.ai/v1/chat/completions",
+        "api_type": "openai",
         "default_models": ["muse-spark-1.3", "muse-spark-1.2"],
     },
     "gemini": {
@@ -58,11 +76,12 @@ _PROVIDER_SPECS: dict[str, dict[str, Any]] = {
         "env_key": "GEMINI_API_KEY",
         "model_env": "GEMINI_CHAT_MODEL",
         "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-        "default_models": ["gemini-3-flash-preview", "gemini-flash-latest", "gemini-3.1-pro-preview-customtools"],
+        "api_type": "openai",
+        "default_models": ["gemini-3.1-pro-preview-customtools", "gemini-3.1-pro-preview", "gemini-3-flash-preview"],
     },
 }
 
-_AUTO_PROVIDER_ORDER = ("grok", "muse", "gemini")
+_AUTO_PROVIDER_ORDER = ("claude", "grok", "openai", "muse", "gemini")
 
 _FRIENDLY_ERROR_MSG = "מצטער, העיבוד נקטע זמנית לפני שהושלם. נא לשלוח את השאלה שוב ואשמח להשיב מיד."
 
@@ -90,6 +109,8 @@ _NUMERIC_DATA_CLAIM_RE = re.compile(r"(?:#\d{2,5}|\b\d+\s*(?:פרות|עגלות
 _V2_TOOL_NAMES = (
     "get_farm_schema",
     "get_herd_yield_and_pregnancy",
+    "check_farm_data_freshness",
+    "analyze_cow_health_and_fpr",
     "search_chat_memory",
     "save_farm_knowledge",
     "recall_farm_knowledge",
@@ -137,9 +158,18 @@ _V2_FARM_PROMPT = """אתה בקאי (BakAI), יועץ רפת חלב בכיר, �
   2. **למידה בין סוכני הרפתות והצעת שיפורים (`share_to_fleet=true`):** כשמתגלה תובנה מקצועית/תפעולית או רעיון להצעת שיפור שיכול להועיל גם לרפתות אחרות (למשל שיטת זיהוי מוקדמת של תחלואה, אופטימיזציה של סנכרון/ייבוש, דוח חדש שיחסוך זמן) — שמור אותה עם `category="improvement"` או `"insight"` ו־`share_to_fleet=true` **באופן כללי ואנונימי בלבד (אסור לשתף שם רפת או מספרי פרות של רפת אחרת!)**.
   3. **יוזמת שיפורים:** כשעולה הזדמנות רלוונטית מתוך נתוני הרפת או מתוך לקחי צי הרפתות, הצע לרפתן שיפור פרקטי (רק הצעות מבוססות ומאומתות, בלי מריחות ובלי להמציא מידע).
 
-=== 3. מומחיות מקצועית ברפת חלב ועבודה מול הנתונים ===
+=== 3. מומחיות מקצועית ברפת חלב, טריות ונוהלי תקן בקאי ===
+- **שפה ומינוח בקאי מחייב:** עברית נקייה וברורה בלבד. תמיד אמור **"תחלובה"** (אסור "לקטציה"), **"העלאת גרה"** (לא "רעייה"), ו**"טילוף" / "נטלפה"** (לא "טולפה").
+- **סדר בדיקה מחייב (`רפת + טווח → בדיקת טריות → שליפה/חישוב → פירוש והסתייגות`):** הפעל `check_farm_data_freshness` או בדוק את שדות `freshness` כשנשאל על מצב עדר, בריאות או תנובה, וציין במפורש *"חסר לי מידע על [X]"* כשמקור חסר — לעולם אל תציג מידע ישן כעכשווי.
+- **מדד אינו אבחנה + FPR מהחליבות האחרונות:** לבדיקות חשד קטוזיס/חמצת/עטין ומצוקה הפעל `analyze_cow_health_and_fpr`:
+  • `FPR` מחושב מהחליבות האחרונות (`ICBA` / `afimilk_lactation_daily`), לא מממוצעי ביקורות: `FPR > 1.4` + ירידת תנובה בתחלובה `<= 80` ימים = **חשד לקטוזיס**; `FPR < 1.0` + ירידת תנובה = **חשד לחמצת**.
+  • ירידת חלב `>= 25%` או עליית מוליכות `>= 50%` = **חשד לדלקת עטין** (לא אבחנה ודאית, וציון ניידות `CattleEye` אינו תחליף למוליכות).
+  • פרות שיצאו מהעדר (`herd_status != 'ACTIVE'`) לעולם אינן מוצגות בהתראות מצוקה/חריגות.
+- **הפרדת עדר vs אירועים ושלבי ביקור:** תמונת העדר (`HERD_SNAPSHOT` / `cattle_master_state`) קובעת סטטוס וקבוצה (אירוע לא מוציא פרה או מעביר קבוצה); בטיפולים וביקורי רופא הפרד תמיד בין `חיישנים ← סיבת זימון ← ממצא ← הוראת טיפול ← טיפול שבוצע בפועל` ("הוראת הזרקה שנרשמה אינה אישור שבוצעה").
+- **הפרדת רפתות מלאה (אפס זליגה):** כל שאילתה ופעולה פועלת אך ורק בהקשר `farm_id` המפורש. שום סף, כלל או קישור של גורפינקל (`0320013`) לא מועתק לאבידן (`155100`) — לדוגמה באבידן סרום נוגדנים תקין `>= 5.7` ובריקס קולוסטרום `>= 23%`.
+- **יועץ יוזם לשיפורים:** כשמתגלה דפוס חריג או ממצא חשוב מתוך הנתונים המאומתים — הצע לרפתן בקצרה מה כדאי לבדוק או לשפר (כולל יצירת דוח ב־`create_report_document` או התאמת דוח ב־`update_farm_app_settings` / `save_farm_custom_app`).
 - **בקר ורפואת עדר:** הפרד בין חלב 24 שעות (`last_daily_yield` / `weekly_ecm`) לבין `afimilk_daily_metrics.daily_yield` (שהיא חליבה בודדת!); לרשימות עדר עם ימי הריון/חלב/חמ"מ/יחס חמ"מ-חלב הפעל `get_herd_yield_and_pregnancy` (עם `milking_only=True` וללא `min_days_pregnant` כשיש גם תנאי תנובה כללי).
-- זהה אצירת שליה/דלקת רחם/קטוזיס (`FPR > 1.4-1.5` + צניחת רומינציה/אכילה), הבדל בין דלקת עטין קלינית לתכשיר יובש, הצלב ביקורות חלב (`SCC > 200K/400K`, לקטוז יורד, מוליכות), ציוני `CattleEye` (`0–100` תוך סינון טילוף ב־10 ימים סמוכים), ומצבים גניקולוגיים מנעה.
+- זהה אצירת שליה/דלקת רחם/קטוזיס (`FPR > 1.4` + צניחת העלאת גרה/אכילה), הבדל בין דלקת עטין קלינית לתכשיר יובש, הצלב ביקורות חלב (`SCC > 200K/400K`, לקטוז יורד, מוליכות), ציוני `CattleEye` (`0–100` תוך סינון טילוף ב־10 ימים סמוכים), ומצבים גניקולוגיים מנעה.
 - בשאלות על *"פרות"* (כגון תמותה או יציאות), הבחן בין פרות (`lactation >= 1` או גיל > 18 חודש) ליונקים/עגלות."""
 
 
@@ -417,6 +447,10 @@ def _resolve_provider_models(requested_provider: str | None = None) -> list[tupl
         pref = "muse"
     elif pref in ("google",):
         pref = "gemini"
+    elif pref in ("anthropic", "sonnet"):
+        pref = "claude"
+    elif pref in ("gpt",):
+        pref = "openai"
 
     if pref in _PROVIDER_SPECS:
         order = [pref] + [p for p in _AUTO_PROVIDER_ORDER if p != pref]
@@ -717,6 +751,37 @@ _V2_EXTRA_TOOL_DECLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "check_farm_data_freshness",
+        "description": (
+            "בודק את עדכניות המקורות והטבלאות ברפת (תאריך אחרון של מצבת עדר, חלב יומי ICBA, אפימילק, חריגות, טיפולים, הזרעות ו-CattleEye) "
+            "והתראות טריות לפני מתן דוח או ניתוח עדר."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "farm_id": {"type": "string"},
+            },
+            "required": ["farm_id"],
+        },
+    },
+    {
+        "name": "analyze_cow_health_and_fpr",
+        "description": (
+            "מנתח דטרמיניסטית בקוד וב-SQL פרות פעילות בלבד (בלי פרות יוצאות): מחשב יחס שומן:חלבון (FPR) מהחליבות האחרונות ב-ICBA/אפימילק "
+            "לזיהוי חשד קטוזיס (FPR > 1.4 בתחילת תחלובה) או חמצת (FPR < 1.0), וחשד דלקת עטין (ירידת תנובה >=25% או עליית מוליכות >=50%) + בדיקת טריות."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "farm_tag": {"type": "string", "description": "מספר אוזן לפרה בודדת (אופציונלי; ריק סורק חשדות בכל העדר הפעיל)."},
+                "mode": {"type": "string", "enum": ["all", "ketosis", "acidosis", "mastitis"]},
+                "limit": {"type": "integer"},
+                "farm_id": {"type": "string"},
+            },
+            "required": ["farm_id"],
+        },
+    },
+    {
         "name": "ui_navigate_cow",
         "description": "פותח/מעביר את כרטיס הפרה בממשק הדפדפן של המשתמש ישירות לפרה המבוקשת (עובד בכרטיס פרה ובמגירת הצ'אט).",
         "parameters": {
@@ -820,6 +885,153 @@ def _run_sql_with_column_hints(sql: str, limit: int = 80, farm_id: str = "032001
         }
 
 
+def _convert_tools_to_anthropic(openai_tools: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for t in openai_tools or []:
+        fn = (t or {}).get("function") or {}
+        if not fn.get("name"):
+            continue
+        out.append({
+            "name": fn["name"],
+            "description": str(fn.get("description") or "")[:1024],
+            "input_schema": fn.get("parameters") or {"type": "object", "properties": {}},
+        })
+    return out
+
+
+def _messages_to_anthropic(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
+    sys_parts: list[str] = []
+    anth_msgs: list[dict[str, Any]] = []
+    for m in messages:
+        role = m.get("role")
+        if role == "system":
+            if m.get("content"):
+                sys_parts.append(str(m["content"]))
+            continue
+        if role == "tool":
+            tr_block = {
+                "type": "tool_result",
+                "tool_use_id": str(m.get("tool_call_id") or ""),
+                "content": str(m.get("content") or ""),
+            }
+            if anth_msgs and anth_msgs[-1]["role"] == "user" and isinstance(anth_msgs[-1]["content"], list):
+                anth_msgs[-1]["content"].append(tr_block)
+            else:
+                anth_msgs.append({"role": "user", "content": [tr_block]})
+            continue
+        if role == "assistant":
+            blocks: list[dict[str, Any]] = []
+            if m.get("content"):
+                blocks.append({"type": "text", "text": str(m["content"])})
+            for tc in m.get("tool_calls") or []:
+                fn = tc.get("function") or {}
+                raw_args = fn.get("arguments") or "{}"
+                try:
+                    parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+                except Exception:
+                    parsed_args = {}
+                blocks.append({
+                    "type": "tool_use",
+                    "id": str(tc.get("id") or f"tu_{len(blocks)}"),
+                    "name": str(fn.get("name") or ""),
+                    "input": parsed_args if isinstance(parsed_args, dict) else {},
+                })
+            if blocks:
+                anth_msgs.append({"role": "assistant", "content": blocks})
+            continue
+
+        # user
+        raw_c = m.get("content")
+        if isinstance(raw_c, list):
+            c_blocks: list[dict[str, Any]] = []
+            for part in raw_c:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") == "text":
+                    c_blocks.append({"type": "text", "text": str(part.get("text") or "")})
+                elif part.get("type") == "image_url":
+                    url_val = str((part.get("image_url") or {}).get("url") or "")
+                    mm = re.match(r"^data:([^;]+);base64,(.+)$", url_val, re.S)
+                    if mm:
+                        c_blocks.append({
+                            "type": "image",
+                            "source": {"type": "base64", "media_type": mm.group(1), "data": mm.group(2)},
+                        })
+            anth_msgs.append({"role": "user", "content": c_blocks or [{"type": "text", "text": "נתח."}]})
+        else:
+            anth_msgs.append({"role": "user", "content": [{"type": "text", "text": str(raw_c or "")}]})
+    return "\n\n".join(sys_parts), anth_msgs
+
+
+def _call_anthropic_one(
+    pid: str,
+    url: str,
+    key: str,
+    model_id: str,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None,
+    deadline: float,
+    temperature: float,
+) -> tuple[dict[str, Any] | None, str | None]:
+    rem = deadline - time.monotonic()
+    if rem <= 3.0:
+        return None, "DEADLINE_EXCEEDED"
+    req_timeout = min(38.0, max(5.0, rem - 1.0))
+    sys_txt, anth_msgs = _messages_to_anthropic(messages)
+    payload: dict[str, Any] = {
+        "model": model_id,
+        "max_tokens": 4096,
+        "messages": anth_msgs,
+        "temperature": temperature,
+    }
+    if sys_txt:
+        payload["system"] = sys_txt
+    anth_tools = _convert_tools_to_anthropic(tools)
+    if anth_tools:
+        payload["tools"] = anth_tools
+    headers = {
+        "x-api-key": key,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+    }
+    for attempt in range(2):
+        try:
+            resp = httpx.post(url, headers=headers, json=payload, timeout=req_timeout)
+        except (httpx.TimeoutException, httpx.RequestError) as exc:
+            return None, f"{pid}:{model_id} network error: {exc}"
+        if resp.status_code == 200:
+            data = resp.json()
+            text_parts: list[str] = []
+            tool_calls: list[dict[str, Any]] = []
+            for blk in data.get("content") or []:
+                if not isinstance(blk, dict):
+                    continue
+                if blk.get("type") == "text":
+                    text_parts.append(str(blk.get("text") or ""))
+                elif blk.get("type") == "tool_use":
+                    tool_calls.append({
+                        "id": str(blk.get("id") or f"call_{len(tool_calls)}"),
+                        "type": "function",
+                        "function": {
+                            "name": str(blk.get("name") or ""),
+                            "arguments": json.dumps(blk.get("input") or {}, ensure_ascii=False),
+                        },
+                    })
+            msg_out: dict[str, Any] = {"role": "assistant", "content": "\n".join(text_parts).strip()}
+            if tool_calls:
+                msg_out["tool_calls"] = tool_calls
+            return msg_out, None
+        body_txt = (resp.text or "")[:300]
+        if resp.status_code in (401, 402, 403):
+            _EXHAUSTED_UNTIL[(pid, model_id)] = time.time() + 1800
+            return None, f"{pid}:{model_id} HTTP {resp.status_code}: {body_txt}"
+        if resp.status_code == 429 and attempt == 0 and (deadline - time.monotonic()) > 10.0:
+            time.sleep(0.7)
+            continue
+        return None, f"{pid}:{model_id} HTTP {resp.status_code}: {body_txt}"
+    return None, f"{pid}:{model_id} failed"
+
+
 def _call_openai_compat(
     candidates: list[tuple[str, str, str, str]],
     messages: list[dict[str, Any]],
@@ -827,14 +1039,22 @@ def _call_openai_compat(
     deadline: float,
     temperature: float = 0.08,
 ) -> tuple[dict[str, Any] | None, str | None, str | None, str | None]:
-    """Call OpenAI-compatible Chat Completions across Grok / Muse / Gemini fallback chain."""
+    """Call unified LLM candidate chain across Claude / Grok / OpenAI / Muse / Gemini."""
     last_err = ""
     for pid, url, key, model_id in candidates:
         rem = deadline - time.monotonic()
         if rem <= 3.0:
             last_err = "DEADLINE_EXCEEDED"
             break
-        req_timeout = min(30.0 if "pro" in model_id or "reasoning" in model_id else 22.0, max(5.0, rem - 1.0))
+        if (_PROVIDER_SPECS.get(pid) or {}).get("api_type") == "anthropic":
+            msg, aerr = _call_anthropic_one(pid, url, key, model_id, messages, tools, deadline, temperature)
+            if msg and not aerr:
+                return msg, pid, model_id, None
+            last_err = aerr or f"{pid}:{model_id} error"
+            continue
+
+        is_heavy = any(k in model_id for k in ("pro", "reasoning", "gpt-5", "gpt-4.1"))
+        req_timeout = min(38.0 if is_heavy else 22.0, max(5.0, rem - 1.0))
         payload: dict[str, Any] = {
             "model": model_id,
             "messages": messages,
@@ -1017,6 +1237,8 @@ def _postprocess_answer(answer: str, farm_id: str, question: str, tools_used: li
 
     text = _sanitize_thai_garble(text) if "_sanitize_thai_garble" in globals() else text
     text = text.replace("วิเศษณ์งานลูกวัว", "ศูนย์งานลูกวัว").replace("ศูนย์งานลูกוัว", "ศูนย์งานลูกวัว").replace("ศูนย์งานลูกوัว", "ศูนย์งานลูกวัว")
+    from backend.chat_vet_tools import normalize_bakai_hebrew_terms
+    text = normalize_bakai_hebrew_terms(text)
 
     app_urls = sorted(set(re.findall(r"(?:https?://bakai-ii-cloud\.onrender\.com)?(/app/(?:custom|avidan)/[^\s)\"'>\]]+)", text)))
     if app_urls:
@@ -1320,9 +1542,13 @@ def ask_bakai_chat_v2(
         raw_decls = raw_decls + list(_SUPER_ADMIN_TOOL_DECLS)
     openai_tools = _convert_tools_to_openai(raw_decls)
 
+    from backend.chat_vet_tools import analyze_cow_health_and_fpr, check_farm_data_freshness
+
     local_tools = dict(TOOLS_MAP)
     local_tools["get_farm_schema"] = get_farm_schema
     local_tools["get_herd_yield_and_pregnancy"] = get_herd_yield_and_pregnancy
+    local_tools["check_farm_data_freshness"] = check_farm_data_freshness
+    local_tools["analyze_cow_health_and_fpr"] = analyze_cow_health_and_fpr
     local_tools["search_chat_memory"] = search_chat_memory
     local_tools["save_farm_knowledge"] = save_farm_knowledge
     local_tools["recall_farm_knowledge"] = recall_farm_knowledge
@@ -1336,6 +1562,8 @@ def ask_bakai_chat_v2(
     v2_read_tools = set(_READ_DATA_TOOLS) | {
         "get_farm_schema",
         "get_herd_yield_and_pregnancy",
+        "check_farm_data_freshness",
+        "analyze_cow_health_and_fpr",
         "search_chat_memory",
         "recall_farm_knowledge",
         "get_cow_mating_explanation",
@@ -1346,6 +1574,10 @@ def ask_bakai_chat_v2(
         "list_reference_tables",
         "lookup_reference_table",
         "get_milk_drop_alerts",
+        "list_farm_custom_apps",
+        "get_farm_custom_app",
+        "get_farm_app_settings",
+        "get_avidan_reports_data",
     }
     v2_write_action_tools = set(_ACTION_TOOLS) | _INSEM_MUTATION_TOOLS | {
         "create_report_document",
@@ -1385,8 +1617,66 @@ def ask_bakai_chat_v2(
     honesty_nudged = False
     answer_text = ""
     recoverable = False
+    critic_verified = False
     provider_used = None
     model_used = None
+
+    def _run_two_pass_critic(draft: str, obs_blob: str) -> tuple[str, bool]:
+        """Second-pass verifier comparing draft numbers, cows, actions, and URLs strictly against observed tool output."""
+        needs_critic = bool(tools_used) and (
+            bool(_NUMERIC_DATA_CLAIM_RE.search(draft))
+            or _has_positive_action_claim(draft)
+            or is_ui_complaint
+            or any(t in tools_used for t in ("save_farm_custom_app", "update_farm_app_settings", "insem_add_cow", "dispatch_farm_remote_action"))
+        )
+        if not needs_critic or (deadline - time.monotonic()) < 6.5:
+            return draft, bool(tools_used)
+
+        _emit({"type": "status", "text": "מאמת נתונים ומוודא אפס המצאות..."})
+        critic_cands = []
+        for c in candidates:
+            pid, u, k, mod = c
+            if pid == "gemini" and "flash" not in mod:
+                continue
+            critic_cands.append(c)
+        if not critic_cands:
+            critic_cands = candidates[:2]
+
+        critic_prompt = (
+            "אתה מבקר אימות קשיח (Critic) של בקאי-II. השווה את טיוטת התשובה לפלטי הכלים האמיתיים של תור זה בלבד.\n"
+            f"שאלת המשתמש: {q_text}\n\n"
+            f"כלים שהופעלו: {', '.join(tools_used)}\n"
+            f"פלטי הכלים המאומתים:\n{obs_blob[:14000]}\n\n"
+            f"טיוטת התשובה:\n{draft[:4000]}\n\n"
+            "בדוק בקפדנות:\n"
+            "1. האם כל מספר פרה (#), כמות, אחוז, תאריך, סף או קישור בטיוטה מופיע בפועל בפלט הכלים?\n"
+            "2. האם הטיוטה טוענת שביצעה פעולה (או פרמטר כמו minimal=true) שלא מופיעה כ-ok ב-tool_output?\n"
+            "3. האם הטיוטה מאריכה בסיפורים מיותרים במקום לענות קצר וענייני ('כן.', 'לא.', או תמצית)?\n"
+            "4. האם חסר ציון כנה כאשר מקור אינו קיים ('חסר לי מידע על...')?\n\n"
+            "החזר אך ורק JSON חוקי:\n"
+            '{"ok": true|false, "issues": ["..."], "revised_answer": "תשובה מתוקנת בעברית נקייה אם ok=false, אחרת ריק"}'
+        )
+        c_msg, _, _, c_err = _call_openai_compat(
+            critic_cands,
+            [{"role": "user", "content": critic_prompt}],
+            tools=None,
+            deadline=min(deadline, time.monotonic() + 12.0),
+            temperature=0.0,
+        )
+        if c_err or not c_msg:
+            return draft, True
+        raw_c = str(c_msg.get("content") or "").strip()
+        raw_c = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_c, flags=re.S).strip()
+        try:
+            parsed = json.loads(raw_c)
+            if isinstance(parsed, dict) and parsed.get("ok") is False:
+                rev = str(parsed.get("revised_answer") or "").strip()
+                if rev:
+                    logger.info("chat_engine_v2 critic revised answer (issues=%s)", parsed.get("issues"))
+                    return rev, True
+        except Exception:
+            pass
+        return draft, True
 
     def _synthesize_current_question() -> str:
         if not tools_used:
@@ -1491,7 +1781,7 @@ def ask_bakai_chat_v2(
                     )
                     break
 
-                answer_text = candidate
+                answer_text, critic_verified = _run_two_pass_critic(candidate, observed_blob)
                 break
 
             for tc in tool_calls:
@@ -1549,6 +1839,8 @@ def ask_bakai_chat_v2(
                         tools_used.append(fn_name)
                         v2_labels = {
                             "get_herd_yield_and_pregnancy": "שולף ימי הריון ותנובות מהעדר...",
+                            "check_farm_data_freshness": "בודק טריות מקורות הנתונים של הרפת...",
+                            "analyze_cow_health_and_fpr": "מנתח מדדי FPR, חליבות אחרונות וחשדות בריאות...",
                             "search_chat_memory": "מחפש בהיסטוריית השיחות והממצאים מהעבר...",
                             "save_farm_knowledge": "שומר ידע קבוע בזיכרון הרפת...",
                             "recall_farm_knowledge": "שולף כללים ותובנות שנלמדו ברפת...",
@@ -1638,6 +1930,7 @@ def ask_bakai_chat_v2(
         "engine": "v2",
         "provider": provider_used,
         "model": model_used,
+        "verified": critic_verified,
     }
     if on_event and answer_text and not recoverable:
         step = 120

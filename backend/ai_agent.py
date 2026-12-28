@@ -1766,6 +1766,12 @@ TOOLS_MAP.update({
     "rollback_farm_app_settings": rollback_farm_app_settings,
     "report_farm_issue_to_main": report_farm_issue_to_main,
 })
+try:
+    from backend.chat_vet_tools import analyze_cow_health_and_fpr, check_farm_data_freshness
+    TOOLS_MAP["analyze_cow_health_and_fpr"] = analyze_cow_health_and_fpr
+    TOOLS_MAP["check_farm_data_freshness"] = check_farm_data_freshness
+except Exception:
+    pass
 
 _SUPER_ADMIN_ONLY_TOOLS = {
     "get_all_farms_health",
