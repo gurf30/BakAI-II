@@ -1154,6 +1154,74 @@ def _verify_url_live(url: str) -> tuple[bool, str]:
         return False, f"Network/HTTP error: {exc}"
 
 
+def _verify_bakai_url_and_code(url_or_path: str) -> tuple[bool, str]:
+    """Verify ANY BakAI internal/public URL against live FastAPI routes, ?code= auth, and live HTTP when needed."""
+    import sys
+    from urllib.parse import parse_qs, urlparse
+    from starlette.routing import Match
+    from backend.auth import verify_plain_code
+
+    raw = str(url_or_path or "").strip()
+    if not raw:
+        return False, "קישור ריק"
+    parsed = urlparse(raw)
+    if parsed.scheme and parsed.netloc and "bakai-ii-cloud.onrender.com" not in parsed.netloc.lower():
+        return True, "external"
+
+    path = parsed.path or "/"
+    if path.startswith("/api/farms/") and "/reports/" in path:
+        full_u = raw if parsed.scheme else f"{PUBLIC_BASE_URL}{raw}"
+        return _verify_url_live(full_u)
+
+    main_mod = sys.modules.get("backend.main")
+    if main_mod is None:
+        try:
+            import backend.main as main_mod  # lazy import avoids circular startup import
+        except Exception:
+            main_mod = None
+
+    if main_mod is not None and getattr(main_mod, "app", None) is not None:
+        scope = {"type": "http", "method": "GET", "path": path, "headers": []}
+        matched = False
+        for route in getattr(main_mod.app, "routes", []):
+            try:
+                m, _ = route.matches(scope)
+                if m == Match.FULL:
+                    matched = True
+                    break
+            except Exception:
+                continue
+        if not matched:
+            return False, f"הנתיב {path} אינו קיים במערכת (404)"
+
+    qs = parse_qs(parsed.query or "")
+    codes = qs.get("code") or []
+    if codes:
+        cval = str(codes[0] or "").strip()
+        info = verify_plain_code(cval) if cval else None
+        if not info:
+            return False, "קוד הגישה בקישור אינו תקף או לא פעיל"
+        q_farms = qs.get("farm") or []
+        if q_farms:
+            qf = "0320013" if str(q_farms[0]).strip() == "320013" else str(q_farms[0]).strip()
+            if info.get("role") != "super_admin" and info.get("farm_id") != qf:
+                return False, f"קוד הגישה בקישור אינו תואם למשק {qf}"
+
+    if path.startswith("/app/custom/") or path.startswith("/app/avidan/"):
+        try:
+            from backend.farm_studio_api import _is_valid_bakai_route
+            if not _is_valid_bakai_route(path):
+                return False, f"נתיב אפליקציה לא חוקי: {path}"
+        except Exception:
+            pass
+        if parsed.scheme:
+            ok_live, msg_live = _verify_url_live(f"{PUBLIC_BASE_URL}{path}")
+            if not ok_live and "HTTP 404" in msg_live:
+                return False, msg_live
+
+    return True, "verified"
+
+
 def create_report_document(
     title: str,
     sections: list[dict],
@@ -1789,8 +1857,8 @@ def create_farm_login_link(
     expires_days: int | None = None,
     farm_id: str = "0320013",
 ) -> dict:
-    """Create a real access code + direct auto-login URL for a user (restricted to farm_admin / super_admin)."""
-    from backend.auth import create_access_code_record
+    """Create a real access code + self-verified direct auto-login URL for a user (farm_admin / super_admin only)."""
+    from backend.auth import create_access_code_record, verify_plain_code
 
     fid = "0320013" if str(farm_id or "").strip() == "320013" else str(farm_id or "").strip()
     if not fid or fid.upper() == "MAIN":
@@ -1838,8 +1906,19 @@ def create_farm_login_link(
     chat_url = f"{PUBLIC_BASE_URL}/app/chat/?farm={quote(fid)}&code={quote(code_val)}"
     portal_url = f"{PUBLIC_BASE_URL}/?farm={quote(fid)}&code={quote(code_val)}"
     login_url = portal_url if tgt in ("portal", "home", "dashboard") else chat_url
+
+    # Self-verify DB auth + live route before returning to caller
+    auth_check = verify_plain_code(code_val)
+    if not auth_check or auth_check.get("code_id") != rec.get("code_id"):
+        return {"error": "אימות הקוד שנוצר במסד נכשל — הקישור לא נמסר."}
+    ok_chat, msg_chat = _verify_bakai_url_and_code(chat_url)
+    ok_portal, msg_portal = _verify_bakai_url_and_code(portal_url)
+    if not ok_chat or not ok_portal:
+        return {"error": f"בדיקת תקינות הקישור נכשלה ({msg_chat}; {msg_portal})"}
+
     return _json_safe({
         "ok": True,
+        "verified": True,
         "code_id": rec.get("code_id"),
         "label": clean_label,
         "farm_id": fid,

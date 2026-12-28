@@ -1175,6 +1175,7 @@ def _postprocess_answer(answer: str, farm_id: str, question: str, tools_used: li
         PUBLIC_BASE_URL,
         _build_report_urls,
         _strip_leaked_tool_names,
+        _verify_bakai_url_and_code,
         _verify_url_live,
     )
     from backend.reports import get_report, parse_markdown_to_sections, save_report
@@ -1253,19 +1254,14 @@ def _postprocess_answer(answer: str, farm_id: str, question: str, tools_used: li
     from backend.chat_vet_tools import normalize_bakai_hebrew_terms
     text = normalize_bakai_hebrew_terms(text)
 
-    app_urls = sorted(set(re.findall(r"(?:https?://bakai-ii-cloud\.onrender\.com)?(/app/(?:custom|avidan)/[^\s)\"'>\]]+)", text)))
-    if app_urls:
-        from backend.farm_studio_api import _is_valid_bakai_route
-        for ap in app_urls[:8]:
-            if not _is_valid_bakai_route(ap):
-                text = text.replace(ap, "[קישור לא תקין הוסר]")
-                continue
-            try:
-                r_chk = httpx.get(f"{PUBLIC_BASE_URL}{ap}", timeout=6, follow_redirects=True)
-                if r_chk.status_code == 404 or '"detail":"Not Found"' in (r_chk.text or "")[:200]:
-                    text = text.replace(ap, f"[קישור 404 לא קיים הוסר: {ap}]")
-            except Exception:
-                pass
+    bakai_urls = sorted(set(re.findall(
+        r"https?://bakai-ii-cloud\.onrender\.com[^\s)\"'>\]`<]+|/(?:app|chat|portal-advanced)[^\s)\"'>\]`<]*",
+        text,
+    )))
+    for bu in bakai_urls[:12]:
+        ok_u, err_u = _verify_bakai_url_and_code(bu)
+        if not ok_u:
+            text = text.replace(bu, f"[קישור לא מאומת הוסר — {err_u}]")
 
     return text.strip()
 
@@ -1703,6 +1699,7 @@ def ask_bakai_chat_v2(
 
     deadline = time.monotonic() + V2_TOTAL_DEADLINE_SEC
     tools_used: list[str] = []
+    successful_writes: list[str] = []
     ui_actions: list[dict[str, Any]] = []
     seen_calls: set[tuple[str, str]] = set()
     observed_tool_chunks: list[str] = []
@@ -1716,11 +1713,13 @@ def ask_bakai_chat_v2(
 
     def _run_two_pass_critic(draft: str, obs_blob: str) -> tuple[str, bool]:
         """Second-pass verifier comparing draft numbers, cows, actions, and URLs strictly against observed tool output."""
-        needs_critic = bool(tools_used) and (
+        has_outgoing_url = bool(re.search(r"(?:https?://|/(?:app|api|chat)/)[^\s)\"'>]+", draft))
+        needs_critic = (bool(tools_used) or has_outgoing_url) and (
             bool(_NUMERIC_DATA_CLAIM_RE.search(draft))
             or _has_positive_action_claim(draft)
+            or has_outgoing_url
             or is_ui_complaint
-            or any(t in tools_used for t in ("save_farm_custom_app", "update_farm_app_settings", "insem_add_cow", "dispatch_farm_remote_action"))
+            or bool(successful_writes)
         )
         if not needs_critic or (deadline - time.monotonic()) < 6.5:
             return draft, bool(tools_used)
@@ -1827,7 +1826,7 @@ def ask_bakai_chat_v2(
                     break
 
                 has_read = any(t in v2_read_tools for t in tools_used)
-                has_write = any(t in v2_write_action_tools for t in tools_used)
+                has_write = len(successful_writes) > 0
 
                 # Guard 1: Zero data tools called yet claiming cow numbers, blind denial ("אין גישה"), or replying to broken-page complaint without inspecting
                 if not has_read and not has_write and not verify_nudged:
@@ -1961,6 +1960,8 @@ def ask_bakai_chat_v2(
                                 result = {"error": str(exc)}
 
                 safe_res = _json_safe(result)
+                if fn_name in v2_write_action_tools and isinstance(safe_res, dict) and not safe_res.get("error") and safe_res.get("ok", True) is not False:
+                    successful_writes.append(fn_name)
                 if isinstance(safe_res, dict) and isinstance(safe_res.get("ui_action"), dict):
                     act = safe_res["ui_action"]
                     if act not in ui_actions:
