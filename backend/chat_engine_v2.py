@@ -93,7 +93,17 @@ _V2_TOOL_NAMES = (
     "search_chat_memory",
     "save_farm_knowledge",
     "recall_farm_knowledge",
+    "ui_navigate_cow",
+    "get_cow_mating_explanation",
+    "insem_add_cow",
+    "insem_remove_cow",
+    "insem_override_bull",
 )
+_INSEM_MUTATION_TOOLS = {
+    "insem_add_cow",
+    "insem_remove_cow",
+    "insem_override_bull",
+}
 
 _SCHEMA_CHEATSHEET = """=== מבנה מסד הנתונים של הרפת (PostgreSQL — עמודות מדויקות, אל תנחש!) ===
 1. `cattle_master_state` (cms): `animal_uuid`, `farm_tag`, `herd_status` ('ACTIVE'/'EXITED'), `current_group`, `last_milk_date`, `last_daily_yield` (**חלב 24 שעות אחרון**), `weekly_ecm` (**חמ"מ יומי ממוצע בשבוע האחרון**), `marked_for_exit` (bool), `needs_review` (bool).
@@ -704,6 +714,83 @@ _V2_EXTRA_TOOL_DECLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "ui_navigate_cow",
+        "description": "פותח/מעביר את כרטיס הפרה בממשק הדפדפן של המשתמש ישירות לפרה המבוקשת (עובד בכרטיס פרה ובמגירת הצ'אט).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "cow_tag": {"type": "string", "description": "מספר אוזן של הפרה לפתיחה בממשק."},
+                "farm_id": {"type": "string"},
+            },
+            "required": ["cow_tag"],
+        },
+    },
+    {
+        "name": "get_cow_mating_explanation",
+        "description": (
+            "שולף ניתוח שידוכים וגנטיקה מלא לפרה: הפול הנוכחי, ספי העדר, פוטנציאל/אומדן הפרה, "
+            "המלצות שיאון ופריון הנבחרות, אחוז שארות מדויק וסיבות הבחירה או הפסילה של כל פר."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "farm_tag": {"type": "string", "description": "מספר אוזן של הפרה."},
+                "farm_id": {"type": "string"},
+            },
+            "required": ["farm_tag"],
+        },
+    },
+    {
+        "name": "insem_add_cow",
+        "description": "מוסיף פרה לרשימת/ביקור המזריע הפעיל של הרפת ומרענן את מסך המזריע.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "cow_number": {"type": "string", "description": "מספר אוזן של הפרה להוספה."},
+                "work_date": {"type": "string", "description": "תאריך הביקור YYYY-MM-DD (אופציונלי — ברירת מחדל היום)."},
+                "company": {"type": "string", "description": "'שיאון' או 'פריון' (אופציונלי)."},
+                "in_visit": {"type": "boolean", "description": "האם להכניס מיד לביקור הפעיל (ברירת מחדל true)."},
+                "submission_reason": {"type": "string"},
+                "notes": {"type": "string"},
+                "farm_id": {"type": "string"},
+            },
+            "required": ["cow_number"],
+        },
+    },
+    {
+        "name": "insem_remove_cow",
+        "description": "מסיר פרה מתור ביקור המזריע הפעיל (דוחה/מוציא מביקור, או מוחק מועמדת ידנית) ומרענן את מסך המזריע.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "cow_number": {"type": "string", "description": "מספר אוזן של הפרה להסרה."},
+                "work_date": {"type": "string"},
+                "delete_candidate": {"type": "boolean", "description": "ברירת מחדל false (מוציא מהביקור בלי למחוק מועמדת); true מוחק מרשימת התאריך."},
+                "farm_id": {"type": "string"},
+            },
+            "required": ["cow_number"],
+        },
+    },
+    {
+        "name": "insem_override_bull",
+        "description": (
+            "משנה/מחליף פר הזרעה לפרה ברשימת המזריע הפעילה כולל בדיקת שארות. "
+            "אם צפויה שארות גבוהה מעל סף העדר, הכלי עוצר ומזהיר; העבר confirm_high_inbreeding=true רק לאחר אישור מפורש מהמשתמש."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "cow_number": {"type": "string", "description": "מספר אוזן של הפרה."},
+                "bull_id": {"type": "string", "description": "מספר/קוד הפר החדש."},
+                "bull_name": {"type": "string"},
+                "work_date": {"type": "string"},
+                "confirm_high_inbreeding": {"type": "boolean"},
+                "farm_id": {"type": "string"},
+            },
+            "required": ["cow_number", "bull_id"],
+        },
+    },
 ]
 
 
@@ -929,6 +1016,122 @@ def _postprocess_answer(answer: str, farm_id: str, question: str, tools_used: li
     return text.strip()
 
 
+def ui_navigate_cow(cow_tag: str, farm_id: str = "0320013") -> dict[str, Any]:
+    """Emit a UI action instructing the client drawer to navigate directly to cow_tag."""
+    tag = re.sub(r"[^0-9A-Za-z_-]", "", str(cow_tag or "").lstrip("#").strip())
+    if not tag:
+        return {"ok": False, "error": "מספר פרה לא תקין"}
+    return {"ok": True, "cow_tag": tag, "ui_action": {"type": "navigate_cow", "cow_tag": tag}}
+
+
+def get_cow_mating_explanation(farm_tag: str, farm_id: str = "0320013") -> dict[str, Any]:
+    """Fetch full mating recommendation reasoning, pools, criteria, and inbreeding details for one cow."""
+    from backend.ai_agent import _get_conn, _json_safe
+    from backend.mating_engine import build_cow_genetics_mating
+
+    tag = str(farm_tag or "").lstrip("#").strip()
+    if not tag:
+        return {"error": "חובה לציין מספר פרה"}
+    conn = _get_conn(farm_id)
+    try:
+        with conn.cursor() as cur:
+            res = build_cow_genetics_mating(cur, farm_id, tag)
+        return _json_safe(res)
+    finally:
+        conn.close()
+
+
+def insem_add_cow(
+    cow_number: str,
+    work_date: str = "",
+    company: str = "",
+    in_visit: bool = True,
+    submission_reason: str = "",
+    notes: str = "",
+    farm_id: str = "0320013",
+    _actor_label: str = "סוכן מזריע",
+) -> dict[str, Any]:
+    """Add cow to active inseminator visit and request UI refresh."""
+    from backend.insem_api import add_insem_candidate_core
+
+    res = add_insem_candidate_core(
+        farm_id=farm_id,
+        cow_number=cow_number,
+        work_date=(work_date or None),
+        company=(company or None),
+        in_visit=bool(in_visit),
+        submission_reason=(submission_reason or None),
+        notes=(notes or None),
+        actor_label=_actor_label,
+    )
+    if res.get("ok"):
+        res["ui_action"] = {"type": "refresh_insem", "cow_number": res["cow_number"], "work_date": res["work_date"]}
+    return res
+
+
+def insem_remove_cow(
+    cow_number: str,
+    work_date: str = "",
+    delete_candidate: bool = False,
+    farm_id: str = "0320013",
+) -> dict[str, Any]:
+    """Remove/defer cow from active inseminator visit and request UI refresh."""
+    from backend.insem_api import remove_insem_cow_core
+
+    res = remove_insem_cow_core(
+        farm_id=farm_id,
+        cow_number=cow_number,
+        work_date=(work_date or None),
+        delete_candidate=bool(delete_candidate),
+    )
+    if res.get("ok"):
+        res["ui_action"] = {"type": "refresh_insem", "cow_number": res["cow_number"], "work_date": res["work_date"]}
+    return res
+
+
+def insem_override_bull(
+    cow_number: str,
+    bull_id: str,
+    bull_name: str = "",
+    work_date: str = "",
+    confirm_high_inbreeding: bool = False,
+    farm_id: str = "0320013",
+) -> dict[str, Any]:
+    """Override bull for a cow in active inseminator queue after inbreeding check and request UI refresh."""
+    from backend.insem_api import override_insem_bull_core
+
+    res = override_insem_bull_core(
+        farm_id=farm_id,
+        cow_number=cow_number,
+        bull_id=bull_id,
+        bull_name=bull_name,
+        work_date=(work_date or None),
+        confirm_high_inbreeding=bool(confirm_high_inbreeding),
+    )
+    if res.get("ok"):
+        res["ui_action"] = {"type": "refresh_insem", "cow_number": res["cow_number"], "work_date": res["work_date"]}
+    return res
+
+
+def _format_app_context_prompt(app_context: dict[str, Any] | None) -> str:
+    if not isinstance(app_context, dict) or not app_context:
+        return ""
+    app = str(app_context.get("app") or "").strip().lower()
+    compact = json.dumps(app_context, ensure_ascii=False, default=str)[:2400]
+    lines = [f"=== הקשר אפליקציה פעיל כרגע בממשק ({app or 'app'}) ===", compact]
+    if app == "cowcard":
+        lines.append(
+            "המשתמש נמצא כעת בתוך כרטיס פרה. אם לא צוין מספר פרה אחר בשאלה — התייחס לפרה הפעילה שב־app_context. "
+            "יש לך גישה מלאה לכל הרפת; אם המשתמש מבקש לעבור/לפתוח כרטיס של פרה אחרת, הפעל `ui_navigate_cow`."
+        )
+    elif app == "insem":
+        lines.append(
+            "המשתמש נמצא כעת בתוך אפליקציית המזריע. השתמש בתאריך ובחברה (`work_date`, `company`) מתוך `app_context`. "
+            "להסבר שידוך/שארות הפעל `get_cow_mating_explanation`; להוספה/הסרה/החלפת פר בביקור הפעל `insem_add_cow` / `insem_remove_cow` / `insem_override_bull` (תוך כיבוד אזהרות שארות)."
+        )
+    return "\n".join(lines)
+
+
 def ask_bakai_chat_v2(
     question: str,
     farm_id: str = "0320013",
@@ -939,6 +1142,7 @@ def ask_bakai_chat_v2(
     studio_mode: bool = False,
     on_event: Any = None,
     provider: str | None = None,
+    app_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Modular, multi-provider (Grok / Muse / Gemini) BakAI-II chat orchestrator with infinite memory."""
     from backend.ai_agent import (
@@ -1080,6 +1284,9 @@ def ask_bakai_chat_v2(
         sys_parts.append(
             "מצב סטודיו פעיל: בעת בניית/עדכון דף מותאם, בדוק `list_farm_custom_apps` ושמור דרך `save_farm_custom_app` והחזר `/app/custom/{farm_id}/{slug}`."
         )
+    ctx_block = _format_app_context_prompt(app_context)
+    if ctx_block:
+        sys_parts.append(ctx_block)
     if (channel or "").strip().lower() == "whatsapp":
         sys_parts.append("ערוץ WhatsApp: ענה בבולטים קצרים (*כותרת:* ערך) בלי טבלאות רחבות.")
     if user_role == "super_admin":
@@ -1100,6 +1307,11 @@ def ask_bakai_chat_v2(
     local_tools["search_chat_memory"] = search_chat_memory
     local_tools["save_farm_knowledge"] = save_farm_knowledge
     local_tools["recall_farm_knowledge"] = recall_farm_knowledge
+    local_tools["ui_navigate_cow"] = ui_navigate_cow
+    local_tools["get_cow_mating_explanation"] = get_cow_mating_explanation
+    local_tools["insem_add_cow"] = insem_add_cow
+    local_tools["insem_remove_cow"] = insem_remove_cow
+    local_tools["insem_override_bull"] = insem_override_bull
     local_tools["run_farm_read_sql"] = _run_sql_with_column_hints
 
     v2_read_tools = set(_READ_DATA_TOOLS) | {
@@ -1107,6 +1319,7 @@ def ask_bakai_chat_v2(
         "get_herd_yield_and_pregnancy",
         "search_chat_memory",
         "recall_farm_knowledge",
+        "get_cow_mating_explanation",
         "search_animals",
         "get_daily_tasks",
         "get_cattleeye_lameness_and_bcs",
@@ -1115,10 +1328,11 @@ def ask_bakai_chat_v2(
         "lookup_reference_table",
         "get_milk_drop_alerts",
     }
-    v2_write_action_tools = set(_ACTION_TOOLS) | {
+    v2_write_action_tools = set(_ACTION_TOOLS) | _INSEM_MUTATION_TOOLS | {
         "create_report_document",
         "save_farm_knowledge",
         "manage_noa_research_preset",
+        "ui_navigate_cow",
     }
 
     messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
@@ -1144,6 +1358,7 @@ def ask_bakai_chat_v2(
 
     deadline = time.monotonic() + V2_TOTAL_DEADLINE_SEC
     tools_used: list[str] = []
+    ui_actions: list[dict[str, Any]] = []
     seen_calls: set[tuple[str, str]] = set()
     observed_tool_chunks: list[str] = []
     verify_nudged = False
@@ -1297,6 +1512,8 @@ def ask_bakai_chat_v2(
                     result = {"error": "Tool restricted to super_admin"}
                 elif fn_name in _FARM_BUILDER_ADMIN_TOOLS and user_role not in ("farm_admin", "super_admin"):
                     result = {"error": "פעולה זו מותרת למנהל הרפת בלבד."}
+                elif fn_name in _INSEM_MUTATION_TOOLS and user_role == "farm_viewer_ai":
+                    result = {"error": "משתמש צפייה בלבד אינו מורשה לשנות את תור המזריע."}
                 elif _missing_main_farm:
                     result = {"error": "במצב MAIN יש לציין farm_id (למשל '0320013' או '155100')."}
                 else:
@@ -1312,6 +1529,11 @@ def ask_bakai_chat_v2(
                             "save_farm_knowledge": "שומר ידע קבוע בזיכרון הרפת...",
                             "recall_farm_knowledge": "שולף כללים ותובנות שנלמדו ברפת...",
                             "get_farm_schema": "בודק מבנה עמודות במסד הנתונים...",
+                            "ui_navigate_cow": "פותח כרטיס פרה בממשק...",
+                            "get_cow_mating_explanation": "בודק נתוני שידוכים וגנטיקה של הפרה...",
+                            "insem_add_cow": "מוסיף פרה לביקור המזריע...",
+                            "insem_remove_cow": "מעדכן/מסיר פרה מתור המזריע...",
+                            "insem_override_bull": "בודק שארות ומחליף פר בתור המזריע...",
                         }
                         label = v2_labels.get(fn_name) or _TOOL_STATUS_LABELS.get(fn_name, "בודק נתונים במערכת...")
                         _emit({"type": "status", "text": label})
@@ -1320,7 +1542,7 @@ def ask_bakai_chat_v2(
                             result = {"error": f"Unknown tool: {fn_name}"}
                         else:
                             try:
-                                if fn_name in ("save_farm_custom_app", "rollback_farm_custom_app", "update_farm_app_settings", "rollback_farm_app_settings"):
+                                if fn_name in ("save_farm_custom_app", "rollback_farm_custom_app", "update_farm_app_settings", "rollback_farm_app_settings", "insem_add_cow"):
                                     fn_args.setdefault("_actor_label", "סוכן הרפת")
                                 result = fn(**fn_args)
                             except Exception as exc:
@@ -1328,6 +1550,10 @@ def ask_bakai_chat_v2(
                                 result = {"error": str(exc)}
 
                 safe_res = _json_safe(result)
+                if isinstance(safe_res, dict) and isinstance(safe_res.get("ui_action"), dict):
+                    act = safe_res["ui_action"]
+                    if act not in ui_actions:
+                        ui_actions.append(act)
                 res_json = json.dumps(safe_res, ensure_ascii=False, default=str)
                 observed_tool_chunks.append(res_json[:12000])
                 if len(res_json) > 36000:
@@ -1377,6 +1603,7 @@ def ask_bakai_chat_v2(
         "title": title_row["title"] if title_row else q_text[:60],
         "answer": answer_text,
         "tools_used": tools_used,
+        "ui_actions": ui_actions,
         "message_count": msg_count,
         "user_seq": user_seq,
         "user_created_at": user_created_at,

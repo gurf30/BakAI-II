@@ -1343,21 +1343,28 @@ class AddCandidateBody(BaseModel):
     submission_reason: str | None = None
 
 
-@router.post("/candidates")
-def add_insem_candidate(farm_id: str, body: AddCandidateBody, request: Request):
-    sess = require_farm_access(request, farm_id, allow_worker=True)
-    wdate = _parse_date(body.work_date)
-    cow = _clean(body.cow_number)
+def add_insem_candidate_core(
+    farm_id: str,
+    cow_number: str,
+    work_date: str | None = None,
+    company: str | None = None,
+    in_visit: bool = True,
+    submission_reason: str | None = None,
+    notes: str | None = None,
+    actor_label: str = "רפתן",
+) -> dict[str, Any]:
+    wdate = _parse_date(work_date)
+    cow = _clean(cow_number)
     if not cow:
-        raise HTTPException(status_code=400, detail="נא להזין מספר פרה")
-    comp = _normalize_company(body.company) or "שיאון"
+        raise ValueError("נא להזין מספר פרה")
     conn = resolve_farm_db_conn(farm_id)
     try:
         _ensure_insem_schema(conn)
         cur = conn.cursor()
+        comp = _normalize_company(company) or _get_last_company(cur, farm_id) or "שיאון"
         visit_id = None
-        if body.in_visit:
-            v = _ensure_visit_row(cur, farm_id, wdate, comp, sess.get("label") or "רפתן")
+        if in_visit:
+            v = _ensure_visit_row(cur, farm_id, wdate, comp, actor_label or "רפתן")
             visit_id = v["visit_id"]
 
         cur.execute("""
@@ -1390,15 +1397,146 @@ def add_insem_candidate(farm_id: str, body: AddCandidateBody, request: Request):
             RETURNING candidate_id::text AS id;
         """, (
             farm_id, visit_id, wdate, cow, grp, m.get("lactation"), m.get("insem_count"),
-            m.get("days_in_milk"), m.get("gynecological_status"), is_h, bool(body.in_visit),
-            _clean(body.submission_reason), _clean(body.notes),
+            m.get("days_in_milk"), m.get("gynecological_status"), is_h, bool(in_visit),
+            _clean(submission_reason), _clean(notes),
         ))
         cid = cur.fetchone()["id"]
         ver = _bump(cur, farm_id)
         conn.commit()
-        return {"id": cid, "cow_number": cow, "work_date": wdate.isoformat(), "in_visit": body.in_visit, "version": ver}
+        return {"ok": True, "id": cid, "cow_number": cow, "work_date": wdate.isoformat(), "company": comp, "in_visit": bool(in_visit), "version": ver}
     finally:
         conn.close()
+
+
+def remove_insem_cow_core(
+    farm_id: str,
+    cow_number: str,
+    work_date: str | None = None,
+    delete_candidate: bool = False,
+) -> dict[str, Any]:
+    wdate = _parse_date(work_date)
+    cow = _clean(cow_number)
+    if not cow:
+        raise ValueError("נא להזין מספר פרה")
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_insem_schema(conn)
+        cur = conn.cursor()
+        if delete_candidate:
+            cur.execute("""
+                UPDATE insem_candidates
+                SET is_deleted = TRUE, in_visit = FALSE, updated_at = NOW()
+                WHERE farm_id=%s AND work_date=%s AND cow_number=%s
+                RETURNING candidate_id::text AS id;
+            """, (farm_id, wdate, cow))
+        else:
+            cur.execute("""
+                UPDATE insem_candidates
+                SET in_visit = FALSE, deferred = TRUE, updated_at = NOW()
+                WHERE farm_id=%s AND work_date=%s AND cow_number=%s AND COALESCE(is_deleted, FALSE)=FALSE
+                RETURNING candidate_id::text AS id;
+            """, (farm_id, wdate, cow))
+        row = cur.fetchone()
+        if not row:
+            return {"ok": False, "error": f"פרה {cow} לא נמצאה בתאריך {wdate.isoformat()}"}
+        ver = _bump(cur, farm_id)
+        conn.commit()
+        return {"ok": True, "cow_number": cow, "work_date": wdate.isoformat(), "deleted": bool(delete_candidate), "in_visit": False, "version": ver}
+    finally:
+        conn.close()
+
+
+def override_insem_bull_core(
+    farm_id: str,
+    cow_number: str,
+    bull_id: str,
+    bull_name: str = "",
+    work_date: str | None = None,
+    confirm_high_inbreeding: bool = False,
+) -> dict[str, Any]:
+    wdate = _parse_date(work_date)
+    cow = _clean(cow_number)
+    bid = _clean(bull_id)
+    if not cow or not bid:
+        raise ValueError("חובה לציין מספר פרה ומספר/קוד פר")
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_insem_schema(conn)
+        cur = conn.cursor()
+        bull, ref_name = _lookup_any_bull(cur, farm_id, bid)
+        resolved_bid = str(bull["bull_id"]) if bull else bid
+        resolved_name = (bull.get("bull_name") if bull else None) or ref_name or _clean(bull_name) or resolved_bid
+
+        criteria, _, _ = load_farm_criteria(cur, farm_id)
+        max_inb = float(criteria.get("max_inbreeding_pct") or 6.25)
+        inb_pct = None
+        eval_res: dict[str, Any] | None = None
+        if bull and not bull.get("is_beef") and resolved_bid != "66667":
+            ped = _get_pedigree_engine(cur, farm_id)
+            inb_pct = ped.pair_pct(cow, resolved_bid, resolved_name)
+            cur.execute("SELECT pi_score, ecm_bv FROM cow_pedigree_merits WHERE farm_id=%s AND farm_tag=%s LIMIT 1;", (farm_id, cow))
+            cow_row = cur.fetchone() or {}
+            eval_res = evaluate_pairing(
+                {"pi_score": cow_row.get("pi_score"), "ecm_bv": cow_row.get("ecm_bv")},
+                bull,
+                criteria,
+                float(inb_pct or 0.0),
+            )
+            if inb_pct is not None and float(inb_pct) > max_inb and not confirm_high_inbreeding:
+                return {
+                    "ok": False,
+                    "blocked_by_inbreeding": True,
+                    "cow_number": cow,
+                    "bull_id": resolved_bid,
+                    "bull_name": resolved_name,
+                    "inbreeding_pct": round(float(inb_pct), 2),
+                    "max_inbreeding_pct": max_inb,
+                    "fail_reasons": eval_res.get("fail_reasons") if eval_res else [],
+                    "message": f"אזהרת שארות: הזיווג בין פרה #{cow} לפר {resolved_name} ({resolved_bid}) צפוי להניב {float(inb_pct):.2f}% שארות (מעל סף העדר {max_inb:.2f}%). נדרש אישור מפורש מהמשתמש לפני החלפה.",
+                }
+
+        cur.execute("""
+            UPDATE insem_candidates
+            SET manual_bull_id = %s,
+                manual_bull_name = %s,
+                updated_at = NOW()
+            WHERE farm_id=%s AND work_date=%s AND cow_number=%s AND COALESCE(is_deleted, FALSE)=FALSE
+            RETURNING candidate_id::text AS id;
+        """, (resolved_bid, resolved_name, farm_id, wdate, cow))
+        if not cur.fetchone():
+            return {"ok": False, "error": f"פרה {cow} אינה ברשימת ההזרעה לתאריך {wdate.isoformat()} — הוסף אותה קודם."}
+        ver = _bump(cur, farm_id)
+        conn.commit()
+        return {
+            "ok": True,
+            "cow_number": cow,
+            "work_date": wdate.isoformat(),
+            "bull_id": resolved_bid,
+            "bull_name": resolved_name,
+            "inbreeding_pct": round(float(inb_pct), 2) if inb_pct is not None else None,
+            "warnings": (eval_res.get("fail_reasons") if (eval_res and not eval_res.get("passed")) else []),
+            "version": ver,
+        }
+    finally:
+        conn.close()
+
+
+@router.post("/candidates")
+def add_insem_candidate(farm_id: str, body: AddCandidateBody, request: Request):
+    sess = require_farm_access(request, farm_id, allow_worker=True)
+    try:
+        return add_insem_candidate_core(
+            farm_id=farm_id,
+            cow_number=body.cow_number,
+            work_date=body.work_date,
+            company=body.company,
+            in_visit=body.in_visit,
+            submission_reason=body.submission_reason,
+            notes=body.notes,
+            actor_label=str(sess.get("label") or "רפתן"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 class EnterVisitBody(BaseModel):
