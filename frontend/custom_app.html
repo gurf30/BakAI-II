@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>BakAI-II | אפליקציית רפת מותאמת</title>
   <link rel="icon" type="image/png" sizes="192x192" href="/logo-192.png?v=4" />
+  <script src="/static/bakai_version.js"></script>
   <script src="/static/bakai_app_fabs.js?v=4"></script>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_cowcard_modal.js?v=3" defer></script>
@@ -103,6 +104,7 @@ const SLUG = decodeURIComponent(PARTS[3] || '');
 const QS = new URLSearchParams(window.location.search);
 const IS_EMBED = QS.get('embed') === '1';
 const K_TOKEN = (QS.get('k') || '').trim();
+let IS_STANDALONE = QS.get('standalone') === '1';
 if (IS_EMBED) document.getElementById('topbar').classList.add('hidden');
 
 function esc(s) {
@@ -144,11 +146,16 @@ function showGate(msg = '') {
   }
 }
 
-function appendContextToUrl(rawUrl) {
+function appendContextToUrl(rawUrl, isIframe = false) {
   if (!rawUrl) return rawUrl;
   const u = new URL(rawUrl, window.location.origin);
+  u.searchParams.delete('minimal');
   if (K_TOKEN && !u.searchParams.has('k') && u.pathname.startsWith('/app/avidan/')) u.searchParams.set('k', K_TOKEN);
   if (!u.searchParams.has('farm') && !u.pathname.startsWith('/app/avidan/')) u.searchParams.set('farm', URL_FARM);
+  if (isIframe) {
+    u.searchParams.set('embed', '1');
+    if (IS_STANDALONE) u.searchParams.set('standalone', '1');
+  }
   return u.pathname + u.search;
 }
 
@@ -174,10 +181,10 @@ function selectEmbedTab(blockId, idx) {
   const openBtn = document.getElementById(`open_${blockId}`);
   const item = (window.__EMBED_ITEMS?.[blockId] || [])[idx];
   if (fr && item) {
-    const targetUrl = appendContextToUrl(item.url);
+    const targetUrl = appendContextToUrl(item.url, true);
     fr.src = targetUrl;
     fr.style.height = (item.height || 640) + 'px';
-    if (openBtn) openBtn.href = targetUrl;
+    if (openBtn) openBtn.href = appendContextToUrl(item.url, false);
   }
 }
 
@@ -234,9 +241,10 @@ function renderBlocks(appObj) {
       window.__EMBED_ITEMS[bid] = items;
       const curIdx = TAB_STATE[bid] || 0;
       const first = items[curIdx] || items[0];
-      const firstUrl = first ? appendContextToUrl(first.url) : '';
+      const firstUrl = first ? appendContextToUrl(first.url, true) : '';
+      const openHref = first ? appendContextToUrl(first.url, false) : '';
       return `<section class="card">
-        <h2><span>${esc(b.title || 'עבודה מאוחדת')}</span>${first ? `<a id="open_${esc(bid)}" class="btn" href="${esc(firstUrl)}" target="_blank">↗ פתח במסך מלא</a>` : ''}</h2>
+        <h2><span>${esc(b.title || 'עבודה מאוחדת')}</span>${(first && !IS_STANDALONE) ? `<a id="open_${esc(bid)}" class="btn" href="${esc(openHref)}" target="_blank">↗ פתח במסך מלא</a>` : ''}</h2>
         <div class="tabs-bar">${items.map((it, idx) => `<button type="button" class="tab-pill ${idx===curIdx?'active':''}" data-tab-btn="${esc(bid)}" onclick="selectEmbedTab('${esc(bid)}', ${idx})">${esc(it.label)}</button>`).join('')}</div>
         ${first ? `<iframe id="frame_${esc(bid)}" class="embed-frame" style="height:${first.height || 640}px;" src="${esc(firstUrl)}"></iframe>` : ''}
       </section>`;
@@ -244,8 +252,9 @@ function renderBlocks(appObj) {
     if (b.type === 'embed_panels') {
       const items = b.items || [];
       return items.map(it => {
-        const u = appendContextToUrl(it.url);
-        return `<section class="card"><h2><span>${esc(it.label)}</span><a class="btn" href="${esc(u)}" target="_blank">↗ פתח בנפרד</a></h2><iframe class="embed-frame" style="height:${it.height || 580}px;" src="${esc(u)}"></iframe></section>`;
+        const u = appendContextToUrl(it.url, true);
+        const openU = appendContextToUrl(it.url, false);
+        return `<section class="card"><h2><span>${esc(it.label)}</span>${!IS_STANDALONE ? `<a class="btn" href="${esc(openU)}" target="_blank">↗ פתח בנפרד</a>` : ''}</h2><iframe class="embed-frame" style="height:${it.height || 580}px;" src="${esc(u)}"></iframe></section>`;
       }).join('');
     }
     if (b.type === 'data_table') {
@@ -309,11 +318,31 @@ function renderBlocks(appObj) {
 async function loadApp() {
   const d = await api(`/api/farms/${encodeURIComponent(URL_FARM)}/custom-apps/${encodeURIComponent(SLUG)}`);
   const a = d.app;
+  IS_STANDALONE = Boolean(
+    QS.get('standalone') === '1'
+    || a.app_kind === 'report'
+    || a.app_kind === 'form'
+    || (a.spec && (a.spec.hide_portal || a.spec.standalone))
+  );
   document.title = `${a.title} | BakAI-II`;
   document.getElementById('hdrIcon').textContent = a.icon_emoji || '📊';
   document.getElementById('hdrTitle').textContent = a.title;
-  document.getElementById('hdrSub').textContent = `${a.subtitle || ''} · משק ${URL_FARM} · גרסה ${a.version}`;
-  document.getElementById('portalBackLink').href = URL_FARM === '155100' ? '/app/avidan/' : `/?farm=${encodeURIComponent(URL_FARM)}`;
+  document.getElementById('hdrSub').textContent = `${a.subtitle || ''} · משק ${URL_FARM} · גרסת דף ${a.version}`;
+  const portalLink = document.getElementById('portalBackLink');
+  const studioLink = document.getElementById('studioEditLink');
+  if (IS_STANDALONE) {
+    if (portalLink) portalLink.style.display = 'none';
+    if (studioLink) studioLink.style.display = 'none';
+    if (window.updateBakaiFabsState) window.updateBakaiFabsState({ hideHome: true, hidePortal: true, hideAdd: true });
+    else if (window.initBakaiFabs) window.initBakaiFabs({ hideHome: true, hidePortal: true, hideAdd: true });
+  } else {
+    if (portalLink) {
+      portalLink.style.display = 'inline-flex';
+      portalLink.href = URL_FARM === '155100' ? '/app/avidan/' : `/?farm=${encodeURIComponent(URL_FARM)}`;
+    }
+    if (window.updateBakaiFabsState) window.updateBakaiFabsState({ hideHome: false, hidePortal: false });
+  }
+  if (window.renderBakaiVersionBadge) window.renderBakaiVersionBadge();
   renderBlocks(a);
 }
 

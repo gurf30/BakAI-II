@@ -35,10 +35,43 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse as _BaseHTMLResponse, JSONResponse, RedirectResponse, Response
 
 
+_AVIDAN_EMBED_GUARD_HTML = (
+    '<style id="avidanEmbedGuardCss">'
+    'html.bakai-embed .back, html.bakai-embed a[href="/app/avidan/"], html.bakai-embed a[href^="/?"], '
+    'html.bakai-embed .bakai-fab, html.bakai-embed .bakai-ver-pill { display:none !important; }'
+    '</style>'
+    '<script id="avidanEmbedGuardJs">(function(){'
+    'var isEmb=false;try{var q=new URLSearchParams(location.search);'
+    'isEmb=(q.get("embed")==="1"||q.get("standalone")==="1"||window.self!==window.top);}catch(_e){}'
+    'if(!isEmb)return;'
+    'document.documentElement.classList.add("bakai-embed");'
+    'function patch(){try{'
+    'var curQ=new URLSearchParams(location.search);var k=curQ.get("k")||"";'
+    'document.querySelectorAll("a[href]").forEach(function(a){'
+    'var h=a.getAttribute("href")||"";'
+    'if(h==="/app/avidan/"||h==="/app/avidan"||h.indexOf("/?")===0||h==="/"){a.style.display="none";return;}'
+    'if(h.indexOf("/app/avidan/")===0){try{var u=new URL(h,location.origin);u.searchParams.set("embed","1");u.searchParams.set("standalone","1");if(k&&!u.searchParams.has("k"))u.searchParams.set("k",k);a.setAttribute("href",u.pathname+u.search);}catch(_){}}'
+    '});'
+    'document.querySelectorAll("form[action]").forEach(function(f){'
+    'var act=f.getAttribute("action")||"";'
+    'if(act.indexOf("/app/avidan/")===0){try{var u=new URL(act,location.origin);u.searchParams.set("embed","1");u.searchParams.set("standalone","1");if(k&&!u.searchParams.has("k"))u.searchParams.set("k",k);f.setAttribute("action",u.pathname+u.search);}catch(_){}}'
+    '});'
+    '}catch(_){}}'
+    'if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",patch);else patch();'
+    '})();</script>'
+)
+
+
 def HTMLResponse(content: str = "", *args, **kwargs) -> _BaseHTMLResponse:
     html = str(content or "")
-    if "</head>" in html and "bakai_app_fabs.js" not in html:
-        html = html.replace("</head>", '<script src="/static/bakai_app_fabs.js?v=4"></script></head>', 1)
+    if "</head>" in html:
+        inj = ""
+        if "bakai_app_fabs.js" not in html:
+            inj += '<script src="/static/bakai_app_fabs.js?v=4"></script>'
+        if "avidanEmbedGuardJs" not in html:
+            inj += _AVIDAN_EMBED_GUARD_HTML
+        if inj:
+            html = html.replace("</head>", inj + "</head>", 1)
     return _BaseHTMLResponse(html, *args, **kwargs)
 
 from backend.auth import (

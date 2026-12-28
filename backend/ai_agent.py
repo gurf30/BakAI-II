@@ -1392,6 +1392,7 @@ def save_farm_custom_app(
     audience: str = "all",
     icon_emoji: str = "📊",
     published: bool = True,
+    hide_portal: bool = False,
     change_note: str = "",
     farm_id: str = "0320013",
     _actor_label: str = "סוכן הרפת",
@@ -1407,6 +1408,7 @@ def save_farm_custom_app(
         icon_emoji=icon_emoji,
         spec=spec,
         published=published,
+        hide_portal=hide_portal,
         actor_label=_actor_label,
         change_note=change_note,
     )
@@ -2321,12 +2323,14 @@ TOOL_DECLARATIONS = [{
             "description": (
                 "יוצר או מעדכן דשבורד, דף פתיחה מאוחד (כמו שילוב טופס שקילה + דוח שקילות + קולוסטרום + ADG תחת לשוניות בדף אחד), "
                 "דשבורד עובדים ייעודי, דוח חי או טופס הזנה מותאם עבור הרפת (למנהל הרפת בלבד). "
-                "מבנה spec: {'blocks': [...]}. סוגי בלוקים: "
+                "חוקים חשובים: 1) להסתרת כפתור 'פורטל' וקישורי ניווט — העבר במפורש `hide_portal=True` ו/או `app_kind='report'` (לעולם אל תמציא פרמטרים כמו `minimal=true`). "
+                "2) כל כתובת `url` בלשונית/אריח חייבת להיות נתיב מערכת אמיתי וקיים בלבד (באבידן: `/app/avidan/calf-form`, `/app/avidan/calf-view`, `/app/avidan/calf-adg`, `/app/avidan/colostrum-form`, `/app/avidan/colostrum-report`, `/app/avidan/move-forms`, `/app/avidan/dry-move-form`); הכלי ידחה כתובת שלא קיימת. "
+                "מבנה spec: {'blocks': [...], 'hide_portal': bool}. סוגי בלוקים: "
                 "1) 'embed_tabs' / 'embed_panels' עם items=[{'label','url','height'}] לאיחוד מסכים ודוחות קיימים בדף אחד; "
                 "2) 'app_grid' עם items=[{'title','desc','emoji','url'}] לקוביות כניסה; "
                 "3) 'kpi_row' / 'data_table' עם dataset ('herd_summary','group_breakdown','treatments_today','avidan_summary','avidan_calves','avidan_adg','avidan_colostrum','custom_submissions') או sql קריאה בלבד; "
                 "4) 'custom_form' עם fields=[{'name','label','type':'text'|'number'|'date'|'cow'|'select'|'textarea'|'checkbox','required','options'}]; "
-                "5) 'markdown_note' עם text ו-tone ('info'|'warn'|'ok'). מחזיר כתובת חיה /app/custom/{farm_id}/{slug}."
+                "5) 'markdown_note' עם text ו-tone ('info'|'warn'|'ok'). מחזיר כתובת חיה מאומתת `/app/custom/{farm_id}/{slug}`."
             ),
             "parameters": {
                 "type": "OBJECT",
@@ -2334,10 +2338,11 @@ TOOL_DECLARATIONS = [{
                     "slug": {"type": "STRING", "description": "מזהה באנגלית לדף (למשל 'avidan-calves-hub' או 'worker-dashboard')."},
                     "title": {"type": "STRING", "description": "כותרת בעברית."},
                     "subtitle": {"type": "STRING"},
-                    "app_kind": {"type": "STRING", "description": "'dashboard' | 'portal' | 'report' | 'form'"},
+                    "app_kind": {"type": "STRING", "description": "'dashboard' | 'portal' | 'report' (עצמאי ללא פורטל) | 'form'"},
                     "audience": {"type": "STRING", "description": "'all' | 'worker' (יופיע גם בפורטל העובדים!) | 'admin'"},
                     "icon_emoji": {"type": "STRING"},
-                    "spec": {"type": "OBJECT", "description": "אובייקט {'blocks': [...]} לפי סוגי הבלוקים."},
+                    "hide_portal": {"type": "BOOLEAN", "description": "הגדר true כדי להסתיר את כפתור הפורטל ואת כפתורי היציאה מהדף."},
+                    "spec": {"type": "OBJECT", "description": "אובייקט {'blocks': [...], 'hide_portal': bool} לפי סוגי הבלוקים."},
                     "published": {"type": "BOOLEAN"},
                     "change_note": {"type": "STRING"},
                     "farm_id": {"type": "STRING"},
@@ -2967,6 +2972,10 @@ _ALWAYS_FALSE_ACTION_CLAIMS = (
     "BakAI2-JobRunner.exe",
     "Force Run",
     "פקודת Force",
+    "minimal=true",
+    "הוספתי הגדרה (minimal",
+    "הוספתי minimal",
+    "בידוד קשיח",
 )
 _REQUIRES_ACTION_TOOL_CLAIMS = (
     "דיווחתי על כך לצוות הפיתוח",
@@ -3047,6 +3056,8 @@ def _check_response_honesty(
         return "false_action_claim"
     if is_ui_or_repeat_complaint and any(c in txt for c in _UI_FALSE_PROMISE_CLAIMS):
         return "false_ui_promise"
+    if any(p in txt for p in ("הסרתי את כפתור", "ללא כפתורי ניווט", "ללא פורטל", "הדף החדש פורסם")) and '"hide_portal": true' not in (observed_tool_text or ""):
+        return "unverified_studio_claim"
     if any(tn in txt for tn in TOOLS_MAP):
         return "leaked_tool_name"
     return None

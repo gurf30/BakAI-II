@@ -5214,25 +5214,12 @@ def serve_bakai_chat_kit_js():
     return FileResponse("frontend/bakai_chat_kit.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
-def _resolve_bakai_git_sha() -> str:
-    env_sha = (os.getenv("RENDER_GIT_COMMIT") or os.getenv("GIT_COMMIT") or "").strip()
-    if env_sha:
-        return env_sha[:7]
-    try:
-        out = subprocess.check_output(
-            ["git", "rev-parse", "--short", "HEAD"],
-            cwd=str(Path(__file__).resolve().parent.parent),
-            stderr=subprocess.DEVNULL,
-            timeout=2,
-        )
-        return out.decode("utf-8", errors="ignore").strip()[:7]
-    except Exception:
-        return ""
-
-
-BAKAI_APP_VERSION = "v2.67"
-_BAKAI_GIT_SHA = _resolve_bakai_git_sha()
-BAKAI_VERSION_DISPLAY = f"{BAKAI_APP_VERSION} · {_BAKAI_GIT_SHA}" if _BAKAI_GIT_SHA else BAKAI_APP_VERSION
+from backend.version_info import (
+    BAKAI_APP_VERSION,
+    BAKAI_VERSION_DISPLAY,
+    _BAKAI_GIT_SHA,
+    resolve_bakai_git_sha as _resolve_bakai_git_sha,
+)
 
 
 @app.get("/api/version")
@@ -5291,6 +5278,8 @@ def serve_bakai_version_js():
       document.querySelector('.topbar .topbar-left') ||
       document.querySelector('.topbar .brand') ||
       document.querySelector('.topbar .topbar-row > div:first-child') ||
+      document.querySelector('.hdr .hdr-brand') ||
+      document.querySelector('.top .brand') ||
       document.querySelector('header .brand') ||
       document.querySelector('header .brand-row') ||
       document.querySelector('.topbar');

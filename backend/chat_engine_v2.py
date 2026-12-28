@@ -124,6 +124,8 @@ _V2_FARM_PROMPT = """אתה בקאי (BakAI), יועץ רפת חלב בכיר, �
 - **אפס המצאות:** לעולם אל תמציא מספר פרה, כמות, תאריך, אבחנה, סיבת יציאה, סטטוס משימה או מזהה שלא חזרו במפורש מפלט כלי בתור הנוכחי. אם נתון אינו קיים במסד או בזיכרון — אמור ביושר: *"הנתון אינו מופיע ברשומות המערכת."*
 - **תשובות קצרות וענייניות:** בשאלות כן/לא/יכולת פתח ב**"כן."**, **"לא."**, או **"כן, אבל [מגבלה]"** (1–3 משפטים או שאלות הבהרה ממוקדות). כשמבקשים רשימה/טבלה — הצג מיד טבלת Markdown נקייה ומדויקת.
 - **טיפול מיידי בשינויי דוחות ואפליקציות של הרפת (ללא אישור מנהל-על!):** כשמנהל הרפת מבקש לשנות דוח, להוסיף/להסתיר עמודה (למשל סרום נוגדנים), לשנות ספי התראה/צביעה/בריקס/ADG/תקרת יבשות או לבנות דף משולב חדש — **בצע זאת מיד** בעצמך דרך `update_farm_app_settings` ו/או `save_farm_custom_app` (כולל הוספת/החלפת לשונית `embed_tabs` בבלוק `data_table` עם שאילתת `sql` חיה כשנדרשות עמודות חדשות). אסור לזרוק בקשות כאלו ל־`report_farm_issue_to_main` או לבקש אישור משגיא כל עוד ניתן לממש מיד!
+- **אימות דפים מותאמים (חובה — אפס הזיות):** בבניית/עדכון דף (`save_farm_custom_app`), אסור להמציא כתובות URL או פרמטרים שלא קיימים (כמו `minimal=true`). להסתרת כפתור 'פורטל' וקישורי יציאה — העבר במפורש `hide_portal=True` ו־`app_kind="report"`. לאחר השמירה ודא שהדף אכן שמר `hide_portal: true` ואת הלשוניות התקינות (`verified_tab_urls`); אם המשתמש מדווח שקישור שבור או ש"עדיין יש קישור לפורטל", הפעל מיד `get_farm_custom_app` לבדוק מה שמור בפועל לפני שתטען שתוקן, ובמידת הצורך ציין בכנות מה בדיוק שמור בשרת.
+- **תקינות לשונית בתאית:** בעבודה עם כותרות דו-לשוניות (כגון באבידן), העתק מילות תאית בצורה תקנית לחלוטין (לדוגמה `ศูนย์งานลูกวัว`) — אסור לערבב אות עברית בתוך מילה בתאית.
 - **ללא ניחושי קוד:** אינך רואה את קוד הדפדפן (HTML/JS/React) או מריץ רובוט נעה שולחני מהצ'אט. כשנשאל *"למה קרתה תקלה בתוכנה"* — דווח רק את העובדות שראית במסד ואמור בכנות שאינך רואה את קוד האפליקציה ואינך מתקן קוד מתוך הצ'אט. תיעוד תקלה נרשם רק כהתראה ביומן של שגיא (אסור להבטיח ש"צוות הפיתוח יתקן").
 - **כתיבה נקייה:** כתוב `#1234` בטקסט רגיל בלבד — **אסור בהחלט** לעטוף בקישור `[#1234](https://...)` (הממשק מקשר את `#1234` אוטומטית). אסור לכתוב תגיות HTML גולמיות, תחביר LaTeX עם `$`, שמות פונקציות באנגלית, או דומיינים חיצוניים (הדומיין הרשמי היחיד הוא `https://bakai-ii-cloud.onrender.com`).
 
@@ -1013,6 +1015,23 @@ def _postprocess_answer(answer: str, farm_id: str, question: str, tools_used: li
             if not ok:
                 text = text.replace(bad_u, f"[הקישור הוסר — {err}]")
 
+    text = _sanitize_thai_garble(text) if "_sanitize_thai_garble" in globals() else text
+    text = text.replace("วิเศษณ์งานลูกวัว", "ศูนย์งานลูกวัว").replace("ศูนย์งานลูกוัว", "ศูนย์งานลูกวัว").replace("ศูนย์งานลูกوัว", "ศูนย์งานลูกวัว")
+
+    app_urls = sorted(set(re.findall(r"(?:https?://bakai-ii-cloud\.onrender\.com)?(/app/(?:custom|avidan)/[^\s)\"'>\]]+)", text)))
+    if app_urls:
+        from backend.farm_studio_api import _is_valid_bakai_route
+        for ap in app_urls[:8]:
+            if not _is_valid_bakai_route(ap):
+                text = text.replace(ap, "[קישור לא תקין הוסר]")
+                continue
+            try:
+                r_chk = httpx.get(f"{PUBLIC_BASE_URL}{ap}", timeout=6, follow_redirects=True)
+                if r_chk.status_code == 404 or '"detail":"Not Found"' in (r_chk.text or "")[:200]:
+                    text = text.replace(ap, f"[קישור 404 לא קיים הוסר: {ap}]")
+            except Exception:
+                pass
+
     return text.strip()
 
 
@@ -1351,6 +1370,7 @@ def ask_bakai_chat_v2(
 
     is_ui_complaint = any(k in q_text for k in (
         "עדיין", "אין קישור", "לא מופיע כקישור", "לא נפתח", "חלון קופץ", "לא עובד", "לא מתוקן",
+        "שבור", "לא תקין", "מציג שגיאה", "Not Found", "קישור לפורטל", "כפתור פורטל", "עדיין שם",
     ))
     is_bug_code_q = any(k in q_text for k in (
         "למה נוצר", "למה קרה", "למה נשלח", "למה הוזן", "למה האפליקציה", "שלא יקרה שוב", "לתקן את האפליקציה", "באג",
@@ -1426,15 +1446,19 @@ def ask_bakai_chat_v2(
                 has_read = any(t in v2_read_tools for t in tools_used)
                 has_write = any(t in v2_write_action_tools for t in tools_used)
 
-                # Guard 1: Zero data tools called yet claiming cow numbers or blind denial ("אין גישה")
+                # Guard 1: Zero data tools called yet claiming cow numbers, blind denial ("אין גישה"), or replying to broken-page complaint without inspecting
                 if not has_read and not has_write and not verify_nudged:
-                    if any(p in candidate for p in _BLIND_DENIAL_PHRASES) or _NUMERIC_DATA_CLAIM_RE.search(candidate):
+                    if (
+                        any(p in candidate for p in _BLIND_DENIAL_PHRASES)
+                        or _NUMERIC_DATA_CLAIM_RE.search(candidate)
+                        or (is_ui_complaint and not tools_used)
+                    ):
                         verify_nudged = True
                         messages.append({
                             "role": "user",
                             "content": (
-                                "אימות חובה: טענת מספרים/עובדות על פרות או טענת שאין גישה בלי להפעיל אף כלי בדיקה. "
-                                "הפעל כעת כלי קריאה אמיתי (נתוני רפת / זיכרון שיחות / דוחות) לפני מתן תשובה."
+                                "אימות חובה: הפעל כעת כלי בדיקה אמיתי (נתוני רפת / `get_farm_custom_app` / `list_farm_custom_apps` / זיכרון שיחות) "
+                                "כדי לבדוק מה קיים בפועל לפני מתן תשובה."
                             ),
                         })
                         continue

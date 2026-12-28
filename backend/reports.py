@@ -11,6 +11,7 @@ from typing import Any
 from xml.sax.saxutils import escape as xml_escape
 
 from backend.auth import get_core_conn
+from backend.version_info import BAKAI_VERSION_DISPLAY
 
 _REPORTS_SCHEMA_READY = False
 
@@ -792,6 +793,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
       <div class="meta">
         <div><strong>{html.escape(farm_name)}</strong> ({html.escape(farm_id)})</div>
         <div>הופק: {html.escape(created)}</div>
+        <div>גרסת מערכת: <span dir="ltr">{html.escape(BAKAI_VERSION_DISPLAY)}</span></div>
       </div>
     </header>
     {f'<div class="summary">{_inline_html(summary, farm_id=farm_id, interactive=(not standalone_download))}</div>' if summary else ''}
@@ -799,6 +801,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
   </article>
   {footer_nav}
   {cow_drawer_html}
+  {'' if standalone_download else '<script src="/static/bakai_version.js"></script>'}
 </body>
 </html>"""
 
@@ -961,6 +964,7 @@ def render_cattleeye_report_html(
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>__TITLE__</title>
 <link rel="icon" type="image/png" href="/logo-512.png">
+<script src="/static/bakai_version.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -1135,7 +1139,7 @@ def render_cattleeye_report_html(
           <div class="sub">__SUBTITLE__</div>
         </div>
       </div>
-      <div style="font-size:12px; color:#3c4f49;">משק __FARM_ID__ · עדכון אחרון: <b id="ceAsOf">—</b></div>
+      <div style="font-size:12px; color:#3c4f49;">משק __FARM_ID__ · עדכון אחרון: <b id="ceAsOf">—</b> · <span dir="ltr">__VERSION__</span></div>
     </header>
 
     <div class="summary">__SUMMARY__</div>
@@ -1583,6 +1587,7 @@ async function openReportCowCard(evt, farmTag) {
         .replace("__HOME_HREF__", home_href)
         .replace("__BASE_DL__", base_dl)
         .replace("__FARM_ID__", html.escape(farm_id))
+        .replace("__VERSION__", html.escape(BAKAI_VERSION_DISPLAY))
         .replace("__DATA_JSON__", payload_json)
     )
 

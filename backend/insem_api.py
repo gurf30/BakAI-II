@@ -25,6 +25,7 @@ from psycopg2.extras import Json
 from pydantic import BaseModel
 
 from backend.auth import create_insem_share_token, get_core_conn, require_farm_access, resolve_farm_db_conn
+from backend.version_info import BAKAI_VERSION_DISPLAY
 from backend.mating_engine import PedigreeEngine, evaluate_pairing, load_farm_criteria
 from ingestion.ingest_afimilk_alerts import sync_ready_insem_to_candidates
 
@@ -2593,7 +2594,7 @@ def print_recommendation_sheet(
       <img src="/logo.png?v=4" alt="BakAI-II" />
       <span>משק גורפינקל ({html_lib.escape(farm_id)}) · בקאי 2</span>
     </div>
-    <div class="date">{date_slash}</div>
+    <div class="date">{date_slash} · {html_lib.escape(BAKAI_VERSION_DISPLAY)}</div>
   </div>
   <div class="title-wrap"><div class="title-box">דף המלצות למזריע — חברת {html_lib.escape(comp)}</div></div>
   <div class="instr">
@@ -2629,7 +2630,7 @@ def print_recommendation_sheet(
     <div style="color:#dc2626;font-weight:bold;">X סימון יציאה / חריג</div>
   </div>
   <div class="footer">
-    <span>BakAI-II · מערכת שידוכים ומזריע</span>
+    <span>BakAI-II ({html_lib.escape(BAKAI_VERSION_DISPLAY)}) · מערכת שידוכים ומזריע</span>
     <span>סה"כ פרות בדף: {len(visit_cows)}</span>
   </div>
 </body>

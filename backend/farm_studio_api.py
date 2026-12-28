@@ -14,7 +14,7 @@ import re
 import threading
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Request
@@ -49,6 +49,41 @@ def _slugify(raw: str, fallback: str = "custom-app") -> str:
     return s[:58]
 
 
+_VALID_AVIDAN_PATHS = {
+    "/app/avidan",
+    "/app/avidan/",
+    "/app/avidan/calf-form",
+    "/app/avidan/calf-view",
+    "/app/avidan/calf-edit",
+    "/app/avidan/calf-edit-form",
+    "/app/avidan/calf-adg",
+    "/app/avidan/colostrum-form",
+    "/app/avidan/colostrum-report",
+    "/app/avidan/move-forms",
+    "/app/avidan/dry-move-form",
+    "/app/avidan/admin",
+    "/app/avidan/studio",
+    "/app/avidan/studio/",
+}
+_VALID_APP_PREFIXES = (
+    "/app/treatments",
+    "/app/vet",
+    "/app/insem",
+    "/app/mating",
+    "/app/hoof",
+    "/app/cowcard",
+    "/app/milk-tests",
+    "/app/noa-outbox",
+    "/app/worker",
+    "/app/studio",
+    "/app/custom",
+    "/app/security",
+)
+_VALID_REPORT_PATH_RE = re.compile(
+    r"^/api/farms/[^/]+/reports/(?:drilldown$|[0-9a-fA-F-]{36}/(?:view|download)$)"
+)
+
+
 def _safe_url(raw: str | None) -> str:
     u = str(raw or "").strip()
     if not u:
@@ -56,8 +91,67 @@ def _safe_url(raw: str | None) -> str:
     if u.startswith("/") and not u.startswith("//"):
         return u
     if u.startswith("https://bakai-ii-cloud.onrender.com/"):
-        return u
+        return u[len("https://bakai-ii-cloud.onrender.com"):] or "/"
     return ""
+
+
+def _is_valid_bakai_route(raw_url: str | None) -> bool:
+    u = _safe_url(raw_url)
+    if not u:
+        return False
+    sp = urlsplit(u)
+    path = sp.path or "/"
+    if path == "/":
+        return True
+    if path.startswith("/app/avidan"):
+        return path in _VALID_AVIDAN_PATHS
+    if any(path == p or path == p + "/" or path.startswith(p + "/") or path.startswith(p + "?") for p in _VALID_APP_PREFIXES):
+        return True
+    if _VALID_REPORT_PATH_RE.match(path):
+        return True
+    return False
+
+
+def _clean_studio_url(raw_url: str | None) -> str:
+    u = _safe_url(raw_url)
+    if not u:
+        return ""
+    sp = urlsplit(u)
+    if sp.query:
+        q = parse_qs(sp.query, keep_blank_values=False)
+        q.pop("minimal", None)
+        new_q = urlencode([(k, v) for k, vals in q.items() for v in vals])
+        return urlunsplit(("", "", sp.path, new_q, sp.fragment))
+    return urlunsplit(("", "", sp.path, "", sp.fragment))
+
+
+def _infer_avidan_url_from_label(label: str, desc: str = "") -> str | None:
+    txt = f"{label or ''} {desc or ''}".lower()
+    if "תמ\"י" in txt or "תמ״י" in txt or "adg" in txt or "תוספת משקל" in txt or "การเพิ่มน้ำหนัก" in txt:
+        return "/app/avidan/calf-adg"
+    if "קולוסטרום" in txt or "בריקס" in txt or "คอลอสตรัม" in txt:
+        if any(k in txt for k in ("טופס", "הזנ", "מילוי", "form", "แบบฟอร์ม")):
+            return "/app/avidan/colostrum-form"
+        if any(k in txt for k in ("דוח", "גרפ", "report", "รายงาน")):
+            return "/app/avidan/colostrum-report"
+        return "/app/avidan/colostrum-report"
+    if "יבש" in txt and ("העבר" in txt or "move" in txt):
+        return "/app/avidan/dry-move-form"
+    if "העבר" in txt or "צ׳ק-ליסט" in txt or "move" in txt or "ย้าย" in txt:
+        return "/app/avidan/move-forms?kind=calf"
+    if any(k in txt for k in ("שקיל", "עגל", "צמיחה", "น้ำหนัก", "ลูกวัว")):
+        if any(k in txt for k in ("טופס", "הזנ", "שטח", "form", "แบบฟอร์ม")):
+            return "/app/avidan/calf-form"
+        return "/app/avidan/calf-view"
+    return None
+
+
+def _sanitize_thai_garble(text: str) -> str:
+    s = str(text or "")
+    s = s.replace("วิเศษณ์งานลูกวัว", "ศูนย์งานลูกวัว")
+    s = s.replace("ศูนย์งานลูกוัว", "ศูนย์งานลูกวัว")
+    s = s.replace("ศูนย์งานลูกوัว", "ศูนย์งานลูกวัว")
+    return s
 
 
 def _ensure_studio_schema(conn, farm_id: str) -> None:
@@ -190,14 +284,21 @@ def _sanitize_spec(spec: dict[str, Any] | None, farm_id: str) -> dict[str, Any]:
             for it in (b.get("items") or [])[:12]:
                 if not isinstance(it, dict):
                     continue
-                u = _safe_url(it.get("url"))
-                if not u:
-                    continue
+                u = _clean_studio_url(it.get("url"))
+                lbl = _sanitize_thai_garble(str(it.get("label") or it.get("title") or "לשונית").strip()[:60])
+                desc = str(it.get("desc") or "").strip()[:160]
+                if not _is_valid_bakai_route(u):
+                    raise ValueError(
+                        f"קישור לא תקין בלשונית '{lbl}': '{it.get('url')}'. "
+                        "חובה להשתמש אך ורק בכתובת מערכת אמיתית וקיימת "
+                        "(באבידן למשל: /app/avidan/calf-form, /app/avidan/calf-view, /app/avidan/calf-adg, "
+                        "/app/avidan/colostrum-form, /app/avidan/colostrum-report, /app/avidan/move-forms, /app/avidan/dry-move-form)."
+                    )
                 items_out.append({
-                    "label": str(it.get("label") or it.get("title") or "לשונית").strip()[:60],
+                    "label": lbl,
                     "url": u,
                     "height": max(320, min(int(it.get("height") or 640), 1400)),
-                    "desc": str(it.get("desc") or "").strip()[:160],
+                    "desc": desc,
                 })
             if items_out:
                 blocks_out.append({"id": str(b.get("id") or f"b{idx}"), "type": btype, "title": title, "items": items_out})
@@ -206,11 +307,15 @@ def _sanitize_spec(spec: dict[str, Any] | None, farm_id: str) -> dict[str, Any]:
             for it in (b.get("items") or [])[:20]:
                 if not isinstance(it, dict):
                     continue
-                u = _safe_url(it.get("url"))
-                if not u:
-                    continue
+                u = _clean_studio_url(it.get("url"))
+                ttl = _sanitize_thai_garble(str(it.get("title") or it.get("label") or "אפליקציה").strip()[:60])
+                if not _is_valid_bakai_route(u):
+                    raise ValueError(
+                        f"קישור לא תקין באריח '{ttl}': '{it.get('url')}'. "
+                        "חובה להשתמש רק בכתובת אמיתית וקיימת במערכת."
+                    )
                 tiles.append({
-                    "title": str(it.get("title") or it.get("label") or "אפליקציה").strip()[:60],
+                    "title": ttl,
                     "desc": str(it.get("desc") or "").strip()[:120],
                     "emoji": str(it.get("emoji") or "📱")[:8],
                     "url": u,
@@ -271,9 +376,12 @@ def _sanitize_spec(spec: dict[str, Any] | None, farm_id: str) -> dict[str, Any]:
             if txt:
                 blocks_out.append({"id": str(b.get("id") or f"b{idx}"), "type": "markdown_note", "title": title, "text": txt, "tone": tone})
 
+    hide_portal = bool(raw.get("hide_portal") or raw.get("standalone"))
     return {
         "layout": str(raw.get("layout") or "stack"),
         "farm_id": farm_id,
+        "hide_portal": hide_portal,
+        "standalone": hide_portal,
         "blocks": blocks_out,
     }
 
@@ -703,6 +811,76 @@ def studio_list_apps(farm_id: str, published_only: bool = False, audience: str |
         conn.close()
 
 
+def _auto_heal_app_row(conn, farm_id: str, app_obj: dict[str, Any]) -> dict[str, Any]:
+    """Repair legacy broken/unvalidated URLs, Thai typos, or missing standalone hide_portal flags in existing saved apps."""
+    spec = dict(app_obj.get("spec_json") or {})
+    blocks = list(spec.get("blocks") or [])
+    changed = False
+
+    clean_title = _sanitize_thai_garble(str(app_obj.get("title") or ""))
+    if clean_title != app_obj.get("title"):
+        app_obj["title"] = clean_title
+        changed = True
+
+    meta_blob = f"{app_obj.get('slug', '')} {app_obj.get('title', '')} {app_obj.get('subtitle', '')}".lower()
+    wants_standalone = (
+        app_obj.get("app_kind") == "report"
+        or app_obj.get("slug") in ("calf-work-clean", "calf-unified-hub")
+        or any(k in meta_blob for k in ("ללא פורטל", "ללא תפריט", "clean", "standalone"))
+    )
+    if wants_standalone and not spec.get("hide_portal"):
+        spec["hide_portal"] = True
+        spec["standalone"] = True
+        changed = True
+
+    if farm_id == "155100":
+        new_blocks = []
+        for b in blocks:
+            nb = dict(b)
+            if nb.get("type") in ("embed_tabs", "embed_panels", "app_grid") and isinstance(nb.get("items"), list):
+                new_items = []
+                for it in nb["items"]:
+                    nit = dict(it)
+                    for tf in ("label", "title"):
+                        if tf in nit and isinstance(nit[tf], str):
+                            san = _sanitize_thai_garble(nit[tf])
+                            if san != nit[tf]:
+                                nit[tf] = san
+                                changed = True
+                    cur_u = _clean_studio_url(nit.get("url"))
+                    if cur_u != str(nit.get("url") or "").strip():
+                        nit["url"] = cur_u
+                        changed = True
+                    if not _is_valid_bakai_route(cur_u):
+                        repaired = _infer_avidan_url_from_label(
+                            str(nit.get("label") or nit.get("title") or ""),
+                            str(nit.get("desc") or ""),
+                        )
+                        if repaired:
+                            nit["url"] = repaired
+                            changed = True
+                    new_items.append(nit)
+                nb["items"] = new_items
+            new_blocks.append(nb)
+        spec["blocks"] = new_blocks
+
+    if changed:
+        app_obj["spec_json"] = spec
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE farm_custom_apps SET title = %s, spec_json = %s::jsonb WHERE app_id = %s::uuid AND farm_id = %s",
+                    (app_obj["title"], json.dumps(spec, ensure_ascii=False), app_obj["app_id"], farm_id),
+                )
+            conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+    return app_obj
+
+
 def studio_get_app(farm_id: str, slug: str, include_live: bool = True) -> dict[str, Any] | None:
     s = _slugify(slug, "")
     if not s:
@@ -723,7 +901,7 @@ def studio_get_app(farm_id: str, slug: str, include_live: bool = True) -> dict[s
             row = cur.fetchone()
             if not row:
                 return None
-            app_obj = dict(row)
+            app_obj = _auto_heal_app_row(conn, farm_id, dict(row))
             app_obj["url"] = f"/app/custom/{farm_id}/{app_obj['slug']}"
             cur.execute(
                 """
@@ -752,11 +930,12 @@ def studio_save_app(
     icon_emoji: str = "📊",
     spec: dict[str, Any] | None = None,
     published: bool = True,
+    hide_portal: bool = False,
     actor_label: str = "",
     change_note: str = "",
 ) -> dict[str, Any]:
     clean_slug = _slugify(slug or title, "custom-dashboard")
-    clean_title = str(title or "").strip()[:120] or "דף מותאם אישית"
+    clean_title = _sanitize_thai_garble(str(title or "").strip()[:120] or "דף מותאם אישית")
     kind = (app_kind or "dashboard").strip().lower()
     if kind not in ("dashboard", "portal", "report", "form"):
         kind = "dashboard"
@@ -766,6 +945,9 @@ def studio_save_app(
     clean_spec = _sanitize_spec(spec, farm_id)
     if not clean_spec.get("blocks"):
         raise ValueError("חובה לכלול לפחות בלוק אחד תקין בהגדרת הדשבורד/טופס (spec.blocks)")
+    if hide_portal or kind in ("report", "form"):
+        clean_spec["hide_portal"] = True
+        clean_spec["standalone"] = True
 
     conn = resolve_farm_db_conn(farm_id)
     try:
@@ -811,15 +993,24 @@ def studio_save_app(
                 ),
             )
         conn.commit()
+        tab_urls = [
+            it["url"]
+            for b in (clean_spec.get("blocks") or [])
+            for it in (b.get("items") or [])
+            if isinstance(it, dict) and it.get("url")
+        ]
         return {
             "ok": True,
             "farm_id": farm_id,
             "slug": clean_slug,
             "title": clean_title,
+            "app_kind": kind,
+            "hide_portal": bool(clean_spec.get("hide_portal")),
             "version": int(saved["version"]),
             "published": bool(published),
             "url": f"/app/custom/{farm_id}/{clean_slug}",
             "verified_url": f"/app/custom/{farm_id}/{clean_slug}",
+            "verified_tab_urls": tab_urls,
         }
     finally:
         conn.close()
@@ -1092,6 +1283,7 @@ class SaveCustomAppReq(BaseModel):
     icon_emoji: str = "📊"
     spec: dict[str, Any]
     published: bool = True
+    hide_portal: bool = False
     change_note: str = ""
 
 
@@ -1168,6 +1360,7 @@ def api_save_custom_app(farm_id: str, body: SaveCustomAppReq, request: Request):
             icon_emoji=body.icon_emoji,
             spec=body.spec,
             published=body.published,
+            hide_portal=body.hide_portal,
             actor_label=str(user.get("label") or user.get("role") or "מנהל רפת"),
             change_note=body.change_note,
         )
