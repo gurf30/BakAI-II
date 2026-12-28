@@ -1006,7 +1006,7 @@
       <button class="lang-btn" data-lang="th" onclick="setUiLang('th')">ไทย</button>
       <button class="lang-btn" data-lang="ml" onclick="setUiLang('ml')">മല</button>
     </div>
-    <select id="farmSwitcher" class="farm-select" style="display:none;" onchange="switchFarm(this.value)"></select>
+    <select id="farmSwitcher" class="farm-select" autocomplete="off" style="display:none;" onchange="switchFarm(this.value)"></select>
     <span class="badge badge-neutral" id="roleBadge" style="display:none;"></span>
     <a class="btn" id="securityBtn" href="/app/security/" style="display:none;text-decoration:none;padding:5px 9px;font-size:12px;">🔐 אבטחה</a>
     <a class="btn" id="homeNoaOutboxBtn" href="/app/noa-outbox/" style="text-decoration:none;background:#fffbeb;border-color:#fde68a;color:#92400e;">📋 הזנה לנעה</a>
@@ -1403,7 +1403,11 @@
 <script>
 let _urlFarmInit = (new URLSearchParams(window.location.search).get('farm') || '').trim();
 if (_urlFarmInit === '320013') _urlFarmInit = '0320013';
-let FARM_ID = _urlFarmInit || localStorage.getItem('bakai_active_farm') || '0320013';
+let _tabFarmInit = (sessionStorage.getItem('bakai_tab_farm') || '').trim();
+if (_tabFarmInit === '320013') _tabFarmInit = '0320013';
+let FARM_ID = _urlFarmInit || _tabFarmInit || localStorage.getItem('bakai_active_farm') || '0320013';
+if (FARM_ID === '320013') FARM_ID = '0320013';
+sessionStorage.setItem('bakai_tab_farm', FARM_ID);
 if (_urlFarmInit) localStorage.setItem('bakai_active_farm', FARM_ID);
 let authState = { user: null, farms: [] };
 function getChatStorageKey() { return `bakai_chat_session_${FARM_ID}`; }
@@ -1563,6 +1567,7 @@ function applyAuthUi(data) {
   } else if (!validFarmIds.includes(FARM_ID)) {
     FARM_ID = data.default_farm_id || validFarmIds[0] || '0320013';
   }
+  sessionStorage.setItem('bakai_tab_farm', FARM_ID);
   localStorage.setItem('bakai_active_farm', FARM_ID);
   currentChatSessionId = localStorage.getItem(getChatStorageKey()) || '';
 
@@ -1573,6 +1578,7 @@ function applyAuthUi(data) {
     ).join('');
     switcher.value = FARM_ID;
     switcher.style.display = 'inline-block';
+    requestAnimationFrame(() => { if (switcher.value !== FARM_ID) switcher.value = FARM_ID; });
   } else {
     switcher.style.display = 'none';
   }
@@ -1583,10 +1589,16 @@ function applyAuthUi(data) {
 function updateFarmTitle() {
   const f = (authState.farms || []).find(x => x.farm_id === FARM_ID);
   const name = f ? f.farm_name : `משק ${FARM_ID}`;
-  document.getElementById('topbarTitle').textContent = `בקאי — ניהול עדר חכם | ${name} (${FARM_ID})`;
+  const titleEl = document.getElementById('topbarTitle');
+  if (titleEl) titleEl.textContent = `בקאי — ניהול עדר חכם | ${name} (${FARM_ID})`;
   document.title = `BakAI-II | ${name} (${FARM_ID})`;
   const avidanBtn = document.getElementById('tabAvidanApps');
   if (avidanBtn) avidanBtn.style.display = (FARM_ID === '155100') ? '' : 'none';
+  const sw = document.getElementById('farmSwitcher');
+  if (sw && sw.options && sw.options.length && sw.value !== FARM_ID) {
+    sw.value = FARM_ID;
+  }
+  window.__renderedFarmId = FARM_ID;
 }
 
 async function submitLogin(code) {
@@ -1622,15 +1634,22 @@ async function logoutUser() {
 let _dashReqSeq = 0;
 
 async function switchFarm(newFarmId) {
-  if (!newFarmId || newFarmId === FARM_ID) return;
+  if (!newFarmId) return;
+  if (newFarmId === FARM_ID && window.__renderedFarmId === FARM_ID) {
+    const sw = document.getElementById('farmSwitcher');
+    if (sw && sw.value !== FARM_ID) sw.value = FARM_ID;
+    return;
+  }
   FARM_ID = newFarmId;
   _urlFarmInit = newFarmId;
+  sessionStorage.setItem('bakai_tab_farm', FARM_ID);
   localStorage.setItem('bakai_active_farm', FARM_ID);
   currentChatSessionId = localStorage.getItem(getChatStorageKey()) || '';
   state.group = null;
   state.filter = 'all';
   state.search = '';
-  document.getElementById('animalSearch').value = '';
+  const searchEl = document.getElementById('animalSearch');
+  if (searchEl) searchEl.value = '';
   try {
     const u = new URL(window.location.href);
     u.searchParams.set('farm', FARM_ID);
@@ -1638,11 +1657,22 @@ async function switchFarm(newFarmId) {
   } catch (_) {}
   updateFarmTitle();
   await loadDashboard();
-  if (document.getElementById('aiDrawer').classList.contains('open')) {
+  if (document.getElementById('aiDrawer')?.classList.contains('open')) {
     await refreshChatSessions(true);
     await loadChatSession(currentChatSessionId);
   }
 }
+
+window.addEventListener('pageshow', () => {
+  const sw = document.getElementById('farmSwitcher');
+  if (sw && sw.options && sw.options.length && FARM_ID && sw.value !== FARM_ID) {
+    sw.value = FARM_ID;
+  }
+  if (authState && authState.user && window.__renderedFarmId && window.__renderedFarmId !== FARM_ID) {
+    updateFarmTitle();
+    loadDashboard();
+  }
+});
 
 async function loadDashboard() {
   const reqSeq = ++_dashReqSeq;
@@ -3335,6 +3365,7 @@ function openDeepLinkedView() {
   const qFarm = qs.get('farm');
   if (qFarm && qFarm !== FARM_ID && (authState.farms || []).some(f => f.farm_id === qFarm)) {
     FARM_ID = qFarm;
+    sessionStorage.setItem('bakai_tab_farm', FARM_ID);
     localStorage.setItem('bakai_active_farm', FARM_ID);
     const sw = document.getElementById('farmSwitcher');
     if (sw) sw.value = FARM_ID;
