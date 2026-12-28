@@ -4,6 +4,7 @@ import logging
 import os
 import queue
 import re
+import subprocess
 import threading
 import time
 from datetime import date, timedelta
@@ -4937,7 +4938,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v56-no-cache-apps';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v57-version-std';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -5151,17 +5152,17 @@ def serve_bakai_app_fabs_js():
 
 @app.get("/static/bakai_pin_gate.js")
 def serve_bakai_pin_gate_js():
-    return FileResponse("frontend/bakai_pin_gate.js", media_type="application/javascript; charset=utf-8")
+    return FileResponse("frontend/bakai_pin_gate.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/static/bakai_lang_bar.js")
 def serve_bakai_lang_bar_js():
-    return FileResponse("frontend/bakai_lang_bar.js", media_type="application/javascript; charset=utf-8")
+    return FileResponse("frontend/bakai_lang_bar.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/static/bakai_pwa.js")
 def serve_bakai_pwa_js():
-    return FileResponse("frontend/bakai_pwa.js", media_type="application/javascript; charset=utf-8")
+    return FileResponse("frontend/bakai_pwa.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/static/bakai_herd_table.js")
@@ -5192,6 +5193,111 @@ def serve_bakai_agent_voice_js():
 @app.get("/static/bakai_chat_kit.js")
 def serve_bakai_chat_kit_js():
     return FileResponse("frontend/bakai_chat_kit.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+
+def _resolve_bakai_git_sha() -> str:
+    env_sha = (os.getenv("RENDER_GIT_COMMIT") or os.getenv("GIT_COMMIT") or "").strip()
+    if env_sha:
+        return env_sha[:7]
+    try:
+        out = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(Path(__file__).resolve().parent.parent),
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+        )
+        return out.decode("utf-8", errors="ignore").strip()[:7]
+    except Exception:
+        return ""
+
+
+BAKAI_APP_VERSION = "v2.57"
+_BAKAI_GIT_SHA = _resolve_bakai_git_sha()
+BAKAI_VERSION_DISPLAY = f"{BAKAI_APP_VERSION} · {_BAKAI_GIT_SHA}" if _BAKAI_GIT_SHA else BAKAI_APP_VERSION
+
+
+@app.get("/api/version")
+def get_bakai_version():
+    return JSONResponse(
+        {
+            "version": BAKAI_APP_VERSION,
+            "commit": _BAKAI_GIT_SHA,
+            "display": BAKAI_VERSION_DISPLAY,
+        },
+        headers={"Cache-Control": "no-store, no-cache"},
+    )
+
+
+@app.get("/static/bakai_version.js")
+def serve_bakai_version_js():
+    payload = json.dumps(
+        {"version": BAKAI_APP_VERSION, "commit": _BAKAI_GIT_SHA, "display": BAKAI_VERSION_DISPLAY},
+        ensure_ascii=False,
+    )
+    js_body = f"""(function(){{
+  var VER = {payload};
+  window.__BAKAI_VERSION__ = VER;
+  function ensureStyle(){{
+    if(document.getElementById('bakaiVerPillStyle')) return;
+    var st = document.createElement('style');
+    st.id = 'bakaiVerPillStyle';
+    st.textContent =
+      '.bakai-ver-pill{{display:inline-flex;align-items:center;gap:4px;background:rgba(239,244,250,0.96);color:#1B365D;border:1px solid #93B4D8;border-radius:999px;font-size:10.5px;font-weight:800;padding:2px 8px;line-height:1.25;white-space:nowrap;flex-shrink:0;font-variant-numeric:tabular-nums;box-shadow:0 1px 3px rgba(15,27,24,0.1);letter-spacing:0.01em;z-index:96;}}' +
+      '.bakai-ver-pill.bakai-ver-fixed{{position:fixed;top:6px;left:10px;opacity:0.94;}}' +
+      '@media print{{.bakai-ver-pill.bakai-ver-fixed{{display:none!important;}}}}';
+    document.head.appendChild(st);
+  }}
+  function isHiddenCtx(){{
+    try{{
+      var q = new URLSearchParams(window.location.search);
+      if(q.get('embed') === '1') return true;
+    }}catch(_e){{}}
+    return false;
+  }}
+  function mountBadge(){{
+    if(!document.body || isHiddenCtx()) return;
+    ensureStyle();
+    var pill = document.getElementById('bakaiTopVersionPill');
+    if(!pill){{
+      pill = document.createElement('span');
+      pill.id = 'bakaiTopVersionPill';
+      pill.className = 'bakai-ver-pill no-print';
+      pill.dir = 'ltr';
+    }}
+    pill.textContent = VER.display;
+    pill.title = 'גרסת מערכת BakAI-II: ' + VER.display;
+    var target =
+      document.querySelector('.sticky-header .brand-group') ||
+      document.querySelector('.topbar .brand-row') ||
+      document.querySelector('.topbar .topbar-left') ||
+      document.querySelector('.topbar .brand') ||
+      document.querySelector('.topbar .topbar-row > div:first-child') ||
+      document.querySelector('header .brand') ||
+      document.querySelector('header .brand-row') ||
+      document.querySelector('.topbar');
+    if(target){{
+      pill.classList.remove('bakai-ver-fixed');
+      if(pill.parentElement !== target) target.appendChild(pill);
+    }} else {{
+      pill.classList.add('bakai-ver-fixed');
+      if(pill.parentElement !== document.body) document.body.appendChild(pill);
+    }}
+  }}
+  window.renderBakaiVersionBadge = mountBadge;
+  if(document.readyState === 'loading'){{
+    document.addEventListener('DOMContentLoaded', mountBadge);
+  }} else {{
+    mountBadge();
+  }}
+  setTimeout(mountBadge, 450);
+  setTimeout(mountBadge, 1500);
+}})();
+"""
+    return Response(
+        content=js_body,
+        media_type="application/javascript; charset=utf-8",
+        headers={"Cache-Control": "no-store, no-cache"},
+    )
 
 
 @app.get("/sw.js")

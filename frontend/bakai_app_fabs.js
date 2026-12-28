@@ -228,7 +228,24 @@
     syncDrawerState();
   }
 
+  function ensureVersionScript() {
+    if (window.renderBakaiVersionBadge) {
+      window.renderBakaiVersionBadge();
+      return;
+    }
+    if (!document.head || document.getElementById('bakaiVersionAutoScript')) return;
+    var sc = document.createElement('script');
+    sc.id = 'bakaiVersionAutoScript';
+    sc.src = '/static/bakai_version.js';
+    sc.async = false;
+    sc.onload = function () {
+      if (window.renderBakaiVersionBadge) window.renderBakaiVersionBadge();
+    };
+    document.head.appendChild(sc);
+  }
+
   function boot() {
+    ensureVersionScript();
     if (!document.getElementById('bakaiFabHomeBtn') && (!_cfg.hideHome || !_cfg.hidePortal)) renderButtons();
     observeDrawers();
     fetchMeOnce().then(function () { renderButtons(); });
