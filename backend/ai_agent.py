@@ -3005,7 +3005,23 @@ def ask_bakai_chat(
     user_role: str | None = None,
     studio_mode: bool = False,
     on_event: Any = None,
+    provider: str | None = None,
 ) -> dict:
+    engine = os.getenv("BAKAI_CHAT_ENGINE", "v2").strip().lower()
+    if engine != "v1":
+        from backend.chat_engine_v2 import ask_bakai_chat_v2
+
+        return ask_bakai_chat_v2(
+            question=question,
+            farm_id=farm_id,
+            session_id=session_id,
+            channel=channel,
+            attachments=attachments,
+            user_role=user_role,
+            studio_mode=studio_mode,
+            on_event=on_event,
+            provider=provider,
+        )
     def _emit(ev: dict) -> None:
         if on_event:
             try:

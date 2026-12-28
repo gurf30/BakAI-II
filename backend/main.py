@@ -3990,6 +3990,15 @@ class AskRequest(BaseModel):
     channel: str = "web"
     attachments: list[ChatAttachment] = []
     studio_mode: bool = False
+    provider: str | None = None
+
+
+@app.get("/api/chat/providers")
+def get_chat_providers(request: Request):
+    get_current_user(request)
+    from backend.chat_engine_v2 import get_configured_providers
+
+    return {"engine": os.getenv("BAKAI_CHAT_ENGINE", "v2"), "providers": get_configured_providers()}
 
 
 class FarmBrandingBody(BaseModel):
@@ -4176,6 +4185,7 @@ def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
             attachments=atts,
             user_role=user.get("role") if isinstance(user, dict) else None,
             studio_mode=bool(req.studio_mode),
+            provider=req.provider,
         )
         return {"farm_id": farm_id, "question": req.question, **result}
     except Exception as exc:
@@ -4213,6 +4223,7 @@ def ask_farm_agent_stream(farm_id: str, req: AskRequest, request: Request):
                 user_role=user.get("role") if isinstance(user, dict) else None,
                 studio_mode=bool(req.studio_mode),
                 on_event=lambda ev: ev_q.put(ev),
+                provider=req.provider,
             )
             # Fallback done if ask_bakai_chat returned before emitting done
             if not isinstance(res, dict):
@@ -5211,7 +5222,7 @@ def _resolve_bakai_git_sha() -> str:
         return ""
 
 
-BAKAI_APP_VERSION = "v2.62"
+BAKAI_APP_VERSION = "v2.63"
 _BAKAI_GIT_SHA = _resolve_bakai_git_sha()
 BAKAI_VERSION_DISPLAY = f"{BAKAI_APP_VERSION} · {_BAKAI_GIT_SHA}" if _BAKAI_GIT_SHA else BAKAI_APP_VERSION
 
