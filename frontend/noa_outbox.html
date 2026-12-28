@@ -793,12 +793,13 @@
         );
       }
       const curStr = String(selectedCode || '').trim();
-      const shown = filtered.slice(0, 120);
+      const shown = filtered.slice();
       if (curStr && !shown.some(x => String(x.item_code) === curStr)) {
         const hit = (items || []).find(x => String(x.item_code) === curStr);
         if (hit) shown.unshift(hit);
       }
-      sel.innerHTML = `<option value="">${esc(emptyLabel)}</option>` + shown.map(x => {
+      const hdrLabel = `${emptyLabel} (${shown.length})`;
+      sel.innerHTML = `<option value="">${esc(hdrLabel)}</option>` + shown.map(x => {
         const sub = x.subject || x.group_name || '';
         const lbl = `${x.item_code} · ${x.item_name}${sub ? ` (${sub})` : ''}${x.in_use === false ? '' : ' ✓'}`;
         return `<option value="${esc(x.item_code)}" data-name="${esc(x.item_name)}">${esc(lbl)}</option>`;
@@ -844,10 +845,12 @@
       try {
         const cat = await ensureTreatCatalogs();
         const diags = cat.diagnoses || [];
-        const quickTerms = ['ד.עטין', 'עטין', 'רחם', 'מטריטיס', 'קטוזיס', 'צליעה', 'שליה', 'קדחת', 'חום'];
+        const quickTerms = ['ד.עטין קלינית', 'ד.עטין', 'דלקת רחם', 'מטריטיס', 'קטוזיס', 'צליעה', 'עצירת שליה', 'ריאות', 'קדחת'];
         const quickChips = [];
         for (const term of quickTerms) {
-          const hit = diags.find(d => d.in_use && d.item_name.includes(term)) || diags.find(d => d.item_name.includes(term));
+          const hit = diags.find(d => d.in_use && d.item_name === term)
+            || diags.find(d => d.in_use && d.item_name.includes(term))
+            || diags.find(d => d.item_name.includes(term));
           if (hit && !quickChips.some(c => c.item_code === hit.item_code)) quickChips.push(hit);
           if (quickChips.length >= 6) break;
         }
