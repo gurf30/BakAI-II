@@ -107,11 +107,11 @@
       }
       .bck-toast.open { display: block; }
       #aiDrawer.bck-resizable {
-        min-width: 340px; max-width: 96vw;
+        min-width: 320px; max-width: 96vw;
       }
       .bck-resize-edge {
         position: absolute; top: 0; right: -4px; width: 10px; height: 100%;
-        cursor: ew-resize; z-index: 20; touch-action: none;
+        cursor: ew-resize; z-index: 24; touch-action: none;
         display: flex; align-items: center; justify-content: center;
       }
       .bck-resize-edge::after {
@@ -119,21 +119,51 @@
         background: rgba(27, 54, 93, 0.22); transition: background 0.15s;
       }
       .bck-resize-edge:hover::after { background: rgba(27, 54, 93, 0.58); }
-      .bck-resize-corner {
-        position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px;
-        cursor: nwse-resize; z-index: 22; touch-action: none; display: none;
-        background: linear-gradient(135deg, transparent 50%, rgba(27, 54, 93, 0.38) 50%);
-        border-radius: 0 0 12px 0;
+      .bck-resize-edge-l {
+        right: auto; left: -4px; display: none;
       }
+      .bck-resize-edge-b {
+        position: absolute; left: 16px; right: 16px; bottom: -4px; height: 10px;
+        cursor: ns-resize; z-index: 24; touch-action: none; display: none;
+        align-items: center; justify-content: center;
+      }
+      .bck-resize-edge-b::after {
+        content: ''; width: 46px; height: 3px; border-radius: 99px;
+        background: rgba(27, 54, 93, 0.22); transition: background 0.15s;
+      }
+      .bck-resize-edge-b:hover::after { background: rgba(27, 54, 93, 0.58); }
+      .bck-resize-corner {
+        position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px;
+        cursor: nwse-resize; z-index: 26; touch-action: none; display: none;
+        background: linear-gradient(135deg, transparent 42%, rgba(27, 54, 93, 0.45) 42%, rgba(27, 54, 93, 0.45) 56%, transparent 56%, transparent 70%, rgba(27, 54, 93, 0.65) 70%);
+        border-radius: 0 0 12px 0; transition: transform 0.12s, opacity 0.12s;
+      }
+      .bck-resize-corner-bl {
+        right: auto; left: 2px; bottom: 2px; cursor: nesw-resize;
+        background: linear-gradient(225deg, transparent 42%, rgba(27, 54, 93, 0.45) 42%, rgba(27, 54, 93, 0.45) 56%, transparent 56%, transparent 70%, rgba(27, 54, 93, 0.65) 70%);
+        border-radius: 0 0 0 12px;
+      }
+      .bck-resize-corner:hover { transform: scale(1.12); }
       #aiDrawer.bck-floating {
         border: 1px solid #B6C7DE; border-radius: 16px;
         box-shadow: 0 22px 60px rgba(15, 23, 42, 0.28);
-        min-width: 360px; min-height: 420px; max-width: 96vw; max-height: 94vh;
+        min-width: 320px; min-height: 360px; max-width: 96vw; max-height: 94vh;
         overflow: hidden; transition: none;
       }
       #aiDrawer.bck-floating.open { transform: none !important; }
-      #aiDrawer.bck-floating .bck-resize-corner { display: block; }
+      #aiDrawer.bck-floating .bck-resize-corner,
+      #aiDrawer.bck-floating .bck-resize-edge-l,
+      #aiDrawer.bck-floating .bck-resize-edge-b { display: flex; }
       #aiDrawer.bck-floating .drawer-header { cursor: move; user-select: none; }
+      .bck-del-sess-btn {
+        background: #FEF2F2; color: #B91C1C; border: 1px solid #FECACA;
+        border-radius: 8px; padding: 5px 9px; font-size: 12px; font-weight: 700;
+        cursor: pointer; font-family: inherit; flex: 0 0 auto;
+        transition: background 0.14s, opacity 0.14s, transform 0.1s;
+      }
+      .bck-del-sess-btn:hover:not(:disabled) { background: #FEE2E2; }
+      .bck-del-sess-btn:active:not(:disabled) { transform: scale(0.95); }
+      .bck-del-sess-btn:disabled { opacity: 0.42; cursor: not-allowed; }
       .bck-win-btn {
         background: #fff; color: #1B365D; border: 1px solid #B6C7DE;
         border-radius: 8px; padding: 5px 9px; font-size: 12px; font-weight: 700;
@@ -190,6 +220,40 @@
         color: #1E293B; cursor: pointer; font-family: inherit;
       }
       .bck-farm-logo-edit:hover { background: #fff; }
+      .bck-file-thumb {
+        position: relative; display: inline-flex; align-items: center; gap: 6px;
+        max-width: 210px; padding: 6px 26px 6px 10px; border-radius: 10px;
+        border: 1.5px solid #93C5FD; background: #fff; color: #1E3A8A;
+        font-size: 12px; font-weight: 800; flex-shrink: 0;
+      }
+      .bck-file-thumb span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .bck-msg-files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+      .bck-msg-file {
+        display: inline-flex; align-items: center; gap: 5px;
+        padding: 4px 10px; border-radius: 8px; background: rgba(255,255,255,0.88);
+        border: 1px solid #93C5FD; color: #1E3A8A; font-size: 12px; font-weight: 800;
+      }
+      #aiDrawer a.chat-report-link, #aiDrawer button.tag-link, #aiDrawer .msg-action-btn,
+      #aiDrawer .starter-chip, #aiDrawer .bck-win-btn, #aiDrawer .bck-attach-btn,
+      #aiDrawer .bck-retry-btn, #aiDrawer .btn {
+        transition: transform 0.1s ease, background-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+        cursor: pointer;
+      }
+      #aiDrawer a.chat-report-link:hover, #aiDrawer button.tag-link:hover {
+        filter: brightness(0.95);
+        box-shadow: 0 2px 6px rgba(27, 54, 93, 0.16);
+      }
+      #aiDrawer a.chat-report-link:active, #aiDrawer button.tag-link:active,
+      #aiDrawer .msg-action-btn:active, #aiDrawer .starter-chip:active,
+      #aiDrawer .bck-win-btn:active, #aiDrawer .bck-attach-btn:active, #aiDrawer .btn:active {
+        transform: scale(0.95);
+      }
+      .bck-clicked-pulse {
+        background: #DBEAFE !important;
+        border-color: #2563EB !important;
+        color: #1E40AF !important;
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25) !important;
+      }
     `;
     document.head.appendChild(st);
   }
@@ -375,14 +439,22 @@
 
   function renderMessageAttachmentsHtml(atts) {
     if (!Array.isArray(atts) || !atts.length) return '';
-    const imgs = atts.map((a) => {
-      const mime = a.mime_type || 'image/jpeg';
+    const imgs = [];
+    const docs = [];
+    atts.forEach((a) => {
+      const mime = String(a.mime_type || 'image/jpeg').toLowerCase();
       const b64 = a.data_base64 || '';
-      if (!b64) return '';
-      const src = b64.startsWith('data:') ? b64 : `data:${mime};base64,${b64}`;
-      return `<img src="${src.replace(/"/g, '&quot;')}" alt="${String(a.name || 'תמונה').replace(/"/g, '&quot;')}" loading="lazy">`;
-    }).filter(Boolean).join('');
-    return imgs ? `<div class="bck-msg-imgs">${imgs}</div>` : '';
+      const name = String(a.name || 'קובץ');
+      if (mime.startsWith('image/') && b64) {
+        const src = b64.startsWith('data:') ? b64 : `data:${mime};base64,${b64}`;
+        imgs.push(`<img src="${src.replace(/"/g, '&quot;')}" alt="${name.replace(/"/g, '&quot;')}" loading="lazy">`);
+      } else if (a.is_file || !mime.startsWith('image/')) {
+        const sz = a.size_bytes ? ` (${Math.max(1, Math.round(a.size_bytes / 1024))} KB)` : '';
+        docs.push(`<span class="bck-msg-file">📄 ${name.replace(/</g, '&lt;')}${sz}</span>`);
+      }
+    });
+    return (imgs.length ? `<div class="bck-msg-imgs">${imgs.join('')}</div>` : '') +
+           (docs.length ? `<div class="bck-msg-files">${docs.join('')}</div>` : '');
   }
 
   function wireMessageImages(container) {
@@ -438,6 +510,30 @@
     };
   }
 
+  function readDocFileBlob(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) { reject(new Error('No file')); return; }
+      if (file.size > 4 * 1024 * 1024) {
+        reject(new Error(`הקובץ "${file.name}" גדול מ-4MB`));
+        return;
+      }
+      const r = new FileReader();
+      r.onload = () => {
+        const res = String(r.result || '');
+        const b64 = res.includes(',') ? res.split(',', 2)[1] : res;
+        resolve({
+          mime_type: file.type || 'application/octet-stream',
+          data_base64: b64,
+          name: file.name || 'file',
+          size_bytes: file.size || 0,
+          is_file: true,
+        });
+      };
+      r.onerror = () => reject(new Error('שגיאה בקריאת הקובץ'));
+      r.readAsDataURL(file);
+    });
+  }
+
   function createAttachmentManager(drawerEl) {
     injectCssOnce();
     const pending = [];
@@ -470,6 +566,17 @@
       drawerEl.appendChild(fileInput);
     }
 
+    let docInput = drawerEl.querySelector('#bckDocInput');
+    if (!docInput) {
+      docInput = document.createElement('input');
+      docInput.id = 'bckDocInput';
+      docInput.type = 'file';
+      docInput.accept = '.csv,.xlsx,.xls,.pdf,.docx,.doc,.txt,.json,.tsv,.xml,.dat,.md,.log,image/*';
+      docInput.multiple = true;
+      docInput.style.display = 'none';
+      drawerEl.appendChild(docInput);
+    }
+
     let wrap = drawerEl.querySelector('#bckAttachWrap');
     if (!wrap) {
       wrap = document.createElement('div');
@@ -478,14 +585,14 @@
       const canDisplayMedia = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
       wrap.innerHTML = `
         <div class="bck-attach-menu" id="bckAttachMenu">
+          <button type="button" class="bck-attach-item" id="bckPickDocBtn">📎 צרף קובץ (Excel, CSV, PDF, Word)</button>
           <button type="button" class="bck-attach-item" id="bckPickFileBtn">📷 צלם / בחר תמונה או צילום</button>
           ${canDisplayMedia ? '<button type="button" class="bck-attach-item" id="bckScreenCapBtn">🖥️ לכידת מסך מיידית</button>' : ''}
-          <div style="font-size:11px;color:#64748B;padding:4px 10px;">טיפ: במחשב אפשר גם להדביק ישירות (Ctrl+V)</div>
+          <div style="font-size:11px;color:#64748B;padding:4px 10px;">טיפ: במחשב אפשר גם להדביק תמונה (Ctrl+V)</div>
         </div>
-        <button type="button" class="bck-attach-btn" id="bckAttachBtn" title="צרף צילום מסך או תמונה" aria-label="צרף תמונה או לכידת מסך">
+        <button type="button" class="bck-attach-btn" id="bckAttachBtn" title="צרף קובץ, תמונה או לכידת מסך" aria-label="צרף קובץ או תמונה">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/>
-            <circle cx="12" cy="13" r="3"/>
+            <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
           </svg>
         </button>
       `;
@@ -496,6 +603,7 @@
 
     const menuEl = wrap.querySelector('#bckAttachMenu');
     const btnEl = wrap.querySelector('#bckAttachBtn');
+    const pickDocBtn = wrap.querySelector('#bckPickDocBtn');
     const pickBtn = wrap.querySelector('#bckPickFileBtn');
     const capBtn = wrap.querySelector('#bckScreenCapBtn');
 
@@ -520,9 +628,15 @@
 
       pending.forEach((item, idx) => {
         const card = document.createElement('div');
-        card.className = 'bck-thumb';
-        card.innerHTML = `<img src="${item.previewUrl}" alt="${item.name}"><button type="button" class="bck-thumb-remove" title="הסר">✕</button>`;
-        card.querySelector('img').addEventListener('click', () => openLightbox(item.previewUrl));
+        if (item.is_file) {
+          card.className = 'bck-file-thumb';
+          const kb = Math.max(1, Math.round((item.size_bytes || 0) / 1024));
+          card.innerHTML = `<span>📄 ${String(item.name || '').replace(/</g, '&lt;')} (${kb} KB)</span><button type="button" class="bck-thumb-remove" title="הסר">✕</button>`;
+        } else {
+          card.className = 'bck-thumb';
+          card.innerHTML = `<img src="${item.previewUrl}" alt="${item.name}"><button type="button" class="bck-thumb-remove" title="הסר">✕</button>`;
+          card.querySelector('img').addEventListener('click', () => openLightbox(item.previewUrl));
+        }
         card.querySelector('.bck-thumb-remove').addEventListener('click', () => {
           pending.splice(idx, 1);
           renderPreview();
@@ -532,18 +646,23 @@
     }
 
     async function addFiles(fileList) {
-      const files = Array.from(fileList || []).filter(f => f && String(f.type || '').startsWith('image/'));
+      const files = Array.from(fileList || []).filter(Boolean);
       if (!files.length) return;
       for (const f of files) {
         if (pending.length >= MAX_ATTACHMENTS) {
-          showToast(`אפשר לצרף עד ${MAX_ATTACHMENTS} תמונות בהודעה`);
+          showToast(`אפשר לצרף עד ${MAX_ATTACHMENTS} קבצים בהודעה`);
           break;
         }
         try {
-          const item = await compressImageBlob(f, f.name || 'image.jpg');
-          pending.push(item);
+          if (String(f.type || '').startsWith('image/')) {
+            const item = await compressImageBlob(f, f.name || 'image.jpg');
+            pending.push(item);
+          } else {
+            const item = await readDocFileBlob(f);
+            pending.push(item);
+          }
         } catch (err) {
-          showToast('לא ניתן לעבד את התמונה: ' + (err.message || ''));
+          showToast('לא ניתן לצרף את הקובץ: ' + (err.message || ''));
         }
       }
       renderPreview();
@@ -596,6 +715,13 @@
     document.addEventListener('click', (e) => {
       if (!wrap.contains(e.target)) menuEl.classList.remove('open');
     });
+    if (pickDocBtn) {
+      pickDocBtn.addEventListener('click', () => {
+        menuEl.classList.remove('open');
+        docInput.value = '';
+        docInput.click();
+      });
+    }
     pickBtn.addEventListener('click', () => {
       menuEl.classList.remove('open');
       fileInput.value = '';
@@ -603,6 +729,7 @@
     });
     if (capBtn) capBtn.addEventListener('click', captureScreen);
     fileInput.addEventListener('change', () => addFiles(fileInput.files));
+    docInput.addEventListener('change', () => addFiles(docInput.files));
 
     drawerEl.addEventListener('paste', (e) => {
       const items = (e.clipboardData && e.clipboardData.items) ? Array.from(e.clipboardData.items) : [];
@@ -615,7 +742,7 @@
     });
 
     return {
-      getPending: () => pending.map(p => ({ mime_type: p.mime_type, data_base64: p.data_base64, name: p.name })),
+      getPending: () => pending.map(p => ({ mime_type: p.mime_type, data_base64: p.data_base64, name: p.name, size_bytes: p.size_bytes || 0, is_file: !!p.is_file })),
       getPendingFull: () => pending.slice(),
       clear: () => { pending.length = 0; renderPreview(); },
       addFiles,
@@ -936,16 +1063,37 @@
           const idx = Number(btn.dataset.idx);
           const raw = cache[idx] || '';
           const act = btn.dataset.act;
+          btn.classList.add('bck-clicked-pulse');
+          setTimeout(() => btn.classList.remove('bck-clicked-pulse'), 320);
           if (act === 'copy') copyText(raw, btn, btn.dataset.raw === '1');
-          else if (act === 'whatsapp') shareWhatsApp(raw);
-          else if (act === 'export') exportMessage(raw, btn.dataset.mode);
+          else if (act === 'whatsapp') { showToast('פותח WhatsApp...'); shareWhatsApp(raw); }
+          else if (act === 'export') exportMessage(raw, btn.dataset.mode, btn);
           else if (act === 'retry') send(btn.dataset.retryQ || '');
+        });
+      });
+      container.querySelectorAll('a.chat-report-link, button.tag-link').forEach((lnk) => {
+        if (lnk.dataset.bckLinkBound) return;
+        lnk.dataset.bckLinkBound = '1';
+        lnk.addEventListener('click', () => {
+          lnk.classList.add('bck-clicked-pulse');
+          setTimeout(() => lnk.classList.remove('bck-clicked-pulse'), 550);
+          if (lnk.classList.contains('tag-link')) {
+            showToast(`⏳ פותח כרטיס פרה ${lnk.textContent.trim()}...`, 1600);
+          } else {
+            showToast(`⏳ פותח ${lnk.textContent.trim().slice(0, 32) || 'קישור'}...`, 1800);
+          }
         });
       });
     }
 
-    async function exportMessage(raw, mode) {
+    async function exportMessage(raw, mode, triggerBtn) {
       if (!raw || !raw.trim()) return;
+      const origHtml = triggerBtn ? triggerBtn.innerHTML : '';
+      if (triggerBtn) {
+        triggerBtn.disabled = true;
+        triggerBtn.innerHTML = '⏳ מפיק...';
+      }
+      showToast('⏳ מכין קובץ דוח...');
       const firstLine = raw.split('\n').map(x => x.trim()).find(Boolean) || 'דוח BakAI-II';
       const title = firstLine.replace(/[#*`]/g, '').slice(0, 60) || 'דוח BakAI-II';
       const isHtmlWin = mode === 'html';
@@ -959,6 +1107,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ title, markdown_content: raw }),
         });
+        showToast('✓ הדוח מוכן');
         if (isView) {
           if (popup) { popup.location.href = data.view_url; popup.focus(); }
           else window.open(data.view_url, '_blank', 'noopener');
@@ -968,6 +1117,11 @@
       } catch (err) {
         if (popup) popup.close();
         alert('שגיאה בהפקת דוח: ' + err.message);
+      } finally {
+        if (triggerBtn) {
+          triggerBtn.disabled = false;
+          triggerBtn.innerHTML = origHtml;
+        }
       }
     }
 
@@ -1076,6 +1230,7 @@
       if (!sessionId) {
         box.innerHTML = `<div class="msg bot">${emptyGreeting}</div>`;
         updateMemoryInfo(0);
+        syncDeleteSessionBtnState();
         return;
       }
       try {
@@ -1214,6 +1369,8 @@
           }
         }
         if (sel) sel.value = curId || '';
+        ensureSessionDeleteButton();
+        syncDeleteSessionBtnState();
         return { sessions, currentId: curId };
       } catch (_) {
         return { sessions: [], currentId: getSessionId() };
@@ -1272,6 +1429,67 @@
       if (qEl) qEl.focus();
     }
 
+    function syncDeleteSessionBtnState() {
+      const btn = document.getElementById('bckDeleteSessionBtn');
+      if (!btn) return;
+      const sel = document.getElementById('chatSessionSelect');
+      const sid = (sel && sel.value) || getSessionId() || '';
+      btn.disabled = !sid;
+      btn.title = sid ? 'מחק את השיחה הנבחרת לצמיתות' : 'בחר שיחה קיימת למחיקה';
+    }
+
+    async function deleteCurrentSession(sessionIdOverride) {
+      const sel = document.getElementById('chatSessionSelect');
+      const sid = String(sessionIdOverride || (sel && sel.value) || getSessionId() || '').trim();
+      if (!sid) {
+        showToast('אין שיחה שמורה למחיקה');
+        return;
+      }
+      const ok = window.confirm('למחוק את השיחה הזו וכל ההודעות שבה לצמיתות?');
+      if (!ok) return;
+      const btn = document.getElementById('bckDeleteSessionBtn');
+      if (btn) btn.disabled = true;
+      showToast('⏳ מוחק שיחה...');
+      try {
+        await opts.fetchJson(`/api/farms/${opts.getFarmId()}/chat/sessions/${encodeURIComponent(sid)}`, {
+          method: 'DELETE',
+        });
+        if (getSessionId() === sid) {
+          setSessionId('');
+          setManualPick(false);
+        }
+        loadedSessionId = '';
+        loadedMinSeq = 0;
+        loadedMaxSeq = 0;
+        loadedMsgCount = 0;
+        totalMsgCount = 0;
+        knownUpdatedAt = '';
+        const { currentId } = await refreshSessions(true);
+        await loadSession(currentId || '');
+        showToast('✓ השיחה נמחקה');
+      } catch (err) {
+        alert('שגיאה במחיקת שיחה: ' + (err && err.message ? err.message : err));
+      } finally {
+        syncDeleteSessionBtnState();
+      }
+    }
+
+    function ensureSessionDeleteButton() {
+      const sel = document.getElementById('chatSessionSelect');
+      if (!sel || !sel.parentElement) return;
+      let btn = document.getElementById('bckDeleteSessionBtn');
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'bckDeleteSessionBtn';
+        btn.className = 'bck-del-sess-btn';
+        btn.textContent = '🗑️ מחק';
+        btn.addEventListener('click', () => deleteCurrentSession());
+        sel.insertAdjacentElement('afterend', btn);
+      }
+      syncDeleteSessionBtnState();
+    }
+
     let windowControlsWired = false;
     function applyDrawerGeometry() {
       const drawer = document.getElementById('aiDrawer');
@@ -1282,13 +1500,13 @@
       drawer.classList.toggle('bck-floating', isFloat);
       const floatBtn = document.getElementById('bckFloatToggleBtn');
       if (floatBtn) floatBtn.textContent = isFloat ? '📌 עגן בצד' : '🪟 חלון צף';
-      if (isFloat) {
+        if (isFloat) {
         let rect = null;
         try { rect = JSON.parse(localStorage.getItem('bakai_chat_float_rect') || 'null'); } catch (_) {}
-        const w = Math.max(380, Math.min(window.innerWidth - 24, Number(rect && rect.w) || Math.min(720, Math.round(window.innerWidth * 0.62))));
-        const h = Math.max(440, Math.min(window.innerHeight - 24, Number(rect && rect.h) || Math.min(760, Math.round(window.innerHeight * 0.84))));
-        const l = Math.max(12, Math.min(window.innerWidth - w - 12, Number(rect && rect.l) || Math.round((window.innerWidth - w) / 2)));
-        const t = Math.max(12, Math.min(window.innerHeight - h - 12, Number(rect && rect.t) || Math.round((window.innerHeight - h) / 2)));
+        const w = Math.max(320, Math.min(window.innerWidth - 16, Number(rect && rect.w) || Math.min(720, Math.round(window.innerWidth * 0.62))));
+        const h = Math.max(360, Math.min(window.innerHeight - 16, Number(rect && rect.h) || Math.min(760, Math.round(window.innerHeight * 0.84))));
+        const l = Math.max(8, Math.min(window.innerWidth - w - 8, Number(rect && rect.l) || Math.round((window.innerWidth - w) / 2)));
+        const t = Math.max(8, Math.min(window.innerHeight - h - 8, Number(rect && rect.t) || Math.round((window.innerHeight - h) / 2)));
         drawer.style.width = w + 'px';
         drawer.style.height = h + 'px';
         drawer.style.left = l + 'px';
@@ -1351,59 +1569,62 @@
             btnGroup.insertBefore(flBtn, btnGroup.firstChild);
           }
         }
-        if (!drawer.querySelector('.bck-resize-edge')) {
-          const edge = document.createElement('div');
-          edge.className = 'bck-resize-edge';
-          edge.title = 'גרור לשינוי רוחב';
-          drawer.appendChild(edge);
-          edge.addEventListener('pointerdown', (e) => {
+        function saveFloatOrDockedRect() {
+          const r = drawer.getBoundingClientRect();
+          if (drawer.classList.contains('bck-floating')) {
+            localStorage.setItem('bakai_chat_float_rect', JSON.stringify({
+              w: Math.round(r.width), h: Math.round(r.height), l: Math.round(r.left), t: Math.round(r.top),
+            }));
+          } else {
+            localStorage.setItem('bakai_chat_drawer_width', String(Math.round(r.width)));
+          }
+        }
+        function addResizeHandle(cls, title, axes) {
+          if (drawer.querySelector('.' + cls)) return;
+          const h = document.createElement('div');
+          h.className = cls;
+          h.title = title;
+          drawer.appendChild(h);
+          h.addEventListener('pointerdown', (e) => {
             e.preventDefault();
-            const startX = e.clientX;
-            const startW = drawer.getBoundingClientRect().width;
+            e.stopPropagation();
+            const isFloatNow = drawer.classList.contains('bck-floating');
+            if (!isFloatNow && !axes.docked) return;
+            const startX = e.clientX, startY = e.clientY;
+            const r0 = drawer.getBoundingClientRect();
+            const minW = 320, minH = 360;
             const onMove = (mv) => {
-              const nw = Math.max(360, Math.min(window.innerWidth * 0.96, startW + (mv.clientX - startX)));
-              drawer.style.width = nw + 'px';
-            };
-            const onUp = () => {
-              window.removeEventListener('pointermove', onMove);
-              window.removeEventListener('pointerup', onUp);
-              const fw = Math.round(drawer.getBoundingClientRect().width);
-              if (drawer.classList.contains('bck-floating')) {
-                const r = drawer.getBoundingClientRect();
-                localStorage.setItem('bakai_chat_float_rect', JSON.stringify({ w: fw, h: Math.round(r.height), l: Math.round(r.left), t: Math.round(r.top) }));
-              } else {
-                localStorage.setItem('bakai_chat_drawer_width', String(fw));
+              const dx = mv.clientX - startX;
+              const dy = mv.clientY - startY;
+              if (axes.right) {
+                const maxW = isFloatNow ? (window.innerWidth - r0.left - 8) : (window.innerWidth * 0.96);
+                drawer.style.width = Math.max(minW, Math.min(maxW, r0.width + dx)) + 'px';
+              }
+              if (axes.left && isFloatNow) {
+                const rightEdge = r0.left + r0.width;
+                const nw = Math.max(minW, Math.min(rightEdge - 8, r0.width - dx));
+                drawer.style.left = (rightEdge - nw) + 'px';
+                drawer.style.width = nw + 'px';
+              }
+              if (axes.bottom && isFloatNow) {
+                const maxH = window.innerHeight - r0.top - 8;
+                drawer.style.height = Math.max(minH, Math.min(maxH, r0.height + dy)) + 'px';
               }
             };
-            window.addEventListener('pointermove', onMove);
-            window.addEventListener('pointerup', onUp);
-          });
-        }
-        if (!drawer.querySelector('.bck-resize-corner')) {
-          const corner = document.createElement('div');
-          corner.className = 'bck-resize-corner';
-          corner.title = 'גרור לשינוי גודל';
-          drawer.appendChild(corner);
-          corner.addEventListener('pointerdown', (e) => {
-            e.preventDefault();
-            const startX = e.clientX, startY = e.clientY;
-            const rect0 = drawer.getBoundingClientRect();
-            const onMove = (mv) => {
-              const nw = Math.max(360, Math.min(window.innerWidth - rect0.left - 8, rect0.width + (mv.clientX - startX)));
-              const nh = Math.max(420, Math.min(window.innerHeight - rect0.top - 8, rect0.height + (mv.clientY - startY)));
-              drawer.style.width = nw + 'px';
-              drawer.style.height = nh + 'px';
-            };
             const onUp = () => {
               window.removeEventListener('pointermove', onMove);
               window.removeEventListener('pointerup', onUp);
-              const r = drawer.getBoundingClientRect();
-              localStorage.setItem('bakai_chat_float_rect', JSON.stringify({ w: Math.round(r.width), h: Math.round(r.height), l: Math.round(r.left), t: Math.round(r.top) }));
+              saveFloatOrDockedRect();
             };
             window.addEventListener('pointermove', onMove);
             window.addEventListener('pointerup', onUp);
           });
         }
+        addResizeHandle('bck-resize-edge', 'גרור לשינוי רוחב', { right: true, docked: true });
+        addResizeHandle('bck-resize-edge-l', 'גרור לשינוי רוחב (שמאל)', { left: true });
+        addResizeHandle('bck-resize-edge-b', 'גרור לשינוי גובה', { bottom: true });
+        addResizeHandle('bck-resize-corner', 'גרור לשינוי גודל חלון צף', { right: true, bottom: true });
+        addResizeHandle('bck-resize-corner-bl', 'גרור לשינוי גודל חלון צף', { left: true, bottom: true });
         if (hdr) {
           hdr.addEventListener('pointerdown', (e) => {
             if (!drawer.classList.contains('bck-floating')) return;
@@ -1483,8 +1704,8 @@
     async function ensureDrawerVersionPill() {
       const drawer = document.getElementById('aiDrawer');
       if (!drawer) return;
-      const hdr = drawer.querySelector('.drawer-header');
-      const titleBox = hdr && hdr.firstElementChild;
+      const hdr = drawer.querySelector('.drawer-header') || document.querySelector('.topbar .brand');
+      const titleBox = (hdr && hdr.querySelector('h1, h2')) || (hdr && hdr.firstElementChild) || drawer.querySelector('.chat-toolbar');
       if (!titleBox) return;
       let pill = document.getElementById('bckChatVersionPill');
       if (!pill) {
@@ -1493,8 +1714,7 @@
         pill.className = 'bakai-ver-pill';
         pill.dir = 'ltr';
         pill.style.cssText = 'display:inline-flex;align-items:center;margin-right:8px;vertical-align:middle;font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;background:#EFF4FA;color:#1B365D;border:1px solid #93B4D8;';
-        const h2 = titleBox.querySelector('h2') || titleBox.firstElementChild || titleBox;
-        h2.appendChild(pill);
+        titleBox.appendChild(pill);
       }
       if (global.__BAKAI_VERSION__ && global.__BAKAI_VERSION__.display) {
         pill.textContent = global.__BAKAI_VERSION__.display;
@@ -1518,6 +1738,7 @@
       ensureWindowControls();
       ensureDrawerVersionPill();
       ensureAttachMgr();
+      ensureSessionDeleteButton();
       ensureProviderPicker();
       refreshFarmIdentityBar(true);
       await syncFromServer(true);
@@ -1848,6 +2069,7 @@
       loadSession,
       switchSession,
       startNewSession,
+      deleteSession: deleteCurrentSession,
       setBotContent,
       appendMessage: (role, content, atts) => {
         const box = document.getElementById('chatMessages');

@@ -38,6 +38,7 @@ from backend.ai_agent import (
     MEMORY_DAYS,
     ask_bakai_chat,
     create_chat_session,
+    delete_chat_session,
     get_chat_session_messages,
     list_chat_sessions,
 )
@@ -4102,6 +4103,15 @@ def get_farm_chat_session_detail(
     if not detail:
         raise HTTPException(status_code=404, detail="Chat session not found")
     return {"farm_id": farm_id, **detail}
+
+
+@app.delete("/api/farms/{farm_id}/chat/sessions/{session_id}")
+def delete_farm_chat_session(farm_id: str, session_id: str, request: Request):
+    require_farm_access(request, farm_id, allow_viewer=False)
+    deleted = delete_chat_session(farm_id=farm_id, session_id=session_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    return {"ok": True, "farm_id": farm_id, "session_id": session_id}
 
 
 class ChatTranscribeBody(BaseModel):

@@ -953,10 +953,17 @@ def _messages_to_anthropic(messages: list[dict[str, Any]]) -> tuple[str, list[di
                     url_val = str((part.get("image_url") or {}).get("url") or "")
                     mm = re.match(r"^data:([^;]+);base64,(.+)$", url_val, re.S)
                     if mm:
-                        c_blocks.append({
-                            "type": "image",
-                            "source": {"type": "base64", "media_type": mm.group(1), "data": mm.group(2)},
-                        })
+                        mtype = mm.group(1).lower()
+                        if mtype == "application/pdf":
+                            c_blocks.append({
+                                "type": "document",
+                                "source": {"type": "base64", "media_type": "application/pdf", "data": mm.group(2)},
+                            })
+                        else:
+                            c_blocks.append({
+                                "type": "image",
+                                "source": {"type": "base64", "media_type": mtype, "data": mm.group(2)},
+                            })
             anth_msgs.append({"role": "user", "content": c_blocks or [{"type": "text", "text": "נתח."}]})
         else:
             anth_msgs.append({"role": "user", "content": [{"type": "text", "text": str(raw_c or "")}]})
@@ -1373,6 +1380,87 @@ def _format_app_context_prompt(app_context: dict[str, Any] | None) -> str:
     return "\n".join(lines)
 
 
+def _extract_attachment_prompt_parts(att: dict[str, Any]) -> list[dict[str, Any]]:
+    """Convert an uploaded image or document attachment into clean LLM content parts."""
+    import base64
+    import io
+    import os
+    import tempfile
+    import xml.etree.ElementTree as ET
+    import zipfile
+
+    mime = str(att.get("mime_type") or "").lower()
+    b64 = str(att.get("data_base64") or "")
+    name = str(att.get("name") or "קובץ")
+    if mime.startswith("image/"):
+        return [{"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}]
+
+    try:
+        raw = base64.b64decode(b64)
+    except Exception:
+        return [{"type": "text", "text": f"[קובץ מצורף {name} — שגיאה בפענוח Base64]"}]
+
+    low = name.lower()
+    if mime == "application/pdf" or low.endswith(".pdf"):
+        return [
+            {"type": "text", "text": f"=== קובץ PDF מצורף מהמשתמש: {name} ==="},
+            {"type": "image_url", "image_url": {"url": f"data:application/pdf;base64,{b64}"}},
+        ]
+
+    if low.endswith(".docx") or "wordprocessingml" in mime:
+        try:
+            with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+                doc_xml = zf.read("word/document.xml")
+            root = ET.fromstring(doc_xml)
+            paras: list[str] = []
+            for p in root.iter():
+                if p.tag.endswith("}p"):
+                    txt = "".join(t.text for t in p.iter() if t.tag.endswith("}t") and t.text).strip()
+                    if txt:
+                        paras.append(txt)
+            body = "\n".join(paras)[:16000] or "(מסמך Word ריק מטקסט)"
+            return [{"type": "text", "text": f"=== מסמך Word מצורף: {name} ===\n{body}"}]
+        except Exception as exc:
+            return [{"type": "text", "text": f"[קובץ Word מצורף {name}: שגיאת קריאה ({exc})]"}]
+
+    if low.endswith((".xlsx", ".xls")) or "spreadsheet" in mime or "ms-excel" in mime:
+        fd, tp = tempfile.mkstemp(suffix=os.path.splitext(low)[1] or ".xlsx")
+        os.close(fd)
+        try:
+            with open(tp, "wb") as f:
+                f.write(raw)
+            import fastexcel
+            import polars as pl
+
+            wb = fastexcel.read_excel(tp)
+            sheet_names = list(getattr(wb, "sheet_names", []) or [])
+            parts_out = [f"=== קובץ Excel מצורף: {name} (גיליונות: {', '.join(sheet_names)}) ==="]
+            for sname in sheet_names[:5]:
+                df = pl.read_excel(tp, sheet_name=sname)
+                total_r = df.height
+                head_csv = df.head(120).write_csv()
+                parts_out.append(f"--- גיליון: {sname} ({total_r} שורות, מוצגות עד 120 ראשונות) ---\n{head_csv}")
+            return [{"type": "text", "text": "\n".join(parts_out)[:18000]}]
+        except Exception as exc:
+            return [{"type": "text", "text": f"[קובץ Excel מצורף {name}: שגיאת קריאה ({exc})]"}]
+        finally:
+            try:
+                os.remove(tp)
+            except Exception:
+                pass
+
+    decoded = ""
+    for enc in ("utf-8-sig", "utf-8", "cp1255", "latin-1"):
+        try:
+            decoded = raw.decode(enc)
+            break
+        except Exception:
+            continue
+    if decoded:
+        return [{"type": "text", "text": f"=== קובץ טקסט/CSV מצורף: {name} ({len(raw)} bytes) ===\n{decoded[:18000]}"}]
+    return [{"type": "text", "text": f"[קובץ מצורף {name} ({mime}, {len(raw)} bytes) — פורמט בינארי שאינו טקסטואלי]"}]
+
+
 def ask_bakai_chat_v2(
     question: str,
     farm_id: str = "0320013",
@@ -1592,10 +1680,7 @@ def ask_bakai_chat_v2(
     if clean_atts:
         user_content: list[dict[str, Any]] = [{"type": "text", "text": q_text}]
         for att in clean_atts:
-            user_content.append({
-                "type": "image_url",
-                "image_url": {"url": f"data:{att['mime_type']};base64,{att['data_base64']}"},
-            })
+            user_content.extend(_extract_attachment_prompt_parts(att))
         messages.append({"role": "user", "content": user_content})
     else:
         messages.append({"role": "user", "content": q_text})

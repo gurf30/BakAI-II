@@ -8,6 +8,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 import secrets
+import uuid
 from urllib.parse import quote, urlunparse
 
 import httpx
@@ -2877,6 +2878,31 @@ def get_chat_session_messages(
         conn.close()
 
 
+def delete_chat_session(farm_id: str, session_id: str) -> bool:
+    """Delete a single chat session (and its cascaded messages) scoped strictly to farm_id."""
+    try:
+        sid_str = str(uuid.UUID(str(session_id or "").strip()))
+    except (ValueError, TypeError):
+        return False
+    conn = _get_conn()
+    try:
+        ensure_chat_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                DELETE FROM chat_sessions
+                WHERE session_id = %s::uuid AND farm_id = %s
+                RETURNING session_id::text AS session_id
+                """,
+                (sid_str, farm_id),
+            )
+            deleted = cur.fetchone()
+        conn.commit()
+        return bool(deleted)
+    finally:
+        conn.close()
+
+
 def _maybe_refresh_summary(headers: dict, session_id: str, all_older_msgs: list[dict], prev_summary: str | None) -> str | None:
     """Compact older messages beyond MAX_HISTORY_MESSAGES into a persistent session summary."""
     if not all_older_msgs:
@@ -2941,29 +2967,69 @@ def _build_gemini_history(rows: list[dict]) -> list[dict]:
 
 
 _ALLOWED_IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+_ALLOWED_DOC_MIMES = {
+    "application/pdf",
+    "text/csv",
+    "text/plain",
+    "text/tab-separated-values",
+    "application/json",
+    "text/xml",
+    "application/xml",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+_ALLOWED_DOC_EXTS = (".csv", ".tsv", ".txt", ".json", ".xml", ".dat", ".md", ".log", ".xlsx", ".xls", ".pdf", ".docx")
+
+
+def _infer_doc_mime(filename: str, raw_mime: str) -> str:
+    m = (raw_mime or "").split(";")[0].strip().lower()
+    if m == "image/jpg":
+        return "image/jpeg"
+    if m in _ALLOWED_IMAGE_MIMES or m in _ALLOWED_DOC_MIMES:
+        return m
+    low = (filename or "").strip().lower()
+    ext_map = {
+        ".pdf": "application/pdf",
+        ".csv": "text/csv",
+        ".tsv": "text/tab-separated-values",
+        ".txt": "text/plain",
+        ".log": "text/plain",
+        ".md": "text/plain",
+        ".dat": "text/plain",
+        ".json": "application/json",
+        ".xml": "application/xml",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".xls": "application/vnd.ms-excel",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }
+    for ext, mapped in ext_map.items():
+        if low.endswith(ext):
+            return mapped
+    return ""
 
 
 def _sanitize_attachments(attachments: list[dict] | None) -> list[dict]:
-    """Validate and normalize client image attachments for DB storage & Gemini inlineData."""
+    """Validate and normalize client image & document attachments for DB storage & v2 chat."""
     cleaned: list[dict] = []
     for raw in (attachments or [])[:4]:
         if not isinstance(raw, dict):
             continue
-        mime = str(raw.get("mime_type") or "image/jpeg").split(";")[0].strip().lower()
-        if mime == "image/jpg":
-            mime = "image/jpeg"
-        if mime not in _ALLOWED_IMAGE_MIMES:
+        name = str(raw.get("name") or "קובץ מצורף")[:120]
+        mime = _infer_doc_mime(name, str(raw.get("mime_type") or ""))
+        if not mime:
             continue
         b64 = str(raw.get("data_base64") or "").strip()
         if "," in b64 and b64.startswith("data:"):
             b64 = b64.split(",", 1)[1].strip()
-        # Reject empty or > 4MB base64 strings (~3MB binary)
-        if not b64 or len(b64) > 4_200_000:
+        # Reject empty or > 5.5MB base64 strings (~4MB binary)
+        if not b64 or len(b64) > 5_600_000:
             continue
         cleaned.append({
             "mime_type": mime,
             "data_base64": b64,
-            "name": str(raw.get("name") or "תמונה")[:80],
+            "name": name,
+            "is_file": not mime.startswith("image/"),
         })
     return cleaned
 

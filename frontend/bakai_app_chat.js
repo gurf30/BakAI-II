@@ -129,7 +129,26 @@
       body.bakai-drawer-open .bac-fab,
       body.bac-open .bac-fab,
       body.bac-open .bakai-fab { display: none !important; }
-      @media print { .bac-fab, .bac-backdrop, .bac-drawer { display: none !important; } }
+      @media print { .bac-fab, .bac-backdrop, .bac-drawer, .bac-toast { display: none !important; } }
+
+      .bac-link, .bac-cow-chip, .bac-tbtn {
+        transition: transform 0.1s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+      }
+      .bac-link:hover { background: rgba(37,99,235,0.08); border-radius: 4px; }
+      .bac-link:active, .bac-cow-chip:active, .bac-tbtn:active { transform: scale(0.95); }
+      .bac-tbtn:hover { background: #E2E8F0; }
+      @keyframes bacClickPulse {
+        0% { box-shadow: 0 0 0 0 rgba(37,99,235,0.45); }
+        100% { box-shadow: 0 0 0 8px rgba(37,99,235,0); }
+      }
+      .bac-clicked-pulse { animation: bacClickPulse 0.45s ease-out; }
+      .bac-toast {
+        position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+        background: #0F172A; color: #fff; padding: 7px 14px; border-radius: 999px;
+        font-size: 12.5px; font-weight: 700; z-index: 1200;
+        box-shadow: 0 8px 24px rgba(15,23,42,0.28); display: none; pointer-events: none;
+      }
+      .bac-toast.open { display: block; }
 
       .bac-backdrop {
         position: fixed; inset: 0; z-index: 990;
@@ -284,6 +303,28 @@
     }
   }
 
+  let _bacToastTimer = null;
+  function showBacToast(msg, ms) {
+    let t = document.getElementById('bacToast');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'bacToast';
+      t.className = 'bac-toast';
+      document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.classList.add('open');
+    clearTimeout(_bacToastTimer);
+    _bacToastTimer = setTimeout(() => t.classList.remove('open'), ms || 1700);
+  }
+
+  function pulseBacEl(el) {
+    if (!el) return;
+    el.classList.remove('bac-clicked-pulse');
+    void el.offsetWidth;
+    el.classList.add('bac-clicked-pulse');
+  }
+
   function wireMsgInteractions(el, rawText) {
     el.querySelectorAll('.bac-cow-chip').forEach(btn => {
       if (btn.dataset.wired) return;
@@ -291,6 +332,8 @@
       btn.addEventListener('click', () => {
         const tag = btn.getAttribute('data-cow-tag');
         if (!tag) return;
+        pulseBacEl(btn);
+        showBacToast(`⏳ פותח כרטיס פרה #${tag}...`);
         if (_cfg && typeof _cfg.onOpenCow === 'function') {
           _cfg.onOpenCow(tag);
         } else {
@@ -298,12 +341,23 @@
         }
       });
     });
+    el.querySelectorAll('.bac-link').forEach(lnk => {
+      if (lnk.dataset.wired) return;
+      lnk.dataset.wired = '1';
+      lnk.addEventListener('click', () => {
+        pulseBacEl(lnk);
+        const label = lnk.textContent.trim().slice(0, 32) || 'קישור';
+        showBacToast(`⏳ פותח ${label}...`);
+      });
+    });
     const cp = el.querySelector('[data-bac-copy]');
     if (cp && !cp.dataset.wired) {
       cp.dataset.wired = '1';
       cp.addEventListener('click', () => {
+        pulseBacEl(cp);
         navigator.clipboard?.writeText(rawText).then(() => {
           cp.textContent = '✓ הועתק';
+          showBacToast('✓ הטקסט הועתק');
           setTimeout(() => { cp.textContent = '📋 העתק'; }, 1400);
         }).catch(() => {});
       });
@@ -312,6 +366,8 @@
     if (wa && !wa.dataset.wired) {
       wa.dataset.wired = '1';
       wa.addEventListener('click', () => {
+        pulseBacEl(wa);
+        showBacToast('📲 פותח WhatsApp...');
         window.open('https://wa.me/?text=' + encodeURIComponent(rawText), '_blank', 'noopener');
       });
     }
