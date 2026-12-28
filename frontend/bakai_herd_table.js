@@ -413,6 +413,41 @@
       }
     }
 
+    function getStateSnapshot() {
+      const serFilters = {};
+      Object.keys(state.colFilters).forEach((k) => {
+        const f = state.colFilters[k];
+        if (!f) return;
+        const item = {};
+        if (f.values && f.values.size) item.values = Array.from(f.values);
+        if (f.reproStatuses && f.reproStatuses.size) item.reproStatuses = Array.from(f.reproStatuses);
+        if (f.min !== null && f.min !== undefined && f.min !== '') item.min = Number(f.min);
+        if (f.max !== null && f.max !== undefined && f.max !== '') item.max = Number(f.max);
+        if (Object.keys(item).length) serFilters[k] = item;
+      });
+      return { colFilters: serFilters, sortKey: state.sortKey, sortDir: state.sortDir };
+    }
+
+    function applyStateSnapshot(saved, shouldRender = true) {
+      if (!saved || typeof saved !== 'object') return;
+      const next = {};
+      const src = saved.colFilters || {};
+      Object.keys(src).forEach((k) => {
+        const f = src[k];
+        if (!f || typeof f !== 'object') return;
+        const obj = {};
+        if (Array.isArray(f.values) && f.values.length) obj.values = new Set(f.values.map(String));
+        if (Array.isArray(f.reproStatuses) && f.reproStatuses.length) obj.reproStatuses = new Set(f.reproStatuses.map(String));
+        if (f.min !== null && f.min !== undefined && f.min !== '') obj.min = Number(f.min);
+        if (f.max !== null && f.max !== undefined && f.max !== '') obj.max = Number(f.max);
+        if (obj.values || obj.reproStatuses || obj.min !== undefined || obj.max !== undefined) next[k] = obj;
+      });
+      state.colFilters = next;
+      state.sortKey = saved.sortKey || null;
+      state.sortDir = saved.sortDir === 'desc' ? 'desc' : 'asc';
+      if (shouldRender && state.rawAnimals.length) renderTable();
+    }
+
     function renderTable() {
       const table = document.getElementById(opts.tableId);
       if (!table) return;
@@ -447,6 +482,9 @@
       });
 
       renderActiveChips();
+      if (typeof opts.onStateChange === 'function') {
+        opts.onStateChange(getStateSnapshot());
+      }
       if (typeof opts.onAfterRender === 'function') {
         opts.onAfterRender({ totalCount: state.rawAnimals.length, filteredCount: rows.length });
       }
@@ -657,6 +695,8 @@
         renderTable();
       },
       getFilteredAnimals: getFilteredSortedRows,
+      getState: getStateSnapshot,
+      restoreState: applyStateSnapshot,
       render: renderTable,
     };
   }

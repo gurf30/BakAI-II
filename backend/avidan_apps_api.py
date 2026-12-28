@@ -1262,9 +1262,10 @@ tr.d td{{background:#12362c;color:#fff;font-weight:800;font-size:15px;text-align
 .dz{{margin-bottom:3px}}.dn{{display:inline-block;background:#eef3f0;border-radius:6px;padding:0 5px;font-weight:800;font-size:12px;margin-inline-end:4px}}
 .ft{{font-size:12px;color:#2f6f57;font-weight:700}}.tot{{font-size:12px;color:#12362c;font-weight:800;margin-top:3px}}
 .empty{{padding:24px;color:#6b7a86}}
-.btns{{display:flex;gap:10px;margin-top:16px}}
-a.btn{{flex:1;display:block;text-align:center;text-decoration:none;padding:15px;border-radius:12px;background:#1d5c47;color:#fff;font-size:17px;font-weight:800}}
-a.btn2{{background:#eef3f0;color:#12362c}}
+.btns{{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}}
+a.btn,button.btn-print{{flex:1;display:block;text-align:center;text-decoration:none;padding:15px;border-radius:12px;background:#1d5c47;color:#fff;font-size:17px;font-weight:800;border:0;font-family:inherit;cursor:pointer}}
+a.btn2,button.btn-print{{background:#eef3f0;color:#12362c}}
+@media print{{.hint,.btns,.ed,.no-print{{display:none!important}}body{{background:#fff}}.wrap{{max-width:none;padding:0}}table{{border-radius:0}}th:last-child,td:last-child{{display:none!important}}@page{{size:A4 landscape;margin:10mm}}}}
 .ver{{text-align:center;font-size:11px;color:#9aa8a2;margin-top:14px}}</style></head><body>
 <div class="wrap">
 <h1>שקילות עגלות</h1><div class="sub">ชั่งน้ำหนักลูกวัว · {AVIDAN_FARM_LABEL}</div>
@@ -1275,6 +1276,7 @@ a.btn2{{background:#eef3f0;color:#12362c}}
 <div class="btns">
   <a class="btn" href="/app/avidan/calf-form">לטופס השקילה · ไปที่ฟอร์ม</a>
   <a class="btn btn2" href="/app/avidan/calf-adg">דוח תמ״י עגלות · ADG</a>
+  <button type="button" class="btn-print" onclick="window.print()">🖨️ הדפס דוח</button>
 </div>
 <div class="ver">BakAI-II · {AVIDAN_FARM_LABEL}</div></div></body></html>"""
         return _set_token_cookie(HTMLResponse(page_html, headers=NO_CACHE_HDR), tok)
@@ -1609,9 +1611,12 @@ table{{width:100%;border-collapse:collapse;font-size:12.5px}}th{{background:#eef
 td{{padding:6px;border-bottom:1px solid #eef2f0}}td.c{{font-weight:900;color:#0f5132;font-size:14px}}td.n{{text-align:center}}td.g{{font-weight:800;text-align:center}}
 .neg{{color:#b3261e}}.pos{{color:#0f5132}}ul{{margin:6px 0 0;padding:0 18px 0 0}}li{{font-size:13.5px;line-height:1.6;margin-bottom:5px}}
 .note{{font-size:12px;color:#5b7a6b;margin-top:7px;text-align:center}}.legend{{display:flex;gap:12px;justify-content:center;font-size:11.5px;color:#5b7a6b;margin-top:8px}}
-.dot{{display:inline-block;width:9px;height:9px;border-radius:3px;margin-left:4px}}.ver{{text-align:center;font-size:11px;color:#9aa8a2;margin-top:14px}}</style></head><body><div class="wrap">
+.dot{{display:inline-block;width:9px;height:9px;border-radius:3px;margin-left:4px}}.ver{{text-align:center;font-size:11px;color:#9aa8a2;margin-top:14px}}.print-btn{{display:inline-block;padding:8px 14px;border-radius:10px;border:1px solid #cfe0d7;background:#fff;color:#12362c;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer;margin-bottom:8px}}@media print{{.back,.no-print{{display:none!important}}body{{background:#fff}}.wrap{{max-width:none;padding:0}}@page{{size:A4 portrait;margin:10mm}}}}</style></head><body><div class="wrap">
+<div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:4px;">
 <a class="back" href="/app/avidan/calf-view">→ חזרה לדוח השקילות</a>
 <a class="back" style="background:#fff;border:1px solid #cfe0d7;font-size:13px" href="{toggle_url}">{toggle_txt}</a>
+<button type="button" class="print-btn" onclick="window.print()">🖨️ הדפס דוח</button>
+</div>
 <h1>תוספת משקל יומית · עגלות</h1>
 <div class="sub">שקילת לידה מול שקילת אמצע · {"כל התאריכים" if show_all else _esc(_dm_short(latest_date))} · {AVIDAN_FARM_LABEL}</div>
 <div class="kpi">

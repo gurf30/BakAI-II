@@ -118,7 +118,12 @@
   };
 
   // Pre-warm hidden iframe lazily after page settle & prefetch on hover/touch of cow buttons
+  function _isEmbedSelf() {
+    try { return new URLSearchParams(window.location.search).get('embed') === '1'; } catch (_) { return false; }
+  }
+
   function _prewarm() {
+    if (_isEmbedSelf()) return;
     if (document.getElementById('bakaiCowCardModalRoot')) return;
     const root = ensureModal();
     const frame = document.getElementById('bakaiCowCardFrame');
@@ -132,6 +137,7 @@
   }
 
   function _wirePrefetch() {
+    if (_isEmbedSelf()) return;
     const handler = (e) => {
       const btn = e.target && e.target.closest && e.target.closest('.tag-link, .cow-link, .bakai1-hero-num');
       if (!btn) return;

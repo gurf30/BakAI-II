@@ -26,6 +26,7 @@ from backend.noa_outbox_api import router as noa_outbox_router
 from backend.robot_insem_api import router as robot_insem_router
 from backend.milk_tests_api import router as milk_tests_router
 from backend.afimilk_lactation_api import router as afimilk_lactation_router
+from backend.afimilk_rumination_api import router as afimilk_rumination_router
 from backend.avidan_apps_api import router as avidan_apps_router
 from backend.farm_studio_api import router as farm_studio_router
 from backend.hoof_api import router as hoof_router
@@ -76,6 +77,10 @@ from ingestion.ingest_afimilk import ingest_afimilk_csv
 from ingestion.ingest_afimilk_lactation import (
     ensure_afimilk_lactation_schema,
     ingest_afimilk_lactation_xlsx,
+)
+from ingestion.ingest_afimilk_rumination import (
+    ensure_afimilk_rumination_schema,
+    ingest_afimilk_rumination_csv,
 )
 from ingestion.ingest_afimilk_alerts import (
     ingest_single_alert_file as ingest_afimilk_alert_csv,
@@ -187,6 +192,7 @@ app.include_router(robot_insem_router)
 app.include_router(milk_tests_router)
 app.include_router(history_backfill_router)
 app.include_router(afimilk_lactation_router)
+app.include_router(afimilk_rumination_router)
 app.include_router(avidan_apps_router)
 app.include_router(farm_studio_router)
 app.include_router(hoof_router)
@@ -652,6 +658,7 @@ def admin_farm_install_diagnostics(farm_id: str, request: Request, x_api_key: st
                 for tbl, dcol, extra in (
                     ("afimilk_daily_metrics", "report_date", ""),
                     ("afimilk_rumination_history", "report_date", ""),
+                    ("afimilk_heat_graph_hourly", "hour_ts::date", ", COUNT(DISTINCT farm_tag) AS cows"),
                     ("afimilk_lactation_daily", "report_date", ", COUNT(DISTINCT farm_tag) AS cows, MIN(report_date) AS min_d"),
                     ("noa_daily_milk", "milk_date", ""),
                     ("cattleeye_observations", "observed_date_il", ""),
@@ -1153,6 +1160,33 @@ def get_cow_card(farm_id: str, farm_tag: str, request: Request):
     return {"farm_id": farm_id, "cow": cow, "recent_events": history}
 
 
+def _classify_group_type(group_name: str | None, row: dict | None = None) -> str:
+    """Map farm-specific group name into canonical herd category."""
+    s = " ".join(str(group_name or "").split()).strip()
+    if not s or s == "ללא קבוצה":
+        return "אחר"
+    if "חולב" in s:
+        return "חולבות"
+    if "יבש" in s or "הכנה" in s:
+        return "יבשות"
+    if "יונק" in s:
+        return "יונקים"
+    if "פיטום" in s or "בשר" in s or "זכר" in s:
+        return "פיטום"
+    if "עגל" in s or "בכיר" in s or "גידול" in s or "הזרע" in s or "הרות" in s:
+        return "עגלות הרות"
+    if row:
+        total_milk = float(row.get("total_milk") or 0)
+        l0 = int(row.get("lactation_0") or 0)
+        l1p = int(row.get("lactation_1") or 0) + int(row.get("lactation_2_plus") or 0)
+        preg = int(row.get("pregnant_count") or 0)
+        if total_milk > 0:
+            return "חולבות"
+        if l0 > 0 and l1p == 0 and preg > 0:
+            return "עגלות הרות"
+    return "אחר"
+
+
 @app.get("/api/farms/{farm_id}/herd/summary")
 def get_herd_group_summary(farm_id: str, request: Request):
     require_farm_access(request, farm_id, allow_viewer=True)
@@ -1185,7 +1219,11 @@ def get_herd_group_summary(farm_id: str, request: Request):
                 SELECT DISTINCT ON (animal_uuid)
                     animal_uuid,
                     NULLIF(payload->>'lactation', '')::int AS lactation,
-                    NULLIF(payload->>'days_pregnant', '')::int AS days_pregnant
+                    NULLIF(payload->>'days_in_milk', '')::int AS days_in_milk,
+                    NULLIF(payload->>'days_pregnant', '')::int AS days_pregnant,
+                    NULLIF(payload->>'days_since_insemination', '')::int AS days_since_insemination,
+                    COALESCE((payload->>'breeding_stopped')::boolean, FALSE) AS breeding_stopped,
+                    NULLIF(payload->>'age_months', '')::numeric AS age_months
                 FROM events_ledger
                 WHERE event_category = 'HERD_SNAPSHOT'
                 ORDER BY animal_uuid, event_date DESC
@@ -1199,6 +1237,26 @@ def get_herd_group_summary(farm_id: str, request: Request):
                 COUNT(*) FILTER (WHERE ls.lactation >= 3) AS lactation_3_plus,
                 COUNT(*) FILTER (WHERE ls.lactation >= 2) AS lactation_2_plus,
                 COUNT(*) FILTER (WHERE COALESCE(ls.days_pregnant, 0) > 0) AS pregnant_count,
+                COUNT(*) FILTER (WHERE COALESCE(ls.days_pregnant, 0) = 0 AND COALESCE(ls.days_since_insemination, 0) > 0) AS inseminated_count,
+                COUNT(*) FILTER (
+                    WHERE COALESCE(ls.days_pregnant, 0) = 0
+                      AND COALESCE(ls.days_since_insemination, 0) = 0
+                      AND NOT COALESCE(ls.breeding_stopped, FALSE)
+                      AND COALESCE(cms.current_group, '') !~* 'פיטום|בשר|יונק'
+                      AND (COALESCE(ls.lactation, 0) >= 1 OR COALESCE(cms.current_group, '') ~* 'עגל|בכיר|גידול|הזרע|הרות' OR COALESCE(ls.age_months, 0) >= 12)
+                ) AS open_count,
+                COUNT(*) FILTER (
+                    WHERE COALESCE(ls.days_pregnant, 0) = 0
+                      AND COALESCE(ls.days_since_insemination, 0) = 0
+                      AND (
+                          COALESCE(ls.breeding_stopped, FALSE)
+                          OR COALESCE(cms.current_group, '') ~* 'פיטום|בשר|יונק'
+                          OR NOT (COALESCE(ls.lactation, 0) >= 1 OR COALESCE(cms.current_group, '') ~* 'עגל|בכיר|גידול|הזרע|הרות' OR COALESCE(ls.age_months, 0) >= 12)
+                      )
+                ) AS not_breeding_count,
+                ROUND(AVG(ls.days_pregnant) FILTER (WHERE COALESCE(ls.days_pregnant, 0) > 0), 0) AS avg_days_pregnant,
+                ROUND(AVG(ls.days_since_insemination) FILTER (WHERE COALESCE(ls.days_pregnant, 0) = 0 AND COALESCE(ls.days_since_insemination, 0) > 0), 0) AS avg_days_since_insem,
+                ROUND(AVG(ls.days_in_milk) FILTER (WHERE COALESCE(ls.days_in_milk, 0) > 0), 0) AS avg_days_in_milk,
                 ROUND(AVG(cms.last_daily_yield) FILTER (WHERE cms.last_daily_yield > 0), 1) AS avg_milk,
                 COALESCE(ROUND(SUM(cms.last_daily_yield) FILTER (WHERE cms.last_daily_yield IS NOT NULL), 1), 0) AS total_milk,
                 ROUND(AVG(cms.weekly_ecm) FILTER (WHERE cms.weekly_ecm > 0), 1) AS avg_weekly_ecm,
@@ -1210,12 +1268,201 @@ def get_herd_group_summary(farm_id: str, request: Request):
             GROUP BY COALESCE(cms.current_group, 'ללא קבוצה')
             ORDER BY head_count DESC, group_name ASC
         """)
-        groups = [dict(r) for r in cur.fetchall()]
+        groups = []
+        type_buckets: dict[str, int] = {
+            "חולבות": 0,
+            "יבשות": 0,
+            "עגלות הרות": 0,
+            "יונקים": 0,
+            "פיטום": 0,
+            "אחר": 0,
+        }
+        for row in cur.fetchall():
+            g = dict(row)
+            gtype = _classify_group_type(g.get("group_name"), g)
+            g["group_type"] = gtype
+            elig = int(g.get("pregnant_count") or 0) + int(g.get("inseminated_count") or 0) + int(g.get("open_count") or 0)
+            g["breeding_eligible_count"] = elig
+            g["pregnant_pct_eligible"] = round((int(g.get("pregnant_count") or 0) / elig) * 100, 1) if elig > 0 else None
+            type_buckets[gtype] = type_buckets.get(gtype, 0) + int(g.get("head_count") or 0)
+            groups.append(g)
+
+        total_active = int(kpis.get("active_cows") or 0) or sum(int(g.get("head_count") or 0) for g in groups)
+        group_types_summary = [
+            {
+                "group_type": gt,
+                "head_count": cnt,
+                "pct": round((cnt / total_active) * 100, 1) if total_active > 0 else 0.0,
+            }
+            for gt, cnt in type_buckets.items()
+            if cnt > 0
+        ]
+
         kpis["pregnant_cows"] = sum(int(g.get("pregnant_count") or 0) for g in groups)
+        kpis["inseminated_cows"] = sum(int(g.get("inseminated_count") or 0) for g in groups)
+        kpis["open_cows"] = sum(int(g.get("open_count") or 0) for g in groups)
+        kpis["not_breeding_cows"] = sum(int(g.get("not_breeding_count") or 0) for g in groups)
         kpis["lactation_0_cows"] = sum(int(g.get("lactation_0") or 0) for g in groups)
         kpis["lactation_1_cows"] = sum(int(g.get("lactation_1") or 0) for g in groups)
         kpis["lactation_2_plus_cows"] = sum(int(g.get("lactation_2_plus") or 0) for g in groups)
-        return {"farm_id": farm_id, "kpis": kpis, "groups": groups}
+
+        elig_total = kpis["pregnant_cows"] + kpis["inseminated_cows"] + kpis["open_cows"]
+        conception_summary = {
+            "total_active": total_active,
+            "breeding_eligible": elig_total,
+            "pregnant": kpis["pregnant_cows"],
+            "inseminated": kpis["inseminated_cows"],
+            "open": kpis["open_cows"],
+            "not_breeding": kpis["not_breeding_cows"],
+            "pregnant_pct_eligible": round((kpis["pregnant_cows"] / elig_total) * 100, 1) if elig_total > 0 else 0.0,
+            "pregnant_pct_active": round((kpis["pregnant_cows"] / total_active) * 100, 1) if total_active > 0 else 0.0,
+        }
+
+        # Last 7 days daily milk + daily ECM series across available farm sources
+        cur.execute("""
+            SELECT EXISTS (
+                SELECT 1 FROM information_schema.tables
+                WHERE table_schema = 'public' AND table_name = 'afimilk_lactation_daily'
+            ) AS has_lact
+        """)
+        has_lact = bool((cur.fetchone() or {}).get("has_lact"))
+
+        daily_by_date: dict[str, dict] = {}
+        cur.execute("""
+            SELECT
+                milk_date,
+                COUNT(*) FILTER (WHERE milk_kg > 0) AS cows,
+                COALESCE(ROUND(SUM(milk_kg) FILTER (WHERE milk_kg > 0), 1), 0) AS total_milk,
+                COALESCE(ROUND(AVG(milk_kg) FILTER (WHERE milk_kg > 0), 2), 0) AS avg_milk
+            FROM noa_daily_milk
+            WHERE milk_date >= (
+                SELECT COALESCE(MAX(milk_date), CURRENT_DATE) - INTERVAL '14 days'
+                FROM noa_daily_milk
+            )
+            GROUP BY milk_date
+            ORDER BY milk_date DESC
+            LIMIT 10
+        """)
+        for r in cur.fetchall():
+            ds = str(r["milk_date"])
+            daily_by_date[ds] = {
+                "date": ds,
+                "label": f"{ds[8:10]}/{ds[5:7]}",
+                "cows": int(r["cows"] or 0),
+                "total_milk": float(r["total_milk"] or 0),
+                "avg_milk": float(r["avg_milk"] or 0),
+                "ecm_cows": 0,
+                "total_ecm": None,
+                "avg_ecm": None,
+            }
+
+        cur.execute("""
+            WITH latest_slot AS (
+                SELECT DISTINCT ON (farm_tag, report_date)
+                    farm_tag,
+                    report_date,
+                    daily_yield,
+                    ecm_today
+                FROM afimilk_daily_metrics
+                WHERE report_date >= (
+                    SELECT COALESCE(MAX(report_date), CURRENT_DATE) - INTERVAL '14 days'
+                    FROM afimilk_daily_metrics
+                )
+                ORDER BY farm_tag, report_date, report_at DESC
+            )
+            SELECT
+                report_date,
+                COUNT(*) FILTER (WHERE daily_yield > 0) AS milk_cows,
+                COALESCE(ROUND(SUM(daily_yield) FILTER (WHERE daily_yield > 0), 1), 0) AS total_milk,
+                COALESCE(ROUND(AVG(daily_yield) FILTER (WHERE daily_yield > 0), 2), 0) AS avg_milk,
+                COUNT(*) FILTER (WHERE ecm_today > 0) AS ecm_cows,
+                ROUND(SUM(ecm_today) FILTER (WHERE ecm_today > 0), 1) AS total_ecm,
+                ROUND(AVG(ecm_today) FILTER (WHERE ecm_today > 0), 2) AS avg_ecm
+            FROM latest_slot
+            GROUP BY report_date
+            ORDER BY report_date DESC
+            LIMIT 10
+        """)
+        for r in cur.fetchall():
+            ds = str(r["report_date"])
+            entry = daily_by_date.setdefault(ds, {
+                "date": ds,
+                "label": f"{ds[8:10]}/{ds[5:7]}",
+                "cows": int(r["milk_cows"] or 0),
+                "total_milk": float(r["total_milk"] or 0),
+                "avg_milk": float(r["avg_milk"] or 0),
+                "ecm_cows": 0,
+                "total_ecm": None,
+                "avg_ecm": None,
+            })
+            if entry["cows"] == 0 and int(r["milk_cows"] or 0) > 0:
+                entry["cows"] = int(r["milk_cows"] or 0)
+                entry["total_milk"] = float(r["total_milk"] or 0)
+                entry["avg_milk"] = float(r["avg_milk"] or 0)
+            if int(r["ecm_cows"] or 0) > 0:
+                entry["ecm_cows"] = int(r["ecm_cows"] or 0)
+                entry["total_ecm"] = float(r["total_ecm"]) if r["total_ecm"] is not None else None
+                entry["avg_ecm"] = float(r["avg_ecm"]) if r["avg_ecm"] is not None else None
+
+        if has_lact:
+            cur.execute("""
+                SELECT
+                    report_date,
+                    COUNT(*) FILTER (WHERE milk_kg > 0) AS milk_cows,
+                    ROUND(SUM(milk_kg) FILTER (WHERE milk_kg > 0), 1) AS total_milk,
+                    ROUND(AVG(milk_kg) FILTER (WHERE milk_kg > 0), 2) AS avg_milk,
+                    COUNT(*) FILTER (WHERE COALESCE(ecm_kg, review_ecm_kg) > 0) AS ecm_cows,
+                    ROUND(SUM(COALESCE(ecm_kg, review_ecm_kg)) FILTER (WHERE COALESCE(ecm_kg, review_ecm_kg) > 0), 1) AS total_ecm,
+                    ROUND(AVG(COALESCE(ecm_kg, review_ecm_kg)) FILTER (WHERE COALESCE(ecm_kg, review_ecm_kg) > 0), 2) AS avg_ecm
+                FROM afimilk_lactation_daily
+                WHERE report_date >= (
+                    SELECT COALESCE(MAX(report_date), CURRENT_DATE) - INTERVAL '14 days'
+                    FROM afimilk_lactation_daily
+                )
+                GROUP BY report_date
+                ORDER BY report_date DESC
+                LIMIT 10
+            """)
+            for r in cur.fetchall():
+                ds = str(r["report_date"])
+                entry = daily_by_date.setdefault(ds, {
+                    "date": ds,
+                    "label": f"{ds[8:10]}/{ds[5:7]}",
+                    "cows": 0,
+                    "total_milk": 0.0,
+                    "avg_milk": 0.0,
+                    "ecm_cows": 0,
+                    "total_ecm": None,
+                    "avg_ecm": None,
+                })
+                if entry["cows"] == 0 and int(r["milk_cows"] or 0) > 0:
+                    entry["cows"] = int(r["milk_cows"] or 0)
+                    entry["total_milk"] = float(r["total_milk"] or 0)
+                    entry["avg_milk"] = float(r["avg_milk"] or 0)
+                if entry["ecm_cows"] == 0 and int(r["ecm_cows"] or 0) > 0:
+                    entry["ecm_cows"] = int(r["ecm_cows"] or 0)
+                    entry["total_ecm"] = float(r["total_ecm"]) if r["total_ecm"] is not None else None
+                    entry["avg_ecm"] = float(r["avg_ecm"]) if r["avg_ecm"] is not None else None
+
+        daily_sorted = sorted(
+            [v for v in daily_by_date.values() if v["cows"] > 0 or (v["ecm_cows"] or 0) > 0],
+            key=lambda x: x["date"],
+        )
+        if len(daily_sorted) >= 2:
+            prev_m = float(daily_sorted[-2].get("total_milk") or 0)
+            last_m = float(daily_sorted[-1].get("total_milk") or 0)
+            if prev_m > 0 and last_m < prev_m * 0.65:
+                daily_sorted.pop()
+        daily_milk_series = daily_sorted[-7:]
+
+        return {
+            "farm_id": farm_id,
+            "kpis": kpis,
+            "groups": groups,
+            "group_types_summary": group_types_summary,
+            "conception_summary": conception_summary,
+            "daily_milk_series": daily_milk_series,
+        }
     finally:
         conn.close()
 
@@ -2026,6 +2273,33 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str, light: bool = Fals
         """, (cow_dict["animal_uuid"], cow_dict["animal_uuid"]))
         rumination_history = [dict(r) for r in cur.fetchall()]
 
+        heat_graph_hourly = []
+        try:
+            cur.execute("""
+                SELECT 1 FROM information_schema.tables
+                WHERE table_schema = 'public' AND table_name = 'afimilk_heat_graph_hourly'
+            """)
+            if cur.fetchone():
+                cur.execute("""
+                    SELECT hour_ts, hour_index, heat_index, rumination_dev, eating_dev
+                    FROM afimilk_heat_graph_hourly
+                    WHERE animal_uuid = %s::uuid OR farm_tag = %s
+                    ORDER BY hour_ts DESC
+                    LIMIT 75
+                """, (cow_dict["animal_uuid"], str(cow_dict.get("farm_tag") or farm_tag)))
+                heat_graph_hourly = [
+                    {
+                        "hour_ts": r["hour_ts"].strftime("%Y-%m-%d %H:%M") if r.get("hour_ts") else None,
+                        "hour_index": r.get("hour_index"),
+                        "heat_index": r.get("heat_index"),
+                        "rumination_dev": float(r["rumination_dev"]) if r.get("rumination_dev") is not None else None,
+                        "eating_dev": float(r["eating_dev"]) if r.get("eating_dev") is not None else None,
+                    }
+                    for r in reversed(cur.fetchall())
+                ]
+        except Exception:
+            cur.connection.rollback()
+
         cur.execute("""
             WITH icba_daily AS (
                 SELECT
@@ -2295,6 +2569,7 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str, light: bool = Fals
             "recent_events": history,
             "afimilk_metrics": afimilk_metrics,
             "rumination_history": rumination_history,
+            "heat_graph_hourly": heat_graph_hourly,
             "noa_milk_history": noa_milk_history,
             "lactation_milk_summary": lactation_milk_summary,
             "milk_reviews": milk_reviews,
@@ -4418,21 +4693,51 @@ def drilldown_report_view(
         elif m in ("afimilk_ready_insem", "afimilk_health_anomalies", "afimilk_distress"):
             alerts_data = get_afimilk_live_alerts(farm_id, request)
             feeds = alerts_data["feeds"]
+
+            def _latest_hourly_map(tags_list: list[str]) -> dict[str, str]:
+                clean_tags = sorted({str(t).strip() for t in tags_list if str(t).strip()})
+                if not clean_tags:
+                    return {}
+                try:
+                    cur.execute("SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='afimilk_heat_graph_hourly'")
+                    if not cur.fetchone():
+                        return {}
+                    cur.execute("""
+                        SELECT DISTINCT ON (farm_tag)
+                            farm_tag, hour_ts, heat_index, rumination_dev, eating_dev
+                        FROM afimilk_heat_graph_hourly
+                        WHERE farm_tag = ANY(%s)
+                        ORDER BY farm_tag, hour_ts DESC
+                    """, (clean_tags,))
+                    out_map: dict[str, str] = {}
+                    for hr in cur.fetchall():
+                        ht_str = hr["hour_ts"].strftime("%d/%m %H:%M") if hr.get("hour_ts") else "—"
+                        h_v = str(hr["heat_index"]) if hr.get("heat_index") is not None else "—"
+                        r_v = str(round(float(hr["rumination_dev"]), 1)) if hr.get("rumination_dev") is not None else "—"
+                        e_v = str(round(float(hr["eating_dev"]), 1)) if hr.get("eating_dev") is not None else "—"
+                        out_map[str(hr["farm_tag"])] = f"{ht_str} · י:{h_v} ג:{r_v} א:{e_v}"
+                    return out_map
+                except Exception:
+                    conn.rollback()
+                    return {}
+
             if m == "afimilk_ready_insem":
                 fd = feeds.get("READY_INSEM") or {}
                 cows = fd.get("active_cows") or []
+                hourly_map = _latest_hourly_map([str(c.get("farm_tag") or "") for c in cows])
                 title = "דוח אפיפארם חי — פרות דורשות / מוכנות להזרעה"
                 subtitle = f"קובץ אחרון: {fd.get('last_file_name') or '—'}"
                 summary = f"מוצגות {len(cows)} פרות בחלון הזרעה עדכני מתאריך {fd.get('last_report_at') or '—'}."
                 sections.append({
                     "heading": f"פרות דורשות כעת ({len(cows)})",
-                    "headers": ["#", "פרה", "קב.", "מצב גינקולוגי", "תח.", "הז.", "ימי חל׳", "חלון הזרעה", "סיכוי התעברות", "התחלת ייחום", "חריגה פ.ז.1/2"],
+                    "headers": ["#", "פרה", "קב.", "מצב גינקולוגי", "תח.", "הז.", "ימי חל׳", "חלון הזרעה", "סיכוי התעברות", "התחלת ייחום", "חריגה פ.ז.1/2", "גרף שעתי (י/ג/א)"],
                     "rows": [
                         [
                             str(idx), f"#{c.get('farm_tag')}", _short_group(c.get("current_group")), c.get("gynecological_status") or "—",
                             str(c.get("lactation") or "—"), str(c.get("insem_count") or "—"), str(c.get("days_in_milk") or "—"),
                             c.get("insem_window") or "—", c.get("conception_chance") or "—", c.get("heat_onset") or "—",
                             f"{c.get('activity_dev_1') or '—'} / {c.get('activity_dev_2') or '—'}",
+                            hourly_map.get(str(c.get("farm_tag") or ""), "—"),
                         ]
                         for idx, c in enumerate(cows, start=1)
                     ],
@@ -4550,15 +4855,16 @@ def drilldown_report_view(
                 fd = feeds.get("DISTRESS") or {}
                 cows = fd.get("active_cows") or []
                 rec = alerts_data.get("recent_distress_events") or []
+                hourly_map = _latest_hourly_map([str(c.get("farm_tag") or "") for c in cows])
                 title = "דוח אפיפארם חי — פרות במצוקה"
                 subtitle = f"בדיקה אחרונה: {fd.get('last_report_at') or '—'} ({fd.get('last_file_name') or '—'})"
                 summary = f"כעת במצוקה: {len(cows)} פרות. מוצגות גם {len(rec)} התראות מצוקה אחרונות מהעבר."
                 if cows:
                     sections.append({
                         "heading": f"פרות במצוקה כרגע ({len(cows)})",
-                        "headers": ["#", "פרה", "קב.", "מצב גניקולוגי", "משך", "זמן התחלה", "בריאות אחרונה"],
+                        "headers": ["#", "פרה", "קב.", "מצב גניקולוגי", "משך", "זמן התחלה", "בריאות אחרונה", "גרף שעתי (י/ג/א)"],
                         "rows": [
-                            [str(idx), f"#{c.get('farm_tag')}", _short_group(c.get("current_group")), c.get("gynecological_status") or "—", c.get("duration_text") or "—", str(c.get("start_at") or "—")[:16], c.get("recent_health_events") or "—"]
+                            [str(idx), f"#{c.get('farm_tag')}", _short_group(c.get("current_group")), c.get("gynecological_status") or "—", c.get("duration_text") or "—", str(c.get("start_at") or "—")[:16], c.get("recent_health_events") or "—", hourly_map.get(str(c.get("farm_tag") or ""), "—")]
                             for idx, c in enumerate(cows, start=1)
                         ],
                     })
@@ -4631,7 +4937,7 @@ def download_generated_report(farm_id: str, report_id: str, request: Request, fo
     )
 
 
-_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v54-portal-fab';
+_PWA_SW_JS = """const CACHE_NAME = 'bakai2-shell-v55-portal-redesign';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -4871,6 +5177,11 @@ def serve_bakai_cattleeye_card_js():
 @app.get("/static/bakai_chart_kit.js")
 def serve_bakai_chart_kit_js():
     return FileResponse("frontend/bakai_chart_kit.js", media_type="application/javascript; charset=utf-8")
+
+
+@app.get("/static/bakai_print_kit.js")
+def serve_bakai_print_kit_js():
+    return FileResponse("frontend/bakai_print_kit.js", media_type="application/javascript; charset=utf-8")
 
 
 @app.get("/static/bakai_agent_voice.js")
@@ -5411,6 +5722,17 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                 elif rtype == "afimilk_lactation":
                     result = ingest_afimilk_lactation_xlsx(saved_path, farm_id=farm_id)
                     logger.info("[INGEST_BG] Completed ingest_afimilk_lactation file=%s result=%s", saved_path.name, result)
+                elif rtype == "afimilk_rumination" or (
+                    saved_path.suffix.lower() == ".csv"
+                    and saved_path.name.lower() != "manifest.csv"
+                    and (
+                        "rumination" in saved_path.name.lower()
+                        or f"rumination_{farm_id}_".lower() in str(saved_path.parent).lower()
+                        or "rumination_" in str(saved_path.parent).lower()
+                    )
+                ):
+                    result = ingest_afimilk_rumination_csv(saved_path, farm_id=farm_id)
+                    logger.info("[INGEST_BG] Completed ingest_afimilk_rumination file=%s result=%s", saved_path.name, result)
                 elif rtype in ("afimilk_feed_efficiency", "afimilk_feed") or (
                     saved_path.suffix.lower() == ".csv" and "יעילות הזנה" in saved_path.name
                 ):

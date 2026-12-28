@@ -14,6 +14,7 @@
   <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
+  <script src="/static/bakai_print_kit.js?v=1" defer></script>
   <style>
     :root {
       --bg: #F7F5EF; --surface: #fff; --brand: #1B365D; --brand2: #2B4C7E; --mint: #2563EB;
@@ -97,6 +98,7 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
           <input id="recSearch" type="text" placeholder="חפש פרה / קבוצה..." oninput="renderRecs()" style="width:200px;" />
           <label style="font-size:13px;font-weight:700;"><input type="checkbox" id="beefOnlyChk" onchange="renderRecs()" /> הצג רק פרות עם התראת פר בשר</label>
+          <button type="button" class="btn" style="margin-inline-start:auto;background:#eef3f7;color:var(--brand);border:1px solid #cbd5e1;" onclick="printMatingTable('#tab-recs table', 'המלצות זיווג ושידוך')">🖨️ הדפס טבלה</button>
         </div>
         <div class="table-wrap" style="max-height:74vh;overflow:auto;">
           <table>
@@ -168,6 +170,7 @@
               <option value="בשר">פרי בשר</option>
             </select>
             <label style="font-size:13px;font-weight:700;"><input type="checkbox" id="onBoardOnlyChk" checked onchange="loadBulls()" /> פרים בלוח פעיל בלבד</label>
+            <button type="button" class="btn" style="margin-inline-start:auto;background:#eef3f7;color:var(--brand);border:1px solid #cbd5e1;" onclick="printMatingTable('#tab-bulls table', 'מלאי ולוח פרים')">🖨️ הדפס טבלה</button>
           </div>
           <div class="table-wrap">
             <table>
@@ -595,6 +598,18 @@
         onAdd: () => { setTab('pair'); document.getElementById('chkCow')?.focus(); },
       });
     }
+    function printMatingTable(selector, title) {
+      if (!window.BakaiPrintKit) return;
+      const tbl = document.querySelector(selector);
+      if (!tbl) return;
+      window.BakaiPrintKit.openTablePrintDialog({
+        tableEl: tbl,
+        defaultTitle: title,
+        defaultSubtitle: `משק ${typeof FARM_ID !== 'undefined' ? FARM_ID : ''}`,
+        landscape: true,
+      });
+    }
+
     initApp().catch((err) => {
       const msg = String((err && err.message) || '');
       if (!msg || msg.includes('קוד גישה') || msg.includes('401')) showGate();

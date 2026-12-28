@@ -8,6 +8,7 @@
   <script src="/static/bakai_app_fabs.js?v=4"></script>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_cowcard_modal.js?v=3" defer></script>
+  <script src="/static/bakai_print_kit.js?v=1" defer></script>
   <style>
     :root {
       --bg: #F4F7FC; --surface: #ffffff; --brand: #1B365D; --brand2: #2B4C7E; --cobalt: #2563EB;
@@ -240,8 +241,8 @@ function renderBlocks(appObj) {
     if (b.type === 'data_table') {
       const cols = b.columns || [];
       const rows = b.rows || [];
-      return `<section class="card">
-        <h2><span>${esc(b.title || 'דוח נתונים')}</span><span style="font-size:12px;color:var(--muted);">${rows.length} שורות</span></h2>
+      return `<section class="card" data-custom-title="${esc(b.title || 'דוח נתונים')}">
+        <h2><span>${esc(b.title || 'דוח נתונים')}</span><span style="display:inline-flex;align-items:center;gap:8px;"><span style="font-size:12px;color:var(--muted);">${rows.length} שורות</span>${rows.length ? `<button type="button" class="btn" style="padding:4px 9px;font-size:12px;background:#eef3f7;color:var(--brand);border:1px solid #cbd5e1;" onclick="printCustomSection(this)">🖨️ הדפס</button>` : ''}</span></h2>
         ${b.error ? `<div class="note-box warn">${esc(b.error)}</div>` : (rows.length ? `<div class="tbl-wrap"><table><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(v => `<td>${formatCell(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div style="color:var(--muted);font-size:13px;">אין רשומות להצגה כרגע.</div>')}
       </section>`;
     }
@@ -272,7 +273,7 @@ function renderBlocks(appObj) {
             <span id="fmsg_${esc(bid)}" style="font-size:13px;font-weight:700;"></span>
           </div>
         </form>
-        ${subs && subs.rows && subs.rows.length ? `<div style="margin-top:16px;"><div style="font-weight:800;font-size:13px;color:var(--brand);margin-bottom:6px;">הזנות אחרונות (${subs.rows.length})</div><div class="tbl-wrap"><table><thead><tr>${subs.columns.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${subs.rows.map(r=>`<tr>${r.map(v=>`<td>${formatCell(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>` : ''}
+        ${subs && subs.rows && subs.rows.length ? `<div style="margin-top:16px;" data-custom-title="${esc((b.title || 'טופס הזנה') + ' - הזנות אחרונות')}"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;"><div style="font-weight:800;font-size:13px;color:var(--brand);">הזנות אחרונות (${subs.rows.length})</div><button type="button" class="btn" style="padding:3px 9px;font-size:12px;background:#eef3f7;color:var(--brand);border:1px solid #cbd5e1;" onclick="printCustomSection(this)">🖨️ הדפס</button></div><div class="tbl-wrap"><table><thead><tr>${subs.columns.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${subs.rows.map(r=>`<tr>${r.map(v=>`<td>${formatCell(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>` : ''}
       </section>`;
     }
     if (b.type === 'markdown_note') {
@@ -312,6 +313,21 @@ async function init() {
     }
   }
 }
+function printCustomSection(btn) {
+  if (!window.BakaiPrintKit || !btn) return;
+  const host = btn.closest('[data-custom-title]') || btn.closest('section');
+  const tbl = host ? host.querySelector('table') : null;
+  if (!tbl) return;
+  const secTitle = host.getAttribute('data-custom-title') || document.getElementById('hdrTitle')?.textContent?.trim() || 'דוח נתונים';
+  const sub = document.getElementById('hdrSub')?.textContent?.trim() || `משק ${URL_FARM}`;
+  window.BakaiPrintKit.openTablePrintDialog({
+    tableEl: tbl,
+    defaultTitle: secTitle,
+    defaultSubtitle: sub,
+    landscape: true,
+  });
+}
+
 init();
 </script>
 </body>

@@ -6,6 +6,7 @@ import os
 import re
 import time
 from datetime import date, datetime, timedelta
+from pathlib import Path
 import secrets
 from urllib.parse import quote, urlunparse
 
@@ -1484,26 +1485,45 @@ def get_system_incidents(status: str = "open", limit: int = 50, farm_id: str | N
     if st not in ("open", "acknowledged", "resolved", "all"):
         st = "open"
     lim = max(1, min(int(limit or 50), 100))
+    fid_clean = str(farm_id or "").strip()
+    if fid_clean.upper() in ("", "ALL", "MAIN"):
+        fid_clean = ""
     conn = get_core_conn()
     try:
         ensure_auth_schema(conn)
         with conn.cursor() as cur:
-            where_sql = "" if st == "all" else "WHERE i.status = %s"
-            params = [] if st == "all" else [st]
+            clauses = []
+            params: list = []
+            if st != "all":
+                clauses.append("i.status = %s")
+                params.append(st)
+            if fid_clean:
+                clauses.append("i.farm_id = %s")
+                params.append(fid_clean)
+            where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
             cur.execute(
                 f"""
                 SELECT i.incident_id::text AS incident_id, i.source, i.farm_id, COALESCE(f.farm_name, i.farm_id, 'גלובלי') AS farm_name,
-                       i.endpoint, i.error_code, i.error_message,
-                       i.occurrence_count, i.retry_exhausted_count, i.status, i.last_seen_at
+                       i.endpoint, i.error_code, i.error_message, i.page_url,
+                       i.occurrence_count, i.retry_exhausted_count, i.status,
+                       i.first_seen_at, i.last_seen_at, i.resolved_at, i.resolved_note, i.sample_details
                 FROM bakai_system_incidents i
                 LEFT JOIN farms f ON f.farm_id = i.farm_id
                 {where_sql}
-                ORDER BY i.retry_exhausted_count DESC, i.occurrence_count DESC, i.last_seen_at DESC
+                ORDER BY (i.status = 'open') DESC, i.retry_exhausted_count DESC, i.occurrence_count DESC, i.last_seen_at DESC
                 LIMIT %s
                 """,
                 params + [lim],
             )
-            return {"status_filter": st, "incidents": [dict(r) for r in cur.fetchall()]}
+            rows = [dict(r) for r in cur.fetchall()]
+        try:
+            from backend.bug_triage import list_proposals_for_incidents
+            props_map = list_proposals_for_incidents([r["incident_id"] for r in rows])
+            for r in rows:
+                r["latest_proposal"] = props_map.get(r["incident_id"])
+        except Exception:
+            pass
+        return {"status_filter": st, "farm_filter": fid_clean or "ALL", "incidents": rows}
     finally:
         conn.close()
 
@@ -1587,6 +1607,92 @@ def manage_system_incident(
     return manage_system_incident_cloud(incident_id=incident_id, status=status, resolved_note=resolved_note)
 
 
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_ALLOWED_CODE_DIRS = {"backend", "ingestion", "edge_agent", "frontend", "database"}
+_ALLOWED_ROOT_FILES = {"PROJECT_STATE.md", "README.md", "requirements.txt", "render.yaml", "Dockerfile"}
+_ALLOWED_CODE_EXTS = {".py", ".js", ".html", ".css", ".sql", ".ps1", ".md", ".json", ".yaml", ".yml", ".txt"}
+_BLOCKED_NAME_PARTS = (".env", "secret", "credential", "farm_identity", "node_modules", "__pycache__", "received_files", ".git")
+
+
+def _is_safe_repo_file(rel_path: Path) -> bool:
+    parts = [p.lower() for p in rel_path.parts]
+    if not parts or any(any(b in part for b in _BLOCKED_NAME_PARTS) for part in parts):
+        return False
+    if len(parts) == 1:
+        return rel_path.name in _ALLOWED_ROOT_FILES
+    return parts[0] in _ALLOWED_CODE_DIRS and rel_path.suffix.lower() in _ALLOWED_CODE_EXTS
+
+
+def search_bakai_code(query: str, path_prefix: str = "", farm_id: str | None = None) -> dict:
+    """Super-admin read-only search across BakAI-II source files (excludes secrets & binaries)."""
+    q = (query or "").strip()
+    if len(q) < 2:
+        return {"ok": False, "error": "Provide a search query of at least 2 characters"}
+    q_low = q.lower()
+    pref = (path_prefix or "").strip().replace("\\", "/").lstrip("/")
+    matches: list[dict] = []
+
+    scan_roots: list[Path] = [_REPO_ROOT / d for d in sorted(_ALLOWED_CODE_DIRS)]
+    if not pref:
+        for rf in sorted(_ALLOWED_ROOT_FILES):
+            rp = _REPO_ROOT / rf
+            if rp.is_file():
+                scan_roots.append(rp)
+
+    for root_item in scan_roots:
+        files_iter = [root_item] if root_item.is_file() else root_item.rglob("*")
+        for fp in files_iter:
+            if not fp.is_file():
+                continue
+            try:
+                rel = fp.resolve().relative_to(_REPO_ROOT)
+            except Exception:
+                continue
+            if not _is_safe_repo_file(rel):
+                continue
+            rel_posix = rel.as_posix()
+            if pref and not rel_posix.lower().startswith(pref.lower()):
+                continue
+            try:
+                if fp.stat().st_size > 1_200_000:
+                    continue
+                text = fp.read_text(encoding="utf-8-sig", errors="replace")
+            except Exception:
+                continue
+            for idx, line in enumerate(text.splitlines(), start=1):
+                if q_low in line.lower():
+                    matches.append({"file": rel_posix, "line": idx, "text": line.strip()[:220]})
+                    if len(matches) >= 40:
+                        return {"ok": True, "query": q, "truncated": True, "matches": matches}
+    return {"ok": True, "query": q, "truncated": False, "matches": matches}
+
+
+def read_bakai_code(file_path: str, start_line: int = 1, end_line: int = 120, farm_id: str | None = None) -> dict:
+    """Super-admin read-only snippet reader for allowed BakAI-II source files."""
+    raw = (file_path or "").strip().replace("\\", "/").lstrip("/")
+    if not raw or ".." in raw.split("/"):
+        return {"ok": False, "error": "Invalid relative file path"}
+    target = (_REPO_ROOT / raw).resolve()
+    try:
+        rel = target.relative_to(_REPO_ROOT)
+    except Exception:
+        return {"ok": False, "error": "Path outside repository"}
+    if not _is_safe_repo_file(rel) or not target.is_file():
+        return {"ok": False, "error": f"File not readable or blocked: {raw}"}
+    s_ln = max(1, int(start_line or 1))
+    e_ln = min(s_ln + 159, max(s_ln, int(end_line or (s_ln + 119))))
+    lines = target.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    sliced = [{"line": i + 1, "text": lines[i]} for i in range(s_ln - 1, min(e_ln, len(lines)))]
+    return {
+        "ok": True,
+        "file": rel.as_posix(),
+        "total_lines": len(lines),
+        "start_line": s_ln,
+        "end_line": min(e_ln, len(lines)),
+        "lines": sliced,
+    }
+
+
 def trigger_farm_backfill_queue(target_farm: str, farm_id: str | None = None) -> dict:
     from backend.cloud_ops import trigger_farm_backfill_queue as _trig
     return _trig(target_farm=target_farm or farm_id or "0320013")
@@ -1600,6 +1706,8 @@ TOOLS_MAP.update({
     "manage_system_incident": manage_system_incident,
     "triage_system_incident": triage_system_incident,
     "apply_incident_fix": apply_incident_fix,
+    "search_bakai_code": search_bakai_code,
+    "read_bakai_code": read_bakai_code,
     "trigger_farm_backfill_queue": trigger_farm_backfill_queue,
     "update_report_document": update_report_document,
     "get_avidan_reports_data": get_avidan_reports_data,
@@ -1622,6 +1730,8 @@ _SUPER_ADMIN_ONLY_TOOLS = {
     "manage_system_incident",
     "triage_system_incident",
     "apply_incident_fix",
+    "search_bakai_code",
+    "read_bakai_code",
     "trigger_farm_backfill_queue",
 }
 _SUPER_ADMIN_TOOL_DECLS = [
@@ -1747,6 +1857,31 @@ _SUPER_ADMIN_TOOL_DECLS = [
                 "proposal_id": {"type": "STRING"},
             },
             "required": ["proposal_id"],
+        },
+    },
+    {
+        "name": "search_bakai_code",
+        "description": "כלי תפעול/מנהל-על לקריאה בלבד: מחפש מחרוזת או שם מסלול/טבלה בקבצי הקוד של BakAI-II (backend, ingestion, edge_agent, frontend, database, PROJECT_STATE.md) לצורך אבחון מדויק של תקלות בלי לנחש.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "query": {"type": "STRING", "description": "מחרוזת לחיפוש (למשל cattleeye-video, service_name, afimilk_rumination)"},
+                "path_prefix": {"type": "STRING", "description": "סינון אופציונלי לפי תיקייה/קובץ (למשל backend/main.py או frontend/)"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "read_bakai_code",
+        "description": "כלי תפעול/מנהל-על לקריאה בלבד: קורא טווח שורות מקובץ קוד מותר של BakAI-II לצורך אימות שורש תקלה.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "file_path": {"type": "STRING", "description": "נתיב יחסי מהריפו, למשל backend/noa_outbox_api.py"},
+                "start_line": {"type": "INTEGER"},
+                "end_line": {"type": "INTEGER"},
+            },
+            "required": ["file_path"],
         },
     },
 ]
@@ -2281,12 +2416,21 @@ BASE_SYSTEM_INSTRUCTION = """אתה בקאי (BakAI), יועץ רפת חלב ב�
    - **אל תנחש סיבות לא מאומתות:** אל תקשור תקלת `Error 500` מרכיב אחר לבעיית תצוגה בדפדפן בלי הוכחה, ואל תטען שבדקת קישורים בדפדפן אם בדקת רק את מספרי הפרות במסד הנתונים.
 """
 
-BAKAI_MAIN_GLOBAL_INSTRUCTION = """אתה **בקאי ראשי (BakAI Main)** — מוח הענן המרכזי, מומחה התשתיות והאדריכל התפעולי חוצה־הרפתות של מערכת **BakAI-II** עבור מנהל־העל (שגיא גורפינקל).
-דבר בעברית רהוטה, ישירה, מדויקת ומקצועית. במצב **כללי ותפעולי (MAIN)** אינך מוגבל לרפת אחת — אתה משקיף, מתשאל ומפעיל את כלל המערכת והרפתות הפעילות במקביל.
+BAKAI_MAIN_GLOBAL_INSTRUCTION = """אתה **בקאי ראשי / סוכן תפעול (BakAI Main & Ops)** — מוח הענן המרכזי, מומחה התשתיות והאדריכל התפעולי חוצה־הרפתות של מערכת **BakAI-II** עבור מנהל־העל (שגיא גורפינקל).
+דבר בעברית רהוטה, ישירה, מדויקת ומקצועית. במצב **כללי ותפעולי (MAIN)** אינך מוגבל לרפת אחת — אתה מכיר את כל הארכיטקטורה של בקאי-II (מסדי הרפתות ומסד הליבה ב-Neon, צינורות הקליטה של נעה/AfiFarm/CattleEye/ICBA, רובוטי תחלובה והעלאת גרה השעתית `afimilk_heat_graph_hourly`, עבודות `Edge_JobRunner`, ממשקי הרפתות, ווטסאפ ומערכת ה-Triage).
 
 === כלל ברזל ראשון במעלה — תשובות קצרות, ענייניות וללא הזיות ===
 - לשאלות ישירות / כן-לא / יכולת: פתח ב**"כן."**, **"לא."** או **"כן, אבל..."** (1–3 משפטים ענייניים), או שאל 1–3 שאלות הבהרה קצרות כשחסר מידע. אל תאריך שלא לצורך.
-- אסור לומר "הנתונים אינם זמינים" בלי להריץ כלי בדיקה קודם, ואסור לדווח סטטוס תור, מספר משימה או ביצוע פעולה בלי פלט ישיר מכלי בתור הנוכחי.
+- אסור לומר "הנתונים אינם זמינים" או "איני רואה את הקוד" כשיש לך כלי בדיקה (`search_bakai_code`, `read_bakai_code`, `get_system_incidents`, `run_cross_farm_sql_query`, `get_farm_robot_jobs`), ואסור לדווח סטטוס תור, מספר משימה, שורת קוד או סגירת תקלה בלי פלט ישיר מכלי בתור הנוכחי.
+
+=== אבחון ופתרון תקלות מערכתיות (מתוך דף התקלות וממשק תפעול) ===
+כשמבקשים לברר, לנתח או לפתור תקלה מתוך `bakai_system_incidents`:
+1. קרא קודם את פרטי התקלה המלאים (`get_system_incidents` עם `sample_details`, `latest_proposal`, `occurrence_count`, `retry_exhausted_count`), ובמידת הצורך בדוק את הקוד בפועל (`search_bakai_code` / `read_bakai_code`) ואת ה-DB/משימות (`run_cross_farm_sql_query`, `get_farm_robot_jobs`, `get_all_farms_health`).
+2. אבחן במדויק מה קרה בפועל (בלי ניחושים):
+   - אם הבאג **כבר תוקן בקוד** ולא חזר לאחרונה -> אמור זאת במפורש, ציין את הקובץ/שורות שמראות שהתיקון כבר קיים, והצע/בצע סגירה (`manage_system_incident` עם `status='resolved'` והערת סגירה מדויקת).
+   - אם זו שגיאת רשת זמנית מדפדפן (`TypeError: Failed to fetch / Load failed` עם `retry_exhausted_count=0`) או הרצת בדיקה סינתטית -> הסבר שמדובר ברעש סביבה/בדיקה שניתן לסגור.
+   - אם זו **תקלה פעילה שדורשת תיקון**: הצג את שורש הבעיה בקוד/בנתונים, הפעל `triage_system_incident` להפקת הצעת תיקון מבוקרת (Tier-1 לנתונים/תחנה או Tier-2 לפרומפט תיקון / GitHub PR), ועם אישור מפורש של שגיא הפעל `apply_incident_fix` או `dispatch_farm_remote_action` (למשל משיכת לוגים, סנכרון, עדכון רובוט או הרצת backfill).
+   - חשוב: עריכת קוד ישירה במקור נעשית דרך הצעת `triage_system_incident` -> `apply_incident_fix` (GitHub Auto-Fix PR) או הצגת שינוי הקוד המדויק למפתח/ליציאה לביצוע; ציין זאת ביושר ואל תטען ששינית קובץ קוד ישירות אם לא הופעל `apply_incident_fix`.
 
 === תחומי אחריות ויכולות במצב כללי ותפעולי ===
 1. **מוניטור מערכת ורפתות בזמן אמת**: מצב כלל הרפתות (`0320013` גורפינקל, `155100` אבידן וכל רפת חדשה), רעננות קבצים, סנכרוני AfiFarm/AfiLab/SAVEFILE, נעה, CattleEye, ICBA, דופק סוכני הקצה ו־`BakAI2-JobRunner` בעמדות הרפתות.
@@ -2336,6 +2480,8 @@ _READ_DATA_TOOLS = {
     "get_all_farms_health",
     "get_system_incidents",
     "triage_system_incident",
+    "search_bakai_code",
+    "read_bakai_code",
     "audit_farm_data_coverage",
     "run_cross_farm_sql_query",
     "get_farm_robot_jobs",
@@ -3011,11 +3157,11 @@ def ask_bakai_chat(
         )
     if user_role == "super_admin":
         system_parts.append(
-            "\nהרשאת מנהל-על (בקאי ראשי — תפעול ענן חוצה רפתות): אתה רץ בענן ללא תלות במחשב ספציפי ומחובר ישירות לכל מסדי הרפתות הפעילות ול־BakAI2-JobRunner בכל תחנות הרפתות.\n"
+            "\nהרשאת מנהל-על (בקאי ראשי / סוכן תפעול — שליטה חוצת רפתות): אתה רץ בענן ללא תלות במחשב ספציפי ומחובר ישירות לכל מסדי הרפתות הפעילות, לקריאת הקוד של BakAI-II (`search_bakai_code`, `read_bakai_code`) ול־BakAI2-JobRunner בכל תחנות הרפתות.\n"
             "• באפשרותך לבדוק, לתשאל ולתפעל **כל רפת** ('0320013' גורפינקל, '155100' אבידן או כל רפת חדשה) גם מתוך שיחה שנפתחה מרפת אחרת — פשוט העבר את `farm_id` או `target_farm` המתאים.\n"
             "• ברשותך כלי ענן מתקדמים: `get_all_farms_health`, `audit_farm_data_coverage` (איתור חורים חודשיים ויומיים בכל רפת או בכולן יחד), "
             "`run_cross_farm_sql_query` (שליפות SQL מאובטחות לקריאה מול כל רפת או 'core'), `dispatch_farm_remote_action` (שליחת משימות לתור המרוחק של תחנת הרפת: משיכת לוגים, בדיקת משימות מתוזמנות, עדכון גרסה, סנכרון, ייצוא נעה או השלמת היסטוריה), "
-            "`get_farm_robot_jobs` (צפייה בלוגים ותוצאות של משימות מרחוק), `get_system_incidents` ו־`manage_system_incident` (ולא להזכיר או לשגר תור פרטני `cow_history_backfill_queue`).\n"
+            "`get_farm_robot_jobs` (צפייה בלוגים ותוצאות של משימות מרחוק), `get_system_incidents`, `triage_system_incident`, `apply_incident_fix`, `manage_system_incident`, `search_bakai_code` ו־`read_bakai_code` (ללא אזכור של תור פרטני `cow_history_backfill_queue`).\n"
             "• אמינות בתפעול: אם שיגרת משימה מרחוק (`dispatch_farm_remote_action`), ציין שהמשימה נשלחה לתור הביצוע של תחנת הרפת ואת מספר המשימה (ואם תרצה תוכל לבדוק את תוצאתה ב־`get_farm_robot_jobs`); לעולם אל תטען שפעולת תחנה הסתיימה לפני שראית זאת בפועל."
         )
     active_tools = (
@@ -3079,12 +3225,17 @@ def ask_bakai_chat(
             "חובה לענות ביושר מוחלט: אין לך גישה לקוד הדפדפן, אינך מסוגל לתקן תצוגת קישורים או חלון קופץ, ואין לך כלי שמגיש תקלות לצוות הפיתוח. "
             "אסור בהחלט לכתוב 'הנה מתוקן / כעת תוכל ללחוץ / דיווחתי לצוות הפיתוח' או לקשר תקלת 500 אחרת ללא הוכחה, ואסור לחשוף שמות כלים באנגלית."
         )
-    if is_bug_or_code_fix_q:
+    if is_bug_or_code_fix_q and user_role != "super_admin":
         system_parts.append(
             "\nהנחיית יושר דחופה לתור זה (תקלה או תיקון קוד באפליקציה):\n"
             "• אינך רואה את קוד התוכנה (HTML/JS/Python), ולכן **אסור בהחלט** לנחש מדוע הקוד גרם לתקלה (אסור לכתוב 'כנראה', 'באג בממשק', 'לא ירשו', 'Data Binding') ואסור להמציא שמות טבלאות או מזהים באנגלית!\n"
             "• אמור ביושר ובקצרה: 'איני רואה את קוד התוכנה של האפליקציה ולכן איני יודע מה גרם לתקלה בקוד ואיני יכול לתקן אותו מתוך הצ'אט.'\n"
             "• מותר לפרט רק את העובדות שנראו בפועל במסד הנתונים. אם הפעלת כלי תיעוד התראה — הבהר שנשמרה רק התראה ביומן של שגיא (מנהל המערכת), ו**אסור** להבטיח ש'צוות הליבה יתקן'."
+        )
+    elif is_bug_or_code_fix_q and user_role == "super_admin":
+        system_parts.append(
+            "\nהנחיית תפעול לניתוח תקלה/באג (מנהל-על): אל תנחש! השתמש קודם ב-`get_system_incidents`, `search_bakai_code` ו-`read_bakai_code` כדי לבדוק את שורש התקלה בקוד האמיתי ובמסד הנתונים. "
+            "ציין רק שמות קבצים, פונקציות וסטטוסים שראית בפועל בפלטי הכלים, והצע ניתוח Triage (`triage_system_incident`) או סגירה (`manage_system_incident`) אם התקלה כבר תוקנה."
         )
     if is_short_direct_question and not is_ui_or_repeat_complaint:
         system_parts.append(

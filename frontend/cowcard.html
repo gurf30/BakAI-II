@@ -11,10 +11,12 @@
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_app_fabs.js?v=4"></script>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
-  <script src="/static/bakai_chart_kit.js?v=3"></script>
+  <script src="/static/bakai_chart_kit.js?v=4"></script>
+  <script src="/static/bakai_print_kit.js?v=1" defer></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
-  <script src="/static/bakai_herd_table.js?v=2" defer></script>
+  <script src="/static/bakai_herd_table.js?v=3" defer></script>
+  <script src="/static/bakai_cowcard_modal.js?v=4" defer></script>
   <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
   <script src="/static/bakai_vet_cowcard.js?v=5" defer></script>
   <style>
@@ -119,6 +121,7 @@
       <span class="pill-tag" dir="ltr">BakAI-II</span>
     </div>
     <div class="search-bar" id="standaloneControls">
+      <button class="btn" id="backBtn" onclick="goBackScreen()" style="display:none;">← חזרה למסך הקודם</button>
       <button class="btn" id="speakBtn" onclick="speakSummary()" style="display:none;">🔊 הקרא תקציר</button>
       <button class="btn" id="homeBtn" onclick="window.location.href='/?farm='+encodeURIComponent(FARM_ID)">🏠 פורטל</button>
       <button class="btn" id="closeEmbedBtn" onclick="closeEmbed()" style="display:none;">✕ סגור</button>
@@ -181,7 +184,94 @@
     let HERD_QUICK_FILTER = 'all';
     let HERD_TABLE_CTRL = null;
     let HERD_SEARCH_QUERY = '';
+    let HERD_TABLE_STATE = null;
+    let HERD_SCROLL_TOP = 0;
+    let _enteredCowFromHerd = false;
     let currentCowMilkState = { farmTag:'', rows:[], lacSummary:[], events:[], reviews:[], mode:'chart', selectedLac:'ALL', rangeDays:'LAC', zoomStart:null, zoomEnd:null };
+
+    const _extReferrer = (() => {
+      try {
+        const ret = (qs.get('return_to') || '').trim();
+        if (ret && ret.startsWith('/') && !ret.startsWith('//') && !ret.startsWith('/app/cowcard')) return ret;
+        if (document.referrer) {
+          const u = new URL(document.referrer);
+          if (u.origin === window.location.origin && !u.pathname.startsWith('/app/cowcard')) return u.href;
+        }
+      } catch {}
+      return '';
+    })();
+
+    function _herdStorageKey() { return `bakai_cowcard_herd_state_${FARM_ID}`; }
+
+    function _saveHerdState() {
+      try {
+        if (HERD_TABLE_CTRL && HERD_TABLE_CTRL.getState) HERD_TABLE_STATE = HERD_TABLE_CTRL.getState();
+        sessionStorage.setItem(_herdStorageKey(), JSON.stringify({
+          quickFilter: HERD_QUICK_FILTER,
+          searchQuery: HERD_SEARCH_QUERY,
+          tableState: HERD_TABLE_STATE,
+          scrollTop: HERD_SCROLL_TOP,
+        }));
+      } catch {}
+    }
+
+    function _loadSavedHerdState() {
+      try {
+        const raw = sessionStorage.getItem(_herdStorageKey());
+        if (!raw) return;
+        const p = JSON.parse(raw);
+        if (!p || typeof p !== 'object') return;
+        if (p.quickFilter) HERD_QUICK_FILTER = String(p.quickFilter);
+        if (typeof p.searchQuery === 'string') HERD_SEARCH_QUERY = p.searchQuery;
+        if (p.tableState) HERD_TABLE_STATE = p.tableState;
+        if (typeof p.scrollTop === 'number') HERD_SCROLL_TOP = p.scrollTop;
+      } catch {}
+    }
+
+    function _updateBackButton() {
+      const btn = document.getElementById('backBtn');
+      if (!btn) return;
+      if (EMBED) { btn.style.display = 'none'; return; }
+      if (VIEW_MODE === 'cow') {
+        btn.style.display = 'inline-block';
+        btn.textContent = _enteredCowFromHerd
+          ? '← חזרה לרשימת הפרות'
+          : (_extReferrer ? '← חזרה למסך הקודם' : '← חזרה לרשימת הפרות');
+      } else if (_extReferrer) {
+        btn.style.display = 'inline-block';
+        btn.textContent = '← חזרה למסך הקודם';
+      } else {
+        btn.style.display = 'none';
+      }
+    }
+
+    function goBackScreen() {
+      if (EMBED) { closeEmbed(); return; }
+      if (VIEW_MODE === 'cow') {
+        if (_enteredCowFromHerd) {
+          _enteredCowFromHerd = false;
+          try {
+            if (window.history.state && window.history.state.view === 'cow') {
+              window.history.back();
+              return;
+            }
+          } catch {}
+          openHerdListView();
+          return;
+        }
+        if (_extReferrer) {
+          if (window.history.length > 1) { window.history.back(); return; }
+          window.location.href = _extReferrer;
+          return;
+        }
+        openHerdListView();
+        return;
+      }
+      if (_extReferrer) {
+        if (window.history.length > 1) { window.history.back(); return; }
+        window.location.href = _extReferrer;
+      }
+    }
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const fmtNum = (n, d = 1) => (n === null || n === undefined || Number.isNaN(Number(n))) ? '—' : Number(n).toLocaleString('he-IL', { maximumFractionDigits: d });
@@ -208,6 +298,7 @@
     if (EMBED) {
       document.getElementById('topbar').classList.add('embed');
       document.getElementById('homeBtn').style.display = 'none';
+      document.getElementById('backBtn').style.display = 'none';
       document.getElementById('closeEmbedBtn').style.display = 'inline-block';
     }
     if (SHARE_TOKEN) {
@@ -301,9 +392,12 @@
 
     function openHerdListView() {
       VIEW_MODE = 'herd';
+      _enteredCowFromHerd = false;
+      _loadSavedHerdState();
       document.getElementById('speakBtn').style.display = 'none';
       document.getElementById('cardTitle').textContent = 'BakAI-II | כרטיס פרה · רשימת פרות מלאה';
       syncModeButtons();
+      _updateBackButton();
       renderHerdListShell();
       loadHerdListAnimals();
       if (window.updateBakaiFabsState) window.updateBakaiFabsState({ isHome: true });
@@ -327,6 +421,7 @@
               ${pills.map(([fk, fl]) => `<button type="button" class="bht-pill ${HERD_QUICK_FILTER===fk?'active':''}" onclick="setCowcardQuickFilter('${fk}')">${esc(fl)}</button>`).join('')}
             </div>
             <input type="search" class="bht-search" id="ccHerdQuickSearch" placeholder="סינון מהיר לפי פרה / ממשלתי..." value="${esc(HERD_SEARCH_QUERY)}" oninput="onCowcardHerdSearchInput(this.value)" />
+            <button type="button" class="btn" onclick="printCowcardHerdTable()" title="הדפסת טבלת הפרות עם כותרת מותאמת">🖨️ הדפס טבלה</button>
           </div>
           <div id="ccHerdActiveChips" class="bht-active-bar" style="display:none;"></div>
           <div class="bht-scroll">
@@ -340,7 +435,24 @@
         HERD_TABLE_CTRL = window.BakaiHerdTable.createController({
           tableId: 'cowcardAnimalsTable',
           activeChipsEl: 'ccHerdActiveChips',
+          onStateChange: (st) => {
+            HERD_TABLE_STATE = st;
+            _saveHerdState();
+          },
+          onAfterRender: () => {
+            const sc = document.querySelector('#mainWrap .bht-scroll');
+            if (sc && HERD_SCROLL_TOP > 0) {
+              requestAnimationFrame(() => { sc.scrollTop = HERD_SCROLL_TOP; });
+            }
+          },
           onRowClick: (tag) => {
+            _saveHerdState();
+            const popupMode = MODE === 'herd' ? 'full' : MODE;
+            if (!EMBED && window.openBakAICowCard) {
+              window.openBakAICowCard(tag, { farmId: FARM_ID, mode: popupMode });
+              return;
+            }
+            _enteredCowFromHerd = true;
             CUR_COW = tag;
             VIEW_MODE = 'cow';
             if (MODE === 'herd') MODE = 'full';
@@ -348,11 +460,20 @@
             loadCow(tag);
           },
         });
+        if (HERD_TABLE_STATE && HERD_TABLE_CTRL.restoreState) {
+          HERD_TABLE_CTRL.restoreState(HERD_TABLE_STATE, false);
+        }
+        const sc = document.querySelector('#mainWrap .bht-scroll');
+        if (sc) {
+          sc.addEventListener('scroll', () => { HERD_SCROLL_TOP = sc.scrollTop; }, { passive: true });
+        }
       }
     }
 
     function setCowcardQuickFilter(fk) {
       HERD_QUICK_FILTER = fk;
+      HERD_SCROLL_TOP = 0;
+      _saveHerdState();
       document.querySelectorAll('#mainWrap .bht-pill').forEach(b => b.classList.toggle('active', b.textContent === ({
         all:'הכל (פעילות)', milking:'חולבות', exit:'מועמדות ליציאה', treated:'מטופלות לאחרונה',
         review:'דורש בדיקה', exited:'ארכיון (פרות שיצאו)', all_history:'כל ההיסטוריה'
@@ -360,9 +481,35 @@
       loadHerdListAnimals();
     }
 
+    function printCowcardHerdTable() {
+      const tbl = document.getElementById('cowcardAnimalsTable');
+      if (!tbl) return;
+      const quickLbl = ({
+        all: 'כל הפרות הפעילות', milking: 'חולבות', exit: 'מועמדות ליציאה',
+        treated: 'מטופלות לאחרונה', review: 'דורשות בדיקה',
+        exited: 'ארכיון (פרות שיצאו)', all_history: 'כל ההיסטוריה',
+      }[HERD_QUICK_FILTER] || 'רשימת פרות');
+      const cnt = HERD_TABLE_CTRL && HERD_TABLE_CTRL.getFilteredAnimals ? HERD_TABLE_CTRL.getFilteredAnimals().length : tbl.querySelectorAll('tbody tr[data-cow-tag]').length;
+      const chipTexts = Array.from(document.querySelectorAll('#ccHerdActiveChips .bht-chip')).map(el => el.textContent.replace('✕', '').trim()).filter(Boolean);
+      const subParts = [`רפת ${FARM_ID}`, `${cnt} פרות`];
+      if (HERD_SEARCH_QUERY) subParts.push(`חיפוש: ${HERD_SEARCH_QUERY}`);
+      if (chipTexts.length) subParts.push(`סינונים: ${chipTexts.join(' · ')}`);
+      if (window.BakaiPrintKit) {
+        window.BakaiPrintKit.openTablePrintDialog({
+          tableEl: tbl,
+          defaultTitle: `רשימת פרות — ${quickLbl}`,
+          defaultSubtitle: subParts.join(' · '),
+          landscape: true,
+        });
+      } else {
+        window.print();
+      }
+    }
+
     let ccHerdSearchTimer = null;
     function onCowcardHerdSearchInput(val) {
       HERD_SEARCH_QUERY = String(val || '').trim();
+      _saveHerdState();
       clearTimeout(ccHerdSearchTimer);
       ccHerdSearchTimer = setTimeout(() => applyCowcardHerdSearch(), 150);
     }
@@ -498,14 +645,28 @@
       }
     }
 
-    function pickCowFromDropdown(tag) {
-      const inp = document.getElementById('cowInput');
-      if (inp) inp.value = tag;
-      closeCowSearchDropdown();
+    function _openCowViewFromSearch(tag) {
+      const wasHerd = VIEW_MODE === 'herd';
+      if (wasHerd) {
+        _saveHerdState();
+        _enteredCowFromHerd = true;
+        try {
+          const nextUrl = new URL(window.location.href);
+          nextUrl.searchParams.set('cow', tag);
+          history.pushState({ view: 'cow', cow: tag, fromHerd: true }, '', nextUrl.toString());
+        } catch {}
+      }
       CUR_COW = tag;
       VIEW_MODE = 'cow';
       syncModeButtons();
       loadCow(tag);
+    }
+
+    function pickCowFromDropdown(tag) {
+      const inp = document.getElementById('cowInput');
+      if (inp) inp.value = tag;
+      closeCowSearchDropdown();
+      _openCowViewFromSearch(tag);
     }
 
     document.addEventListener('click', (e) => {
@@ -523,10 +684,7 @@
       const exact = source.find(a => String(a.farm_tag) === v || String(a.gov_id || '') === v);
       const targetTag = exact ? String(exact.farm_tag) : v;
       closeCowSearchDropdown();
-      CUR_COW = targetTag;
-      VIEW_MODE = 'cow';
-      syncModeButtons();
-      loadCow(targetTag);
+      _openCowViewFromSearch(targetTag);
     }
 
     function buildSmartSummaryText(data) {
@@ -581,6 +739,7 @@
     async function loadCow(cowTag) {
       VIEW_MODE = 'cow';
       syncModeButtons();
+      _updateBackButton();
       const host = document.getElementById('mainWrap');
       const cacheKey = `bakai_cowcard_cache_${FARM_ID}_${cowTag}`;
       let paintedCached = false;
@@ -958,6 +1117,19 @@
           CUR_COW = tag;
           loadCow(tag);
         }
+      }
+    });
+
+    window.addEventListener('popstate', (ev) => {
+      if (EMBED) return;
+      const st = ev && ev.state;
+      if (st && st.view === 'cow' && st.cow) {
+        CUR_COW = String(st.cow);
+        _enteredCowFromHerd = !!st.fromHerd;
+        loadCow(CUR_COW);
+      } else if (!new URLSearchParams(window.location.search).get('cow') && !new URLSearchParams(window.location.search).get('tag')) {
+        CUR_COW = '';
+        openHerdListView();
       }
     });
 

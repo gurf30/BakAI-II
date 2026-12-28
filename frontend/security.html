@@ -10,6 +10,8 @@
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_app_fabs.js?v=4"></script>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
+  <script src="/static/bakai_chat_kit.js?v=8"></script>
+  <script src="/static/bakai_agent_voice.js"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
@@ -95,6 +97,45 @@
     .policy-item h4 { margin: 0 0 6px; color: var(--brand); font-size: 14px; }
     .policy-item p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
     .hidden { display: none !important; }
+    #opsChatCard #aiDrawer {
+      display: flex; flex-direction: column; height: 500px; min-height: 400px;
+      border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #fff;
+    }
+    .chat-toolbar {
+      padding: 8px 12px; border-bottom: 1px solid var(--border); background: #f8fafc;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .chat-toolbar select { width: auto; min-width: 170px; flex: 1; padding: 6px 10px; font-size: 12.5px; }
+    .starter-chips {
+      padding: 7px 12px; border-bottom: 1px solid var(--border); background: #f8fafc;
+      display: flex; flex-wrap: wrap; gap: 6px;
+    }
+    .starter-chip {
+      background: #fff; color: var(--brand); border: 1px solid #cbd5e1;
+      border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; cursor: pointer; font-family: inherit;
+    }
+    .starter-chip:hover { background: #e2e8f0; }
+    .drawer-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; background: #fcfdff; }
+    .chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; }
+    .msg { padding: 10px 13px; border-radius: 12px; max-width: min(860px, 95%); line-height: 1.55; font-size: 13.5px; }
+    .msg.user { background: #eff6ff; color: #1e3a8a; border: 1px solid #bfdbfe; align-self: flex-start; font-weight: 600; }
+    .msg.bot { background: #fff; color: var(--text); border: 1px solid var(--border); align-self: flex-end; }
+    .msg.bot table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12px; }
+    .msg.bot th, .msg.bot td { border: 1px solid var(--border); padding: 5px 7px; text-align: right; white-space: normal; }
+    .msg-num-badge { display: inline-block; font-size: 11px; font-weight: 800; color: var(--muted); background: #f8fafc; border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; margin-bottom: 5px; direction: ltr; }
+    .tag-link { display: inline-block; background: #eff6ff; color: #1e3a8a; border: 1px solid #bfdbfe; border-radius: 7px; padding: 1px 7px; font-weight: 700; cursor: pointer; direction: ltr; }
+    .chat-report-link { display: inline-flex; align-items: center; gap: 5px; background: #eff6ff; color: #1e3a8a; border: 1px solid #bfdbfe; border-radius: 8px; padding: 3px 9px; margin: 2px; font-size: 12px; font-weight: 700; text-decoration: none; }
+    .msg-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--border); }
+    .msg-action-btn { background: #fff; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; font-size: 11.5px; font-weight: 600; cursor: pointer; font-family: inherit; }
+    .chat-input-bar {
+      padding: 9px 12px; border-top: 1px solid var(--border); background: #f8fafc;
+      display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+    }
+    .chat-input-bar textarea {
+      flex: 1; min-width: 0; padding: 9px 11px; border: 1px solid #cbd5e1;
+      border-radius: 8px; font-size: 13.5px; direction: rtl; font-family: inherit;
+      resize: none; overflow-y: auto; min-height: 40px; max-height: 110px; line-height: 1.4;
+    }
     @media (max-width: 720px) {
       .stats-row { grid-template-columns: repeat(2, 1fr); }
     }
@@ -310,6 +351,7 @@
                 <option value="all">הכל</option>
               </select>
               <button class="btn btn-mint btn-sm" onclick="loadIncidentsOnly()">🔄 רענן תקלות</button>
+              <button class="btn btn-primary btn-sm" onclick="openOpsChat()">🛠️ סוכן תפעול</button>
             </div>
           </div>
           <div id="incSummaryLine" style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">—</div>
@@ -330,6 +372,43 @@
               <tbody id="incidentsBody"></tbody>
             </table>
           </div>
+        </div>
+
+        <div class="card" id="opsChatCard">
+          <div class="toolbar" style="margin-bottom:8px;">
+            <div>
+              <strong>🛠️ צ׳אט סוכן תפעול (BakAI Ops)</strong>
+              <div style="font-size:12px;color:var(--muted);margin-top:2px;">מבין את כל המערכת (קוד, מסדי נתונים, רובוטים ו־Edge_JobRunner), מנתח תקלות ומבצע תיקונים / סגירה.</div>
+            </div>
+            <button type="button" class="btn btn-sm" id="opsChatCollapseBtn" onclick="toggleOpsChatBody()">הסתר ▾</button>
+          </div>
+          <main id="aiDrawer" data-standalone="1">
+            <div class="chat-toolbar">
+              <select id="opsChatFarmSel" onchange="switchOpsChatFarm(this.value)" title="הקשר שיחה לסוכן תפעול">
+                <option value="MAIN">🌐 כל המערכת והרפתות (תפעול מרכזי)</option>
+              </select>
+              <select id="chatSessionSelect" onchange="switchOpsChatSession(this.value)">
+                <option value="">שיחה חדשה...</option>
+              </select>
+              <button type="button" class="btn btn-primary btn-sm" onclick="startNewOpsSession()">+ שיחה חדשה</button>
+            </div>
+            <div class="starter-chips">
+              <button type="button" class="starter-chip" onclick="askOpsStarter('בדוק את כל התקלות הפתוחות ופרט מה רלוונטי לתיקון ומה כבר תוקן וניתן לסגור')">🔍 נתח תקלות פתוחות</button>
+              <button type="button" class="starter-chip" onclick="askOpsStarter('אילו מן התקלות הפתוחות כבר תוקנו בקוד או הן רעש בדיקות שניתן לסגור עכשיו?')">✅ מה ניתן לסגור?</button>
+              <button type="button" class="starter-chip" onclick="askOpsStarter('בדוק מצב תחנות הקצה, דופק Agent ולוגים אחרונים של BakAI2-JobRunner')">📡 תחנות ורובוטים</button>
+              <button type="button" class="starter-chip" onclick="askOpsStarter('בדוק כיסוי נתונים וחורים בכל הרפתות הפעילות')">📊 כיסוי וחורים</button>
+            </div>
+            <div class="drawer-body">
+              <div class="chat-messages" id="chatMessages">
+                <div class="msg bot">שלום שגיא! אני סוכן <strong>התפעול של BakAI-II</strong>. אפשר ללחוץ על <strong>״🔍 ברר בתפעול״</strong> ליד כל תקלה למעלה, או לשאול כאן ישירות על קוד, מסדי נתונים, רובוטים ופתרון תקלות.</div>
+              </div>
+              <div id="chatMemoryInfo" style="display:none;"></div>
+            </div>
+            <div class="chat-input-bar">
+              <textarea id="aiQuestion" rows="1" placeholder="שאל על תקלה, בקש ניתוח שורש בקוד, הפעלת Triage או סגירת תקלות..." oninput="this.style.height='auto';this.style.height=Math.min(110,this.scrollHeight)+'px';" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendOpsQuestion();}"></textarea>
+              <button type="button" class="btn btn-primary" id="aiSendBtn" onclick="sendOpsQuestion()">שלח</button>
+            </div>
+          </main>
         </div>
       </div>
 
@@ -560,6 +639,9 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
       CURRENT_TAB = tab;
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
       document.querySelectorAll('.sec-pane').forEach(p => p.classList.toggle('hidden', p.id !== 'sec-tab-' + tab));
+      if (tab === 'incidents') {
+        initOpsChat().catch(() => {});
+      }
       if (window.updateBakaiFabsState) {
         window.updateBakaiFabsState({ isHome: tab === 'codes' });
       }
@@ -628,6 +710,7 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
         renderFarms();
         renderFleet();
         renderIncidents();
+        await initOpsChat();
         await loadWhatsAppConfig();
       } catch (e) {
         showGate(e.status === 401 || e.status === 403 ? '' : e.message);
@@ -924,12 +1007,14 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
         const sm = stMeta[inc.status] || { cls: 'p-muted', lbl: inc.status };
         const farmTxt = inc.farm_id ? `${esc(inc.farm_name)} (${esc(inc.farm_id)})` : 'גלובלי';
         const seen = inc.last_seen_at ? esc(String(inc.last_seen_at).slice(0, 16).replace('T', ' ')) : '—';
-        const btnHtml = inc.status === 'resolved'
-          ? `<button class="btn btn-sm" onclick="updateIncidentStatus('${esc(inc.incident_id)}', 'open')">♻ פתח</button>`
-          : `
-            <button class="btn btn-sm btn-mint" onclick="updateIncidentStatus('${esc(inc.incident_id)}', 'resolved')">✓ טופל</button>
-            ${inc.status === 'open' ? `<button class="btn btn-sm" onclick="updateIncidentStatus('${esc(inc.incident_id)}', 'acknowledged')">👁 בטיפול</button>` : ''}
-          `;
+        const btnHtml = `
+          <button class="btn btn-sm btn-primary" onclick="investigateIncident('${esc(inc.incident_id)}')">🔍 ברר בתפעול</button>
+          ` + (inc.status === 'resolved'
+            ? `<button class="btn btn-sm" onclick="updateIncidentStatus('${esc(inc.incident_id)}', 'open')">♻ פתח</button>`
+            : `
+              <button class="btn btn-sm btn-mint" onclick="updateIncidentStatus('${esc(inc.incident_id)}', 'resolved')">✓ טופל</button>
+              ${inc.status === 'open' ? `<button class="btn btn-sm" onclick="updateIncidentStatus('${esc(inc.incident_id)}', 'acknowledged')">👁 בטיפול</button>` : ''}
+            `);
         return `
           <tr>
             <td dir="ltr"><span class="pill p-blue">${esc(inc.source)}</span></td>
@@ -967,6 +1052,168 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
       } catch (e) {
         alert('שגיאה בעדכון סטטוס תקלה: ' + e.message);
       }
+    }
+
+    let OPS_CHAT_FARM = localStorage.getItem('bakai_ops_chat_farm') || 'MAIN';
+    let _opsChatCtrl = null;
+    let _opsChatInitialized = false;
+
+    function renderOpsMarkdown(text) {
+      if (!text) return '';
+      const fmt = (s) => (window.BakaiChatKit && window.BakaiChatKit.formatInlineMarkdown)
+        ? window.BakaiChatKit.formatInlineMarkdown(s, esc)
+        : esc(s);
+      const lines = String(text).split('\n');
+      let html = '', inList = false, inTable = false;
+      for (const line of lines) {
+        const t = line.trim();
+        if (t.startsWith('|') && t.endsWith('|')) {
+          if (inList) { html += '</ul>'; inList = false; }
+          const cells = t.slice(1, -1).split('|').map(c => c.trim());
+          if (cells.every(c => /^[-:\s]+$/.test(c))) continue;
+          if (!inTable) { html += '<table><thead><tr>' + cells.map(c => `<th>${fmt(c)}</th>`).join('') + '</tr></thead><tbody>'; inTable = true; }
+          else { html += '<tr>' + cells.map(c => `<td>${fmt(c)}</td>`).join('') + '</tr>'; }
+        } else {
+          if (inTable) { html += '</tbody></table>'; inTable = false; }
+          if (/^[-*]\s+/.test(t)) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${fmt(t.replace(/^[-*]\s+/, ''))}</li>`; }
+          else {
+            if (inList) { html += '</ul>'; inList = false; }
+            if (/^#{1,3}\s+/.test(t)) html += `<p style="font-weight:800;margin:8px 0 4px;">${fmt(t.replace(/^#{1,3}\s+/, ''))}</p>`;
+            else if (t) html += `<p>${fmt(t)}</p>`;
+          }
+        }
+      }
+      if (inList) html += '</ul>';
+      if (inTable) html += '</tbody></table>';
+      return html || `<p>${fmt(text)}</p>`;
+    }
+
+    function getOpsAuthHeaders(extra) {
+      const h = { ...(extra || {}) };
+      const tok = localStorage.getItem('bakai_session_token') || '';
+      if (tok && !h.Authorization) h.Authorization = 'Bearer ' + tok;
+      return h;
+    }
+
+    function getOpsChatCtrl() {
+      if (!_opsChatCtrl && window.BakaiChatKit) {
+        _opsChatCtrl = window.BakaiChatKit.createChatController({
+          getFarmId: () => OPS_CHAT_FARM,
+          chatStoragePrefix: 'bakai_sec_ops_chat',
+          getAuthHeaders: (extra) => getOpsAuthHeaders(extra),
+          fetchJson: (url, opts) => api(url, opts),
+          showLoginOverlay: (msg) => showGate(msg),
+          esc,
+          renderBotMarkdown: renderOpsMarkdown,
+          getEmptyGreeting: () => OPS_CHAT_FARM === 'MAIN'
+            ? 'שלום שגיא! אני סוכן <strong>התפעול של BakAI-II</strong>. אפשר ללחוץ על <strong>״🔍 ברר בתפעול״</strong> ליד כל תקלה למעלה, או לשאול כאן ישירות על קוד, מסדי נתונים, רובוטים ופתרון תקלות.'
+            : `סוכן תפעול ממוקד על רפת <strong>${esc(OPS_CHAT_FARM)}</strong>. שאל על כל תקלה, פרה, נתון או פעולה מרחוק.`,
+          includeHtmlExport: true,
+          standaloneWindow: true,
+        });
+      }
+      return _opsChatCtrl;
+    }
+
+    async function initOpsChat() {
+      if (!ME || !document.getElementById('aiDrawer')) return;
+      const isSuper = ME.user?.role === 'super_admin';
+      const sel = document.getElementById('opsChatFarmSel');
+      if (sel) {
+        const opts = (isSuper ? [{ farm_id: 'MAIN', farm_name: '🌐 כל המערכת והרפתות (תפעול מרכזי)' }] : [])
+          .concat((FARMS || []).map(f => ({ farm_id: f.farm_id, farm_name: `🏡 ${f.farm_name} (${f.farm_id})` })));
+        sel.innerHTML = opts.map(o => `<option value="${esc(o.farm_id)}">${esc(o.farm_name)}</option>`).join('');
+        if (!isSuper) {
+          OPS_CHAT_FARM = FARM_ID || '0320013';
+          sel.disabled = true;
+        } else if (!opts.some(o => o.farm_id === OPS_CHAT_FARM)) {
+          OPS_CHAT_FARM = 'MAIN';
+        }
+        sel.value = OPS_CHAT_FARM;
+      }
+      if (!_opsChatInitialized && window.BakaiAgentVoice) {
+        _opsChatInitialized = true;
+        window.BakaiAgentVoice.init({
+          getFarmId: () => OPS_CHAT_FARM,
+          getAuthHeaders: (extra) => getOpsAuthHeaders(extra),
+          onSendQuestion: () => sendOpsQuestion(),
+        });
+      }
+      const c = getOpsChatCtrl();
+      if (c) await c.open();
+    }
+
+    async function switchOpsChatFarm(fid) {
+      OPS_CHAT_FARM = fid || 'MAIN';
+      localStorage.setItem('bakai_ops_chat_farm', OPS_CHAT_FARM);
+      const c = getOpsChatCtrl();
+      if (c) await c.open();
+    }
+
+    async function switchOpsChatSession(sid) {
+      const c = getOpsChatCtrl();
+      if (c) await c.switchSession(sid);
+    }
+
+    async function startNewOpsSession() {
+      const c = getOpsChatCtrl();
+      if (c) await c.startNewSession();
+    }
+
+    async function sendOpsQuestion() {
+      const c = getOpsChatCtrl();
+      if (c) await c.send();
+    }
+
+    function askOpsStarter(text) {
+      openOpsChat();
+      const q = document.getElementById('aiQuestion');
+      if (q) {
+        q.value = text;
+        sendOpsQuestion();
+      }
+    }
+
+    function toggleOpsChatBody() {
+      const dr = document.getElementById('aiDrawer');
+      const btn = document.getElementById('opsChatCollapseBtn');
+      if (!dr || !btn) return;
+      const hide = !dr.classList.contains('hidden');
+      dr.classList.toggle('hidden', hide);
+      btn.textContent = hide ? 'פתח צ׳אט ▴' : 'הסתר ▾';
+    }
+
+    function openOpsChat() {
+      const dr = document.getElementById('aiDrawer');
+      const btn = document.getElementById('opsChatCollapseBtn');
+      const card = document.getElementById('opsChatCard');
+      if (dr && dr.classList.contains('hidden')) {
+        dr.classList.remove('hidden');
+        if (btn) btn.textContent = 'הסתר ▾';
+      }
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setTimeout(() => document.getElementById('aiQuestion')?.focus(), 200);
+    }
+
+    async function investigateIncident(incidentId) {
+      const inc = (INCIDENTS || []).find(x => x.incident_id === incidentId);
+      openOpsChat();
+      await initOpsChat();
+      const qEl = document.getElementById('aiQuestion');
+      if (!qEl) return;
+      if (!inc) {
+        qEl.value = `בדוק את תקלה ${incidentId} (הקוד והמסד), הסבר מה הבעיה והצע פתרון או סגירה.`;
+      } else {
+        const farmTxt = inc.farm_id ? `${inc.farm_name || ''} (${inc.farm_id})` : 'גלובלי';
+        qEl.value =
+          `ברר ונתח את התקלה הבאה:\n` +
+          `מזהה: ${inc.incident_id}\n` +
+          `מקור: ${inc.source} · רפת: ${farmTxt}\n` +
+          `נתיב: ${inc.endpoint} · שגיאה: ${inc.error_code} (${inc.error_message || ''})\n` +
+          `מופעים: ${inc.occurrence_count} (Retry מוצה: ${inc.retry_exhausted_count})\n` +
+          `בדוק בקוד ובמסד האם הבעיה עדיין קיימת, מה שורש התקלה, והאם לתקן (Triage) או לסגור כטופלה.`;
+      }
+      await sendOpsQuestion();
     }
 
     function renderFarms() {

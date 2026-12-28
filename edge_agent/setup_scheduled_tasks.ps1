@@ -19,11 +19,12 @@ $BackendTaskName = "BakAI2-Backend"
 $VetWatchTaskName = "BakAI2-VetVisitWatch"
 $MilkReviewTaskName = "BakAI2-MilkReviewSync"
 $CattleEyeTaskName = "BakAI2-CattleEyeSync"
+$RuminationHourlyTaskName = "BakAI2-AfimilkRuminationHourly"
 $JobRunnerTaskName = "BakAI2-JobRunner"
 $AutoUpdateTaskName = "BakAI2-AutoUpdate"
 
 if ($Unregister) {
-    foreach ($name in @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName, $JobRunnerTaskName, $AutoUpdateTaskName)) {
+    foreach ($name in @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName, $RuminationHourlyTaskName, $JobRunnerTaskName, $AutoUpdateTaskName)) {
         $existing = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
         if ($existing) {
             Unregister-ScheduledTask -TaskName $name -Confirm:$false
@@ -44,6 +45,7 @@ $DailyScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-DailyExports.ps1
 $HerdAllScript = Join-Path $RepoRoot "edge_agent\robot_runner\Bakai2_HerdDataAll.ps1"
 $VetSyncScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-VetVisitSync.ps1"
 $MilkReviewSyncScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-MilkReviewSync.ps1"
+$RuminationHourlyScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-AfimilkRumination.ps1"
 $EdgeScript = Join-Path $RepoRoot "edge_agent\bakai_edge_agent.py"
 $CattleEyeScript = Join-Path $RepoRoot "edge_agent\cattleeye_fetcher.py"
 $BackendScript = Join-Path $RepoRoot "backend\run_backend_silent.py"
@@ -355,6 +357,38 @@ if (Test-Path -LiteralPath $AutoUpdateScript) {
         -Force | Out-Null
 }
 
+# 10. Hourly AfiFarm Heat-Graph/Rumination export for active DISTRESS + READY_INSEM alert cows
+if (Test-Path -LiteralPath $RuminationHourlyScript) {
+    $RuminationHourlyLog = Join-Path $LogDir "afimilk_rumination_hourly.log"
+    $RuminationHourlyCmd = "& { & '$RuminationHourlyScript' -FromAlerts -ConfigPath '$ConfigPath' *>> '$RuminationHourlyLog'; exit `$LASTEXITCODE }"
+    $RuminationHourlyAction = New-ScheduledTaskAction `
+        -Execute "powershell.exe" `
+        -Argument "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"$RuminationHourlyCmd`"" `
+        -WorkingDirectory (Split-Path -Parent $RuminationHourlyScript)
+
+    $rumAnchor = (Get-Date).Date.AddHours((Get-Date).Hour).AddHours(1).AddMinutes(12)
+    $RuminationHourlyTrigger = New-ScheduledTaskTrigger `
+        -Once `
+        -At $rumAnchor `
+        -RepetitionInterval (New-TimeSpan -Hours 1)
+
+    $RuminationHourlySettings = New-ScheduledTaskSettingsSet `
+        -AllowStartIfOnBatteries `
+        -DontStopIfGoingOnBatteries `
+        -StartWhenAvailable `
+        -ExecutionTimeLimit (New-TimeSpan -Minutes 20) `
+        -MultipleInstances IgnoreNew
+
+    Register-ScheduledTask `
+        -TaskName $RuminationHourlyTaskName `
+        -Action $RuminationHourlyAction `
+        -Trigger $RuminationHourlyTrigger `
+        -Principal $Principal `
+        -Settings $RuminationHourlySettings `
+        -Description "BakAI-II hourly AfiFarm heat-graph export for active distress & heat cows (skips if busy or empty)" `
+        -Force | Out-Null
+}
+
 # Ensure persistent backend task is running when enabled
 if (-not $SkipBackend) {
     Start-ScheduledTask -TaskName $BackendTaskName -ErrorAction SilentlyContinue
@@ -362,6 +396,7 @@ if (-not $SkipBackend) {
 
 Write-Host "=== BakAI-II Scheduled Tasks Configured ==="
 $allTasks = @($DailyTaskName, $HerdAllTaskName, $EdgeTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName)
+if (Test-Path -LiteralPath $RuminationHourlyScript) { $allTasks += $RuminationHourlyTaskName }
 if (Test-Path -LiteralPath $JobRunnerScript) { $allTasks += $JobRunnerTaskName }
 if (Test-Path -LiteralPath $AutoUpdateScript) { $allTasks += $AutoUpdateTaskName }
 if (-not $SkipBackend) { $allTasks += $BackendTaskName }

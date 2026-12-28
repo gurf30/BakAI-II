@@ -1,4 +1,4 @@
-# Bakai2_RobotGuard.ps1
+﻿# Bakai2_RobotGuard.ps1
 # Shared run protection for a BakAI robot:
 # banner before any UI action, 5 second warning, then keyboard or mouse stops the run.
 # The robot's own injected keys and clicks do not count as a person.
@@ -29,7 +29,7 @@ using System.Windows.Forms;
 public class BkGuardBannerForm : Form {
   protected override bool ShowWithoutActivation { get { return true; } }
   protected override CreateParams CreateParams {
-    get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x00000008 | 0x00000020; return cp; }
+    get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x00000008 | 0x00000020 | 0x00080000; return cp; }
   }
 }
 "@
@@ -177,12 +177,28 @@ function Wait-BkGuard([int]$Milliseconds) {
     Set-BkBannerTopMost
 }
 
+function Get-BkBannerScreen {
+    try {
+        $afi = Get-Process afifarm -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($afi -and $afi.MainWindowHandle -ne [IntPtr]::Zero) {
+            return [System.Windows.Forms.Screen]::FromHandle($afi.MainWindowHandle)
+        }
+    } catch {}
+    try {
+        $noa = Get-Process noa -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($noa -and $noa.MainWindowHandle -ne [IntPtr]::Zero) {
+            return [System.Windows.Forms.Screen]::FromHandle($noa.MainWindowHandle)
+        }
+    } catch {}
+    return [System.Windows.Forms.Screen]::PrimaryScreen
+}
+
 function Show-BkBanner([string]$Subject, [string]$RangeText) {
   $script:BkGuardSubject = ($Subject + " | " + $RangeText)
   try {
     $title = Join-BkGuardChars 1512,1493,1489,1493,1496,32,1488,1508,1497,1502,1497,1500,1511,32,1508,1493,1506,1500,32,45,32,1488,1500,32,1514,1497,1490,1506,1493,32,1489,1506,1499,1489,1512,32,1493,1489,1502,1511,1500,1491,1514
-    $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $bandH = 150
+    $scr = (Get-BkBannerScreen).Bounds
+    $bandH = 42
     $f = New-Object BkGuardBannerForm
     $f.FormBorderStyle = 'None'
     $f.TopMost = $true
@@ -193,40 +209,45 @@ function Show-BkBanner([string]$Subject, [string]$RangeText) {
     $f.Width = $scr.Width
     $f.Height = $bandH
     $f.Left = $scr.Left
-    $f.Top = $scr.Top + [int](($scr.Height - $bandH) / 2)
+    $work = (Get-BkBannerScreen).WorkingArea
+    $f.Top = $work.Bottom - $bandH
 
-    $lSub = New-Object System.Windows.Forms.Label
-    $lSub.ForeColor = [System.Drawing.Color]::White
-    $lSub.BackColor = [System.Drawing.Color]::Transparent
-    $lSub.Font = New-Object System.Drawing.Font('Segoe UI', 12)
-    $lSub.AutoSize = $false
-    $lSub.Width = $scr.Width
-    $lSub.Height = 24
-    $lSub.Top = 4
-    $lSub.TextAlign = 'MiddleCenter'
-    $lSub.Text = ($Subject + "   |   " + $RangeText)
+    $stepW = 56
+    $lStep = New-Object System.Windows.Forms.Label
+    $lStep.ForeColor = [System.Drawing.Color]::White
+    $lStep.BackColor = [System.Drawing.Color]::Transparent
+    $lStep.Font = New-Object System.Drawing.Font('Segoe UI', 14, [System.Drawing.FontStyle]::Bold)
+    $lStep.AutoSize = $false
+    $lStep.Width = $stepW
+    $lStep.Height = $bandH
+    $lStep.Left = 8
+    $lStep.Top = 0
+    $lStep.TextAlign = 'MiddleCenter'
+    $lStep.Text = "5"
 
     $lTitle = New-Object System.Windows.Forms.Label
     $lTitle.ForeColor = [System.Drawing.Color]::White
     $lTitle.BackColor = [System.Drawing.Color]::Transparent
-    $lTitle.Font = New-Object System.Drawing.Font('Segoe UI', 26, [System.Drawing.FontStyle]::Bold)
+    $lTitle.Font = New-Object System.Drawing.Font('Segoe UI', 13, [System.Drawing.FontStyle]::Bold)
     $lTitle.AutoSize = $false
-    $lTitle.Width = $scr.Width
-    $lTitle.Height = 62
-    $lTitle.Top = 28
+    $lTitle.Width = [Math]::Max(200, $scr.Width - $stepW - 16)
+    $lTitle.Height = 22
+    $lTitle.Left = $stepW
+    $lTitle.Top = 1
     $lTitle.TextAlign = 'MiddleCenter'
     $lTitle.Text = $title
 
-    $lStep = New-Object System.Windows.Forms.Label
-    $lStep.ForeColor = [System.Drawing.Color]::White
-    $lStep.BackColor = [System.Drawing.Color]::Transparent
-    $lStep.Font = New-Object System.Drawing.Font('Segoe UI', 20)
-    $lStep.AutoSize = $false
-    $lStep.Width = $scr.Width
-    $lStep.Height = 52
-    $lStep.Top = 92
-    $lStep.TextAlign = 'MiddleCenter'
-    $lStep.Text = "5"
+    $lSub = New-Object System.Windows.Forms.Label
+    $lSub.ForeColor = [System.Drawing.Color]::White
+    $lSub.BackColor = [System.Drawing.Color]::Transparent
+    $lSub.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+    $lSub.AutoSize = $false
+    $lSub.Width = [Math]::Max(200, $scr.Width - $stepW - 16)
+    $lSub.Height = 18
+    $lSub.Left = $stepW
+    $lSub.Top = 22
+    $lSub.TextAlign = 'MiddleCenter'
+    $lSub.Text = ($Subject + "   |   " + $RangeText)
 
     $f.Controls.Add($lSub)
     $f.Controls.Add($lTitle)
@@ -237,7 +258,7 @@ function Show-BkBanner([string]$Subject, [string]$RangeText) {
     $script:BkBannerStage = $lStep
     $script:BkBannerTitle = $lTitle
     $script:BkBannerSubject = $lSub
-    Write-BkGuardLog ("banner shown: " + $Subject)
+    Write-BkGuardLog ("banner shown: " + $Subject + " screen=" + $scr.Left + "," + $scr.Top + " " + $scr.Width + "x" + $bandH)
     return $true
   } catch {
     Write-BkGuardLog ("banner failed: " + $_.Exception.Message)

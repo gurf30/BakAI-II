@@ -13,6 +13,7 @@
   <script src="/static/bakai_pin_gate.js?v=3"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
+  <script src="/static/bakai_print_kit.js?v=1" defer></script>
   <style>
     :root {
       --bg: #F7F5EF;
@@ -141,6 +142,7 @@
         <div class="search-row">
           <strong>רשימת טיפולים והזרקות (Neon)</strong>
           <input id="txSearch" placeholder="חיפוש פרה / תרופה / עובד..." oninput="renderTasks()" />
+          <button type="button" class="btn" style="background:#eef3f7;color:var(--brand);border:1px solid #cbd5e1;" onclick="printTxTable()">🖨️ הדפס טבלה</button>
         </div>
         <table>
           <thead>
@@ -580,6 +582,20 @@
           <td><span class="pill pill-muted">${esc(o.status)}</span></td>
         </tr>
       `).join('');
+    }
+
+    function printTxTable() {
+      if (!window.BakaiPrintKit) return;
+      const tbody = document.getElementById('txBody');
+      const tbl = tbody ? tbody.closest('table') : null;
+      if (!tbl) return;
+      const q = (document.getElementById('txSearch')?.value || '').trim();
+      window.BakaiPrintKit.openTablePrintDialog({
+        tableEl: tbl,
+        defaultTitle: 'רשימת טיפולים והזרקות',
+        defaultSubtitle: `משק ${typeof FARM_ID !== 'undefined' ? FARM_ID : ''}${q ? ' · סינון: ' + q : ''}`,
+        landscape: true,
+      });
     }
 
     loadAll();

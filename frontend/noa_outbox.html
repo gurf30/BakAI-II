@@ -14,6 +14,7 @@
   <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
+  <script src="/static/bakai_print_kit.js?v=1" defer></script>
   <style>
     :root {
       --bg: #F7F5EF; --surface: #fff; --brand: #1B365D; --brand2: #2B4C7E; --mint: #2563EB;
@@ -109,6 +110,7 @@
           </select>
           <button id="insemMapBtn" class="btn" style="display:none;" onclick="openInsemMapModal()">⚙️ מיפוי מזריעים לנעה</button>
           <button id="runInsemBtn" class="btn btn-mint" style="display:none;" onclick="openInsemConfirmModal()">🤖 אשר והפעל רובוט לנעה</button>
+          <button type="button" class="btn" onclick="printOutboxTable()">🖨️ הדפס תור</button>
           <button class="btn" onclick="exportCsv()">📥 ייצא לאקסל / CSV</button>
         </div>
       </div>
@@ -829,6 +831,19 @@
         },
       });
     }
+    function printOutboxTable() {
+      if (!window.BakaiPrintKit) return;
+      const tbl = document.getElementById('outboxTable');
+      if (!tbl) return;
+      const qLabel = typeof ACTIVE_Q !== 'undefined' ? ACTIVE_Q : '';
+      window.BakaiPrintKit.openTablePrintDialog({
+        tableEl: tbl,
+        defaultTitle: 'תור הזנה לנעה (NOA Outbox)' + (qLabel ? ` - ${qLabel}` : ''),
+        defaultSubtitle: `משק ${FARM_ID}`,
+        landscape: true,
+      });
+    }
+
     initApp().catch((err) => {
       const msg = String((err && err.message) || '');
       if (!msg || msg.includes('קוד גישה') || msg.includes('401')) showGate();

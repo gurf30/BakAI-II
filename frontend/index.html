@@ -9,7 +9,8 @@
 <link rel="apple-touch-icon" href="/logo-512.png?v=4">
 <script src="/static/bakai_app_fabs.js?v=4"></script>
 <script src="/static/bakai_pin_gate.js?v=2"></script>
-<script src="/static/bakai_chart_kit.js?v=3"></script>
+<script src="/static/bakai_chart_kit.js?v=4"></script>
+<script src="/static/bakai_print_kit.js?v=1" defer></script>
 <script src="/static/bakai_pwa.js?v=2" defer></script>
 <script src="/static/bakai_herd_table.js?v=2" defer></script>
 <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
@@ -64,7 +65,7 @@
   }
   .hidden { display: none !important; }
   @media (max-width: 899px) {
-    .desktop-only-nav, #moreManageBtn, #tileManageLink { display: none !important; }
+    .desktop-only-nav, #moreManageBtn { display: none !important; }
   }
 
   /* Clean Slim Topbar */
@@ -226,46 +227,58 @@
     color: var(--muted);
   }
 
-  /* Compact Apps Icon Bar below Topbar */
-  .app-tabs-bar {
-    min-height: 46px;
-    background: #ffffff;
-    border-bottom: 1px solid var(--border);
-    padding: 5px 18px;
+  /* Top Apps Launcher (single unified apps block at top of page) */
+  .apps-launcher-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 13px 15px;
+    box-shadow: var(--shadow);
     display: flex;
-    align-items: center;
-    gap: 7px;
-    overflow-x: auto;
-    white-space: nowrap;
-    -webkit-overflow-scrolling: touch;
+    flex-direction: column;
+    gap: 11px;
   }
-  .app-tab {
-    height: 34px;
-    display: inline-flex;
+  .launcher-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+    gap: 9px;
+  }
+  .app-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 7px;
-    padding: 4px 11px;
-    border-radius: 10px;
-    border: 1px solid transparent;
-    background: var(--selector-bg);
-    color: var(--brand);
-    font-family: inherit;
-    font-size: 13px;
-    font-weight: 700;
-    cursor: pointer;
-    flex: 0 0 auto;
+    text-align: center;
+    gap: 6px;
+    padding: 10px 6px 9px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: linear-gradient(180deg, #ffffff 0%, #F8FAFD 100%);
+    color: var(--text);
     text-decoration: none;
-    transition: background 0.14s, border-color 0.14s, transform 0.1s;
+    cursor: pointer;
+    transition: transform 0.12s, border-color 0.14s, box-shadow 0.14s;
+    -webkit-tap-highlight-color: transparent;
   }
-  .app-tab:hover { background: var(--mint-bg); border-color: var(--mint-border); transform: translateY(-1px); }
-  .app-tab.active { background: var(--mint-bg); border-color: var(--active); color: var(--brand); }
-  .app-tab img { width: 22px; height: 22px; border-radius: 6px; object-fit: cover; display: block; flex: 0 0 auto; }
-  .app-tab-badge {
-    background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border);
-    border-radius: 999px; font-size: 10.5px; font-weight: 800; padding: 1px 6px;
+  .app-tile:hover { transform: translateY(-2px); border-color: var(--active); box-shadow: 0 6px 18px rgba(27,54,93,0.1); }
+  .app-tile:active { transform: scale(0.97); }
+  .app-tile-icon {
+    width: 48px; height: 48px; border-radius: 13px; overflow: hidden;
+    border: 1px solid rgba(27,54,93,0.12); background: #fff;
+    box-shadow: 0 3px 10px rgba(15, 27, 24, 0.08);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .app-tile-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .app-tile-name { font-size: 12.5px; font-weight: 800; color: var(--brand); line-height: 1.2; }
+  .app-tile-desc { font-size: 10.5px; color: var(--muted); line-height: 1.2; }
+  .app-tile-badge {
+    position: absolute; top: 6px; left: 6px;
+    background: #dc2626; color: #fff; border-radius: 999px;
+    font-size: 10.5px; font-weight: 800; padding: 1px 6px; min-width: 20px; text-align: center;
+    box-shadow: 0 2px 6px rgba(220,38,38,0.3);
   }
 
-  /* Herd Pulse & Expanded Stats Grid (8 Cards: 4x2 desktop, 2x4 mobile) */
+  /* Herd Pulse & 4 Visual KPI Cards */
   .pulse-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -275,20 +288,63 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 13px 15px;
+    padding: 13px 14px;
     box-shadow: var(--shadow);
     cursor: pointer;
     transition: transform 0.12s, border-color 0.14s;
     border-top: 3px solid var(--brand);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
   }
   .pulse-card:hover { transform: translateY(-2px); border-color: var(--brand); }
   .pulse-card.pulse-urgent { border-top-color: #dc2626; }
   .pulse-card.pulse-blue { border-top-color: var(--brand-2); }
-  .pulse-card.pulse-warn { border-top-color: var(--gold); }
-  .pulse-top { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; font-weight: 700; color: var(--muted); }
-  .pulse-val { font-size: 25px; font-weight: 800; color: var(--brand); margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+  .pulse-card.pulse-green { border-top-color: #0f766e; }
+  .pulse-top { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; font-weight: 800; color: var(--brand); }
+  .pulse-val-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .pulse-val { font-size: 24px; font-weight: 800; color: var(--brand); line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .pulse-val-sub { font-size: 12px; font-weight: 700; color: var(--muted); }
   .pulse-card.pulse-urgent.has-items .pulse-val { color: var(--danger-text); }
-  .pulse-sub { font-size: 12px; color: var(--muted); line-height: 1.35; }
+  .pulse-sub { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+  .pulse-viz-row { display: flex; align-items: center; gap: 10px; }
+  .pulse-donut { position: relative; width: 76px; height: 76px; flex: 0 0 76px; }
+  .pulse-donut svg { width: 100%; height: 100%; display: block; }
+  .pulse-donut-center {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; pointer-events: none;
+  }
+  .pulse-donut-center strong { font-size: 13px; font-weight: 800; color: var(--brand); line-height: 1.1; }
+  .pulse-donut-center span { font-size: 9.5px; color: var(--muted); font-weight: 700; }
+  .pulse-legend { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+  .pulse-legend-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    font-size: 11.5px; color: var(--text); line-height: 1.2;
+  }
+  .pulse-legend-lbl { display: inline-flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pulse-dot { width: 8px; height: 8px; border-radius: 999px; flex: 0 0 8px; }
+  .pulse-dual-stats {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+  }
+  .pulse-mini-kpi {
+    background: #F8FAFD; border: 1px solid var(--border); border-radius: 10px; padding: 6px 8px;
+  }
+  .pulse-mini-kpi .lbl { font-size: 10.5px; color: var(--muted); font-weight: 700; }
+  .pulse-mini-kpi .val { font-size: 15.5px; font-weight: 800; color: var(--brand); font-variant-numeric: tabular-nums; margin-top: 1px; }
+  .pulse-mini-kpi .sub { font-size: 10.5px; color: var(--muted); margin-top: 1px; }
+  .pulse-spark-wrap { background: #F8FAFD; border: 1px solid var(--border); border-radius: 10px; padding: 6px 8px 5px; }
+  .pulse-spark-wrap svg { width: 100%; height: 68px; display: block; overflow: visible; }
+  .pulse-spark-legend { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; color: var(--muted); margin-top: 3px; flex-wrap: wrap; }
+  .pulse-alert-pills { display: flex; flex-direction: column; gap: 5px; margin-top: 2px; }
+  .pulse-alert-pill {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 5px 8px; border-radius: 9px; font-size: 12px; font-weight: 700;
+    background: #F8FAFD; border: 1px solid var(--border);
+  }
+  .pulse-alert-pill.danger { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+  .pulse-alert-pill.warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+  .pulse-alert-pill.info { background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }
+  .pulse-click-hint { font-size: 11px; color: var(--brand-2); font-weight: 700; margin-top: auto; }
 
   /* Mastitis Precursor Traffic Light (Red / Yellow / Green) */
   .mastitis-tl-card {
@@ -518,64 +574,11 @@
     width: 30px; height: 30px; font-size: 14px; font-weight: 700; cursor: pointer;
   }
 
-  .mobile-launcher-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 16px;
-    box-shadow: var(--shadow);
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
   .launcher-hdr {
     display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
   }
-  .launcher-hdr h3 { margin: 0; font-size: 16px; font-weight: 800; color: var(--brand); }
-  .launcher-hdr .sub { font-size: 12.5px; color: var(--muted); }
-  .launcher-grid {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 12px;
-  }
-  .app-tile {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    gap: 7px;
-    padding: 12px 8px 10px;
-    border-radius: 16px;
-    border: 1px solid var(--border);
-    background: linear-gradient(180deg, #ffffff 0%, #F8FAFD 100%);
-    color: var(--text);
-    text-decoration: none;
-    cursor: pointer;
-    transition: transform 0.12s, border-color 0.14s, box-shadow 0.14s;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .app-tile:hover { transform: translateY(-2px); border-color: var(--active); box-shadow: 0 6px 18px rgba(27,54,93,0.1); }
-  .app-tile:active { transform: scale(0.97); }
-  .app-tile-icon {
-    width: 60px; height: 60px; border-radius: 16px; overflow: hidden;
-    border: 1px solid rgba(27,54,93,0.12); background: #fff;
-    box-shadow: 0 4px 12px rgba(15, 27, 24, 0.08);
-    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-  }
-  .app-tile-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .app-tile-name { font-size: 13px; font-weight: 800; color: var(--brand); line-height: 1.2; }
-  .app-tile-desc { font-size: 11px; color: var(--muted); line-height: 1.25; }
-  .app-tile-badge {
-    position: absolute; top: 7px; left: 7px;
-    background: #dc2626; color: #fff; border-radius: 999px;
-    font-size: 10.5px; font-weight: 800; padding: 1px 6px; min-width: 20px; text-align: center;
-    box-shadow: 0 2px 6px rgba(220,38,38,0.3);
-  }
-  .launcher-footer-bar {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-    padding-top: 10px; border-top: 1px dashed var(--border);
-  }
+  .launcher-hdr h3 { margin: 0; font-size: 15px; font-weight: 800; color: var(--brand); }
+  .launcher-hdr .sub { font-size: 12px; color: var(--muted); }
 
   /* Sub-App Installer Modal */
   .installer-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 4px; }
@@ -800,17 +803,13 @@
 
   @media (max-width: 1024px) {
     .pulse-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .launcher-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .alerts-3grid, .tasks-grid { grid-template-columns: 1fr; }
   }
   @media (max-width: 1040px) {
     .tl-lamps-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 768px) {
-    .app-tabs-bar { display: none; }
     .desktop-only { display: none !important; }
-    .pulse-section { order: 1; }
-    .tabs-section { order: 2; }
     .portal-tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; gap: 6px; padding-bottom: 8px; }
     .portal-tab { flex: 0 0 auto; padding: 7px 12px; font-size: 12.5px; }
     .installer-list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -824,14 +823,15 @@
     .topbar-actions .btn { padding: 6px 9px; font-size: 12px; }
     .quick-cow-wrap { order: 3; flex: 1 1 100%; max-width: 100%; }
     .container { padding: 10px 12px; gap: 12px; }
-    .mobile-launcher-card { padding: 12px; }
-    .launcher-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
-    .app-tile { padding: 10px 6px 8px; border-radius: 14px; gap: 5px; }
-    .app-tile-icon { width: 52px; height: 52px; border-radius: 14px; }
-    .app-tile-name { font-size: 12px; }
+    .apps-launcher-section { padding: 11px; }
+    .launcher-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .app-tile { padding: 9px 5px 8px; border-radius: 13px; gap: 4px; }
+    .app-tile-icon { width: 46px; height: 46px; border-radius: 12px; }
+    .app-tile-name { font-size: 11.5px; }
     .app-tile-desc { display: none; }
-    .pulse-card { padding: 10px 11px; }
-    .pulse-val { font-size: 20px; }
+    .pulse-grid { grid-template-columns: 1fr; gap: 10px; }
+    .pulse-card { padding: 11px 12px; }
+    .pulse-val { font-size: 21px; }
     .mastitis-tl-card { padding: 11px 12px; }
     .tl-lamps-grid, .tl-lamps-grid-4 { grid-template-columns: 1fr; gap: 8px; }
     .tl-modal-stats, .tl-modal-stats-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -876,7 +876,6 @@
     <a class="btn hidden" id="superFleetBtn" href="/app/security/?tab=fleet" style="background:#EFF4FA;color:#1B365D;border-color:#B6C7DE;">📡 מוניטור</a>
     <a class="btn hidden" id="superIncidentsBtn" href="/app/security/?tab=incidents" style="background:#fee2e2;color:#991b1b;border-color:#fca5a5;">🚨 <span id="superIncidentsCnt">0</span> תקלות</a>
     <button class="btn btn-primary" onclick="openAiDrawer()">✨ BakAI</button>
-    <button class="btn btn-mint" id="openInstallerBtn" onclick="openInstallerModal()">📲 אפליקציות</button>
     <a class="btn desktop-only" id="advancedPortalBtn" href="/portal-advanced/" title="פתח את דף הפורטל המפורט המלא">📊 פורטל מתקדם</a>
     <a class="btn desktop-only" id="securityBtn" href="/app/security/" style="display:none;">🔐 אבטחה</a>
     <button class="btn" id="moreMenuBtn" onclick="toggleMoreMenu()">⚙️ עוד ▾</button>
@@ -911,101 +910,97 @@
   </div>
 </header>
 
-<nav class="app-tabs-bar" aria-label="אפליקציות הרפת">
-  <a class="app-tab active" href="/" onclick="goHome(event)">
-    <img src="/brand/app-icons/final_portal_v6_1024.png?v=4" alt="פורטל">
-    <span data-i18n="tab_portal">פורטל המשק</span>
-  </a>
-  <a class="app-tab hidden" id="tileAvidanLink" data-app-link="avidan-apps" href="/app/avidan/">
-    <img src="/brand/app-icons/final_portal_v6_1024.png?v=4" alt="דוחות ואפליקציות אבידן">
-    <span>דוחות אבידן</span>
-  </a>
-  <a class="app-tab" data-app-link="vet" href="/app/vet/">
-    <img src="/app/vet/icon-192.png?v=4" alt="ביקור וטרינר">
-    <span data-i18n="tab_vet">ביקור וטרינר</span>
-  </a>
-  <a class="app-tab" data-app-link="treatments" href="/app/treatments/">
-    <img src="/app/treatments/icon-192.png?v=4" alt="טיפולים והזרקות">
-    <span data-i18n="tab_injections">טיפולים והזרקות</span>
-  </a>
-  <a class="app-tab" data-app-link="insem" href="/app/insem/">
-    <img src="/app/insem/icon-192.png?v=4" alt="מזריע שטח">
-    <span data-i18n="tab_insem">מזריע (שטח)</span>
-  </a>
-  <a class="app-tab" data-app-link="mating" href="/app/mating/">
-    <img src="/app/mating/icon-192.png?v=4" alt="מערכת שידוכים">
-    <span data-i18n="tab_mating">שידוכים ופרים</span>
-  </a>
-  <a class="app-tab" data-app-link="milk-tests" href="/app/milk-tests/">
-    <img src="/app/milk-tests/icon-192.png?v=5" alt="בדיקות היריון בחלב">
-    <span data-i18n="tab_milk_tests">בדיקות היריון בחלב</span>
-  </a>
-  <a class="app-tab" data-app-link="noa-outbox" href="/app/noa-outbox/">
-    <img src="/app/noa-outbox/icon-192.png?v=4" alt="הזנה לנעה">
-    <span>הזנה לנעה</span>
-    <span class="app-tab-badge hidden" id="tileNoaBadge">0</span>
-  </a>
-  <a class="app-tab" id="tileHoofLink" data-app-link="hoof" href="/app/hoof/">
-    <img src="/app/hoof/icon-192.png?v=4" alt="טילוף ומעקב">
-    <span data-i18n="tab_hoof">טילוף ומעקב</span>
-  </a>
-  <a class="app-tab" data-app-link="cowcard" href="/app/cowcard/">
-    <img src="/app/cowcard/icon-192.png?v=4" alt="כרטיס פרה">
-    <span data-i18n="tab_cowcard">כרטיס פרה</span>
-  </a>
-  <a class="app-tab" id="tileManageLink" data-app-link="treatments-manage" href="/app/treatments/manage">
-    <img src="/app/treatments/icon-192.png?v=4" alt="ניהול טיפולים">
-    <span>ניהול טיפולים</span>
-  </a>
-</nav>
-
 <main class="container">
-  <!-- 1. Expanded Herd Statistics (8 Cards; first above App Launcher on desktop & mobile) -->
+  <!-- Install Main App Banner (auto-hides once running standalone / dismissed) -->
+  <div id="mainInstallBanner" class="install-hero-banner hidden">
+    <div class="ihb-txt">
+      <h3>📲 התקן את BakAI-II למסך הבית</h3>
+      <p id="mainInstallSub">אפליקציית הפתיחה לטלפון — גישה מהירה לעדר, להתראות ולהתקנת כל שאר האפליקציות.</p>
+    </div>
+    <div class="install-hero-actions">
+      <button type="button" class="btn-install-white" id="mainInstallBtn" onclick="installMainAppNow()">התקן עכשיו</button>
+      <button type="button" class="btn-install-dismiss" aria-label="סגור" onclick="dismissMainInstallBanner()">✕</button>
+    </div>
+  </div>
+
+  <!-- 1. Unified Apps Launcher at Top of Page -->
+  <section class="apps-launcher-section" id="homeAppsSection" aria-label="אפליקציות הרפת">
+    <div class="launcher-hdr">
+      <div>
+        <h3>אפליקציות הרפת</h3>
+        <div class="sub">גישה ישירה לכל אפליקציות העבודה במשק</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-mint" id="openInstallerBtn" onclick="openInstallerModal()">📲 התקן למסך הבית</button>
+        <button type="button" class="btn" onclick="openAiVoiceCall()">📞 שיחה קולית</button>
+      </div>
+    </div>
+    <div class="launcher-grid" id="homeAppsGrid"></div>
+  </section>
+
+  <!-- 2. Herd Statistics & Visualizations (4 Focused Cards + Traffic Lights) -->
   <section class="pulse-section" id="pulseSection">
     <div class="sec-title-row">
       <h2>דופק העדר וסטטיסטיקות מרכזיות</h2>
       <a href="/portal-advanced/" id="advancedLinkSub" style="font-size:12px;font-weight:700;color:var(--brand);text-decoration:none;">📊 פורטל מתקדם (מפורט) ↗</a>
     </div>
     <div class="pulse-grid">
-      <div class="pulse-card" onclick="setQuickFilter('all'); switchPortalTab('herd');">
+      <!-- Card 1: Living Herd with Group Type Pie & Popup -->
+      <div class="pulse-card" id="pulseHerdCard" onclick="openLivingHerdModal()">
         <div class="pulse-top"><span>מצבה חיה</span><span>🐄</span></div>
-        <div class="pulse-val" id="kpiActiveCows">—</div>
-        <div class="pulse-sub" id="kpiActiveSub">טוען נתונים...</div>
+        <div class="pulse-val-row">
+          <span class="pulse-val" id="kpiActiveCows">—</span>
+          <span class="pulse-click-hint">טבלת קבוצות ▾</span>
+        </div>
+        <div class="pulse-viz-row">
+          <div class="pulse-donut" id="livingHerdPieMount"></div>
+          <div class="pulse-legend" id="livingHerdLegend"></div>
+        </div>
       </div>
-      <div class="pulse-card pulse-blue" onclick="switchPortalTab('groups')">
-        <div class="pulse-top"><span>תנובת חלב (יום אחרון)</span><span>🥛</span></div>
-        <div class="pulse-val" id="kpiDailyMilk">—</div>
-        <div class="pulse-sub" id="kpiDailyMilkSub">טוען נתוני חליבה...</div>
+
+      <!-- Card 2: Unified Daily Milk + Weekly ECM with 7-Day Dual Mini-Chart -->
+      <div class="pulse-card pulse-blue" id="pulseMilkEcmCard" onclick="switchPortalTab('groups')">
+        <div class="pulse-top"><span>תנובת חלב וחמ"מ</span><span>🥛📈</span></div>
+        <div class="pulse-dual-stats">
+          <div class="pulse-mini-kpi">
+            <div class="lbl">חלב יום אחרון</div>
+            <div class="val" id="kpiDailyMilk">—</div>
+            <div class="sub" id="kpiDailyMilkSub">—</div>
+          </div>
+          <div class="pulse-mini-kpi">
+            <div class="lbl">חמ״מ שבועי</div>
+            <div class="val" id="kpiWeeklyEcm">—</div>
+            <div class="sub" id="kpiWeeklyEcmSub">—</div>
+          </div>
+        </div>
+        <div class="pulse-spark-wrap" id="milkEcmSparkMount"></div>
       </div>
-      <div class="pulse-card pulse-blue" onclick="switchPortalTab('groups')">
-        <div class="pulse-top"><span>חמ"מ שבועי</span><span>📈</span></div>
-        <div class="pulse-val" id="kpiWeeklyEcm">—</div>
-        <div class="pulse-sub" id="kpiWeeklyEcmSub">טוען ממוצע חמ״מ...</div>
+
+      <!-- Card 3: Conception Status with Pregnancy Pie & Group Conception Modal -->
+      <div class="pulse-card pulse-green" id="pulseConceptionCard" onclick="openConceptionModal()">
+        <div class="pulse-top"><span>מצב התעברות</span><span>🤰</span></div>
+        <div class="pulse-val-row">
+          <span class="pulse-val" id="kpiPregnant">—</span>
+          <span class="pulse-click-hint">סטטיסטיקת קבוצות ▾</span>
+        </div>
+        <div class="pulse-viz-row">
+          <div class="pulse-donut" id="conceptionPieMount"></div>
+          <div class="pulse-legend" id="conceptionLegend"></div>
+        </div>
       </div>
-      <div class="pulse-card" onclick="switchPortalTab('groups')">
-        <div class="pulse-top"><span>הרכב תחלובות בעדר</span><span>🧬</span></div>
-        <div class="pulse-val" id="kpiLacMain">—</div>
-        <div class="pulse-sub" id="kpiLacSub">תח׳ 0 · תח׳ 1 · תח׳ 2+</div>
-      </div>
-      <div class="pulse-card" onclick="setQuickFilter('all'); switchPortalTab('herd');">
-        <div class="pulse-top"><span>הריונות מאובחנים</span><span>🤰</span></div>
-        <div class="pulse-val" id="kpiPregnant">—</div>
-        <div class="pulse-sub" id="kpiPregnantSub">מתוך העדר הפעיל</div>
-      </div>
-      <div class="pulse-card pulse-urgent" id="pulseAfiCard" onclick="switchPortalTab('alerts')">
+
+      <!-- Card 4: Active Alerts with Alerts Table Modal -->
+      <div class="pulse-card pulse-urgent" id="pulseAfiCard" onclick="openAlertsModal()">
         <div class="pulse-top"><span>התראות אפיפארם</span><span>🚨</span></div>
-        <div class="pulse-val" id="pulseAfiTotal">—</div>
-        <div class="pulse-sub" id="pulseAfiSub">דורשות · מצוקה · בריאות</div>
-      </div>
-      <div class="pulse-card pulse-blue" onclick="switchPortalTab('alerts')">
-        <div class="pulse-top"><span>וטרינר וטיפולים</span><span>🩺</span></div>
-        <div class="pulse-val" id="pulseVetTotal">—</div>
-        <div class="pulse-sub" id="pulseVetSub">זימונים פתוחים וטיפולי שבוע</div>
-      </div>
-      <div class="pulse-card pulse-warn" onclick="setQuickFilter('exit'); switchPortalTab('herd');">
-        <div class="pulse-top"><span>יציאות, בדיקה ונעה</span><span>🏷️</span></div>
-        <div class="pulse-val" id="kpiMarkedExit">—</div>
-        <div class="pulse-sub" id="kpiNeedsReviewSub">מועמדות ליציאה</div>
+        <div class="pulse-val-row">
+          <span class="pulse-val" id="pulseAfiTotal">—</span>
+          <span class="pulse-click-hint">טבלת התראות ▾</span>
+        </div>
+        <div class="pulse-alert-pills" id="pulseAlertsBreakdown">
+          <div class="pulse-alert-pill danger"><span>🚨 במצוקה</span><span id="pulseDistressCnt">—</span></div>
+          <div class="pulse-alert-pill warn"><span>🔥 דורשות</span><span id="pulseReadyCnt">—</span></div>
+          <div class="pulse-alert-pill info"><span>🩺 בריאות</span><span id="pulseAnomCnt">—</span></div>
+        </div>
       </div>
     </div>
 
@@ -1124,65 +1119,16 @@
     </div>
   </section>
 
-  <!-- 3. Task Tabs (Default = Mobile-First App Home Screen + Quick Actions) -->
+  <!-- 3. Task & Report Tabs -->
   <section class="tabs-section" id="tabsSection">
     <div class="portal-tabs" role="tablist">
-      <button class="portal-tab active" data-ptab="start" onclick="switchPortalTab('start')">🏠 מסך הבית</button>
-      <button class="portal-tab" data-ptab="alerts" onclick="switchPortalTab('alerts')">🚨 התראות ומשימות היום</button>
+      <button class="portal-tab active" data-ptab="alerts" onclick="switchPortalTab('alerts')">🚨 התראות ומשימות היום</button>
       <button class="portal-tab" data-ptab="groups" onclick="switchPortalTab('groups')">📊 קבוצות ותנובה</button>
       <button class="portal-tab" data-ptab="herd" onclick="switchPortalTab('herd')">🐄 רשימת פרות מלאה</button>
     </div>
 
-    <!-- Tab 1: Phone-First Home Launcher & Install Center -->
-    <div id="ptab-start" class="ptab-pane" style="display:flex;flex-direction:column;gap:12px;margin-top:12px;">
-      <!-- Install Main App Banner (auto-hides once running standalone / dismissed) -->
-      <div id="mainInstallBanner" class="install-hero-banner hidden">
-        <div class="ihb-txt">
-          <h3>📲 התקן את BakAI-II למסך הבית</h3>
-          <p id="mainInstallSub">אפליקציית הפתיחה לטלפון — גישה מהירה לעדר, להתראות ולהתקנת כל שאר האפליקציות.</p>
-        </div>
-        <div class="install-hero-actions">
-          <button type="button" class="btn-install-white" id="mainInstallBtn" onclick="installMainAppNow()">התקן עכשיו</button>
-          <button type="button" class="btn-install-dismiss" aria-label="סגור" onclick="dismissMainInstallBanner()">✕</button>
-        </div>
-      </div>
-
-      <!-- Touch-friendly App Grid -->
-      <div class="mobile-launcher-card">
-        <div class="launcher-hdr">
-          <div>
-            <h3>אפליקציות העבודה ברפת</h3>
-            <div class="sub">בחר אפליקציה לעבודה או התקן אייקונים נפרדים למסך הבית</div>
-          </div>
-          <button type="button" class="btn btn-mint" onclick="openInstallerModal()">📲 התקן אפליקציות נוספות</button>
-        </div>
-        <div class="launcher-grid" id="homeAppsGrid"></div>
-        <div class="launcher-footer-bar">
-          <span style="font-size:12px;color:var(--muted);">💡 לחיצה על כפתור <b>📲 אפליקציות</b> מאפשרת התקנת אייקון נפרד לכל עובד לפי תפקיד.</span>
-          <div style="display:flex;gap:7px;flex-wrap:wrap;">
-            <button class="btn btn-primary" onclick="openAiDrawer()">✨ יועץ רפת BakAI</button>
-            <button class="btn btn-mint" onclick="openAiVoiceCall()">📞 שיחה קולית עם בקאי</button>
-            <a class="btn" id="startAdvancedLink" href="/portal-advanced/">📊 פורטל מתקדם</a>
-          </div>
-        </div>
-      </div>
-
-      <!-- Secondary Quick Access Card -->
-      <div class="start-calm-card">
-        <div>
-          <h3>סיכום מהיר ומשימות 👋</h3>
-          <p id="startCalmSummary">העבר ללשוניות התראות, קבוצות או רשימת פרות מלאה לצפייה מפורטת בדוחות המשק.</p>
-        </div>
-        <div class="start-actions">
-          <button class="btn btn-mint" onclick="switchPortalTab('alerts')">🚨 התראות ומשימות היום</button>
-          <button class="btn" onclick="switchPortalTab('groups')">📊 קבוצות ותנובה</button>
-          <button class="btn" onclick="switchPortalTab('herd')">🐄 רשימת פרות מלאה</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Tab 2: Live Alerts + Daily Tasks -->
-    <div id="ptab-alerts" class="ptab-pane hidden">
+    <!-- Tab 1: Live Alerts + Daily Tasks -->
+    <div id="ptab-alerts" class="ptab-pane">
       <div class="alerts-3grid">
         <div class="panel alert-feed-card" style="margin:0;">
           <div class="panel-header">
@@ -1224,6 +1170,7 @@
             <h2 class="panel-title">זימוני רופא פתוחים / קרובים</h2>
             <div style="display:flex;align-items:center;gap:8px;">
               <span class="panel-meta" id="vetVisitsCount">0 זימונים</span>
+              <button type="button" class="panel-detail-link" onclick="printIndexPanelTable('#vetVisitsBody', 'זימוני רופא פתוחים / קרובים')">🖨️ הדפס</button>
               <a class="panel-detail-link" id="vetVisitsDetailLink" href="#" target="_blank" rel="noopener">🔗 דוח מפורט</a>
             </div>
           </div>
@@ -1240,6 +1187,7 @@
             <h2 class="panel-title">טיפולים ב-7 הימים האחרונים</h2>
             <div style="display:flex;align-items:center;gap:8px;">
               <span class="panel-meta" id="recentTreatmentsCount">0 טיפולים</span>
+              <button type="button" class="panel-detail-link" onclick="printIndexPanelTable('#recentTreatmentsBody', 'טיפולים ב-7 הימים האחרונים')">🖨️ הדפס</button>
               <a class="panel-detail-link" id="treatmentsDetailLink" href="#" target="_blank" rel="noopener">🔗 דוח מפורט</a>
             </div>
           </div>
@@ -1262,6 +1210,7 @@
             <span class="panel-meta" id="kpiTotalMilk">—</span>
             <span class="panel-meta" id="kpiAvgMilk"></span>
             <span class="panel-meta" id="groupsMeta">—</span>
+            <button type="button" class="panel-detail-link" onclick="printIndexPanelTable('#groupsBody', 'סיכום לפי קבוצות נעה')">🖨️ הדפס</button>
             <a class="panel-detail-link" id="groupsDetailLink" href="#" target="_blank" rel="noopener">🔗 פתח דף קבוצות</a>
           </div>
         </div>
@@ -1287,6 +1236,7 @@
           <h2 class="panel-title">רשימת פרות בעדר</h2>
           <div style="display:flex;align-items:center;gap:8px;">
             <span class="panel-meta" id="animalsCountMeta">טוען...</span>
+            <button type="button" class="panel-detail-link" onclick="printAnimalsTable()">🖨️ הדפס</button>
             <a class="panel-detail-link" id="animalsDetailLink" href="#" target="_blank" rel="noopener">🔗 פתח כדף / PDF / Word</a>
           </div>
         </div>
@@ -1355,6 +1305,7 @@
         <div id="tlModalSub" style="font-size:11.5px; color:var(--muted); margin-top:1px;"></div>
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+        <button type="button" class="btn" style="padding:3px 9px;font-size:11.5px;" onclick="printMastitisTraffic()" title="הדפס רמזור דלקות עטין">🖨️ הדפס</button>
         <button type="button" class="btn" id="tlModalMaxBtn" style="padding:3px 9px;font-size:11.5px;" onclick="toggleMastitisModalMaximize()" title="הגדל / שחזר גודל">⤢ הגדל</button>
         <button type="button" class="btn" style="padding:3px 9px;font-size:11.5px;" onclick="closeMastitisTrafficModal()">סגור ✕</button>
       </div>
@@ -1403,6 +1354,7 @@
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
         <a class="btn" id="ltlFullReportBtn" href="#" target="_blank" rel="noopener" style="padding:3px 9px;font-size:11.5px;text-decoration:none;">📊 דוח טילוף מלא ↗</a>
+        <button type="button" class="btn" style="padding:3px 9px;font-size:11.5px;" onclick="printLamenessTraffic()" title="הדפס רמזור צליעות">🖨️ הדפס</button>
         <button type="button" class="btn" id="ltlModalMaxBtn" style="padding:3px 9px;font-size:11.5px;" onclick="toggleLamenessModalMaximize()" title="הגדל / שחזר גודל">⤢ הגדל</button>
         <button type="button" class="btn" style="padding:3px 9px;font-size:11.5px;" onclick="closeLamenessTrafficModal()">סגור ✕</button>
       </div>
@@ -1438,6 +1390,127 @@
       </div>
     </div>
     <div class="tl-resize-grip" id="ltlModalResizeGrip" title="גרור לשינוי גודל">◣</div>
+  </div>
+</div>
+
+<!-- Living Herd Detailed Modal -->
+<div class="ev-modal-backdrop" id="livingHerdModal" onclick="if(event.target===this) closeLivingHerdModal()">
+  <div class="ev-modal-card" role="dialog" aria-modal="true" style="max-width:980px;">
+    <div class="ev-modal-hdr">
+      <div>
+        <h3 style="margin:0; font-size:15.5px; color:var(--brand);">🐄 פירוט מצבה חיה לפי קבוצות</h3>
+        <div id="livingHerdModalSub" style="font-size:11.5px; color:var(--muted); margin-top:2px;"></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button type="button" class="btn" style="padding:4px 10px;font-size:12px;" onclick="printLivingHerdModalTable()">🖨️ הדפס טבלה</button>
+        <button type="button" class="btn" style="padding:4px 10px;font-size:12px;" onclick="closeLivingHerdModal()">סגור ✕</button>
+      </div>
+    </div>
+    <div class="ev-modal-body" style="display:flex;flex-direction:column;gap:12px;">
+      <div class="tl-modal-stats" id="livingHerdModalStats"></div>
+      <div style="overflow:auto;max-height:56vh;border:1px solid var(--border);border-radius:10px;">
+        <table id="livingHerdModalTable">
+          <thead>
+            <tr>
+              <th>קבוצה</th>
+              <th>סוג קבוצה</th>
+              <th>ראשים</th>
+              <th>% מהעדר</th>
+              <th>תחלובה 0</th>
+              <th>תחלובה 1</th>
+              <th>תחלובה 2+</th>
+              <th>ממ׳ ימ״ח</th>
+              <th>חלב יומי (ממ׳ / סה״כ)</th>
+              <th>חמ״מ שבועי (ממ׳ / סה״כ)</th>
+              <th>מועמדות ליציאה</th>
+            </tr>
+          </thead>
+          <tbody id="livingHerdModalBody"></tbody>
+        </table>
+      </div>
+      <div style="font-size:11.5px;color:var(--muted);">💡 לחיצה על שורת קבוצה תסנן ותציג את כל הפרות באותה קבוצה.</div>
+    </div>
+  </div>
+</div>
+
+<!-- Conception Status by Group Modal -->
+<div class="ev-modal-backdrop" id="conceptionModal" onclick="if(event.target===this) closeConceptionModal()">
+  <div class="ev-modal-card" role="dialog" aria-modal="true" style="max-width:960px;">
+    <div class="ev-modal-hdr">
+      <div>
+        <h3 style="margin:0; font-size:15.5px; color:var(--brand);">🤰 מצב התעברות וסטטיסטיקות הריון לפי קבוצות</h3>
+        <div id="conceptionModalSub" style="font-size:11.5px; color:var(--muted); margin-top:2px;"></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button type="button" class="btn" style="padding:4px 10px;font-size:12px;" onclick="printConceptionModalTable()">🖨️ הדפס טבלה</button>
+        <button type="button" class="btn" style="padding:4px 10px;font-size:12px;" onclick="closeConceptionModal()">סגור ✕</button>
+      </div>
+    </div>
+    <div class="ev-modal-body" style="display:flex;flex-direction:column;gap:12px;">
+      <div class="tl-modal-stats" id="conceptionModalStats"></div>
+      <div style="overflow:auto;max-height:56vh;border:1px solid var(--border);border-radius:10px;">
+        <table id="conceptionModalTable">
+          <thead>
+            <tr>
+              <th>קבוצה</th>
+              <th>סוג</th>
+              <th>ראשים</th>
+              <th>הרות</th>
+              <th>% הרות (מרבייה)</th>
+              <th>מוזרעות (בהמתנה)</th>
+              <th>פתוחות להזרעה</th>
+              <th>עצורות / לא לרבייה</th>
+              <th>ממ׳ ימי היריון</th>
+              <th>ממ׳ ימים מהזרעה</th>
+            </tr>
+          </thead>
+          <tbody id="conceptionModalBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Alerts Table Modal -->
+<div class="ev-modal-backdrop" id="alertsModal" onclick="if(event.target===this) closeAlertsModal()">
+  <div class="ev-modal-card" role="dialog" aria-modal="true" style="max-width:960px;">
+    <div class="ev-modal-hdr">
+      <div>
+        <h3 style="margin:0; font-size:15.5px; color:var(--brand);">🚨 טבלת התראות פעילות (אפיפארם)</h3>
+        <div id="alertsModalSub" style="font-size:11.5px; color:var(--muted); margin-top:2px;"></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button type="button" class="btn" style="padding:4px 10px;font-size:12px;" onclick="printAlertsModalTable()">🖨️ הדפס טבלה</button>
+        <button type="button" class="btn" style="padding:4px 10px;font-size:12px;" onclick="closeAlertsModal(); switchPortalTab('alerts');">למסך התראות המלא</button>
+        <button type="button" class="btn" style="padding:4px 10px;font-size:12px;" onclick="closeAlertsModal()">סגור ✕</button>
+      </div>
+    </div>
+    <div class="ev-modal-body" style="display:flex;flex-direction:column;gap:10px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <div class="tl-tier-tabs" id="alertsModalTabs">
+          <button type="button" class="tl-tier-tab active" data-akind="all" onclick="setAlertsModalFilter('all')">הכל</button>
+          <button type="button" class="tl-tier-tab" data-akind="distress" onclick="setAlertsModalFilter('distress')">🚨 מצוקה</button>
+          <button type="button" class="tl-tier-tab" data-akind="ready" onclick="setAlertsModalFilter('ready')">🔥 דורשות</button>
+          <button type="button" class="tl-tier-tab" data-akind="anom" onclick="setAlertsModalFilter('anom')">🩺 בריאות</button>
+        </div>
+        <input type="search" id="alertsModalSearch" placeholder="סינון לפי פרה, קבוצה או פירוט..." oninput="renderAlertsModalTable()" style="flex:1;min-width:180px;padding:5px 9px;border:1px solid #cbd5e1;border-radius:8px;font-family:inherit;font-size:12.5px;">
+      </div>
+      <div style="overflow:auto;max-height:56vh;border:1px solid var(--border);border-radius:10px;">
+        <table id="alertsModalTable">
+          <thead>
+            <tr>
+              <th>פרה</th>
+              <th>קבוצה</th>
+              <th>סוג התראה</th>
+              <th>מצב / חלון / חריגה</th>
+              <th>פירוט והמלצות</th>
+              <th>עדכון אחרון</th>
+            </tr>
+          </thead>
+          <tbody id="alertsModalBody"></tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -1495,7 +1568,7 @@ let authState = { user: null, farms: [] };
 function getChatStorageKey() { return `bakai_chat_session_${FARM_ID}`; }
 let currentChatSessionId = localStorage.getItem(getChatStorageKey()) || '';
 let state = {
-  tab: 'start',
+  tab: 'alerts',
   filter: 'all',
   group: null,
   search: '',
@@ -1815,7 +1888,7 @@ function syncAppLinks() {
     if (map[k]) a.href = map[k];
   });
   const adv = `/portal-advanced/?farm=${f}`;
-  ['advancedPortalBtn', 'moreAdvancedBtn', 'advancedLinkSub', 'startAdvancedLink'].forEach(id => {
+  ['advancedPortalBtn', 'moreAdvancedBtn', 'advancedLinkSub'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.href = adv;
   });
@@ -1831,8 +1904,6 @@ function syncAppLinks() {
   if (mStu) mStu.href = `/app/studio/?farm=${f}`;
   const wrk = document.getElementById('moreWorkerBtn');
   if (wrk) wrk.href = `/app/worker/?farm=${f}`;
-  const avidanTab = document.getElementById('tileAvidanLink');
-  if (avidanTab) avidanTab.classList.toggle('hidden', FARM_ID !== '155100');
   renderHomeAppsGrid();
   loadFarmCustomAppsForHome(FARM_ID);
   if (document.getElementById('appInstallerModal')?.classList.contains('open')) renderInstallerModalList();
@@ -1908,7 +1979,6 @@ function applyAuthUi(data) {
   const mInst = document.getElementById('moreInstallBtn');
   if (mInst) mInst.style.display = isAdmin ? 'flex' : 'none';
   document.getElementById('moreManageBtn').style.display = isAdmin ? 'flex' : 'none';
-  document.getElementById('tileManageLink').classList.toggle('hidden', !isAdmin);
 
   if (_urlFarmInit && validFarmIds.includes(_urlFarmInit)) {
     FARM_ID = _urlFarmInit;
@@ -2002,11 +2072,13 @@ document.addEventListener('click', (e) => {
 });
 
 function switchPortalTab(tab) {
-  state.tab = tab;
-  document.querySelectorAll('.portal-tab[data-ptab]').forEach(b => b.classList.toggle('active', b.dataset.ptab === tab));
-  document.querySelectorAll('.ptab-pane').forEach(p => p.classList.toggle('hidden', p.id !== `ptab-${tab}`));
-  if (tab === 'herd' && !state.animalsLoaded) loadAnimals();
-  if (window.updateBakaiFabsState) window.updateBakaiFabsState({ isHome: tab === 'start' && window.scrollY < 80 });
+  const validTabs = ['alerts', 'groups', 'herd'];
+  const target = validTabs.includes(tab) ? tab : 'alerts';
+  state.tab = target;
+  document.querySelectorAll('.portal-tab[data-ptab]').forEach(b => b.classList.toggle('active', b.dataset.ptab === target));
+  document.querySelectorAll('.ptab-pane').forEach(p => p.classList.toggle('hidden', p.id !== `ptab-${target}`));
+  if (target === 'herd' && !state.animalsLoaded) loadAnimals();
+  if (window.updateBakaiFabsState) window.updateBakaiFabsState({ isHome: window.scrollY < 80 });
 }
 
 function quickOpenCow(val) {
@@ -2028,21 +2100,23 @@ let _dashReqSeq = 0;
 function resetDashboardDomForFarm() {
   _mastitisTrafficState = { data: null, activeTier: 'red' };
   _lamenessTrafficState = { data: null, activeTier: 'red_worsening' };
+  window._latestSummaryData = null;
+  window._latestAlertsData = null;
   window.__noaPendingCount = null;
-  ['tileNoaBadge', 'gridNoaBadge'].forEach(id => {
-    const b = document.getElementById(id);
-    if (b) { b.textContent = ''; b.classList.add('hidden'); }
-  });
+  const gb = document.getElementById('gridNoaBadge');
+  if (gb) { gb.textContent = ''; gb.classList.add('hidden'); }
   const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-  setTxt('kpiActiveCows', '—'); setTxt('kpiActiveSub', 'טוען...');
-  setTxt('kpiDailyMilk', '—'); setTxt('kpiDailyMilkSub', 'טוען...');
-  setTxt('kpiWeeklyEcm', '—'); setTxt('kpiWeeklyEcmSub', 'טוען...');
-  setTxt('kpiLacMain', '—'); setTxt('kpiLacSub', 'טוען...');
-  setTxt('kpiPregnant', '—'); setTxt('kpiPregnantSub', 'טוען...');
-  setTxt('kpiMarkedExit', '—'); setTxt('kpiNeedsReviewSub', 'טוען...');
+  const setHtml = (id, v) => { const el = document.getElementById(id); if (el) el.innerHTML = v; };
+  setTxt('kpiActiveCows', '—');
+  setHtml('livingHerdPieMount', ''); setHtml('livingHerdLegend', '');
+  setTxt('kpiDailyMilk', '—'); setTxt('kpiDailyMilkSub', '—');
+  setTxt('kpiWeeklyEcm', '—'); setTxt('kpiWeeklyEcmSub', '—');
+  setHtml('milkEcmSparkMount', '');
+  setTxt('kpiPregnant', '—');
+  setHtml('conceptionPieMount', ''); setHtml('conceptionLegend', '');
   setTxt('dataFreshnessLine', 'טוען נתוני משק...');
-  setTxt('pulseVetTotal', '—'); setTxt('pulseVetSub', 'טוען...');
-  setTxt('pulseAfiTotal', '—'); setTxt('pulseAfiSub', 'טוען...');
+  setTxt('pulseAfiTotal', '—');
+  setTxt('pulseDistressCnt', '—'); setTxt('pulseReadyCnt', '—'); setTxt('pulseAnomCnt', '—');
   setTxt('tlSummaryBadge', 'טוען...'); setTxt('tlFreshnessMeta', 'טוען...');
   setTxt('tlRedCount', '—'); setTxt('tlRedPct', '—'); setTxt('tlRedStats', 'טוען...');
   setTxt('tlYellowCount', '—'); setTxt('tlYellowPct', '—'); setTxt('tlYellowStats', 'טוען...');
@@ -2068,6 +2142,9 @@ function resetDashboardDomForFarm() {
   if (rt) rt.innerHTML = '<tr><td colspan="5" class="empty-state">טוען...</td></tr>';
   closeMastitisTrafficModal();
   closeLamenessTrafficModal();
+  closeLivingHerdModal();
+  closeConceptionModal();
+  closeAlertsModal();
 }
 
 async function fetchTrafficLightSafe(reqFarm, endpoint) {
@@ -2211,15 +2288,11 @@ async function loadDashboard(forceReloadAnimals = false) {
       if (reqSeq !== _dashReqSeq || FARM_ID !== reqFarm) return;
       const n = Number(qd?.counts?.total_pending || 0);
       window.__noaPendingCount = n;
-      ['tileNoaBadge', 'gridNoaBadge'].forEach(id => {
-        const b = document.getElementById(id);
-        if (b) {
-          b.textContent = String(n);
-          b.classList.toggle('hidden', n <= 0);
-        }
-      });
-      const noaTxt = document.getElementById('noaPendingMiniTxt');
-      if (noaTxt) noaTxt.textContent = ` · לנעה: ${n}`;
+      const gb = document.getElementById('gridNoaBadge');
+      if (gb) {
+        gb.textContent = String(n);
+        gb.classList.toggle('hidden', n <= 0);
+      }
     }).catch(() => {});
   } catch (err) {
     if (reqSeq !== _dashReqSeq || FARM_ID !== reqFarm) return;
@@ -2227,43 +2300,210 @@ async function loadDashboard(forceReloadAnimals = false) {
   }
 }
 
+const GROUP_TYPE_COLORS = {
+  'חולבות': '#1B365D',
+  'יבשות': '#0284c7',
+  'עגלות הרות': '#7c3aed',
+  'יונקים': '#0d9488',
+  'פיטום': '#d97706',
+  'אחר': '#94a3b8',
+};
+
+function _classifyGroupTypeClient(groupName, row) {
+  if (row && row.group_type) return row.group_type;
+  const s = String(groupName || '').trim();
+  if (!s || s === 'ללא קבוצה') return 'אחר';
+  if (s.includes('חולב')) return 'חולבות';
+  if (s.includes('יבש') || s.includes('הכנה')) return 'יבשות';
+  if (s.includes('יונק')) return 'יונקים';
+  if (s.includes('פיטום') || s.includes('בשר') || s.includes('זכר')) return 'פיטום';
+  if (s.includes('עגל') || s.includes('בכיר') || s.includes('גידול') || s.includes('הזרע') || s.includes('הרות')) return 'עגלות הרות';
+  if (row && Number(row.total_milk || 0) > 0) return 'חולבות';
+  return 'אחר';
+}
+
+function _renderSvgDonut(segments, centerMain, centerSub) {
+  const clean = (segments || []).filter(s => Number(s.value || 0) > 0);
+  const total = clean.reduce((a, b) => a + Number(b.value || 0), 0);
+  const r = 27;
+  const c = 2 * Math.PI * r;
+  let offset = 0;
+  const arcs = total > 0 ? clean.map(s => {
+    const val = Number(s.value || 0);
+    const len = (val / total) * c;
+    const el = `<circle cx="40" cy="40" r="${r}" fill="none" stroke="${esc(s.color)}" stroke-width="13" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 40 40)"><title>${esc(s.label)}: ${fmtNum(val, 0)} (${Math.round((val / total) * 100)}%)</title></circle>`;
+    offset += len;
+    return el;
+  }).join('') : `<circle cx="40" cy="40" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="13" />`;
+  return `
+    <svg viewBox="0 0 80 80" aria-hidden="true">
+      <circle cx="40" cy="40" r="${r}" fill="none" stroke="#f1f5f9" stroke-width="13" />
+      ${arcs}
+    </svg>
+    <div class="pulse-donut-center">
+      <strong>${esc(centerMain)}</strong>
+      ${centerSub ? `<span>${esc(centerSub)}</span>` : ''}
+    </div>
+  `;
+}
+
+function _renderMilkEcmMiniChart(series) {
+  const rows = Array.isArray(series) ? series : [];
+  if (!rows.length) {
+    return '<div style="font-size:11px;color:var(--muted);text-align:center;padding:12px 0;">ממתין לנתוני ייצור 7 ימים</div>';
+  }
+  const vals = [];
+  rows.forEach(r => {
+    if (r.avg_milk != null && Number(r.avg_milk) > 0) vals.push(Number(r.avg_milk));
+    if (r.avg_ecm != null && Number(r.avg_ecm) > 0) vals.push(Number(r.avg_ecm));
+  });
+  if (!vals.length) {
+    return '<div style="font-size:11px;color:var(--muted);text-align:center;padding:12px 0;">אין נתוני חלב יומיים להצגה</div>';
+  }
+  let minV = Math.min(...vals);
+  let maxV = Math.max(...vals);
+  const pad = Math.max(1.5, (maxV - minV) * 0.2);
+  minV = Math.max(0, minV - pad);
+  maxV = maxV + pad;
+  const W = 250, H = 66, padL = 8, padR = 8, padT = 8, padB = 14;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const xAt = (i) => rows.length === 1 ? (padL + plotW / 2) : (padL + (i * plotW) / (rows.length - 1));
+  const yAt = (v) => padT + plotH - ((Number(v) - minV) / Math.max(0.01, maxV - minV)) * plotH;
+
+  const milkPts = [];
+  const ecmPts = [];
+  const dots = [];
+  const barW = Math.min(18, Math.max(8, (plotW / Math.max(rows.length, 1)) * 0.48));
+  const bars = [];
+  const xLbls = [];
+
+  rows.forEach((r, i) => {
+    const x = xAt(i);
+    if (r.avg_milk != null && Number(r.avg_milk) > 0) {
+      const y = yAt(r.avg_milk);
+      milkPts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+      bars.push(`<rect x="${(x - barW / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${(padT + plotH - y).toFixed(1)}" rx="3" fill="#dbeafe"><title>${esc(r.label)} · חלב: ${fmtNum(r.avg_milk, 1)} ל׳/פרה (סה״כ ${fmtNum(r.total_milk, 0)} ל׳)</title></rect>`);
+      dots.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.5" fill="#1d4ed8"><title>${esc(r.label)} · חלב: ${fmtNum(r.avg_milk, 1)} ל׳</title></circle>`);
+    }
+    if (r.avg_ecm != null && Number(r.avg_ecm) > 0) {
+      const ye = yAt(r.avg_ecm);
+      ecmPts.push(`${x.toFixed(1)},${ye.toFixed(1)}`);
+      dots.push(`<circle cx="${x.toFixed(1)}" cy="${ye.toFixed(1)}" r="2.7" fill="#0f766e" stroke="#fff" stroke-width="1"><title>${esc(r.label)} · חמ״מ: ${fmtNum(r.avg_ecm, 1)} ק״ג/פרה (סה״כ ${fmtNum(r.total_ecm, 0)} ק״ג)</title></circle>`);
+    }
+    if (i === 0 || i === rows.length - 1 || (rows.length >= 5 && i === Math.floor(rows.length / 2))) {
+      xLbls.push(`<text x="${x.toFixed(1)}" y="${H - 2}" font-size="8.5" fill="#64748b" text-anchor="middle">${esc(r.label)}</text>`);
+    }
+  });
+
+  const hasEcm = ecmPts.length >= 1;
+  const milkLine = milkPts.length >= 2 ? `<polyline fill="none" stroke="#1d4ed8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="${milkPts.join(' ')}" />` : '';
+  const ecmLine = ecmPts.length >= 2 ? `<polyline fill="none" stroke="#0f766e" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" points="${ecmPts.join(' ')}" />` : '';
+  const midY = (padT + plotH / 2).toFixed(1);
+
+  return `
+    <svg viewBox="0 0 ${W} ${H}" aria-label="ייצור חלב וחמ״מ יומי ב-7 ימים">
+      <line x1="${padL}" y1="${midY}" x2="${W - padR}" y2="${midY}" stroke="#e2e8f0" stroke-dasharray="3 3" stroke-width="1" />
+      <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#cbd5e1" stroke-width="1" />
+      ${bars.join('')}
+      ${milkLine}
+      ${ecmLine}
+      ${dots.join('')}
+      ${xLbls.join('')}
+    </svg>
+    <div class="pulse-spark-legend">
+      <span style="display:inline-flex;align-items:center;gap:4px;"><span class="pulse-dot" style="background:#1d4ed8;"></span>חלב יומי (ממ׳ ל׳)</span>
+      <span style="display:inline-flex;align-items:center;gap:4px;"><span class="pulse-dot" style="background:#0f766e;"></span>${hasEcm ? 'חמ״מ יומי (ממ׳ ק״ג)' : 'חמ״מ יומי (ממתין לסנכרון)'}</span>
+    </div>
+  `;
+}
+
 function renderSummary(data) {
+  window._latestSummaryData = data;
   const k = data.kpis || {};
-  const active = Number(k.active_cows || 0);
-  const milking = Number(k.milking_cows || 0);
-  const dryOrYoung = Math.max(0, active - milking);
-  document.getElementById('kpiActiveCows').textContent = fmtNum(active, 0);
-  document.getElementById('kpiActiveSub').textContent =
-    `חולבות: ${fmtNum(milking, 0)} · יבשות/צעירות: ${fmtNum(dryOrYoung, 0)} · עזבו: ${fmtNum(k.exited_cows, 0)}`;
-
-  document.getElementById('kpiDailyMilk').textContent = `${fmtNum(k.total_daily_milk, 0)} ל׳`;
-  document.getElementById('kpiDailyMilkSub').innerHTML =
-    `<a class="metric-link" href="${drillUrl('milk_ranking')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">ממוצע לחולבת: ${fmtNum(k.avg_daily_yield, 1)} ל׳</a>`;
-
-  document.getElementById('kpiWeeklyEcm').textContent = `${fmtNum(k.total_weekly_ecm, 0)} ק״ג`;
-  document.getElementById('kpiWeeklyEcmSub').innerHTML =
-    `<a class="metric-link" href="${drillUrl('milk_ranking')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">ממוצע לחולבת: ${fmtNum(k.avg_weekly_ecm, 1)} ק״ג חמ״מ</a>`;
-
   const groups = data.groups || [];
-  const l0 = k.lactation_0_cows != null ? Number(k.lactation_0_cows) : groups.reduce((s, g) => s + Number(g.lactation_0 || 0), 0);
-  const l1 = k.lactation_1_cows != null ? Number(k.lactation_1_cows) : groups.reduce((s, g) => s + Number(g.lactation_1 || 0), 0);
-  const l2 = k.lactation_2_plus_cows != null ? Number(k.lactation_2_plus_cows) : groups.reduce((s, g) => s + Number(g.lactation_2_plus || 0), 0);
-  document.getElementById('kpiLacMain').textContent = `${fmtNum(l1 + l2, 0)} פרות`;
-  document.getElementById('kpiLacSub').textContent = `עגלות (0): ${fmtNum(l0, 0)} · מבכירות (1): ${fmtNum(l1, 0)} · בוגרות (2+): ${fmtNum(l2, 0)}`;
+  const active = Number(k.active_cows || 0);
 
-  const preg = k.pregnant_cows != null ? Number(k.pregnant_cows) : groups.reduce((s, g) => s + Number(g.pregnant_count || 0), 0);
-  const pregPct = active > 0 ? Math.round((preg / active) * 100) : 0;
-  document.getElementById('kpiPregnant').textContent = fmtNum(preg, 0);
-  document.getElementById('kpiPregnantSub').textContent = `${pregPct}% מתוך העדר החי (${fmtNum(l1 + l2, 0)} פרות + ${fmtNum(l0, 0)} עגלות)`;
+  // 1. Living Herd Card (Pie by group type + clean legend)
+  document.getElementById('kpiActiveCows').textContent = fmtNum(active, 0);
+  let typeSummary = Array.isArray(data.group_types_summary) ? data.group_types_summary : null;
+  if (!typeSummary || !typeSummary.length) {
+    const order = ['חולבות', 'יבשות', 'עגלות הרות', 'יונקים', 'פיטום', 'אחר'];
+    const map = {};
+    groups.forEach(g => {
+      const gt = _classifyGroupTypeClient(g.group_name, g);
+      map[gt] = (map[gt] || 0) + Number(g.head_count || 0);
+    });
+    typeSummary = order.filter(gt => map[gt] > 0).map(gt => ({
+      group_type: gt,
+      head_count: map[gt],
+      pct: active > 0 ? Math.round((map[gt] / active) * 100) : 0,
+    }));
+  }
+  const pieSegs = typeSummary.map(t => ({
+    label: t.group_type,
+    value: Number(t.head_count || 0),
+    color: GROUP_TYPE_COLORS[t.group_type] || '#64748b',
+  }));
+  const pieMount = document.getElementById('livingHerdPieMount');
+  if (pieMount) pieMount.innerHTML = _renderSvgDonut(pieSegs, `${groups.length}`, 'קבוצות');
+  const legendEl = document.getElementById('livingHerdLegend');
+  if (legendEl) {
+    legendEl.innerHTML = typeSummary.map(t => `
+      <div class="pulse-legend-item">
+        <span class="pulse-legend-lbl"><span class="pulse-dot" style="background:${GROUP_TYPE_COLORS[t.group_type] || '#64748b'};"></span>${esc(t.group_type)}</span>
+        <b>${fmtNum(t.head_count, 0)}</b>
+      </div>
+    `).join('') || '<div class="pulse-sub">אין קבוצות</div>';
+  }
+
+  // 2. Unified Daily Milk & Weekly ECM + 7-Day Sparkline
+  document.getElementById('kpiDailyMilk').textContent = `${fmtNum(k.total_daily_milk, 0)} ל׳`;
+  document.getElementById('kpiDailyMilkSub').textContent = `ממ׳ ${fmtNum(k.avg_daily_yield, 1)} ל׳ לפרה`;
+  document.getElementById('kpiWeeklyEcm').textContent = `${fmtNum(k.total_weekly_ecm, 0)} ק״ג`;
+  document.getElementById('kpiWeeklyEcmSub').textContent = `ממ׳ ${fmtNum(k.avg_weekly_ecm, 1)} ק״ג חמ״מ`;
+  const sparkMount = document.getElementById('milkEcmSparkMount');
+  if (sparkMount) sparkMount.innerHTML = _renderMilkEcmMiniChart(data.daily_milk_series || []);
+
+  // 3. Conception Status Card (Pie + clean legend)
+  const cs = data.conception_summary || {};
+  const preg = Number(cs.pregnant ?? k.pregnant_cows ?? groups.reduce((s, g) => s + Number(g.pregnant_count || 0), 0));
+  const insem = Number(cs.inseminated ?? k.inseminated_cows ?? 0);
+  const open = Number(cs.open ?? k.open_cows ?? 0);
+  const notBreed = Number(cs.not_breeding ?? k.not_breeding_cows ?? 0);
+  const elig = Number(cs.breeding_eligible ?? (preg + insem + open));
+  const pregPctElig = elig > 0 ? Math.round((preg / elig) * 100) : (active > 0 ? Math.round((preg / active) * 100) : 0);
+  document.getElementById('kpiPregnant').textContent = `${fmtNum(preg, 0)} הרות`;
+  const concSegs = [
+    { label: 'הרות', value: preg, color: '#0f766e' },
+    { label: 'מוזרעות', value: insem, color: '#2563eb' },
+    { label: 'פתוחות', value: open, color: '#d97706' },
+  ];
+  if (notBreed > 0 && (preg + insem + open) === 0) {
+    concSegs.push({ label: 'לא לרבייה', value: notBreed, color: '#94a3b8' });
+  }
+  const cPieMount = document.getElementById('conceptionPieMount');
+  if (cPieMount) cPieMount.innerHTML = _renderSvgDonut(concSegs, `${pregPctElig}%`, 'מרבייה');
+  const cLegend = document.getElementById('conceptionLegend');
+  if (cLegend) {
+    const legRows = [
+      { label: 'הרות', val: preg, color: '#0f766e' },
+      { label: 'מוזרעות', val: insem, color: '#2563eb' },
+      { label: 'פתוחות', val: open, color: '#d97706' },
+    ];
+    if (notBreed > 0) legRows.push({ label: 'עצורות/צעירות', val: notBreed, color: '#94a3b8' });
+    cLegend.innerHTML = legRows.map(r => `
+      <div class="pulse-legend-item">
+        <span class="pulse-legend-lbl"><span class="pulse-dot" style="background:${r.color};"></span>${esc(r.label)}</span>
+        <b>${fmtNum(r.val, 0)}</b>
+      </div>
+    `).join('');
+  }
 
   document.getElementById('kpiTotalMilk').innerHTML =
     `<a class="metric-link" href="${drillUrl('milk_ranking')}" target="_blank" rel="noopener">${fmtNum(k.total_weekly_ecm, 1)} ק״ג חמ״מ</a>`;
   document.getElementById('kpiAvgMilk').innerHTML =
     `<a class="metric-link" href="${drillUrl('milk_ranking')}" target="_blank" rel="noopener">חלב אחרון: ${fmtNum(k.total_daily_milk, 1)} ל׳ (ממ׳ ${fmtNum(k.avg_daily_yield, 1)})</a>`;
-  document.getElementById('kpiMarkedExit').textContent = fmtNum(k.marked_for_exit_count, 0);
-  const noaPending = window.__noaPendingCount;
-  document.getElementById('kpiNeedsReviewSub').innerHTML =
-    `מועמדות ליציאה · <a class="metric-link" href="${drillUrl('needs_review')}" target="_blank" rel="noopener" onclick="event.stopPropagation()">בדיקה: ${fmtNum(k.needs_review_count, 0)}</a><span id="noaPendingMiniTxt">${noaPending != null ? ' · לנעה: ' + noaPending : ''}</span>`;
   document.getElementById('dataFreshnessLine').innerHTML =
     `<a href="${drillUrl('history_coverage')}" target="_blank" rel="noopener">נעה: ${esc(k.latest_snapshot_date || '—')} · חליבה: ${esc(k.latest_milk_date || '—')}</a>`;
 
@@ -2306,6 +2546,7 @@ function _fmtAlertTime(iso) {
 }
 
 function renderAfimilkAlerts(data) {
+  window._latestAlertsData = data || { feeds: {}, recent_distress_events: [] };
   const feeds = (data && data.feeds) || {};
   const ready = feeds.READY_INSEM || {};
   const anom = feeds.HEALTH_ANOMALIES || {};
@@ -2324,7 +2565,10 @@ function renderAfimilkAlerts(data) {
 
   const totalAlerts = readyCnt + anomCnt + distCnt;
   document.getElementById('pulseAfiTotal').textContent = fmtNum(totalAlerts, 0);
-  document.getElementById('pulseAfiSub').textContent = `${distCnt} מצוקה · ${readyCnt} דורשות · ${anomCnt} בריאות`;
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setTxt('pulseDistressCnt', fmtNum(distCnt, 0));
+  setTxt('pulseReadyCnt', fmtNum(readyCnt, 0));
+  setTxt('pulseAnomCnt', fmtNum(anomCnt, 0));
   document.getElementById('pulseAfiCard').classList.toggle('has-items', distCnt > 0 || totalAlerts > 0);
 
   // Ready
@@ -2380,8 +2624,6 @@ function renderAfimilkAlerts(data) {
 function renderDailyTasks(data) {
   const visits = data.vet_visits || [];
   const treatments = data.recent_treatments || [];
-  document.getElementById('pulseVetTotal').textContent = fmtNum(visits.length + treatments.length, 0);
-  document.getElementById('pulseVetSub').textContent = `${visits.length} זימוני רופא · ${treatments.length} טיפולי שבוע`;
 
   document.getElementById('vetVisitsCount').innerHTML = `<a class="metric-link" href="${drillUrl('vet_visits', { days: 7 })}" target="_blank" rel="noopener">${visits.length} זימונים</a>`;
   document.getElementById('vetVisitsBody').innerHTML = !visits.length
@@ -3011,7 +3253,7 @@ function openDeepLinkedView() {
     updateFarmTitle(); syncAppLinks(); loadDashboard(true);
   }
   const qTab = qs.get('tab');
-  if (qTab && ['start', 'alerts', 'groups', 'herd'].includes(qTab)) switchPortalTab(qTab);
+  if (qTab && ['alerts', 'groups', 'herd'].includes(qTab)) switchPortalTab(qTab);
   if (qs.get('install_apps') === '1') openInstallerModal();
   const qCow = qs.get('cow');
   if (qCow && qCow.trim()) { openCowCard(qCow.trim()); return; }
@@ -3038,10 +3280,255 @@ function goHome(evt) {
   closeInstallerModal();
   closeMastitisTrafficModal();
   closeLamenessTrafficModal();
+  closeLivingHerdModal();
+  closeConceptionModal();
+  closeAlertsModal();
   toggleMoreMenu(false);
-  switchPortalTab('start');
   window.scrollTo({ top: 0, behavior: 'smooth' });
   return false;
+}
+
+/* Living Herd, Conception & Alerts Popup Modals */
+function openLivingHerdModal() {
+  const data = window._latestSummaryData;
+  const k = (data && data.kpis) || {};
+  const groups = (data && data.groups) || [];
+  const active = Number(k.active_cows || 0);
+  document.getElementById('livingHerdModalSub').textContent =
+    `${_farmPrintSubtitle()} · ${fmtNum(active, 0)} ראשים חיים ב-${groups.length} קבוצות`;
+
+  const typesMap = {};
+  groups.forEach(g => {
+    const gt = _classifyGroupTypeClient(g.group_name, g);
+    typesMap[gt] = (typesMap[gt] || 0) + Number(g.head_count || 0);
+  });
+  const statsEl = document.getElementById('livingHerdModalStats');
+  if (statsEl) {
+    statsEl.innerHTML = [
+      { l: 'סה״כ מצבה חיה', v: fmtNum(active, 0) },
+      { l: 'חולבות', v: fmtNum(typesMap['חולבות'] || 0, 0) },
+      { l: 'יבשות / עגלות / יונקים', v: fmtNum((typesMap['יבשות'] || 0) + (typesMap['עגלות הרות'] || 0) + (typesMap['יונקים'] || 0), 0) },
+      { l: 'פיטום / אחר', v: fmtNum((typesMap['פיטום'] || 0) + (typesMap['אחר'] || 0), 0) },
+    ].map(s => `<div class="tl-modal-stat"><div class="k">${esc(s.l)}</div><div class="v">${esc(s.v)}</div></div>`).join('');
+  }
+
+  const tbody = document.getElementById('livingHerdModalBody');
+  if (!groups.length) {
+    tbody.innerHTML = '<tr><td colspan="11" class="empty-state">אין נתוני קבוצות להצגה.</td></tr>';
+  } else {
+    tbody.innerHTML = groups.map(g => {
+      const cnt = Number(g.head_count || 0);
+      const pct = active > 0 ? ((cnt / active) * 100).toFixed(1) + '%' : '—';
+      const gtype = _classifyGroupTypeClient(g.group_name, g);
+      const gCol = GROUP_TYPE_COLORS[gtype] || '#64748b';
+      const milkTxt = Number(g.total_milk || 0) > 0 ? `${fmtNum(g.avg_milk, 1)} / ${fmtNum(g.total_milk, 0)}` : '—';
+      const ecmTxt = Number(g.total_weekly_ecm || 0) > 0 ? `${fmtNum(g.avg_weekly_ecm, 1)} / ${fmtNum(g.total_weekly_ecm, 0)}` : '—';
+      return `
+        <tr class="clickable-row" onclick="closeLivingHerdModal(); toggleGroupFilter('${esc(g.group_name)}'); switchPortalTab('herd');">
+          <td><strong>${esc(g.group_name)}</strong></td>
+          <td><span class="badge" style="background:${gCol}18;color:${gCol};border:1px solid ${gCol}44;">${esc(gtype)}</span></td>
+          <td><strong>${fmtNum(cnt, 0)}</strong></td>
+          <td>${pct}</td>
+          <td>${fmtNum(g.lactation_0 || 0, 0)}</td>
+          <td>${fmtNum(g.lactation_1 || 0, 0)}</td>
+          <td>${fmtNum(g.lactation_2_plus || 0, 0)}</td>
+          <td>${g.avg_days_in_milk != null ? fmtNum(g.avg_days_in_milk, 0) : '—'}</td>
+          <td>${milkTxt}</td>
+          <td>${ecmTxt}</td>
+          <td>${Number(g.marked_for_exit_count || 0) > 0 ? `<span class="badge badge-warn">${fmtNum(g.marked_for_exit_count, 0)}</span>` : '0'}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+  document.getElementById('livingHerdModal').classList.add('open');
+}
+function closeLivingHerdModal() {
+  document.getElementById('livingHerdModal')?.classList.remove('open');
+}
+function printLivingHerdModalTable() {
+  if (!window.BakaiPrintKit) return;
+  const tbl = document.getElementById('livingHerdModalTable');
+  if (!tbl) return;
+  window.BakaiPrintKit.openTablePrintDialog({
+    tableEl: tbl,
+    defaultTitle: 'פירוט מצבה חיה לפי קבוצות',
+    defaultSubtitle: document.getElementById('livingHerdModalSub')?.textContent?.trim() || _farmPrintSubtitle(),
+    landscape: true,
+  });
+}
+
+function openConceptionModal() {
+  const data = window._latestSummaryData;
+  const groups = (data && data.groups) || [];
+  const cs = (data && data.conception_summary) || {};
+  const preg = Number(cs.pregnant || 0);
+  const insem = Number(cs.inseminated || 0);
+  const open = Number(cs.open || 0);
+  const elig = Number(cs.breeding_eligible || (preg + insem + open));
+  const pct = elig > 0 ? `${Math.round((preg / elig) * 100)}%` : '0%';
+  document.getElementById('conceptionModalSub').textContent =
+    `${_farmPrintSubtitle()} · מועמדות לרבייה: ${fmtNum(elig, 0)} · הרות: ${fmtNum(preg, 0)} (${pct})`;
+
+  const statsEl = document.getElementById('conceptionModalStats');
+  if (statsEl) {
+    statsEl.innerHTML = [
+      { l: 'הרות מאובחנות', v: `${fmtNum(preg, 0)} (${pct})` },
+      { l: 'מוזרעות בהמתנה', v: fmtNum(insem, 0) },
+      { l: 'פתוחות להזרעה', v: fmtNum(open, 0) },
+      { l: 'עצורות / לא לרבייה', v: fmtNum(cs.not_breeding || 0, 0) },
+    ].map(s => `<div class="tl-modal-stat"><div class="k">${esc(s.l)}</div><div class="v">${esc(s.v)}</div></div>`).join('');
+  }
+
+  const tbody = document.getElementById('conceptionModalBody');
+  if (!groups.length) {
+    tbody.innerHTML = '<tr><td colspan="10" class="empty-state">אין נתוני התעברות להצגה.</td></tr>';
+  } else {
+    tbody.innerHTML = groups.map(g => {
+      const gtype = _classifyGroupTypeClient(g.group_name, g);
+      const gp = Number(g.pregnant_count || 0);
+      const gi = Number(g.inseminated_count || 0);
+      const go = Number(g.open_count || 0);
+      const gn = Number(g.not_breeding_count || 0);
+      const ge = Number(g.breeding_eligible_count ?? (gp + gi + go));
+      const gPct = g.pregnant_pct_eligible != null ? `${fmtNum(g.pregnant_pct_eligible, 1)}%` : (ge > 0 ? `${((gp / ge) * 100).toFixed(1)}%` : '—');
+      return `
+        <tr class="clickable-row" onclick="closeConceptionModal(); toggleGroupFilter('${esc(g.group_name)}'); switchPortalTab('herd');">
+          <td><strong>${esc(g.group_name)}</strong></td>
+          <td><span class="badge badge-neutral">${esc(gtype)}</span></td>
+          <td>${fmtNum(g.head_count || 0, 0)}</td>
+          <td><strong style="color:#0f766e;">${fmtNum(gp, 0)}</strong></td>
+          <td><strong>${gPct}</strong></td>
+          <td>${fmtNum(gi, 0)}</td>
+          <td>${fmtNum(go, 0)}</td>
+          <td>${fmtNum(gn, 0)}</td>
+          <td>${g.avg_days_pregnant != null ? fmtNum(g.avg_days_pregnant, 0) : '—'}</td>
+          <td>${g.avg_days_since_insem != null ? fmtNum(g.avg_days_since_insem, 0) : '—'}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+  document.getElementById('conceptionModal').classList.add('open');
+}
+function closeConceptionModal() {
+  document.getElementById('conceptionModal')?.classList.remove('open');
+}
+function printConceptionModalTable() {
+  if (!window.BakaiPrintKit) return;
+  const tbl = document.getElementById('conceptionModalTable');
+  if (!tbl) return;
+  window.BakaiPrintKit.openTablePrintDialog({
+    tableEl: tbl,
+    defaultTitle: 'מצב התעברות וסטטיסטיקות הריון לפי קבוצות',
+    defaultSubtitle: document.getElementById('conceptionModalSub')?.textContent?.trim() || _farmPrintSubtitle(),
+    landscape: true,
+  });
+}
+
+let _alertsModalFilter = 'all';
+function openAlertsModal(kind = 'all') {
+  _alertsModalFilter = kind || 'all';
+  document.querySelectorAll('#alertsModalTabs .tl-tier-tab').forEach(b => {
+    b.classList.toggle('active', b.dataset.akind === _alertsModalFilter);
+  });
+  const sEl = document.getElementById('alertsModalSearch');
+  if (sEl) sEl.value = '';
+  renderAlertsModalTable();
+  document.getElementById('alertsModal').classList.add('open');
+}
+function closeAlertsModal() {
+  document.getElementById('alertsModal')?.classList.remove('open');
+}
+function setAlertsModalFilter(kind) {
+  _alertsModalFilter = kind;
+  document.querySelectorAll('#alertsModalTabs .tl-tier-tab').forEach(b => {
+    b.classList.toggle('active', b.dataset.akind === kind);
+  });
+  renderAlertsModalTable();
+}
+function renderAlertsModalTable() {
+  const data = window._latestAlertsData || { feeds: {} };
+  const feeds = data.feeds || {};
+  const ready = feeds.READY_INSEM || {};
+  const anom = feeds.HEALTH_ANOMALIES || {};
+  const distress = feeds.DISTRESS || {};
+
+  const rows = [];
+  (distress.active_cows || []).forEach(c => {
+    rows.push({
+      kind: 'distress',
+      kindLabel: '🚨 מצוקה',
+      badgeCls: 'badge-danger',
+      farm_tag: c.farm_tag,
+      cow_flags: c.cow_flags || '',
+      group: c.current_group || '—',
+      status: 'מצוקה פעילה',
+      detail: 'התראת מצוקה מאפיפארם',
+      updated: _fmtAlertTime(distress.last_report_at),
+    });
+  });
+  (ready.active_cows || []).forEach(c => {
+    rows.push({
+      kind: 'ready',
+      kindLabel: '🔥 דורשת',
+      badgeCls: 'badge-warn',
+      farm_tag: c.farm_tag,
+      cow_flags: c.cow_flags || '',
+      group: c.current_group || '—',
+      status: `חלון: ${c.insem_window || '—'} · ${c.gynecological_status || '—'}`,
+      detail: `סיכוי: ${c.conception_chance || '—'}${c.rec_bull_1_name ? ' · פר: ' + c.rec_bull_1_name : ''}`,
+      updated: _fmtAlertTime(ready.last_report_at),
+    });
+  });
+  (anom.active_cows || []).forEach(c => {
+    const dev = c.daily_yield_dev_pct != null ? `${fmtNum(c.daily_yield_dev_pct, 0)}%` : '—';
+    rows.push({
+      kind: 'anom',
+      kindLabel: '🩺 בריאות',
+      badgeCls: 'badge-blue',
+      farm_tag: c.farm_tag,
+      cow_flags: c.cow_flags || '',
+      group: c.current_group || '—',
+      status: `שתי חריגות · תנובה ${dev}`,
+      detail: `חלב: ${c.daily_yield != null ? fmtNum(c.daily_yield, 1) : '—'} (ממ׳ ${c.avg_daily_milk != null ? fmtNum(c.avg_daily_milk, 1) : '—'}) · ימ״ח ${c.days_in_milk ?? '—'}`,
+      updated: _fmtAlertTime(anom.last_report_at),
+    });
+  });
+
+  document.getElementById('alertsModalSub').textContent =
+    `${_farmPrintSubtitle()} · סה״כ ${rows.length} התראות פעילות`;
+
+  const q = (document.getElementById('alertsModalSearch')?.value || '').trim().toLowerCase();
+  const filtered = rows.filter(r =>
+    (_alertsModalFilter === 'all' || r.kind === _alertsModalFilter) &&
+    (!q || `${r.farm_tag} ${r.group} ${r.kindLabel} ${r.status} ${r.detail}`.toLowerCase().includes(q))
+  );
+
+  const tbody = document.getElementById('alertsModalBody');
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">אין התראות פעילות תואמות.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = filtered.map(r => `
+    <tr>
+      <td><button type="button" class="tag-link" onclick="closeAlertsModal(); openCowCard('${esc(r.farm_tag)}')">${esc(r.farm_tag)}${r.cow_flags ? ' ' + esc(r.cow_flags) : ''}</button></td>
+      <td>${esc(r.group)}</td>
+      <td><span class="badge ${r.badgeCls}">${esc(r.kindLabel)}</span></td>
+      <td>${esc(r.status)}</td>
+      <td>${esc(r.detail)}</td>
+      <td style="white-space:nowrap;">${esc(r.updated)}</td>
+    </tr>
+  `).join('');
+}
+function printAlertsModalTable() {
+  if (!window.BakaiPrintKit) return;
+  const tbl = document.getElementById('alertsModalTable');
+  if (!tbl) return;
+  window.BakaiPrintKit.openTablePrintDialog({
+    tableEl: tbl,
+    defaultTitle: 'טבלת התראות פעילות (אפיפארם)',
+    defaultSubtitle: document.getElementById('alertsModalSub')?.textContent?.trim() || _farmPrintSubtitle(),
+    landscape: true,
+  });
 }
 
 /* Mastitis Traffic Light Widget & Drill-Down Modal */
@@ -3538,8 +4025,6 @@ document.addEventListener('click', function(evt) {
 
 async function initApp() {
   setUiLang(localStorage.getItem('bakai_ui_lang') || 'he');
-  const avidanTab = document.getElementById('tileAvidanLink');
-  if (avidanTab) avidanTab.classList.toggle('hidden', FARM_ID !== '155100');
   renderHomeAppsGrid();
   refreshMainInstallBanner();
   try {
@@ -3560,7 +4045,7 @@ window.addEventListener('DOMContentLoaded', () => {
   if (window.initBakaiFabs) {
     window.initBakaiFabs({
       isHome: true,
-      homeTitle: 'חזרה למסך הפתיחה',
+      homeTitle: 'חזרה לראש הדף',
       addTitle: 'פתח שיחת BakAI',
       onHome: () => { goHome(); },
       onAdd: () => { openAiDrawer(); },
@@ -3568,8 +4053,72 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 });
 window.addEventListener('scroll', () => {
-  if (window.updateBakaiFabsState) window.updateBakaiFabsState({ isHome: state.tab === 'start' && window.scrollY < 80 });
+  if (window.updateBakaiFabsState) window.updateBakaiFabsState({ isHome: window.scrollY < 80 });
 }, { passive: true });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeLivingHerdModal();
+    closeConceptionModal();
+    closeAlertsModal();
+  }
+});
+
+function _farmPrintSubtitle(extra) {
+  const farmLabel = document.getElementById('topbarTitle')?.textContent?.trim() || (typeof FARM_ID !== 'undefined' ? `משק ${FARM_ID}` : '');
+  return [farmLabel, extra].filter(Boolean).join(' · ');
+}
+
+function printIndexPanelTable(tbodySelector, title) {
+  if (!window.BakaiPrintKit) return;
+  const tbody = document.querySelector(tbodySelector);
+  const tbl = tbody ? tbody.closest('table') : null;
+  if (!tbl) return;
+  window.BakaiPrintKit.openTablePrintDialog({
+    tableEl: tbl,
+    defaultTitle: title,
+    defaultSubtitle: _farmPrintSubtitle(),
+    landscape: false,
+  });
+}
+
+function printAnimalsTable() {
+  if (!window.BakaiPrintKit) return;
+  const tbl = document.getElementById('animalsTable');
+  if (!tbl) return;
+  const countMeta = document.getElementById('animalsCountMeta')?.textContent?.trim() || '';
+  window.BakaiPrintKit.openTablePrintDialog({
+    tableEl: tbl,
+    defaultTitle: 'רשימת פרות בעדר',
+    defaultSubtitle: _farmPrintSubtitle(countMeta),
+    landscape: true,
+  });
+}
+
+function printMastitisTraffic() {
+  if (!window.BakaiPrintKit) return;
+  const tbl = document.querySelector('#tlTableScroll table');
+  if (!tbl) return;
+  const sub = document.getElementById('tlModalSub')?.textContent?.trim() || '';
+  window.BakaiPrintKit.openTablePrintDialog({
+    tableEl: tbl,
+    defaultTitle: document.getElementById('tlModalTitle')?.textContent?.trim() || 'רמזור חשודות בדלקת עטין',
+    defaultSubtitle: _farmPrintSubtitle(sub),
+    landscape: true,
+  });
+}
+
+function printLamenessTraffic() {
+  if (!window.BakaiPrintKit) return;
+  const tbl = document.querySelector('#lamenessTrafficCardBox .tl-table-scroll table');
+  if (!tbl) return;
+  const sub = document.getElementById('ltlModalSub')?.textContent?.trim() || '';
+  window.BakaiPrintKit.openTablePrintDialog({
+    tableEl: tbl,
+    defaultTitle: document.getElementById('ltlModalTitle')?.textContent?.trim() || 'רמזור צליעות (CattleEye)',
+    defaultSubtitle: _farmPrintSubtitle(sub),
+    landscape: true,
+  });
+}
 </script>
 </body>
 </html>

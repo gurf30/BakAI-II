@@ -498,7 +498,12 @@
     const c = cowData.cow || {};
     const farmTag = c.farm_tag || '';
     const allRows = buildRuminationRows(cowData);
+    const hourlyRows = Array.isArray(cowData.heat_graph_hourly) ? cowData.heat_graph_hourly : [];
     const chartEvents = cowData.chart_events || [];
+
+    host.innerHTML = `<div data-bck-daily-rum="1"></div><div data-bck-hourly-rum="1"></div>`;
+    const dailyHost = host.querySelector('[data-bck-daily-rum]');
+    const hourlyHost = host.querySelector('[data-bck-hourly-rum]');
 
     const st = {
       range: opts.defaultRange || '90',
@@ -637,7 +642,7 @@
         chartMeta = built.meta;
       }
 
-      host.innerHTML = `
+      dailyHost.innerHTML = `
         <div class="bck-rum-card">
           <div class="bck-toolbar">
             <strong style="font-size:14px;color:#1B365D;">🍽️ אכילה והעלאת גרה (רומינציה) ${allRows.length ? `<span style="font-size:12px;font-weight:600;color:#52627A;">(${allRows.length} ימים)</span>` : ''}</strong>
@@ -667,19 +672,160 @@
         </div>
       `;
 
-      host.querySelectorAll('[data-bck-ir]').forEach((b) => b.addEventListener('click', () => {
+      dailyHost.querySelectorAll('[data-bck-ir]').forEach((b) => b.addEventListener('click', () => {
         st.range = b.getAttribute('data-bck-ir'); st.zoomStartIdx = null; st.zoomEndIdx = null; drawInline();
       }));
-      host.querySelectorAll('[data-bck-iv]').forEach((b) => b.addEventListener('click', () => {
+      dailyHost.querySelectorAll('[data-bck-iv]').forEach((b) => b.addEventListener('click', () => {
         st.view = b.getAttribute('data-bck-iv'); drawInline();
       }));
-      host.querySelector('#bckRumZoomBtn')?.addEventListener('click', openModal);
+      dailyHost.querySelector('#bckRumZoomBtn')?.addEventListener('click', openModal);
       if (chartMeta) {
-        bindRuminationHover(host, basePts, chartMeta, null, drawInline, false, basePts, 0);
+        bindRuminationHover(dailyHost, basePts, chartMeta, null, drawInline, false, basePts, 0);
       }
     };
 
+    const renderHourlySection = () => {
+      if (!hourlyHost || !hourlyRows.length) return;
+      let hView = 'chart';
+      const drawHourly = () => {
+        const pts = hourlyRows.slice(-75);
+        const latestH = [...pts].reverse().find((r) => r.heat_index != null || r.rumination_dev != null || r.eating_dev != null) || pts[pts.length - 1];
+        const fmtHour = (ts) => {
+          const m = String(ts || '').match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2})/);
+          return m ? `${m[3]}/${m[2]} ${m[4]}` : String(ts || '—');
+        };
+        const devColor = (v) => v == null ? '#64748b' : (Number(v) < 0 ? '#dc2626' : '#15803d');
+        let innerHtml = '';
+        let hMeta = null;
+
+        if (hView === 'table') {
+          const revH = [...pts].reverse();
+          innerHtml = `
+            <div style="max-height:220px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;">
+              <table style="width:100%;border-collapse:collapse;font-size:12px;">
+                <thead><tr><th>תאריך ושעה</th><th>שעה #</th><th style="color:#b45309;">מדד ייחום</th><th style="color:#1d4ed8;">חריגת גרה</th><th style="color:#15803d;">חריגת אכילה</th></tr></thead>
+                <tbody>${revH.map((r) => `<tr>
+                  <td>${esc(fmtHour(r.hour_ts))}</td>
+                  <td>${esc(r.hour_index ?? '—')}</td>
+                  <td style="font-weight:800;color:#b45309;">${r.heat_index != null ? fmtNum(r.heat_index, 0) : '—'}</td>
+                  <td style="font-weight:800;color:${devColor(r.rumination_dev)};">${r.rumination_dev != null ? (r.rumination_dev > 0 ? '+' : '') + fmtNum(r.rumination_dev, 2) : '—'}</td>
+                  <td style="font-weight:800;color:${devColor(r.eating_dev)};">${r.eating_dev != null ? (r.eating_dev > 0 ? '+' : '') + fmtNum(r.eating_dev, 2) : '—'}</td>
+                </tr>`).join('')}</tbody>
+              </table>
+            </div>`;
+        } else {
+          const W = 590, H = 195, padL = 38, padR = 38, padT = 18, padB = 22;
+          const pW = W - padL - padR, pH = H - padT - padB;
+          const xAt = (i) => pts.length === 1 ? padL + pW / 2 : padL + (i / (pts.length - 1)) * pW;
+          const heatVals = pts.map((p) => p.heat_index).filter((v) => v != null).map(Number);
+          const devVals = [];
+          pts.forEach((p) => { if (p.rumination_dev != null) devVals.push(Number(p.rumination_dev)); if (p.eating_dev != null) devVals.push(Number(p.eating_dev)); });
+          const hMin = heatVals.length ? Math.min(...heatVals, 0) : -50;
+          const hMax = Math.max(heatVals.length ? Math.max(...heatVals, 20) : 50, hMin + 10);
+          const dAbs = Math.max(10, ...devVals.map((v) => Math.abs(v)));
+          const yHeat = (v) => padT + pH - ((Number(v) - hMin) / (hMax - hMin)) * pH;
+          const yDev = (v) => padT + pH - ((Number(v) + dAbs) / (2 * dAbs)) * pH;
+          const buildSegs = (fn, ys) => {
+            const segs = []; let cur = [];
+            pts.forEach((p, i) => {
+              const v = fn(p);
+              if (v != null && !Number.isNaN(Number(v))) cur.push(`${xAt(i).toFixed(1)},${ys(v).toFixed(1)}`);
+              else if (cur.length) { segs.push(cur); cur = []; }
+            });
+            if (cur.length) segs.push(cur);
+            return segs;
+          };
+          const zeroDevY = yDev(0).toFixed(1);
+          const midH = pts.length > 2 ? pts[Math.floor(pts.length / 2)] : null;
+          innerHtml = `
+            <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;margin-bottom:6px;align-items:center;">
+              <strong style="color:#b45309;">━━ מדד ייחום</strong>
+              <strong style="color:#1d4ed8;">━━ חריגה בהעלאת גרה</strong>
+              <strong style="color:#15803d;">━━ חריגה באכילה</strong>
+            </div>
+            <div data-bck-hourly-wrap="1">
+              <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#fff;border:1px solid #D6DFEA;border-radius:10px;display:block;">
+                <line x1="${padL}" y1="${zeroDevY}" x2="${W - padR}" y2="${zeroDevY}" stroke="#cbd5e1" stroke-dasharray="3 3"/>
+                <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + pH}" stroke="#e2e8f0"/>
+                <line x1="${W - padR}" y1="${padT}" x2="${W - padR}" y2="${padT + pH}" stroke="#e2e8f0"/>
+                <line x1="${padL}" y1="${padT + pH}" x2="${W - padR}" y2="${padT + pH}" stroke="#cbd5e1"/>
+                <text x="${padL - 4}" y="${padT + 9}" text-anchor="end" font-size="9.5" fill="#b45309">${Math.round(hMax)}</text>
+                <text x="${padL - 4}" y="${padT + pH}" text-anchor="end" font-size="9.5" fill="#b45309">${Math.round(hMin)}</text>
+                <text x="${W - padR + 4}" y="${padT + 9}" font-size="9.5" fill="#1d4ed8">+${Math.round(dAbs)}</text>
+                <text x="${W - padR + 4}" y="${padT + pH}" font-size="9.5" fill="#dc2626">-${Math.round(dAbs)}</text>
+                ${buildSegs((p) => p.heat_index, yHeat).map((s) => `<polyline points="${s.join(' ')}" fill="none" stroke="#b45309" stroke-width="2"/>`).join('')}
+                ${buildSegs((p) => p.rumination_dev, yDev).map((s) => `<polyline points="${s.join(' ')}" fill="none" stroke="#1d4ed8" stroke-width="1.9"/>`).join('')}
+                ${buildSegs((p) => p.eating_dev, yDev).map((s) => `<polyline points="${s.join(' ')}" fill="none" stroke="#15803d" stroke-width="1.9"/>`).join('')}
+                <text x="${padL}" y="${H - 5}" font-size="9.5" fill="#64748b">${esc(fmtHour(pts[0].hour_ts))}</text>
+                ${midH ? `<text x="${padL + pW / 2}" y="${H - 5}" text-anchor="middle" font-size="9.5" fill="#64748b">${esc(fmtHour(midH.hour_ts))}</text>` : ''}
+                <text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="9.5" fill="#64748b">${esc(fmtHour(pts[pts.length - 1].hour_ts))}</text>
+              </svg>
+            </div>
+          `;
+          hMeta = { W, padL, padR, padT, pH, xAt, yHeat, yDev };
+        }
+
+        hourlyHost.innerHTML = `
+          <div class="bck-rum-card">
+            <div class="bck-toolbar">
+              <strong style="font-size:14px;color:#1B365D;">⏱️ גרף ייחום, גרה ואכילה שעתי (אפיפארם) <span style="font-size:12px;font-weight:600;color:#52627A;">(${pts.length} ש׳)</span></strong>
+              <div style="display:flex;gap:4px;align-items:center;">
+                <button type="button" class="bck-btn ${hView === 'chart' ? 'active' : ''}" data-bck-hv="chart">גרף</button>
+                <button type="button" class="bck-btn ${hView === 'table' ? 'active' : ''}" data-bck-hv="table">טבלה</button>
+              </div>
+            </div>
+            ${latestH ? `
+              <div class="bck-kpis">
+                <div class="bck-kpi">
+                  <div class="k-lbl">מדד ייחום (${esc(fmtHour(latestH.hour_ts))})</div>
+                  <div class="k-val" style="color:#b45309;">${latestH.heat_index != null ? fmtNum(latestH.heat_index, 0) : '—'}</div>
+                </div>
+                <div class="bck-kpi">
+                  <div class="k-lbl">חריגה בגרה (${esc(fmtHour(latestH.hour_ts))})</div>
+                  <div class="k-val" style="color:${devColor(latestH.rumination_dev)};">${latestH.rumination_dev != null ? (latestH.rumination_dev > 0 ? '+' : '') + fmtNum(latestH.rumination_dev, 2) : '—'}</div>
+                </div>
+                <div class="bck-kpi">
+                  <div class="k-lbl">חריגה באכילה (${esc(fmtHour(latestH.hour_ts))})</div>
+                  <div class="k-val" style="color:${devColor(latestH.eating_dev)};">${latestH.eating_dev != null ? (latestH.eating_dev > 0 ? '+' : '') + fmtNum(latestH.eating_dev, 2) : '—'}</div>
+                </div>
+              </div>
+            ` : ''}
+            ${innerHtml}
+          </div>
+        `;
+        hourlyHost.querySelectorAll('[data-bck-hv]').forEach((b) => b.addEventListener('click', () => {
+          hView = b.getAttribute('data-bck-hv');
+          drawHourly();
+        }));
+        if (hMeta) {
+          const wrapH = hourlyHost.querySelector('[data-bck-hourly-wrap]');
+          if (wrapH) {
+            attachInteractiveChart({
+              wrapEl: wrapH,
+              points: pts,
+              xAtIdx: hMeta.xAt,
+              padL: hMeta.padL, padR: hMeta.padR, padT: hMeta.padT, pH: hMeta.pH, W: hMeta.W,
+              isModal: false,
+              getMarkers: (pt) => [
+                pt.heat_index != null ? { y: hMeta.yHeat(pt.heat_index), color: '#b45309' } : null,
+                pt.rumination_dev != null ? { y: hMeta.yDev(pt.rumination_dev), color: '#1d4ed8' } : null,
+                pt.eating_dev != null ? { y: hMeta.yDev(pt.eating_dev), color: '#15803d' } : null,
+              ],
+              formatTooltipHtml: (pt) => `
+                <div style="font-weight:900;border-bottom:1px solid rgba(255,255,255,0.18);padding-bottom:3px;margin-bottom:3px;">⏱️ ${esc(fmtHour(pt.hour_ts))} (שעה ${esc(pt.hour_index)})</div>
+                <div>מדד ייחום: <strong style="color:#fcd34d;">${pt.heat_index != null ? fmtNum(pt.heat_index, 0) : '—'}</strong></div>
+                <div>חריגה בגרה: <strong style="color:#93c5fd;">${pt.rumination_dev != null ? (pt.rumination_dev > 0 ? '+' : '') + fmtNum(pt.rumination_dev, 2) : '—'}</strong></div>
+                <div>חריגה באכילה: <strong style="color:#86efac;">${pt.eating_dev != null ? (pt.eating_dev > 0 ? '+' : '') + fmtNum(pt.eating_dev, 2) : '—'}</strong></div>
+              `,
+            });
+          }
+        }
+      };
+      drawHourly();
+    };
+
     drawInline();
+    renderHourlySection();
   }
 
   function buildMilkSeriesRows(cowData) {
@@ -841,6 +987,43 @@
       return base;
     };
 
+    const printActiveMilkView = (scopeEl) => {
+      const s = c.snapshot || {};
+      const lacLbl = st.selectedLac === 'ALL' ? 'כל התחלובות' : `תחלובה ${st.selectedLac}`;
+      const rangeLbl = st.range === 'LAC' ? 'כל הטווח' : `${st.range} ימים אחרונים`;
+      const title = `עקומת תחלובה, חלב ומוצקים — פרה #${farmTag || '—'}`;
+      const subtitle = `${lacLbl} · ${rangeLbl}${c.current_group ? ` · קבוצה: ${c.current_group}` : ''}`;
+      const kpiHtml = `
+        <div class="bpk-kpis">
+          <div class="bpk-kpi"><div class="lbl">פרה / ממשלתי</div><div class="val">#${esc(farmTag || '—')} (${esc(c.gov_id || '—')})</div></div>
+          <div class="bpk-kpi"><div class="lbl">תחלובה / ימי חליבה</div><div class="val">${esc(s.lactation ?? '—')} / ${esc(s.days_in_milk ?? '—')}</div></div>
+          <div class="bpk-kpi"><div class="lbl">חלב אחרון / חמ״מ</div><div class="val">${fmtNum(c.last_daily_yield, 1)} / ${fmtNum(c.weekly_ecm, 1)}</div></div>
+          <div class="bpk-kpi"><div class="lbl">רת״ס אחרון</div><div class="val">${esc(s.last_scc ?? '—')}</div></div>
+        </div>
+      `;
+      let contentHtml = '';
+      const tblEl = scopeEl && scopeEl.querySelector('table');
+      if (st.view === 'table' && tblEl && global.BakaiPrintKit) {
+        contentHtml = kpiHtml + global.BakaiPrintKit.sanitizeTableHtml(tblEl, { hideActionColumns: false });
+      } else {
+        const svgEl = scopeEl && scopeEl.querySelector('svg');
+        const svgHtml = svgEl ? svgEl.outerHTML : '<div style="padding:16px;color:#52627A;">אין נתונים לגרף בטווח זה.</div>';
+        contentHtml = kpiHtml +
+          `<div class="bpk-chart-legend">
+            <span style="color:#1d4ed8;">━━ חלב (ק״ג)</span>
+            <span style="color:#8b4513;">━━ חמ״מ (ק״ג)</span>
+            <span style="color:#d97706;">┅ שומן %</span>
+            <span style="color:#2B4C7E;">┅ חלבון %</span>
+          </div>` +
+          svgHtml;
+      }
+      if (global.BakaiPrintKit) {
+        global.BakaiPrintKit.printHtml({ title, subtitle, bodyHtml: contentHtml, landscape: true });
+      } else {
+        window.print();
+      }
+    };
+
     const bindMilkHover = (scope, pts, meta, readoutEl, redrawFn, isModal, basePts) => {
       if (!meta) return;
       scope.querySelectorAll('[data-bckm-ev]').forEach((g) => {
@@ -946,6 +1129,7 @@
               <button type="button" class="bck-btn" id="bckmPanL">◀</button>
               <button type="button" class="bck-btn" id="bckmPanR">▶</button>
               <button type="button" class="bck-btn ${st.touchBrush ? 'active' : ''}" id="bckmTouchBrush" title="בנייד: גרור אצבע לבחירת חלק מהטווח">✂️ בחר טווח</button>
+              <button type="button" class="bck-btn" id="bckmZmPrintBtn">🖨️ הדפס</button>
               ${st.zoomStart ? '<button type="button" class="bck-btn" id="bckmZReset">↺ איפוס</button>' : ''}
             </div>
           </div>
@@ -997,6 +1181,7 @@
         body.querySelector('#bckmZOut')?.addEventListener('click', () => zoomSpan(1.5));
         body.querySelector('#bckmPanL')?.addEventListener('click', () => pan(-1));
         body.querySelector('#bckmPanR')?.addEventListener('click', () => pan(1));
+        body.querySelector('#bckmZmPrintBtn')?.addEventListener('click', () => printActiveMilkView(body));
         body.querySelector('#bckmZReset')?.addEventListener('click', () => { st.zoomStart = null; st.zoomEnd = null; drawZoom(); });
         bindMilkHover(body, pts, built.meta, body.querySelector('#bckmZmReadout'), drawZoom, true, basePts);
       };
@@ -1040,6 +1225,7 @@
             <button type="button" class="bck-btn ${st.view === 'chart' ? 'active' : ''}" data-bckm-iv="chart">גרף</button>
             <button type="button" class="bck-btn ${st.view === 'table' ? 'active' : ''}" data-bckm-iv="table">טבלה</button>
             <button type="button" class="bck-btn" id="bckmOpenZoom">🔍 הגדל</button>
+            <button type="button" class="bck-btn" id="bckmPrintBtn">🖨️ הדפס</button>
             ${opts.drillUrl ? `<a class="bck-btn" style="text-decoration:none;" href="${esc(opts.drillUrl)}" target="_blank" rel="noopener">🔗 דף מלא</a>` : ''}
           </div>
         </div>
@@ -1055,6 +1241,7 @@
         st.view = b.getAttribute('data-bckm-iv'); drawInline();
       }));
       host.querySelector('#bckmOpenZoom')?.addEventListener('click', openZoomModal);
+      host.querySelector('#bckmPrintBtn')?.addEventListener('click', () => printActiveMilkView(host));
       if (chartMeta) bindMilkHover(host, pts, chartMeta, null, drawInline, false, pts);
     };
 

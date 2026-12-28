@@ -15,6 +15,7 @@
   <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
+<script src="/static/bakai_print_kit.js?v=1" defer></script>
   <style>
     :root {
       --bg: #F7F5EF; --surface: #ffffff; --primary: #2B4C7E; --primary-dark: #1B365D;
@@ -180,6 +181,7 @@
         <div style="display:flex;gap:6px;align-items:center;">
           <button type="button" class="btn btn-soft" id="viewCardsBtn" onclick="setQueueView('cards')">כרטיסים</button>
           <button type="button" class="btn" id="viewCompactBtn" onclick="setQueueView('compact')">רשימה מצומצמת</button>
+          <button type="button" class="btn" onclick="printHoofQueue()" title="הדפס תור טילוף">🖨️ הדפס</button>
           <button type="button" class="btn" onclick="loadQueue()">🔄</button>
         </div>
       </div>
@@ -236,7 +238,10 @@
       <div class="card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
           <h2 style="margin:0;font-size:17px;color:var(--primary-dark);">🔁 פרות במעקב חוזר</h2>
-          <button type="button" class="btn" onclick="loadFollowups()">🔄 רענן</button>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button type="button" class="btn" onclick="printHoofFollowups()">🖨️ הדפס</button>
+            <button type="button" class="btn" onclick="loadFollowups()">🔄 רענן</button>
+          </div>
         </div>
       </div>
       <div id="followupListBox"><div class="empty-state">טוען מעקבים...</div></div>
@@ -946,6 +951,7 @@ function renderRoundDetail() {
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
       <div><strong style="font-size:16px;">${esc(r.label)}</strong> · <span class="badge badge-blue">${r.trimmed_count}/${r.planned_cows} טולפו</span></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="btn" onclick="printHoofRound()">🖨️ הדפס סבב</button>
         ${!SHARE_TOKEN ? `<button type="button" class="btn btn-soft" onclick="openShareDialog('${esc(r.round_id)}')">🔗 שיתוף סבב למטלף</button>` : ''}
         <button type="button" class="btn" onclick="toggleRoundStatus('${esc(r.round_id)}','${r.status === 'נסגר' ? 'בביצוע' : 'נסגר'}')">${r.status === 'נסגר' ? '🔓 פתח סבב' : '🔒 סגור סבב'}</button>
       </div>
@@ -1043,6 +1049,7 @@ async function loadDoneHistory() {
             <div><span class="badge badge-blue">📅 ${esc(g.date)}</span> <strong>${g.total_cows} פרות</strong> · ${g.problem_cows > 0 ? `<span style="color:#b91c1c;font-weight:800;">${g.problem_cows} עם ממצאים</span>` : '<span style="color:#15803d;">כולן תקינות</span>'}</div>
             <div style="display:flex;gap:6px;" onclick="event.stopPropagation()">
               <button type="button" class="btn btn-soft" style="padding:4px 9px;font-size:12px;" onclick="document.getElementById('noaTbl_${gi}').classList.toggle('hidden')">📋 טבלת סיכום לנעה</button>
+              <button type="button" class="btn" style="padding:4px 9px;font-size:12px;" onclick="printHoofDoneDay(${gi})">🖨️ הדפס יום</button>
               <button type="button" class="btn btn-ok" style="padding:4px 9px;font-size:12px;" onclick="copyNoaTsv(${gi})">📄 העתק לאקסל/נעה</button>
               <button type="button" class="btn btn-primary" style="padding:4px 9px;font-size:12px;" onclick="sendDayOutbox('${esc(g.date)}')">🚀 שגר ל־NOA Outbox</button>
             </div>
@@ -1149,6 +1156,82 @@ function onAuthed(me) {
   }
   updateTopMeta();
   switchTab(INIT_TAB);
+}
+
+function printHoofQueue() {
+  if (!window.BakaiPrintKit) return;
+  const liveTbl = document.querySelector('#queueListMount table');
+  if (liveTbl) {
+    window.BakaiPrintKit.openTablePrintDialog({
+      tableEl: liveTbl,
+      defaultTitle: 'תור טילוף ובקרה',
+      defaultSubtitle: `משק ${FARM_ID}`,
+      landscape: false,
+    });
+    return;
+  }
+  const q = (document.getElementById('queueSearch')?.value || '').trim().toLowerCase();
+  const tasks = (queueData.tasks || []).filter(t => !q || `${t.cow_number} ${t.group} ${t.request_reason}`.toLowerCase().includes(q));
+  const cands = (queueData.cattleeye_candidates || []).filter(c => !q || `${c.cow_number} ${c.group} ${c.request_reason}`.toLowerCase().includes(q));
+  const combined = [...tasks, ...cands];
+  if (!combined.length) { alert('אין פרות להדפסה בתור.'); return; }
+  const tbl = document.createElement('table');
+  tbl.innerHTML = `<thead><tr><th>פרה</th><th>קב.</th><th>דחיפות</th><th>ניידות</th><th>סיבה / מקור</th></tr></thead><tbody>${
+    combined.map(i => `<tr><td>#${esc(i.cow_number)}</td><td>${esc(i.group || '—')}</td><td>${esc(i.urgency || 'רגיל')}</td><td>${i.mobility_score != null ? fmtNum(i.mobility_score, 0) : '—'}</td><td>${esc(i.request_reason || i.source || 'טילוף')}</td></tr>`).join('')
+  }</tbody>`;
+  window.BakaiPrintKit.openTablePrintDialog({
+    tableEl: tbl,
+    defaultTitle: 'תור טילוף ובקרה',
+    defaultSubtitle: `משק ${FARM_ID}${q ? ' · סינון: ' + q : ''} · ${combined.length} פרות`,
+    landscape: false,
+  });
+}
+
+function printHoofRound() {
+  if (!window.BakaiPrintKit || !roundDetailCache) return;
+  const tbl = document.querySelector('#roundDetailBox table');
+  if (!tbl) return;
+  const r = roundDetailCache.round || {};
+  window.BakaiPrintKit.openTablePrintDialog({
+    tableEl: tbl,
+    defaultTitle: r.label || 'סבב טילוף',
+    defaultSubtitle: `משק ${FARM_ID} · ${r.trimmed_count ?? 0}/${r.planned_cows ?? 0} טולפו`,
+    landscape: false,
+  });
+}
+
+function printHoofFollowups() {
+  if (!window.BakaiPrintKit) return;
+  const cards = Array.from(document.querySelectorAll('#followupListBox .qcard'));
+  if (!cards.length) { alert('אין פרות במעקב להדפסה.'); return; }
+  const tbl = document.createElement('table');
+  tbl.innerHTML = `<thead><tr><th>פרה</th><th>יעד מעקב</th><th>פרטים</th></tr></thead><tbody>${
+    cards.map(c => {
+      const cow = c.querySelector('.cow-tag-btn')?.textContent?.trim() || '—';
+      const due = c.querySelector('.badge')?.textContent?.trim() || '—';
+      const info = c.children[1]?.textContent?.trim() || '—';
+      return `<tr><td>${esc(cow)}</td><td>${esc(due)}</td><td>${esc(info)}</td></tr>`;
+    }).join('')
+  }</tbody>`;
+  window.BakaiPrintKit.openTablePrintDialog({
+    tableEl: tbl,
+    defaultTitle: 'פרות במעקב חוזר (טילוף)',
+    defaultSubtitle: `משק ${FARM_ID} · ${cards.length} פרות`,
+    landscape: false,
+  });
+}
+
+function printHoofDoneDay(gi) {
+  if (!window.BakaiPrintKit) return;
+  const g = doneGroupsCache[gi];
+  const tbl = document.querySelector(`#noaTbl_${gi} table`);
+  if (!tbl) return;
+  window.BakaiPrintKit.openTablePrintDialog({
+    tableEl: tbl,
+    defaultTitle: `סיכום טילוף לנעה — ${g ? g.date : ''}`,
+    defaultSubtitle: `משק ${FARM_ID}${g ? ` · ${g.total_cows} פרות` : ''}`,
+    landscape: false,
+  });
 }
 
 window.addEventListener('DOMContentLoaded', async () => {

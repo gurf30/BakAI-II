@@ -1044,4 +1044,57 @@ CREATE TABLE IF NOT EXISTS trim_round_cows (
     UNIQUE (farm_id, round_id, cow_number)
 );
 
+CREATE TABLE IF NOT EXISTS afimilk_heat_graph_hourly (
+    hourly_id BIGSERIAL PRIMARY KEY,
+    farm_id VARCHAR(20) NOT NULL DEFAULT '0320013',
+    farm_tag VARCHAR(20) NOT NULL,
+    animal_uuid UUID REFERENCES animals(animal_uuid),
+    hour_ts TIMESTAMP WITHOUT TIME ZONE NOT NULL,
+    hour_index INT NOT NULL,
+    heat_index INT,
+    rumination_dev NUMERIC(7,2),
+    eating_dev NUMERIC(7,2),
+    source_file TEXT,
+    ingestion_id UUID REFERENCES ingestions_log(ingestion_id),
+    ingested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (farm_tag, hour_ts)
+);
+
+CREATE INDEX IF NOT EXISTS idx_afi_heat_graph_tag_ts
+    ON afimilk_heat_graph_hourly (farm_tag, hour_ts DESC);
+CREATE INDEX IF NOT EXISTS idx_afi_heat_graph_uuid_ts
+    ON afimilk_heat_graph_hourly (animal_uuid, hour_ts DESC);
+CREATE INDEX IF NOT EXISTS idx_afi_heat_graph_ts
+    ON afimilk_heat_graph_hourly (hour_ts DESC);
+
+CREATE TABLE IF NOT EXISTS afimilk_rumination_runs (
+    run_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id VARCHAR(20) NOT NULL,
+    mode VARCHAR(30) NOT NULL DEFAULT 'queue',
+    source_mode VARCHAR(30) NOT NULL DEFAULT 'manual',
+    requested_cows JSONB NOT NULL DEFAULT '[]'::jsonb,
+    skip_existing BOOLEAN NOT NULL DEFAULT FALSE,
+    status VARCHAR(30) NOT NULL DEFAULT 'pending',
+    exit_code INT,
+    cow_list_file TEXT,
+    output_dir TEXT,
+    manifest_path TEXT,
+    log_path TEXT,
+    saved_count INT NOT NULL DEFAULT 0,
+    skipped_count INT NOT NULL DEFAULT 0,
+    no_graph_count INT NOT NULL DEFAULT 0,
+    failed_cows JSONB NOT NULL DEFAULT '[]'::jsonb,
+    uploaded_count INT NOT NULL DEFAULT 0,
+    upload_errors JSONB NOT NULL DEFAULT '[]'::jsonb,
+    manifest_rows JSONB NOT NULL DEFAULT '[]'::jsonb,
+    log_tail TEXT,
+    job_id INT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    completed_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_afi_rum_runs_farm
+    ON afimilk_rumination_runs (farm_id, created_at DESC);
+
+
 
