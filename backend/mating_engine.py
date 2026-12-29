@@ -512,29 +512,61 @@ def recompute_all_matings(conn, farm_id: str) -> dict[str, Any]:
             computed_at = NOW();
     """, recs, page_size=200)
 
+    active_tags = [r["farm_tag"] for r in recs]
+    if active_tags:
+        cur.execute(
+            "DELETE FROM mating_recommendations WHERE farm_id = %s AND NOT (farm_tag = ANY(%s));",
+            (farm_id, active_tags),
+        )
+    else:
+        cur.execute("DELETE FROM mating_recommendations WHERE farm_id = %s;", (farm_id,))
+
     conn.commit()
+    invalidate_mating_catalog_cache(farm_id)
     return stats
 
 
+def _infer_sion_pool(row: dict[str, Any], bid: str) -> tuple[str, str]:
+    """Classify SION board bull as Israeli cheap pool (9xxx / local) vs imported premium pool."""
+    meshek = str(row.get("MeshekAm") or "").strip()
+    status_par = str(row.get("StatusPar") or "").strip()
+    if meshek or status_par or re.fullmatch(r"9\d{3}", bid):
+        noa_st = "צעיר-מבטיח" if ("ג'נומיק" in status_par or "גנומי" in status_par) else "נבחן"
+        return "cheap", noa_st
+    return "premium", "יבוא חלב"
+
+
 def sync_sion_board_live(conn, farm_id: str, url: str = DEFAULT_SION_URL) -> dict[str, Any]:
-    """Pull live Sion board from akol.co.il and update bull_catalog."""
+    """Pull live Sion board from akol.co.il and update bull_catalog with all proof metrics."""
     r = httpx.get(url, headers={"User-Agent": "BakAI-II/2.0"}, timeout=45)
     r.raise_for_status()
     payload = r.json()
     rows = payload.get("Data") or []
     cur = conn.cursor()
+
+    cur.execute(
+        "SELECT bull_id, on_board, raw_payload FROM bull_catalog WHERE farm_id = %s AND company = 'שיאון';",
+        (farm_id,),
+    )
+    prev_map = {str(x["bull_id"]).strip(): x for x in cur.fetchall()}
+
     live_ids: list[str] = []
+    added_ids: list[str] = []
     for row in rows:
         bid = str(row.get("BullNo") or "").strip()
         if not bid:
             continue
         live_ids.append(bid)
+        if bid not in prev_map or not prev_map[bid].get("on_board"):
+            added_ids.append(bid)
         bname = " ".join(str(row.get("BullName") or bid).split())
         sire = " ".join(str(row.get("BullFather") or "").split()) or None
         mgs = " ".join(str(row.get("BullMather") or "").split()) or None
         milk = _numf(row.get("Milk"))
         fat = _numf(row.get("Fat"))
+        fat_pct = _numf(row.get("FatPercent"))
         prot = _numf(row.get("Protein"))
+        prot_pct = _numf(row.get("ProteinPercent"))
         ecm = _numf(row.get("Hamam"))
         pi = _numf(row.get("ProductIndex"))
         if ecm is not None and milk is not None:
@@ -543,15 +575,29 @@ def sync_sion_board_live(conn, farm_id: str, url: str = DEFAULT_SION_URL) -> dic
             pi_calc = pi
         fert = _numf(row.get("FertilityBanot"))
         lartas = _numf(row.get("Lartas"))
+        calving_ease = _numf(row.get("HamlatotMaavaAmlataKasha"))
+        sion_pool, noa_status = _infer_sion_pool(row, bid)
+
+        prev_rp = dict((prev_map.get(bid) or {}).get("raw_payload") or {})
+        merged_rp = {
+            **prev_rp,
+            "sion_pool": sion_pool,
+            "noa_status": noa_status,
+            "board_synced_at": dt.datetime.now().isoformat(),
+            "raw": row,
+        }
+
         cur.execute("""
             INSERT INTO bull_catalog (
                 farm_id, bull_id, bull_name, company, is_dairy, is_beef, is_active, on_board,
-                sire_name, mgs_name, milk_bv, fat_bv, protein_bv, ecm_bv, pi_score,
-                fertility_index, scs_score, in_stock, source, raw_payload
+                sire_name, mgs_name, milk_bv, fat_bv, fat_pct_bv, protein_bv, protein_pct_bv,
+                ecm_bv, pi_score, fertility_index, scs_score, calving_ease,
+                in_stock, source, raw_payload
             ) VALUES (
                 %s, %s, %s, 'שיאון', TRUE, FALSE, TRUE, TRUE,
                 %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, TRUE, 'sion_board_live', %s
+                %s, %s, %s, %s, %s,
+                TRUE, 'sion_board_live', %s
             )
             ON CONFLICT (farm_id, bull_id) DO UPDATE SET
                 bull_name = EXCLUDED.bull_name,
@@ -560,27 +606,42 @@ def sync_sion_board_live(conn, farm_id: str, url: str = DEFAULT_SION_URL) -> dic
                 on_board = TRUE,
                 sire_name = COALESCE(EXCLUDED.sire_name, bull_catalog.sire_name),
                 mgs_name = COALESCE(EXCLUDED.mgs_name, bull_catalog.mgs_name),
-                milk_bv = COALESCE(bull_catalog.milk_bv, EXCLUDED.milk_bv),
-                fat_bv = COALESCE(bull_catalog.fat_bv, EXCLUDED.fat_bv),
-                protein_bv = COALESCE(bull_catalog.protein_bv, EXCLUDED.protein_bv),
-                ecm_bv = COALESCE(bull_catalog.ecm_bv, EXCLUDED.ecm_bv),
-                pi_score = COALESCE(bull_catalog.pi_score, EXCLUDED.pi_score),
+                milk_bv = COALESCE(EXCLUDED.milk_bv, bull_catalog.milk_bv),
+                fat_bv = COALESCE(EXCLUDED.fat_bv, bull_catalog.fat_bv),
+                fat_pct_bv = COALESCE(EXCLUDED.fat_pct_bv, bull_catalog.fat_pct_bv),
+                protein_bv = COALESCE(EXCLUDED.protein_bv, bull_catalog.protein_bv),
+                protein_pct_bv = COALESCE(EXCLUDED.protein_pct_bv, bull_catalog.protein_pct_bv),
+                ecm_bv = COALESCE(EXCLUDED.ecm_bv, bull_catalog.ecm_bv),
+                pi_score = COALESCE(EXCLUDED.pi_score, bull_catalog.pi_score),
                 fertility_index = COALESCE(EXCLUDED.fertility_index, bull_catalog.fertility_index),
                 scs_score = COALESCE(EXCLUDED.scs_score, bull_catalog.scs_score),
+                calving_ease = COALESCE(EXCLUDED.calving_ease, bull_catalog.calving_ease),
+                raw_payload = EXCLUDED.raw_payload,
                 source = 'sion_board_live',
                 updated_at = NOW();
         """, (
-            farm_id, bid, bname, sire, mgs, milk, fat, prot, ecm, pi_calc,
-            fert, lartas, Json({"board_synced_at": dt.datetime.now().isoformat(), "raw": row}),
+            farm_id, bid, bname, sire, mgs, milk, fat, fat_pct, prot, prot_pct,
+            ecm, pi_calc, fert, lartas, calving_ease, Json(merged_rp),
         ))
+    removed_ids: list[str] = []
     if live_ids:
         cur.execute("""
             UPDATE bull_catalog
             SET on_board = FALSE, updated_at = NOW()
-            WHERE farm_id = %s AND company = 'שיאון' AND NOT (bull_id = ANY(%s));
+            WHERE farm_id = %s AND company = 'שיאון' AND on_board = TRUE AND NOT (bull_id = ANY(%s))
+            RETURNING bull_id;
         """, (farm_id, live_ids))
+        removed_ids = [str(x["bull_id"]) for x in cur.fetchall()]
     conn.commit()
-    return {"company": "שיאון", "synced_count": len(live_ids)}
+    invalidate_mating_catalog_cache(farm_id)
+    return {
+        "company": "שיאון",
+        "synced_count": len(live_ids),
+        "added_count": len(added_ids),
+        "added_ids": added_ids,
+        "removed_count": len(removed_ids),
+        "removed_ids": removed_ids,
+    }
 
 
 def parse_and_sync_prion_html(conn, farm_id: str, html_or_url: str) -> dict[str, Any]:

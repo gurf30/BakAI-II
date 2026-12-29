@@ -12,6 +12,7 @@ from backend.mating_engine import (
     PedigreeEngine,
     evaluate_pairing,
     import_noa_excel_bytes,
+    invalidate_mating_catalog_cache,
     load_farm_criteria,
     parse_and_sync_prion_html,
     recompute_all_matings,
@@ -225,6 +226,7 @@ def update_bull_flags(farm_id: str, bull_id: str, body: UpdateBullBody, request:
         """, (body.on_board, body.in_stock, body.is_sexed, body.company, Json(rp), farm_id, bull_id))
         _bump(cur, farm_id)
         conn.commit()
+        invalidate_mating_catalog_cache(farm_id)
         return {"ok": True, "bull_id": bull_id}
     finally:
         conn.close()
@@ -296,6 +298,9 @@ def trigger_sync_sion(farm_id: str, request: Request):
         _, _, sion_url = load_farm_criteria(cur, farm_id)
         res = sync_sion_board_live(conn, farm_id, sion_url)
         stats = recompute_all_matings(conn, farm_id)
+        _bump(cur, farm_id)
+        conn.commit()
+        invalidate_mating_catalog_cache(farm_id)
         return {"ok": True, **res, "recomputed": stats}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"שגיאה במשיכת לוח שיאון: {exc}")
