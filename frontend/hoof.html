@@ -93,6 +93,13 @@
     .leg-dot { width: 11px; height: 11px; border-radius: 50%; border: 1px solid #cbd5e1; background: #e2e8f0; display: inline-block; }
     .leg-dot.ok { background: #16a34a; border-color: #15803d; }
     .leg-dot.bad { background: #dc2626; border-color: #b91c1c; }
+    .leg-grid-2x2 { display: inline-grid; grid-template-columns: repeat(2, 13px); gap: 4px; padding: 3px 5px; background: #F8FAFD; border: 1px solid var(--border); border-radius: 8px; vertical-align: middle; }
+    .leg-dot-btn { width: 13px; height: 13px; padding: 0; border-radius: 50%; border: 1.5px solid #cbd5e1; background: #e2e8f0; cursor: pointer; display: inline-block; transition: transform 0.1s; }
+    .leg-dot-btn:hover, .leg-dot-btn:focus-visible { transform: scale(1.25); outline: 2px solid #2563EB; outline-offset: 1px; }
+    .leg-dot-btn.ok { background: #16a34a; border-color: #15803d; }
+    .leg-dot-btn.bad { background: #dc2626; border-color: #b91c1c; }
+    .leg-hover-pop { position: fixed; z-index: 260; min-width: 195px; max-width: 270px; background: #ffffff; color: var(--text); border: 1.5px solid #1B365D; border-radius: 12px; padding: 9px 11px; box-shadow: 0 12px 28px rgba(15,23,42,0.22); font-size: 12px; line-height: 1.45; display: none; pointer-events: none; }
+    .leg-hover-pop.open { display: block; }
 
     /* 4-Leg Interactive Recording Cards */
     .legs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -505,6 +512,8 @@ function sortQueueRows(rows) {
     urgency: x => (x.urgency === 'דחוף' ? 0 : 1),
     mobility: x => (x.mobility_score != null ? Number(x.mobility_score) : null),
     reason: x => String(x.request_reason || x.source || ''),
+    last_trim: x => String(x.last_trim_date || ''),
+    lameness_treat: x => String((x.last_lameness_treatment && x.last_lameness_treatment.date) || ''),
   };
   const g = getters[key];
   if (!g) return rows;
@@ -520,14 +529,109 @@ function sortQueueRows(rows) {
   });
 }
 
-function renderDotsHtml(results) {
+function fmtShortDate(iso) {
+  if (!iso) return '—';
+  const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : String(iso);
+}
+
+const LEG_GRID_ORDER = ['קדמית ימין', 'קדמית שמאל', 'אחורית ימין', 'אחורית שמאל'];
+let LEG_POPUP_DATA = {};
+let _legPopSeq = 0;
+
+function _ensureLegHoverPop() {
+  let el = document.getElementById('legHoverPopup');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'legHoverPopup';
+    el.className = 'leg-hover-pop no-print';
+    document.body.appendChild(el);
+    document.addEventListener('click', (ev) => {
+      if (!ev.target.closest('.leg-dot-btn')) hideLegHoverPopup();
+    });
+    window.addEventListener('scroll', hideLegHoverPopup, true);
+  }
+  return el;
+}
+
+function showLegHoverPopup(btn, popId) {
+  const info = LEG_POPUP_DATA[popId];
+  if (!info) return;
+  const pop = _ensureLegHoverPop();
+  const r = info.result;
+  const stHtml = !r
+    ? `<span class="badge badge-blue">לא תועד</span>`
+    : (r.leg_status === 'בעיה' ? `<span class="badge badge-danger">⚠️ בעיה</span>` : `<span class="badge badge-ok">✓ תקין</span>`);
+  const dtStr = (r && r.trim_date) ? fmtShortDate(r.trim_date) : (info.lastTrimDate ? fmtShortDate(info.lastTrimDate) : '');
+  const fList = r ? [...(r.findings || []), ...(r.finding_other ? [r.finding_other] : [])].filter(Boolean) : [];
+  const dList = r ? (r.diagnoses || []).map(x => String(x).split('|').slice(1).join('|') || x).filter(Boolean) : [];
+  pop.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;border-bottom:1px solid var(--border);padding-bottom:4px;">
+      <strong style="color:var(--primary-dark);">${esc(info.leg)}</strong>
+      ${stHtml}
+    </div>
+    ${dtStr ? `<div style="font-size:11px;color:var(--muted);margin-bottom:3px;">תאריך טילוף: <strong dir="ltr">${esc(dtStr)}</strong></div>` : ''}
+    ${!r ? `<div style="color:var(--muted);">אין ממצאים קודמים לרגל זו</div>` : (
+      (fList.length ? `<div><b>ממצאים:</b> ${esc(fList.join(', '))}</div>` : '') +
+      (dList.length ? `<div><b>אבחנות:</b> ${esc(dList.join(', '))}</div>` : '') +
+      (r.treatment ? `<div><b>טיפול:</b> ${esc(r.treatment)}</div>` : '') +
+      (!fList.length && !dList.length && !r.treatment ? `<div style="color:var(--ok-text);">רגל תקינה ללא ממצאים חריגים</div>` : '')
+    )}
+  `;
+  pop.classList.add('open');
+  const rect = btn.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth || window.innerWidth || 360;
+  const vh = document.documentElement.clientHeight || window.innerHeight || 640;
+  const pw = pop.offsetWidth || 210;
+  const ph = pop.offsetHeight || 90;
+  const left = Math.max(8, Math.min(rect.left + rect.width / 2 - pw / 2, vw - pw - 8));
+  const top = (rect.top - ph - 8 >= 8) ? (rect.top - ph - 8) : Math.min(vh - ph - 8, rect.bottom + 8);
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.top = `${Math.round(top)}px`;
+}
+
+function hideLegHoverPopup() {
+  const el = document.getElementById('legHoverPopup');
+  if (el) el.classList.remove('open');
+}
+
+function renderDotsHtml(results, lastTrimDate = '') {
   const map = {};
   (results || []).forEach(r => { if (!map[r.leg]) map[r.leg] = r; });
-  return `<span class="leg-dots" title="ממצא אחרון: ש.ק / י.ק / ש.א / י.א">${LEGS.map(l => {
+  return `<span class="leg-grid-2x2" aria-label="4 רגליים: 2 קדמיות למעלה, 2 אחוריות למטה">${LEG_GRID_ORDER.map(l => {
     const r = map[l];
     const cls = !r ? '' : (r.leg_status === 'בעיה' ? 'bad' : 'ok');
-    return `<span class="leg-dot ${cls}" title="${esc(l)}: ${esc(r ? r.leg_status : 'לא תועד')}"></span>`;
+    const pid = `lp_${++_legPopSeq}`;
+    LEG_POPUP_DATA[pid] = { leg: l, result: r || null, lastTrimDate };
+    return `<button type="button" class="leg-dot-btn ${cls}" aria-label="${esc(l)}" onmouseenter="showLegHoverPopup(this,'${pid}')" onmouseleave="hideLegHoverPopup()" onfocus="showLegHoverPopup(this,'${pid}')" onblur="hideLegHoverPopup()" onclick="event.stopPropagation(); showLegHoverPopup(this,'${pid}')"></button>`;
   }).join('')}</span>`;
+}
+
+function renderLastLamenessHtml(lt) {
+  if (!lt || !lt.date) return '<span style="color:var(--muted);">—</span>';
+  const dtStr = fmtShortDate(lt.date);
+  const daysTxt = lt.days_ago === 0 ? 'היום' : (lt.days_ago === 1 ? 'אתמול' : `לפני ${lt.days_ago}י׳`);
+  const mainLbl = lt.drug || lt.treatment || lt.reason || 'טיפול צליעה';
+  const subParts = [];
+  if (lt.reason && lt.reason !== mainLbl) subParts.push(lt.reason);
+  if (lt.leg) subParts.push(lt.leg);
+  const tip = [lt.drug, lt.treatment, lt.reason, lt.leg, lt.note, dtStr].filter(Boolean).join(' · ');
+  return `<div title="${esc(tip)}" style="display:flex;flex-direction:column;gap:2px;line-height:1.25;">
+    <span class="badge badge-warn" style="width:fit-content;">💉 ${esc(mainLbl)}</span>
+    <span style="font-size:11px;color:var(--muted);">${subParts.length ? esc(subParts.join(' · ')) + ' · ' : ''}<strong dir="ltr">${esc(dtStr)}</strong> (${esc(daysTxt)})</span>
+  </div>`;
+}
+
+function renderPrevTrimCellHtml(item) {
+  const dots = renderDotsHtml(item.last_results, item.last_trim_date || '');
+  const dtStr = item.last_trim_date ? fmtShortDate(item.last_trim_date) : '';
+  const daysTxt = (item.days_since_trim != null) ? (item.days_since_trim === 0 ? 'היום' : `לפני ${item.days_since_trim}י׳`) : '';
+  return `<div style="display:inline-flex;align-items:center;gap:7px;">
+    ${dots}
+    ${dtStr
+      ? `<div style="font-size:11.5px;line-height:1.25;"><strong dir="ltr" style="color:var(--primary-dark);">${esc(dtStr)}</strong>${daysTxt ? `<div style="font-size:10.5px;color:var(--muted);">${esc(daysTxt)}</div>` : ''}</div>`
+      : `<span style="font-size:11px;color:var(--muted);">ללא תאריך</span>`}
+  </div>`;
 }
 
 function renderSparklineSvg(hist) {
@@ -569,6 +673,9 @@ async function loadQueue() {
 }
 
 function renderQueue() {
+  LEG_POPUP_DATA = {};
+  _legPopSeq = 0;
+  hideLegHoverPopup();
   const q = (document.getElementById('queueSearch').value || '').trim().toLowerCase();
   const tasks = (queueData.tasks || []).filter(t => !q || `${t.cow_number} ${t.group} ${t.request_reason}`.toLowerCase().includes(q));
   const cands = (queueData.cattleeye_candidates || []).filter(c => !q || `${c.cow_number} ${c.group} ${c.request_reason}`.toLowerCase().includes(q));
@@ -590,7 +697,8 @@ function renderQueue() {
       ${queueSortTh('urgency', 'דחיפות')}
       ${queueSortTh('mobility', 'ניידות')}
       ${queueSortTh('reason', 'סיבה / מקור')}
-      <th>רגליים קודמות</th>
+      ${queueSortTh('last_trim', 'טילוף קודם')}
+      ${queueSortTh('lameness_treat', 'טיפול אחרון בצליעה')}
       <th class="no-print">פעולות</th>
     </tr></thead><tbody>${
       combined.map((item, idx) => {
@@ -615,8 +723,9 @@ function renderQueue() {
               ${renderSparklineSvg(item.history)}
             </div>
           </td>
-          <td style="white-space:normal;min-width:140px;">${esc(item.request_reason || item.source || 'טילוף')}</td>
-          <td>${renderDotsHtml(item.last_results)}</td>
+          <td style="white-space:normal;min-width:130px;">${esc(item.request_reason || item.source || 'טילוף')}</td>
+          <td>${renderPrevTrimCellHtml(item)}</td>
+          <td>${renderLastLamenessHtml(item.last_lameness_treatment)}</td>
           <td class="no-print"><div style="display:inline-flex;gap:4px;align-items:center;flex-wrap:nowrap;">
             ${btn}
             <button type="button" class="btn" style="padding:4px 8px;font-size:12px;" onclick="openCowVideo('${esc(item.cow_number)}')" title="וידאו CattleEye">🎬</button>
@@ -642,7 +751,7 @@ function renderQueue() {
           ${isUrg ? '<span class="badge badge-danger">דחוף</span>' : '<span class="badge badge-ok">רגיל</span>'}
           ${item._kind === 'candidate' ? '<span class="badge badge-warn">המלצת CattleEye</span>' : ''}
         </div>
-        ${renderDotsHtml(item.last_results)}
+        ${renderPrevTrimCellHtml(item)}
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--muted);">
         <span>${esc(item.request_reason || item.source || 'טילוף')}</span>
@@ -651,6 +760,7 @@ function renderQueue() {
           <strong style="font-size:15px;color:${mobCol};">${item.mobility_score != null ? fmtNum(item.mobility_score, 0) : '—'}</strong>
         </span>
       </div>
+      ${item.last_lameness_treatment ? `<div style="font-size:11.5px;">${renderLastLamenessHtml(item.last_lameness_treatment)}</div>` : ''}
       <div style="display:flex;gap:6px;align-items:center;">
         ${actionBtn}
         <button type="button" class="btn" onclick="openCowVideo('${esc(item.cow_number)}')" title="וידאו CattleEye">🎬</button>

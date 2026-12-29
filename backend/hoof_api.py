@@ -534,6 +534,210 @@ def update_hoof_rules(farm_id: str, body: RulesUpdateBody, request: Request):
         conn.close()
 
 
+def _extract_event_desc_field(desc: str, label: str) -> str:
+    """Extract a labeled value from a NOA event description string (e.g. 'תרופה: X, טיפול: Y')."""
+    if not desc:
+        return ""
+    m = re.search(rf"{re.escape(label)}\s*:\s*([^,\n]+)", desc)
+    return m.group(1).strip() if m else ""
+
+
+def _is_generic_val(val: str) -> bool:
+    v = (val or "").strip()
+    return (not v) or v in ("כללי", "ללא", "אין", "-", "—")
+
+
+def _fetch_queue_history_maps(cur, farm_id: str, cows: list[str], ce_by_tag: dict[str, dict[str, Any]], results_by_cow: dict[str, list[dict]]) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Build per-cow previous-trim info (date + days_ago) and latest lameness treatment (drug + reason + date)."""
+    trim_meta: dict[str, dict[str, Any]] = {}
+    lameness_treat: dict[str, dict[str, Any]] = {}
+    if not cows:
+        return trim_meta, lameness_treat
+
+    today = _today_il()
+
+    # 1. Previous trim date strictly from actual hoof trims (trim_results + completed trim_tasks + NOA trim events)
+    for cow in cows:
+        best_dt: dt.date | None = None
+        for r in (results_by_cow.get(cow) or []):
+            td = _d10(r.get("trim_date"))
+            if td:
+                try:
+                    d_obj = dt.date.fromisoformat(td)
+                    if best_dt is None or d_obj > best_dt:
+                        best_dt = d_obj
+                except Exception:
+                    pass
+        if best_dt is not None:
+            trim_meta[cow] = {
+                "last_trim_date": best_dt.isoformat(),
+                "days_since_trim": max(0, (today - best_dt).days),
+            }
+
+    try:
+        cur.execute(
+            """
+            SELECT cow_number, MAX(trim_date)::date AS max_td
+            FROM trim_tasks
+            WHERE farm_id = %s
+              AND cow_number = ANY(%s)
+              AND COALESCE(is_deleted, FALSE) = FALSE
+              AND status IN ('הושלם', 'למעקב')
+              AND trim_date IS NOT NULL
+              AND trim_date <= %s::date
+            GROUP BY cow_number
+            """,
+            (farm_id, cows, today.isoformat()),
+        )
+        for r in cur.fetchall():
+            cow = str(r.get("cow_number") or "").strip()
+            ed = r.get("max_td")
+            if not cow or not ed:
+                continue
+            cur_meta = trim_meta.get(cow)
+            if not cur_meta or ed.isoformat() > cur_meta["last_trim_date"]:
+                trim_meta[cow] = {
+                    "last_trim_date": ed.isoformat(),
+                    "days_since_trim": max(0, (today - ed).days),
+                }
+    except Exception:
+        pass
+
+    # 2. Fallback/latest trim from events_ledger/v_canonical_events if newer (actual trims, not bare lameness injections)
+    try:
+        cur.execute(
+            """
+            SELECT DISTINCT ON (a.farm_tag)
+                a.farm_tag, e.event_date::date AS edate
+            FROM v_canonical_events e
+            JOIN animals a ON a.animal_uuid = e.animal_uuid
+            WHERE a.farm_tag = ANY(%s)
+              AND e.event_category IN ('DIAG_TREAT', 'VET_VISIT_DETAIL', 'NOA_EVENT')
+              AND e.event_date::date <= %s::date
+              AND e.payload::text ~ '(טילוף|טלוף|טלף|כיב|סנדל|דרמט)'
+            ORDER BY a.farm_tag, e.event_date DESC
+            """,
+            (cows, today.isoformat()),
+        )
+        for r in cur.fetchall():
+            cow = str(r.get("farm_tag") or "").strip()
+            ed = r.get("edate")
+            if not cow or not ed:
+                continue
+            cur_meta = trim_meta.get(cow)
+            if not cur_meta or ed.isoformat() > cur_meta["last_trim_date"]:
+                trim_meta[cow] = {
+                    "last_trim_date": ed.isoformat(),
+                    "days_since_trim": max(0, (today - ed).days),
+                }
+    except Exception:
+        pass
+
+    # 3. Latest lameness / hoof treatment from treatment_tasks (require explicit lameness/hoof reason, not metritis/mastitis)
+    try:
+        cur.execute(
+            """
+            SELECT cow_number, drug, treatment_type, dose, reason, reason_noa_name, reason_leg, reason_note,
+                   done, done_at, injection_date, start_date
+            FROM treatment_tasks
+            WHERE farm_id = %s
+              AND cow_number = ANY(%s)
+              AND COALESCE(is_deleted, FALSE) = FALSE
+              AND (done = TRUE OR COALESCE(injection_date, start_date) <= %s::date OR start_date <= %s::date)
+              AND (COALESCE(reason,'') || ' ' || COALESCE(reason_noa_name,'') || ' ' || COALESCE(reason_note,'') || ' ' || COALESCE(notes,''))
+                  ~* '(צליע|גפיים|גפי|רגל|טילוף|טלף|אבסס|כיב|DD|פנריציום|סנדל)'
+            ORDER BY COALESCE(CASE WHEN done THEN done_at::date END, CASE WHEN injection_date <= %s::date THEN injection_date END, start_date) DESC NULLS LAST,
+                     done DESC, updated_at DESC
+            """,
+            (farm_id, cows, today.isoformat(), today.isoformat(), today.isoformat()),
+        )
+        for r in cur.fetchall():
+            cow = str(r.get("cow_number") or "").strip()
+            if not cow or cow in lameness_treat:
+                continue
+            ev_dt = None
+            if r.get("done") and r.get("done_at"):
+                ev_dt = r["done_at"].date() if hasattr(r["done_at"], "date") else dt.date.fromisoformat(str(r["done_at"])[:10])
+            elif r.get("injection_date") and r["injection_date"] <= today:
+                ev_dt = r["injection_date"]
+            elif r.get("start_date") and r["start_date"] <= today:
+                ev_dt = r["start_date"]
+            if ev_dt is None:
+                continue
+            lameness_treat[cow] = {
+                "date": ev_dt.isoformat(),
+                "days_ago": max(0, (today - ev_dt).days),
+                "drug": str(r.get("drug") or "").strip(),
+                "treatment": str(r.get("treatment_type") or "").strip(),
+                "reason": str(r.get("reason") or r.get("reason_noa_name") or "").strip(),
+                "leg": str(r.get("reason_leg") or "").strip(),
+                "note": str(r.get("reason_note") or "").strip(),
+                "done": bool(r.get("done")),
+                "source": "טיפולים",
+            }
+    except Exception:
+        pass
+
+    # 4. Latest lameness / hoof treatment from events_ledger / v_canonical_events
+    fallback_diag_only: dict[str, dict[str, Any]] = {}
+    try:
+        cur.execute(
+            """
+            SELECT a.farm_tag, e.event_date::date AS edate, e.payload
+            FROM v_canonical_events e
+            JOIN animals a ON a.animal_uuid = e.animal_uuid
+            WHERE a.farm_tag = ANY(%s)
+              AND e.event_category IN ('DIAG_TREAT', 'VET_VISIT_DETAIL', 'NOA_EVENT')
+              AND e.event_date::date <= %s::date
+              AND e.payload::text ~* '(צליע|גפיים|גפי|פנריציום|כיב סוליה|כיב בחרטום|סנדל|אבסס סוליה)'
+            ORDER BY e.event_date DESC
+            """,
+            (cows, today.isoformat()),
+        )
+        for r in cur.fetchall():
+            cow = str(r.get("farm_tag") or "").strip()
+            ed = r.get("edate")
+            if not cow or not ed:
+                continue
+            fields = (r.get("payload") or {}).get("fields") or {}
+            desc = str(fields.get("תאור הארוע") or fields.get("תיאור הארוע") or "").strip()
+            drug = str(fields.get("תרופה") or fields.get("drug") or _extract_event_desc_field(desc, "תרופה") or "").strip()
+            reason = str(fields.get("אבחנה") or fields.get("סיבת זימון") or _extract_event_desc_field(desc, "אבחנה") or "").strip()
+            treat = str(fields.get("טיפול") or _extract_event_desc_field(desc, "טיפול") or "").strip()
+            note = str(fields.get("הערות") or _extract_event_desc_field(desc, "הערות") or "").strip()
+            # Exclude metritis/mastitis rows that happen to match unrelated word
+            if re.search(r"(רחם|עטין|שליה|קטוזיס)", reason) and not re.search(r"(צליע|גפ|רגל|טלף|כיב|סנדל|פנריציום)", reason):
+                continue
+            has_real_treat = (not _is_generic_val(drug)) or ("הזרקה" in treat) or ("סנדל" in treat)
+            entry = {
+                "date": ed.isoformat(),
+                "days_ago": max(0, (today - ed).days),
+                "drug": "" if _is_generic_val(drug) else drug,
+                "treatment": "" if _is_generic_val(treat) else treat,
+                "reason": reason,
+                "leg": "",
+                "note": note,
+                "done": True,
+                "source": "אירועים",
+            }
+            if has_real_treat:
+                prev = lameness_treat.get(cow)
+                if prev is None or entry["date"] > prev["date"]:
+                    lameness_treat[cow] = entry
+            elif reason:
+                prev_fb = fallback_diag_only.get(cow)
+                if prev_fb is None or entry["date"] > prev_fb["date"]:
+                    fallback_diag_only[cow] = entry
+    except Exception:
+        pass
+
+    for cow, fb in fallback_diag_only.items():
+        if cow not in lameness_treat:
+            lameness_treat[cow] = fb
+
+    return trim_meta, lameness_treat
+
+
 @router.get("/queue")
 def get_hoof_queue(farm_id: str, request: Request):
     """Return open TrimTasks + live BakAI-II CattleEye queue suggestions (no side-effect sync)."""
@@ -604,6 +808,7 @@ def get_hoof_queue(farm_id: str, request: Request):
 
         all_cows = sorted(task_cows | {c["cow_number"] for c in candidates})
         _, results_by_cow = _fetch_results_map(cur, farm_id, cows=all_cows)
+        trim_meta_by_cow, lameness_by_cow = _fetch_queue_history_maps(cur, farm_id, all_cows, ce_by_tag, results_by_cow)
         for t in tasks:
             ce_info = ce_by_tag.get(t["cow_number"])
             if ce_info:
@@ -619,9 +824,17 @@ def get_hoof_queue(farm_id: str, request: Request):
             else:
                 t["history"] = []
             t["last_results"] = (results_by_cow.get(t["cow_number"]) or [])[:8]
+            tm = trim_meta_by_cow.get(t["cow_number"])
+            t["last_trim_date"] = tm["last_trim_date"] if tm else None
+            t["days_since_trim"] = tm["days_since_trim"] if tm else None
+            t["last_lameness_treatment"] = lameness_by_cow.get(t["cow_number"])
 
         for cand in candidates:
             cand["last_results"] = (results_by_cow.get(cand["cow_number"]) or [])[:8]
+            tm = trim_meta_by_cow.get(cand["cow_number"])
+            cand["last_trim_date"] = tm["last_trim_date"] if tm else None
+            cand["days_since_trim"] = tm["days_since_trim"] if tm else None
+            cand["last_lameness_treatment"] = lameness_by_cow.get(cand["cow_number"])
 
         cur.execute(
             """
