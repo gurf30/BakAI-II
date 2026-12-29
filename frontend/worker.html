@@ -521,7 +521,9 @@ function applyAuthUi(data) {
     return false;
   }
   if (_qFarm && valid.includes(_qFarm)) FARM_ID = _qFarm;
-  else if (!valid.includes(FARM_ID)) FARM_ID = data.default_farm_id || valid[0] || '0320013';
+  else if (!valid.includes(FARM_ID) || (data.user && data.user.role !== 'super_admin' && data.default_farm_id)) {
+    FARM_ID = data.default_farm_id || valid[0] || '0320013';
+  }
   localStorage.setItem('bakai_active_farm', FARM_ID);
 
   const sw = document.getElementById('farmSwitcher');
@@ -665,6 +667,13 @@ window.addEventListener('DOMContentLoaded', async () => {
   setLang(LANG);
   const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
   if (!standalone) document.getElementById('installBanner').classList.remove('hidden');
+  if (window.BakaiPinGate && window.BakaiPinGate.consumeUrlCode) {
+    const codeRes = await window.BakaiPinGate.consumeUrlCode({ farmId: _qFarm || '' });
+    if (!codeRes.ok) {
+      showLoginOverlay(codeRes.error || 'קוד גישה בקישור שגוי או פג תוקף');
+      return;
+    }
+  }
   try {
     const me = await fetchJson('/api/auth/me');
     if (applyAuthUi(me) === false) return;
