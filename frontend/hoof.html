@@ -13,7 +13,7 @@
   <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
   <script src="/static/bakai_app_fabs.js?v=4"></script>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
-  <script src="/static/bakai_lang_bar.js" defer></script>
+  <script src="/static/bakai_lang_bar.js?v=2" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
 <script src="/static/bakai_print_kit.js?v=1" defer></script>
   <style>
@@ -771,7 +771,7 @@ function renderTaskModalBody() {
       <div class="leg-card-hdr">
         ${cowDiagramSvg(leg, isProb)}
         <strong style="font-size:15px;">${esc(leg)}</strong>
-        <span class="badge ${isProb ? 'badge-danger' : 'badge-ok'}" style="margin-right:auto;">${isProb ? '⚠️ בעיה' : '✓ תקין'}</span>
+        <span class="badge ${isProb ? 'badge-danger' : 'badge-ok'}" style="margin-inline-start:auto;">${isProb ? '⚠️ בעיה' : '✓ תקין'}</span>
       </div>
       ${isProb ? `<div onclick="event.stopPropagation()" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);">
         <div style="font-size:11.5px;font-weight:800;color:var(--muted);">ממצאים:</div>
