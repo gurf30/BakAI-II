@@ -31,7 +31,7 @@ from psycopg2.extras import Json, execute_batch
 DEFAULT_SION_URL = "https://akol.co.il/SionFin/Bulls/Read"
 MAX_DEPTH = 14
 DEFAULT_CRITERIA: dict[str, Any] = {
-    "sum_pct_min": 0.4,
+    "sum_pct_min": 0.37,
     "pi_min": 2100.0,
     "forecast_pi_min": 1400.0,
     "forecast_solids_min": 900.0,
@@ -263,7 +263,7 @@ def evaluate_pairing(
 
     b_fp = _numf(bull.get("fat_pct_bv"))
     b_pp = _numf(bull.get("protein_pct_bv"))
-    sum_pct = (b_fp + b_pp) if (b_fp is not None and b_pp is not None) else None
+    sum_pct = round(b_fp + b_pp, 4) if (b_fp is not None and b_pp is not None) else None
 
     c_pi = _numf(cow.get("pi_score"))
     c_ecm = _numf(cow.get("ecm_bv"))

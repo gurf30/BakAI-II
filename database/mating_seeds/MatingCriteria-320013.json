@@ -1,7 +1,7 @@
 [
   {
     "farm_id": "320013",
-    "sum_pct_min": 0.4,
+    "sum_pct_min": 0.37,
     "pi_min": 2100.0,
     "forecast_pi_min": 1400.0,
     "forecast_solids_min": 900.0,
