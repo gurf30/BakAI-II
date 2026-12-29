@@ -5423,6 +5423,10 @@ def serve_bakai_version_js():
     js_body = f"""(function(){{
   var VER = {payload};
   window.__BAKAI_VERSION__ = VER;
+  var _userCacheKey = 'bakai_top_user_info_v1';
+  var _userState = null;
+  var _fetchingUser = false;
+
   function ensureStyle(){{
     if(document.getElementById('bakaiVerPillStyle')) return;
     var st = document.createElement('style');
@@ -5430,7 +5434,12 @@ def serve_bakai_version_js():
     st.textContent =
       '.bakai-ver-pill{{display:inline-flex;align-items:center;gap:4px;background:rgba(239,244,250,0.96);color:#1B365D;border:1px solid #93B4D8;border-radius:999px;font-size:10.5px;font-weight:800;padding:2px 8px;line-height:1.25;white-space:nowrap;flex-shrink:0;font-variant-numeric:tabular-nums;box-shadow:0 1px 3px rgba(15,27,24,0.1);letter-spacing:0.01em;z-index:96;}}' +
       '.bakai-ver-pill.bakai-ver-fixed{{position:fixed;top:6px;left:10px;opacity:0.94;}}' +
-      '@media print{{.bakai-ver-pill.bakai-ver-fixed{{display:none!important;}}}}';
+      '.bakai-user-pill{{display:inline-flex;align-items:center;gap:5px;background:rgba(236,246,255,0.98);color:#1B365D;border:1px solid #93C5FD;border-radius:999px;font-size:11.5px;font-weight:800;padding:2px 9px;line-height:1.3;white-space:nowrap;max-width:190px;overflow:hidden;text-overflow:ellipsis;flex-shrink:0;box-shadow:0 1px 3px rgba(15,27,24,0.08);z-index:96;font-family:inherit;}}' +
+      '.bakai-user-pill.bakai-user-fixed{{position:fixed;top:6px;right:10px;opacity:0.96;}}' +
+      '.bakai-user-pill .bakai-user-ico{{font-size:11px;line-height:1;flex-shrink:0;}}' +
+      '.bakai-user-pill .bakai-user-txt{{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}}' +
+      '@media (max-width:520px){{.bakai-user-pill{{max-width:125px;font-size:10.5px;padding:2px 7px;}}}}' +
+      '@media print{{.bakai-ver-pill.bakai-ver-fixed,.bakai-user-pill.bakai-user-fixed{{display:none!important;}}}}';
     document.head.appendChild(st);
   }}
   function isHiddenCtx(){{
@@ -5439,6 +5448,133 @@ def serve_bakai_version_js():
       if(q.get('embed') === '1') return true;
     }}catch(_e){{}}
     return false;
+  }}
+  function roleHe(r){{
+    if(r === 'super_admin') return 'מנהל-על';
+    if(r === 'farm_admin') return 'מנהל רפת';
+    if(r === 'farm_worker') return 'עובד רפת';
+    if(r === 'farm_viewer_ai') return 'צפייה וצ׳אט';
+    return '';
+  }}
+  function readCookie(name){{
+    try{{
+      var parts = (document.cookie || '').split(';');
+      for(var i = 0; i < parts.length; i++){{
+        var kv = parts[i].trim().split('=');
+        if(kv[0] === name && kv.length > 1) return decodeURIComponent(kv.slice(1).join('='));
+      }}
+    }}catch(_e){{}}
+    return '';
+  }}
+  function getHeaderTarget(){{
+    return (
+      document.querySelector('.sticky-header .brand-group') ||
+      document.querySelector('.topbar .brand-row') ||
+      document.querySelector('.topbar .topbar-left') ||
+      document.querySelector('.topbar .brand') ||
+      document.querySelector('.topbar .topbar-row > div:first-child') ||
+      document.querySelector('.hdr .hdr-brand') ||
+      document.querySelector('.top .brand') ||
+      document.querySelector('header .brand') ||
+      document.querySelector('header .brand-row') ||
+      document.querySelector('.topbar')
+    );
+  }}
+  function readCachedUser(){{
+    if(_userState) return _userState;
+    try{{
+      var raw = sessionStorage.getItem(_userCacheKey);
+      if(raw){{
+        var parsed = JSON.parse(raw);
+        if(parsed && parsed.name) return parsed;
+      }}
+    }}catch(_e){{}}
+    return null;
+  }}
+  function applyWindowTitle(name){{
+    if(!name) return;
+    try{{
+      var t = String(document.title || '').trim();
+      if(t && t.indexOf(name) === -1){{
+        document.title = t + ' · ' + name;
+      }}
+    }}catch(_e){{}}
+  }}
+  function mountUserBadge(){{
+    if(!document.body || isHiddenCtx()) return;
+    ensureStyle();
+    var info = readCachedUser();
+    var name = info && info.name ? String(info.name).trim() : '';
+    if(!name){{
+      var bkw = readCookie('bkW').trim();
+      if(bkw && (window.location.pathname || '').indexOf('/app/avidan') === 0){{
+        name = bkw;
+        info = {{ name: bkw, role: 'farm_worker' }};
+      }}
+    }}
+    var uPill = document.getElementById('bakaiTopUserPill');
+    if(!name){{
+      if(uPill) uPill.style.display = 'none';
+      return;
+    }}
+    if(!uPill){{
+      uPill = document.createElement('span');
+      uPill.id = 'bakaiTopUserPill';
+      uPill.className = 'bakai-user-pill no-print';
+      uPill.dir = 'rtl';
+      uPill.innerHTML = '<span class="bakai-user-ico" aria-hidden="true">👤</span><span class="bakai-user-txt"></span>';
+    }}
+    uPill.style.display = 'inline-flex';
+    var txtEl = uPill.querySelector('.bakai-user-txt');
+    if(txtEl) txtEl.textContent = name;
+    var rLbl = roleHe(info && info.role);
+    uPill.title = 'משתמש מחובר: ' + name + (rLbl ? ' (' + rLbl + ')' : '');
+    var target = getHeaderTarget();
+    var verPill = document.getElementById('bakaiTopVersionPill');
+    if(target){{
+      uPill.classList.remove('bakai-user-fixed');
+      if(verPill && verPill.parentElement === target){{
+        if(uPill.parentElement !== target || uPill.nextSibling !== verPill){{
+          target.insertBefore(uPill, verPill);
+        }}
+      }} else if(uPill.parentElement !== target){{
+        target.appendChild(uPill);
+      }}
+    }} else {{
+      uPill.classList.add('bakai-user-fixed');
+      if(uPill.parentElement !== document.body) document.body.appendChild(uPill);
+    }}
+    applyWindowTitle(name);
+  }}
+  function fetchUser(force){{
+    if(_fetchingUser && !force) return;
+    _fetchingUser = true;
+    try{{
+      var headers = {{}};
+      var tok = '';
+      try{{ tok = localStorage.getItem('bakai_session_token') || ''; }}catch(_e){{}}
+      if(tok) headers['Authorization'] = 'Bearer ' + tok;
+      fetch('/api/auth/me', {{ credentials: 'include', headers: headers }}).then(function(r){{
+        if(!r.ok){{
+          _userState = null;
+          try{{ sessionStorage.removeItem(_userCacheKey); }}catch(_e){{}}
+          mountUserBadge();
+          return null;
+        }}
+        return r.json().catch(function(){{ return null; }});
+      }}).then(function(d){{
+        if(d && d.user){{
+          var nm = String(d.user.device_worker_name || d.user.label || '').trim();
+          _userState = nm ? {{ name: nm, role: d.user.role || '', farm_id: d.user.farm_id || '' }} : null;
+          try{{
+            if(_userState) sessionStorage.setItem(_userCacheKey, JSON.stringify(_userState));
+            else sessionStorage.removeItem(_userCacheKey);
+          }}catch(_e){{}}
+          window.__BAKAI_CURRENT_USER__ = _userState;
+          mountUserBadge();
+        }}
+      }}).catch(function(){{}}).finally(function(){{ _fetchingUser = false; }});
+    }}catch(_e){{ _fetchingUser = false; }}
   }}
   function mountBadge(){{
     if(!document.body || isHiddenCtx()) return;
@@ -5452,17 +5588,7 @@ def serve_bakai_version_js():
     }}
     pill.textContent = VER.display;
     pill.title = 'גרסת מערכת BakAI-II: ' + VER.display;
-    var target =
-      document.querySelector('.sticky-header .brand-group') ||
-      document.querySelector('.topbar .brand-row') ||
-      document.querySelector('.topbar .topbar-left') ||
-      document.querySelector('.topbar .brand') ||
-      document.querySelector('.topbar .topbar-row > div:first-child') ||
-      document.querySelector('.hdr .hdr-brand') ||
-      document.querySelector('.top .brand') ||
-      document.querySelector('header .brand') ||
-      document.querySelector('header .brand-row') ||
-      document.querySelector('.topbar');
+    var target = getHeaderTarget();
     if(target){{
       pill.classList.remove('bakai-ver-fixed');
       if(pill.parentElement !== target) target.appendChild(pill);
@@ -5470,15 +5596,32 @@ def serve_bakai_version_js():
       pill.classList.add('bakai-ver-fixed');
       if(pill.parentElement !== document.body) document.body.appendChild(pill);
     }}
+    mountUserBadge();
+  }}
+  if(!window.__bakaiUserFetchHooked && typeof window.fetch === 'function'){{
+    window.__bakaiUserFetchHooked = true;
+    var _origFetch = window.fetch;
+    window.fetch = function(){{
+      var req = arguments[0];
+      var url = typeof req === 'string' ? req : (req && req.url ? req.url : '');
+      var p = _origFetch.apply(this, arguments);
+      if(url && (url.indexOf('/api/auth/login') !== -1 || url.indexOf('/api/auth/logout') !== -1 || url.indexOf('/api/auth/claim-device') !== -1)){{
+        p.then(function(){{ setTimeout(function(){{ fetchUser(true); }}, 200); }}).catch(function(){{}});
+      }}
+      return p;
+    }};
   }}
   window.renderBakaiVersionBadge = mountBadge;
+  window.refreshBakaiUserBadge = function(){{ fetchUser(true); }};
+  window.addEventListener('focus', function(){{ fetchUser(false); }});
   if(document.readyState === 'loading'){{
-    document.addEventListener('DOMContentLoaded', mountBadge);
+    document.addEventListener('DOMContentLoaded', function(){{ mountBadge(); fetchUser(false); }});
   }} else {{
     mountBadge();
+    fetchUser(false);
   }}
   setTimeout(mountBadge, 450);
-  setTimeout(mountBadge, 1500);
+  setTimeout(function(){{ mountBadge(); if(!_userState) fetchUser(false); }}, 1500);
 }})();
 """
     return Response(
