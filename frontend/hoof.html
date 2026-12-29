@@ -100,6 +100,12 @@
     .leg-dot-btn.bad { background: #dc2626; border-color: #b91c1c; }
     .leg-hover-pop { position: fixed; z-index: 260; min-width: 195px; max-width: 270px; background: #ffffff; color: var(--text); border: 1.5px solid #1B365D; border-radius: 12px; padding: 9px 11px; box-shadow: 0 12px 28px rgba(15,23,42,0.22); font-size: 12px; line-height: 1.45; display: none; pointer-events: none; }
     .leg-hover-pop.open { display: block; }
+    .spark-wrap { display: inline-flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 118px; }
+    .spark-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; line-height: 1.15; white-space: nowrap; }
+    .spark-dates { color: var(--muted); font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+    .spark-lbl { font-weight: 800; }
+    .spark-pt-hit { cursor: pointer; }
+    .spark-pt-hit:hover, .spark-pt-hit:focus { fill-opacity: 1 !important; outline: none; }
 
     /* 4-Leg Interactive Recording Cards */
     .legs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -538,6 +544,14 @@ function fmtShortDate(iso) {
 const LEG_GRID_ORDER = ['קדמית ימין', 'קדמית שמאל', 'אחורית ימין', 'אחורית שמאל'];
 let LEG_POPUP_DATA = {};
 let _legPopSeq = 0;
+let SPARK_POPUP_DATA = {};
+let _sparkPopSeq = 0;
+
+function fmtDayMonth(iso) {
+  if (!iso) return '';
+  const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}` : String(iso);
+}
 
 function _ensureLegHoverPop() {
   let el = document.getElementById('legHoverPopup');
@@ -547,11 +561,35 @@ function _ensureLegHoverPop() {
     el.className = 'leg-hover-pop no-print';
     document.body.appendChild(el);
     document.addEventListener('click', (ev) => {
-      if (!ev.target.closest('.leg-dot-btn')) hideLegHoverPopup();
+      if (!ev.target.closest('.leg-dot-btn, .spark-pt-hit')) hideLegHoverPopup();
     });
     window.addEventListener('scroll', hideLegHoverPopup, true);
   }
   return el;
+}
+
+function showSparkHoverPopup(targetEl, popId) {
+  const info = SPARK_POPUP_DATA[popId];
+  if (!info) return;
+  const pop = _ensureLegHoverPop();
+  pop.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;border-bottom:1px solid var(--border);padding-bottom:4px;">
+      <strong style="color:var(--primary-dark);">מגמת ניידות</strong>
+      <span style="font-weight:800;color:${esc(info.textCol)};">${esc(info.label)}</span>
+    </div>
+    <div><b>תאריך:</b> <strong dir="ltr">${esc(fmtShortDate(info.date))}</strong></div>
+    <div><b>ציון ניידות:</b> <strong dir="ltr" style="color:${esc(info.textCol)};">${fmtNum(info.mobility, 0)}</strong></div>
+  `;
+  pop.classList.add('open');
+  const rect = targetEl.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth || window.innerWidth || 360;
+  const vh = document.documentElement.clientHeight || window.innerHeight || 640;
+  const pw = pop.offsetWidth || 195;
+  const ph = pop.offsetHeight || 78;
+  const left = Math.max(8, Math.min(rect.left + rect.width / 2 - pw / 2, vw - pw - 8));
+  const top = (rect.top - ph - 8 >= 8) ? (rect.top - ph - 8) : Math.min(vh - ph - 8, rect.bottom + 8);
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.top = `${Math.round(top)}px`;
 }
 
 function showLegHoverPopup(btn, popId) {
@@ -634,16 +672,107 @@ function renderPrevTrimCellHtml(item) {
   </div>`;
 }
 
-function renderSparklineSvg(hist) {
-  const pts = (hist || []).filter(p => p.mobility != null);
-  if (pts.length < 2) return '';
-  const w = 110, h = 28;
-  const xs = pts.map((_, i) => (i / (pts.length - 1)) * (w - 6) + 3);
-  const ys = pts.map(p => h - 3 - Math.max(0, Math.min(100, Number(p.mobility))) / 100 * (h - 6));
-  const path = xs.map((x, i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(' ');
-  const last = pts[pts.length - 1].mobility;
-  const col = last >= 70 ? '#dc2626' : (last >= 60 ? '#d97706' : '#2563EB');
-  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="vertical-align:middle;"><path d="${path}" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+function classifyMobilityTrend(pts, meta = null) {
+  const n = pts.length;
+  const last = Number(pts[n - 1].mobility);
+  const first = Number(pts[0].mobility);
+  const netRise = n >= 2 ? (last - first) : 0;
+  const ptsRise4 = n >= 2 ? (last - Number(pts[Math.max(0, n - 5)].mobility)) : 0;
+  const rise4 = (meta && meta.rise_4d != null) ? Number(meta.rise_4d) : ptsRise4;
+  let trend3 = (meta && meta.trend_3d != null) ? Number(meta.trend_3d) : null;
+  if (trend3 == null && n >= 4) {
+    const k = Math.min(3, Math.floor(n / 2));
+    const recAvg = pts.slice(n - k).reduce((s, p) => s + Number(p.mobility), 0) / k;
+    const prevAvg = pts.slice(Math.max(0, n - 2 * k), n - k).reduce((s, p) => s + Number(p.mobility), 0) / k;
+    trend3 = recAvg - prevAvg;
+  }
+
+  const sharpRise = (rise4 >= 10) || (trend3 != null && trend3 >= 8) || (netRise >= 15);
+  const over70 = last >= 70;
+  if (sharpRise || over70) {
+    return {
+      stroke: '#dc2626',
+      textCol: '#b91c1c',
+      fill: 'rgba(220,38,38,0.10)',
+      label: sharpRise ? 'עולה חזק' : 'מעל 70',
+      arrow: sharpRise ? '↑' : '●',
+    };
+  }
+  const gradualRise = (rise4 >= 4) || (trend3 != null && trend3 >= 2.5) || (netRise >= 6);
+  if (gradualRise) {
+    return {
+      stroke: '#eab308',
+      textCol: '#a16207',
+      fill: 'rgba(234,179,8,0.13)',
+      label: 'עולה בהדרגה',
+      arrow: '↗',
+    };
+  }
+  const dropping = (rise4 <= -4) || (trend3 != null && trend3 <= -3) || (netRise <= -5);
+  return {
+    stroke: '#16a34a',
+    textCol: '#15803d',
+    fill: 'rgba(22,163,74,0.10)',
+    label: dropping ? 'יורד' : 'יציב',
+    arrow: dropping ? '↓' : '→',
+  };
+}
+
+function renderSparklineSvg(hist, meta = null) {
+  const pts = (hist || [])
+    .filter(p => p && p.mobility != null)
+    .slice()
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  if (!pts.length) {
+    const obsDate = meta && meta.observed_date ? fmtDayMonth(meta.observed_date) : '';
+    return obsDate ? `<span class="spark-dates" title="תאריך תצפית">${esc(obsDate)}</span>` : '';
+  }
+  const tr = classifyMobilityTrend(pts, meta);
+  const w = 118, h = 32;
+  const vals = pts.map(p => Math.max(0, Math.min(100, Number(p.mobility))));
+  const rawMin = Math.min(...vals), rawMax = Math.max(...vals);
+  const mid = (rawMin + rawMax) / 2;
+  const halfSpan = Math.max(20, (rawMax - rawMin) / 2 + 5);
+  const yLo = Math.max(0, Math.min(100 - 2 * halfSpan, mid - halfSpan));
+  const yHi = Math.min(100, yLo + 2 * halfSpan);
+  const mapY = (v) => {
+    const ratio = (v - yLo) / Math.max(1, yHi - yLo);
+    return h - 4 - Math.max(0, Math.min(1, ratio)) * (h - 8);
+  };
+  const xs = pts.length === 1
+    ? [w / 2]
+    : pts.map((_, i) => (i / (pts.length - 1)) * (w - 10) + 5);
+  const ys = vals.map(mapY);
+  const path = pts.length >= 2
+    ? xs.map((x, i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(' ')
+    : '';
+  const areaPath = pts.length >= 2
+    ? `${path} L${xs[xs.length - 1].toFixed(1)},${(h - 2).toFixed(1)} L${xs[0].toFixed(1)},${(h - 2).toFixed(1)} Z`
+    : '';
+  const y70 = (70 >= yLo && 70 <= yHi) ? mapY(70) : null;
+
+  const hitDots = pts.map((p, i) => {
+    const isLast = i === pts.length - 1;
+    const pid = `sp_${++_sparkPopSeq}`;
+    SPARK_POPUP_DATA[pid] = { date: p.date || (meta && meta.observed_date) || '', mobility: vals[i], label: tr.label, textCol: tr.textCol };
+    return `<circle class="spark-pt-hit" cx="${xs[i].toFixed(1)}" cy="${ys[i].toFixed(1)}" r="${isLast ? 3.2 : 4}" fill="${tr.stroke}" fill-opacity="${isLast ? '1' : '0'}" onmouseenter="showSparkHoverPopup(this,'${pid}')" onmouseleave="hideLegHoverPopup()" onclick="event.stopPropagation(); showSparkHoverPopup(this,'${pid}')"><title>${esc(fmtShortDate(p.date) + ' · ' + vals[i])}</title></circle>`;
+  }).join('');
+
+  const d0 = fmtDayMonth(pts[0].date);
+  const d1 = fmtDayMonth(pts[pts.length - 1].date || (meta && meta.observed_date) || '');
+  const dateRangeTxt = (d0 && d1 && d0 !== d1) ? `${d0}–${d1}` : (d1 || d0);
+  return `<span class="spark-wrap">
+    <svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="vertical-align:middle;overflow:visible;">
+      ${y70 != null ? `<line x1="2" y1="${y70.toFixed(1)}" x2="${w - 2}" y2="${y70.toFixed(1)}" stroke="#fca5a5" stroke-width="1" stroke-dasharray="2 2"/>` : ''}
+      ${areaPath ? `<path d="${areaPath}" fill="${tr.fill}"/>` : ''}
+      ${path ? `<path d="${path}" fill="none" stroke="${tr.stroke}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
+      ${hitDots}
+    </svg>
+    <span class="spark-meta">
+      <span class="spark-lbl" style="color:${tr.textCol};">${esc(tr.arrow)} ${esc(tr.label)}</span>
+      ${dateRangeTxt ? `<span class="spark-dates">${esc(dateRangeTxt)}</span>` : ''}
+    </span>
+  </span>`;
 }
 
 function openCowPopup(tag) {
@@ -675,6 +804,8 @@ async function loadQueue() {
 function renderQueue() {
   LEG_POPUP_DATA = {};
   _legPopSeq = 0;
+  SPARK_POPUP_DATA = {};
+  _sparkPopSeq = 0;
   hideLegHoverPopup();
   const q = (document.getElementById('queueSearch').value || '').trim().toLowerCase();
   const tasks = (queueData.tasks || []).filter(t => !q || `${t.cow_number} ${t.group} ${t.request_reason}`.toLowerCase().includes(q));
@@ -720,7 +851,7 @@ function renderQueue() {
           <td>
             <div style="display:inline-flex;align-items:center;gap:6px;">
               <strong style="font-size:14px;color:${mobCol};font-variant-numeric:tabular-nums;">${item.mobility_score != null ? fmtNum(item.mobility_score, 0) : '—'}</strong>
-              ${renderSparklineSvg(item.history)}
+              ${renderSparklineSvg(item.history, item)}
             </div>
           </td>
           <td style="white-space:normal;min-width:130px;">${esc(item.request_reason || item.source || 'טילוף')}</td>
@@ -756,7 +887,7 @@ function renderQueue() {
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--muted);">
         <span>${esc(item.request_reason || item.source || 'טילוף')}</span>
         <span style="display:inline-flex;align-items:center;gap:6px;">
-          ${renderSparklineSvg(item.history)}
+          ${renderSparklineSvg(item.history, item)}
           <strong style="font-size:15px;color:${mobCol};">${item.mobility_score != null ? fmtNum(item.mobility_score, 0) : '—'}</strong>
         </span>
       </div>
@@ -969,7 +1100,7 @@ function renderTaskModalBody() {
 
   document.getElementById('tmBody').innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-      <div style="font-size:13px;"><b>סיבה:</b> ${esc(t.request_reason || t.source || '—')} · <b>ניידות:</b> ${t.mobility_score != null ? fmtNum(t.mobility_score, 0) : '—'} ${renderSparklineSvg(s.mobilityHistory)}</div>
+      <div style="font-size:13px;"><b>סיבה:</b> ${esc(t.request_reason || t.source || '—')} · <b>ניידות:</b> ${t.mobility_score != null ? fmtNum(t.mobility_score, 0) : '—'} ${renderSparklineSvg(s.mobilityHistory, t)}</div>
       <div style="display:flex;gap:6px;">
         <button type="button" class="btn btn-soft" onclick="openCowVideo('${esc(t.cow_number)}')" style="padding:4px 9px;font-size:12px;">🎬 וידאו CattleEye</button>
         <button type="button" class="btn btn-soft" onclick="openCowPopup('${esc(t.cow_number)}')" style="padding:4px 9px;font-size:12px;">🐄 כרטיס פרה</button>
