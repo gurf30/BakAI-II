@@ -114,7 +114,14 @@
     .inp { width: 100%; padding: 8px 11px; border: 1px solid #cbd5e1; border-radius: 9px; font-family: inherit; font-size: 13.5px; background: #fff; }
     table { width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: right; }
     th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); }
-    th { background: #EFF4FA; color: var(--primary-dark); font-weight: 800; }
+    th { background: #EFF4FA; color: var(--primary-dark); font-weight: 800; white-space: nowrap; }
+    .queue-tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .queue-tbl th.sortable { cursor: pointer; user-select: none; transition: background 0.12s; }
+    .queue-tbl th.sortable:hover { background: #DCE7F5; }
+    .queue-tbl th.sorted { color: var(--mint); }
+    .queue-tbl td { vertical-align: middle; }
+    .queue-tbl tr.urgent-row td { background: #FFF8F8; }
+    .queue-tbl tbody tr:hover td { background: #F1F6FC; }
     .hidden { display: none !important; }
     .empty-state { padding: 28px; text-align: center; color: var(--muted); font-size: 14px; }
     .login-gate { max-width: 390px; margin: 48px auto; background: #fff; border: 1px solid var(--border); border-radius: 18px; padding: 24px 20px; text-align: center; box-shadow: 0 12px 35px rgba(15,23,42,0.08); }
@@ -179,8 +186,8 @@
       <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px 12px;">
         <input type="search" id="queueSearch" class="inp" style="flex:1;min-width:190px;" placeholder="חיפוש לפי מספר פרה או קבוצה..." oninput="renderQueue()" />
         <div style="display:flex;gap:6px;align-items:center;">
-          <button type="button" class="btn btn-soft" id="viewCardsBtn" onclick="setQueueView('cards')">כרטיסים</button>
-          <button type="button" class="btn" id="viewCompactBtn" onclick="setQueueView('compact')">רשימה מצומצמת</button>
+          <button type="button" class="btn btn-soft" id="viewCompactBtn" onclick="setQueueView('compact')">📋 טבלה</button>
+          <button type="button" class="btn" id="viewCardsBtn" onclick="setQueueView('cards')">כרטיסים</button>
           <button type="button" class="btn" onclick="printHoofQueue()" title="הדפס תור טילוף">🖨️ הדפס</button>
           <button type="button" class="btn" onclick="loadQueue()">🔄</button>
         </div>
@@ -357,7 +364,8 @@ const INIT_ROUND = (qs.get('round') || '').trim();
 
 let authState = { user: null, farms: [] };
 let activeTab = 'queue';
-let queueView = localStorage.getItem('trimView') || 'cards';
+let queueView = localStorage.getItem('hoofQueueView') || 'compact';
+let queueSort = { key: null, dir: 1 };
 let queueData = { tasks: [], cattleeye_candidates: [], stats: {}, rules: {} };
 let diagnosesCatalog = { items: [], groups: [] };
 let pickerData = { animals: [], in_queue: [] };
@@ -469,10 +477,47 @@ function loadTabData(tab) {
 
 function setQueueView(v) {
   queueView = v;
-  localStorage.setItem('trimView', v);
+  localStorage.setItem('hoofQueueView', v);
   document.getElementById('viewCardsBtn').className = `btn ${v === 'cards' ? 'btn-soft' : ''}`;
   document.getElementById('viewCompactBtn').className = `btn ${v === 'compact' ? 'btn-soft' : ''}`;
   renderQueue();
+}
+
+function toggleQueueSort(key) {
+  if (queueSort.key === key) queueSort.dir = -queueSort.dir;
+  else { queueSort.key = key; queueSort.dir = (key === 'mobility') ? -1 : 1; }
+  renderQueue();
+}
+
+function queueSortTh(key, label) {
+  const active = queueSort.key === key;
+  const arrow = active ? (queueSort.dir > 0 ? ' ▲' : ' ▼') : '';
+  return `<th class="sortable ${active ? 'sorted' : ''}" onclick="toggleQueueSort('${key}')">${esc(label)}${arrow}</th>`;
+}
+
+function sortQueueRows(rows) {
+  if (!queueSort.key) return rows;
+  const key = queueSort.key;
+  const dir = queueSort.dir;
+  const getters = {
+    cow: x => Number(x.cow_number) || x.cow_number,
+    group: x => String(x.group || ''),
+    urgency: x => (x.urgency === 'דחוף' ? 0 : 1),
+    mobility: x => (x.mobility_score != null ? Number(x.mobility_score) : null),
+    reason: x => String(x.request_reason || x.source || ''),
+  };
+  const g = getters[key];
+  if (!g) return rows;
+  return [...rows].sort((a, b) => {
+    const av = g(a), bv = g(b);
+    const ae = av === null || av === undefined || av === '';
+    const be = bv === null || bv === undefined || bv === '';
+    if (ae && be) return 0;
+    if (ae) return 1;
+    if (be) return -1;
+    if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir;
+    return String(av).localeCompare(String(bv), 'he', { numeric: true }) * dir;
+  });
 }
 
 function renderDotsHtml(results) {
@@ -527,10 +572,10 @@ function renderQueue() {
   const q = (document.getElementById('queueSearch').value || '').trim().toLowerCase();
   const tasks = (queueData.tasks || []).filter(t => !q || `${t.cow_number} ${t.group} ${t.request_reason}`.toLowerCase().includes(q));
   const cands = (queueData.cattleeye_candidates || []).filter(c => !q || `${c.cow_number} ${c.group} ${c.request_reason}`.toLowerCase().includes(q));
-  const combined = [
+  const combined = sortQueueRows([
     ...tasks.map(t => ({ ...t, _kind: 'task' })),
     ...cands.map(c => ({ ...c, _kind: 'candidate' })),
-  ];
+  ]);
   const mount = document.getElementById('queueListMount');
   if (!combined.length) {
     mount.innerHTML = '<div class="card empty-state">אין פרות בתור כרגע. לחץ "דרישה ידנית" או "סבב טילוף" להוספה.</div>';
@@ -538,20 +583,45 @@ function renderQueue() {
   }
 
   if (queueView === 'compact') {
-    mount.innerHTML = `<div class="card" style="padding:0;overflow-x:auto;"><table><thead><tr><th>פרה</th><th>קב.</th><th>דחיפות</th><th>ניידות</th><th>סיבה / מקור</th><th>רגליים קודמות</th><th>פעולה</th></tr></thead><tbody>${
-      combined.map(item => {
+    mount.innerHTML = `<div class="card queue-tbl-wrap" style="padding:0;"><table class="queue-tbl"><thead><tr>
+      <th>#</th>
+      ${queueSortTh('cow', 'פרה')}
+      ${queueSortTh('group', 'קבוצה')}
+      ${queueSortTh('urgency', 'דחיפות')}
+      ${queueSortTh('mobility', 'ניידות')}
+      ${queueSortTh('reason', 'סיבה / מקור')}
+      <th>רגליים קודמות</th>
+      <th class="no-print">פעולות</th>
+    </tr></thead><tbody>${
+      combined.map((item, idx) => {
         const isUrg = item.urgency === 'דחוף';
+        const mobCol = (item.mobility_score || 0) >= 70 ? '#b91c1c' : ((item.mobility_score || 0) >= 60 ? '#b45309' : '#1B365D');
         const btn = item._kind === 'task'
-          ? `<button type="button" class="btn btn-primary" style="padding:4px 9px;font-size:12px;" onclick="openTaskModal('${esc(item.id)}')">🦶 תעד</button>`
-          : `<button type="button" class="btn btn-mint" style="padding:4px 9px;font-size:12px;" onclick="openCandidateTask('${esc(item.cow_number)}')">🦶 פתח ותעד</button>`;
-        return `<tr>
+          ? `<button type="button" class="btn btn-primary" style="padding:4px 10px;font-size:12px;white-space:nowrap;" onclick="openTaskModal('${esc(item.id)}')">🦶 תעד 4 רגליים</button>`
+          : `<button type="button" class="btn btn-mint" style="padding:4px 10px;font-size:12px;white-space:nowrap;" onclick="openCandidateTask('${esc(item.cow_number)}')">🦶 פתח ותעד</button>`;
+        return `<tr class="${isUrg ? 'urgent-row' : ''}">
+          <td style="color:var(--muted);font-weight:700;font-variant-numeric:tabular-nums;">${idx + 1}</td>
           <td><button type="button" class="cow-tag-btn" onclick="openCowPopup('${esc(item.cow_number)}')">#${esc(item.cow_number)}</button></td>
-          <td>${esc(item.group || '—')}</td>
-          <td><span class="badge ${isUrg ? 'badge-danger' : 'badge-blue'}">${esc(item.urgency)}</span></td>
-          <td style="font-weight:800;">${item.mobility_score != null ? fmtNum(item.mobility_score, 0) : '—'}</td>
-          <td>${esc(item.request_reason || item.source || '—')}</td>
+          <td><span class="badge badge-blue">${esc(item.group || '—')}</span></td>
+          <td>
+            <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+              <span class="badge ${isUrg ? 'badge-danger' : 'badge-ok'}">${esc(item.urgency)}</span>
+              ${item._kind === 'candidate' ? '<span class="badge badge-warn">המלצת CattleEye</span>' : ''}
+            </div>
+          </td>
+          <td>
+            <div style="display:inline-flex;align-items:center;gap:6px;">
+              <strong style="font-size:14px;color:${mobCol};font-variant-numeric:tabular-nums;">${item.mobility_score != null ? fmtNum(item.mobility_score, 0) : '—'}</strong>
+              ${renderSparklineSvg(item.history)}
+            </div>
+          </td>
+          <td style="white-space:normal;min-width:140px;">${esc(item.request_reason || item.source || 'טילוף')}</td>
           <td>${renderDotsHtml(item.last_results)}</td>
-          <td>${btn}</td>
+          <td class="no-print"><div style="display:inline-flex;gap:4px;align-items:center;flex-wrap:nowrap;">
+            ${btn}
+            <button type="button" class="btn" style="padding:4px 8px;font-size:12px;" onclick="openCowVideo('${esc(item.cow_number)}')" title="וידאו CattleEye">🎬</button>
+            ${item._kind === 'task' ? `<button type="button" class="btn btn-danger" style="padding:4px 8px;font-size:12px;" onclick="deleteTask('${esc(item.id)}')" title="בטל משימה">🗑️</button>` : ''}
+          </div></td>
         </tr>`;
       }).join('')
     }</tbody></table></div>`;
@@ -1235,6 +1305,8 @@ function printHoofDoneDay(gi) {
 }
 
 window.addEventListener('DOMContentLoaded', async () => {
+  document.getElementById('viewCardsBtn').className = `btn ${queueView === 'cards' ? 'btn-soft' : ''}`;
+  document.getElementById('viewCompactBtn').className = `btn ${queueView === 'compact' ? 'btn-soft' : ''}`;
   if (window.initBakaiFabs) {
     window.initBakaiFabs({
       isHome: INIT_TAB === 'queue',
