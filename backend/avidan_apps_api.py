@@ -416,6 +416,51 @@ def _ensure_avidan_schema(conn) -> None:
                     created_by_label VARCHAR(80) DEFAULT '',
                     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
                 );
+
+                CREATE TABLE IF NOT EXISTS avidan_collar_tasks (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    farm_id VARCHAR(20) NOT NULL DEFAULT '155100',
+                    source_id VARCHAR(80) DEFAULT '',
+                    batch_id VARCHAR(64) DEFAULT '',
+                    cow_number VARCHAR(32) DEFAULT '',
+                    kind VARCHAR(40) DEFAULT '',
+                    age_months DOUBLE PRECISION,
+                    current_tag VARCHAR(40) DEFAULT '',
+                    gov_last3 VARCHAR(16) DEFAULT '',
+                    tag_full VARCHAR(40) DEFAULT '',
+                    tag_suffix VARCHAR(16) DEFAULT '',
+                    detail TEXT DEFAULT '',
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    done BOOLEAN NOT NULL DEFAULT FALSE,
+                    done_at VARCHAR(40) DEFAULT '',
+                    worker VARCHAR(80) DEFAULT '',
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+                );
+                CREATE INDEX IF NOT EXISTS idx_av_ct_batch ON avidan_collar_tasks (batch_id, sort_order);
+                CREATE INDEX IF NOT EXISTS idx_av_ct_src ON avidan_collar_tasks (source_id);
+
+                CREATE TABLE IF NOT EXISTS avidan_worker_tasks (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    farm_id VARCHAR(20) NOT NULL DEFAULT '155100',
+                    source_id VARCHAR(80) DEFAULT '',
+                    title_he TEXT DEFAULT '',
+                    title_th TEXT DEFAULT '',
+                    detail_he TEXT DEFAULT '',
+                    detail_th TEXT DEFAULT '',
+                    notes TEXT DEFAULT '',
+                    notes_th TEXT DEFAULT '',
+                    assigned_to VARCHAR(80) DEFAULT '',
+                    created_by_label VARCHAR(80) DEFAULT '',
+                    due_date VARCHAR(20) DEFAULT '',
+                    source VARCHAR(40) DEFAULT '',
+                    status VARCHAR(32) DEFAULT '',
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    done BOOLEAN NOT NULL DEFAULT FALSE,
+                    done_at VARCHAR(40) DEFAULT '',
+                    done_by VARCHAR(80) DEFAULT '',
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+                );
+                CREATE INDEX IF NOT EXISTS idx_av_wt_src ON avidan_worker_tasks (source_id);
                 """
             )
         conn.commit()
@@ -2466,6 +2511,8 @@ def avidan_apps_summary(request: Request, x_api_key: str | None = Header(default
                 "avidan_entry_access",
                 "avidan_pending_serum",
                 "avidan_farm_outbox",
+                "avidan_collar_tasks",
+                "avidan_worker_tasks",
             ):
                 cur.execute(f"SELECT COUNT(*) AS cnt FROM {tbl}")
                 counts[tbl] = int((cur.fetchone() or {}).get("cnt") or 0)
@@ -2589,6 +2636,8 @@ async def avidan_bulk_import(entity_name: str, request: Request, x_api_key: str 
         "EntryAccess": ("avidan_entry_access", ["kind", "name", "token", "active", "note"]),
         "PendingSerum": ("avidan_pending_serum", ["calf_number", "serum_brix", "sample_date", "birth_date", "sex", "applied"]),
         "FarmOutbox": ("avidan_farm_outbox", ["text", "kind", "status", "created_by_label"]),
+        "CollarTask": ("avidan_collar_tasks", ["source_id", "batch_id", "cow_number", "kind", "age_months", "current_tag", "gov_last3", "tag_full", "tag_suffix", "detail", "sort_order", "done", "done_at", "worker"]),
+        "WorkerTask": ("avidan_worker_tasks", ["source_id", "title_he", "title_th", "detail_he", "detail_th", "notes", "notes_th", "assigned_to", "created_by_label", "due_date", "source", "status", "sort_order", "done", "done_at", "done_by"]),
     }
     if entity_name not in entity_map:
         raise HTTPException(status_code=400, detail=f"Unsupported entity: {entity_name}")
@@ -2597,14 +2646,14 @@ async def avidan_bulk_import(entity_name: str, request: Request, x_api_key: str 
     has_farm_id = entity_name != "FarmOutbox"
     replace_existing = request.query_params.get("replace") == "1"
     merge_existing = (request.query_params.get("merge") == "1") and not replace_existing
-    float_cols = {"weight_kg", "colostrum_liters", "colostrum_brix", "colostrum2_liters", "colostrum2_brix", "serum_brix", "quantity_liters", "quality_brix"}
+    float_cols = {"weight_kg", "colostrum_liters", "colostrum_brix", "colostrum2_liters", "colostrum2_brix", "serum_brix", "quantity_liters", "quality_brix", "age_months"}
     int_cols = {"dam_pregnancy_days", "cow_count", "sort_order", "days_pregnant", "lactation"}
     bool_cols = {"done", "section_closed", "active", "applied"}
 
     def _clean_item(item: dict[str, Any]) -> dict[str, Any]:
         cleaned: dict[str, Any] = {}
         for c in cols:
-            v = item.get(c)
+            v = item.get("id") if (c == "source_id" and not item.get("source_id")) else item.get(c)
             if c in float_cols:
                 cleaned[c] = _num_or_none(v)
             elif c in int_cols:
@@ -2709,6 +2758,36 @@ async def avidan_bulk_import(entity_name: str, request: Request, x_api_key: str 
             cur.execute(
                 "SELECT id FROM avidan_entry_access WHERE farm_id=%s AND name=%s LIMIT 1",
                 (AVIDAN_FARM_ID, rec["name"]),
+            )
+            r = cur.fetchone()
+            return r["id"] if r else None
+        if entity_name == "CollarTask":
+            if rec["source_id"]:
+                cur.execute(
+                    "SELECT id FROM avidan_collar_tasks WHERE farm_id=%s AND source_id=%s LIMIT 1",
+                    (AVIDAN_FARM_ID, rec["source_id"]),
+                )
+                r = cur.fetchone()
+                if r:
+                    return r["id"]
+            cur.execute(
+                "SELECT id FROM avidan_collar_tasks WHERE farm_id=%s AND batch_id=%s AND cow_number=%s LIMIT 1",
+                (AVIDAN_FARM_ID, rec["batch_id"], rec["cow_number"]),
+            )
+            r = cur.fetchone()
+            return r["id"] if r else None
+        if entity_name == "WorkerTask":
+            if rec["source_id"]:
+                cur.execute(
+                    "SELECT id FROM avidan_worker_tasks WHERE farm_id=%s AND source_id=%s LIMIT 1",
+                    (AVIDAN_FARM_ID, rec["source_id"]),
+                )
+                r = cur.fetchone()
+                if r:
+                    return r["id"]
+            cur.execute(
+                "SELECT id FROM avidan_worker_tasks WHERE farm_id=%s AND title_he=%s AND due_date=%s LIMIT 1",
+                (AVIDAN_FARM_ID, rec["title_he"], rec["due_date"]),
             )
             r = cur.fetchone()
             return r["id"] if r else None
