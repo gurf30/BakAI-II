@@ -468,7 +468,7 @@
     }
 
     function renderHeaderAndStepper() {
-      document.getElementById('hdrFarmPill').textContent = FARM_ID;
+      document.getElementById('hdrFarmPill').textContent = FARM_NAME ? `${FARM_ID} · ${FARM_NAME}` : FARM_ID;
       document.getElementById('hdrGoToBtn').style.display = SHARE_MODE ? 'none' : 'inline-flex';
       const sp = document.getElementById('hdrSharePill');
       if (SHARE_MODE) {
@@ -827,7 +827,7 @@
     function buildDefaultMessage() {
       const cows = visitCows().filter(c => c.status !== 'skipped');
       const av = OVERVIEW.active_visit || {};
-      const lines = [`הזרעות רפת גורפינקל (${FARM_ID}) · ${WORK_DATE} · ${COMPANY} (${cows.length} פרות):`];
+      const lines = [`הזרעות ${FARM_NAME || ('רפת ' + FARM_ID)} (${FARM_ID}) · ${WORK_DATE} · ${COMPANY} (${cows.length} פרות):`];
       cows.forEach(c => {
         const top3 = (c.recommended_bulls || []).slice(0, 3);
         const bullsTxt = top3.length
@@ -1566,8 +1566,20 @@
       if (fr && fr.contentWindow) fr.contentWindow.print();
     }
 
+    let FARM_NAME = '';
+
     async function boot() {
       try {
+        if (!SHARE_MODE && window.BakaiPinGate && window.BakaiPinGate.consumeUrlCode) {
+          const codeRes = await window.BakaiPinGate.consumeUrlCode({ farmId: URL_FARM || '' });
+          if (!codeRes.ok) {
+            document.getElementById('appBody').style.display = 'none';
+            document.getElementById('gateView').style.display = 'block';
+            const ctrl = _ensurePinGate();
+            if (ctrl) ctrl.reset(codeRes.error || 'קוד גישה בקישור שגוי');
+            return;
+          }
+        }
         if (!SHARE_MODE) {
           const mePre = await api('/api/auth/me');
           if (URL_FARM && window.BakaiFarmLock && !window.BakaiFarmLock.isFarmAllowed(mePre, URL_FARM)) {
@@ -1578,10 +1590,14 @@
             if (window.BakaiFarmLock) window.BakaiFarmLock.showLockBadge('pinGateMount', URL_FARM, '');
             return;
           }
-          if (!URL_FARM && mePre.default_farm_id && !(mePre.farms || []).some(f => f.farm_id === FARM_ID)) {
+          if (!URL_FARM && mePre.user && mePre.user.role !== 'super_admin' && mePre.default_farm_id) {
+            FARM_ID = mePre.default_farm_id;
+          } else if (!URL_FARM && mePre.default_farm_id && !(mePre.farms || []).some(f => f.farm_id === FARM_ID)) {
             FARM_ID = mePre.default_farm_id;
           }
           localStorage.setItem('bakai_active_farm', FARM_ID);
+          const fObj = (mePre.farms || []).find(f => f.farm_id === FARM_ID);
+          if (fObj && fObj.farm_name) FARM_NAME = String(fObj.farm_name);
         }
         CTX = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/context`);
         if (!WORK_DATE) WORK_DATE = CTX.share_visit_date || CTX.today;

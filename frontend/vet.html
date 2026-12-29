@@ -212,7 +212,7 @@
         <div class="brand-group">
           <img src="/app/vet/icon.png?v=4" class="logo-img" alt="Vet" />
           <span class="app-title">ביקור וטרינר</span>
-          <span class="farm-pill">320013 · גורפינקל</span>
+          <span class="farm-pill" id="vetFarmPill">טוען...</span>
         </div>
         <div class="hdr-tools">
           <div class="font-btns">
@@ -280,7 +280,7 @@
         <h3 style="margin:0;color:var(--primary-dark);">עבור אל</h3>
         <button class="btn" onclick="document.getElementById('appsModal').classList.remove('open')">✕</button>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;">
+      <div id="vetAppsGrid" style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;">
         <a class="btn" href="/" style="justify-content:center;padding:11px;">🏠 פורטל</a>
         <a class="btn" href="/app/cowcard/" style="justify-content:center;padding:11px;">🪪 כרטיס פרה</a>
         <a class="btn" href="/app/treatments/" style="justify-content:center;padding:11px;">💉 טיפולים והזרקות</a>
@@ -336,10 +336,30 @@
     let SYNC_STATUS = ''; // background write status
     let SAVE_QUEUE = []; // queued save-exam mutations flushed async
     let SAVE_FLUSHING = false;
-    try {
-      const sq = localStorage.getItem(`bakai_vet_${FARM_ID}_saveq`);
-      if (sq) SAVE_QUEUE = JSON.parse(sq) || [];
-    } catch {}
+    let FARM_NAME = '';
+
+    function syncVetFarmHeader(me) {
+      const fList = (me && Array.isArray(me.farms)) ? me.farms : [];
+      const fObj = fList.find(f => f.farm_id === FARM_ID);
+      if (fObj && fObj.farm_name) FARM_NAME = String(fObj.farm_name);
+      const pill = document.getElementById('vetFarmPill');
+      if (pill) pill.textContent = FARM_NAME ? `${FARM_ID} · ${FARM_NAME}` : `משק ${FARM_ID}`;
+      if (FARM_NAME) document.title = `BakAI-II | ביקור וטרינר — ${FARM_NAME}`;
+      const f = encodeURIComponent(FARM_ID);
+      const modalPaths = {
+        '/': `/?farm=${f}`,
+        '/app/cowcard/': `/app/cowcard/?farm=${f}`,
+        '/app/treatments/': `/app/treatments/?farm=${f}`,
+        '/app/insem/': `/app/insem/?farm=${f}`,
+        '/app/mating/': `/app/mating/?farm=${f}`,
+        '/app/noa-outbox/': `/app/noa-outbox/?farm=${f}`,
+      };
+      document.querySelectorAll('#vetAppsGrid a[href]').forEach(a => {
+        const raw = a.getAttribute('href') || '';
+        const base = raw.split('?')[0];
+        if (modalPaths[base]) a.href = modalPaths[base];
+      });
+    }
     let TABLE_SORT = { key: 'group', dir: 'asc' };
     let ROSTER_FILTER = { source: 'all', done: 'all', search: '', group: '', reasonKey: '', reasonLabel: '', flag: '' };
     let CATCH_FILTER = 'all';
@@ -3391,7 +3411,42 @@
       if (SHARE_MODE) {
         const ab = document.getElementById('hdrAppsBtn');
         if (ab) ab.style.display = 'none';
+      } else if (window.BakaiPinGate && window.BakaiPinGate.consumeUrlCode) {
+        const codeRes = await window.BakaiPinGate.consumeUrlCode({ farmId: URL_FARM || '' });
+        if (!codeRes.ok) {
+          showGate(codeRes.error || 'קוד גישה בקישור שגוי או פג תוקף');
+          return;
+        }
       }
+
+      let mePre = null;
+      if (!SHARE_MODE) {
+        mePre = await api('/api/auth/me');
+        if (URL_FARM && window.BakaiFarmLock && !window.BakaiFarmLock.isFarmAllowed(mePre, URL_FARM)) {
+          showGate(window.BakaiFarmLock.mismatchMessage(mePre, URL_FARM));
+          return;
+        }
+        const prevFarm = FARM_ID;
+        if (!URL_FARM && mePre.user && mePre.user.role !== 'super_admin' && mePre.default_farm_id) {
+          FARM_ID = mePre.default_farm_id;
+        } else if (!URL_FARM && mePre.default_farm_id && !(mePre.farms || []).some(f => f.farm_id === FARM_ID)) {
+          FARM_ID = mePre.default_farm_id;
+        }
+        if (FARM_ID !== prevFarm) {
+          OVERVIEW = { active_visit: null, active_visits: [], past_visits: [], followups: [], distress: [], today: '' };
+          VISIT_DATA = { visit_date: '', visit_status: 'active', cows: [], version: 0 };
+          VISIT_CACHE = {}; NOA_FEED_CACHE = {}; EXPANDED_PAST = {};
+        }
+        localStorage.setItem('bakai_active_farm', FARM_ID);
+        syncVetFarmHeader(mePre);
+      } else {
+        syncVetFarmHeader(null);
+      }
+
+      try {
+        const sq = localStorage.getItem(`bakai_vet_${FARM_ID}_saveq`);
+        SAVE_QUEUE = sq ? (JSON.parse(sq) || []) : [];
+      } catch { SAVE_QUEUE = []; }
       try {
         const sr = JSON.parse(sessionStorage.getItem(`bakai_vet_route_${FARM_ID}`) || 'null');
         if (sr && sr.view) ROUTE = sr;
@@ -3413,21 +3468,10 @@
           }
         }
         showApp();
-        render(); // Paint immediately from local cache (< 10ms) with zero refresh blanking!
-      }
-      if (!SHARE_MODE) {
-        const mePre = await api('/api/auth/me');
-        if (URL_FARM && window.BakaiFarmLock && !window.BakaiFarmLock.isFarmAllowed(mePre, URL_FARM)) {
-          showGate(window.BakaiFarmLock.mismatchMessage(mePre, URL_FARM));
-          return;
-        }
-        if (!URL_FARM && mePre.default_farm_id && !(mePre.farms || []).some(f => f.farm_id === FARM_ID)) {
-          FARM_ID = mePre.default_farm_id;
-        }
-        localStorage.setItem('bakai_active_farm', FARM_ID);
+        render(); // Paint immediately from verified farm cache (< 10ms) with zero cross-farm bleed!
       }
       const [me, cats] = await Promise.all([
-        SHARE_MODE ? Promise.resolve({ user: { role: 'vet_share', label: 'וטרינר (קישור זמני)' } }) : api('/api/auth/me'),
+        SHARE_MODE ? Promise.resolve({ user: { role: 'vet_share', label: 'וטרינר (קישור זמני)' } }) : Promise.resolve(mePre),
         api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/catalogs`),
         loadOverview(),
       ]);

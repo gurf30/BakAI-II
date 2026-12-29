@@ -284,7 +284,7 @@
       const f = (qs.get('farm') || '').trim();
       return f === '320013' ? '0320013' : f;
     })();
-    const FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013';
+    let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013';
     let DATA = null;
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -313,6 +313,17 @@
     }
 
     async function loadAll() {
+      if (!URL_FARM) {
+        try {
+          const mePre = await api('/api/auth/me');
+          if (mePre.user && mePre.user.role !== 'super_admin' && mePre.default_farm_id) {
+            FARM_ID = mePre.default_farm_id;
+          } else if (mePre.default_farm_id && !(mePre.farms || []).some(f => f.farm_id === FARM_ID)) {
+            FARM_ID = mePre.default_farm_id;
+          }
+          localStorage.setItem('bakai_active_farm', FARM_ID);
+        } catch (_) {}
+      }
       DATA = await api(`/api/farms/${FARM_ID}/treatments/manage/overview`);
       document.getElementById('userBadge').textContent = `משק ${FARM_ID} · ${DATA.user.label} (${DATA.user.role})`;
       document.getElementById('txStart').value ||= todayIso();

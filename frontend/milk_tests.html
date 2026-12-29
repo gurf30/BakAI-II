@@ -174,7 +174,7 @@
         <div class="brand-group">
           <img src="/app/milk-tests/icon.png?v=5" class="logo-img" alt="בדיקות חלב" />
           <span class="app-title">בדיקות חלב</span>
-          <span class="farm-pill">320013 · גורפינקל</span>
+          <span class="farm-pill" id="milkFarmPill">טוען...</span>
         </div>
         <div class="hdr-tools">
           <div class="font-btns">
@@ -1896,15 +1896,24 @@
     }
 
     async function initApp() {
+      if (window.BakaiPinGate && window.BakaiPinGate.consumeUrlCode) {
+        const codeRes = await window.BakaiPinGate.consumeUrlCode({ farmId: URL_FARM || '' });
+        if (!codeRes.ok) { showGate(codeRes.error || 'קוד גישה בקישור שגוי'); return; }
+      }
       const mePre = await api('/api/auth/me');
       if (URL_FARM && window.BakaiFarmLock && !window.BakaiFarmLock.isFarmAllowed(mePre, URL_FARM)) {
         showGate(window.BakaiFarmLock.mismatchMessage(mePre, URL_FARM));
         return;
       }
-      if (!URL_FARM && mePre.default_farm_id && !(mePre.farms || []).some(f => f.farm_id === FARM_ID)) {
+      if (!URL_FARM && mePre.user && mePre.user.role !== 'super_admin' && mePre.default_farm_id) {
+        FARM_ID = mePre.default_farm_id;
+      } else if (!URL_FARM && mePre.default_farm_id && !(mePre.farms || []).some(f => f.farm_id === FARM_ID)) {
         FARM_ID = mePre.default_farm_id;
       }
       localStorage.setItem('bakai_active_farm', FARM_ID);
+      const mf = (mePre.farms || []).find(f => f.farm_id === FARM_ID);
+      const mp = document.getElementById('milkFarmPill');
+      if (mp) mp.textContent = (mf && mf.farm_name) ? `${FARM_ID} · ${mf.farm_name}` : `משק ${FARM_ID}`;
 
       try {
         const sr = JSON.parse(sessionStorage.getItem(`bakai_milk_route_${FARM_ID}`) || 'null');
