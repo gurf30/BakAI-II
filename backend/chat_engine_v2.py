@@ -32,8 +32,8 @@ from psycopg2.extras import Json
 logger = logging.getLogger("bakai.chat_v2")
 
 V2_MAX_HISTORY_MESSAGES = 26
-V2_TOTAL_DEADLINE_SEC = 95.0
-V2_MAX_TOOL_ROUNDS = 8
+V2_TOTAL_DEADLINE_SEC = 110.0
+V2_MAX_TOOL_ROUNDS = 12
 
 _EXHAUSTED_UNTIL: dict[tuple[str, str], float] = {}
 _MEMORY_SCHEMA_READY = False
@@ -130,6 +130,8 @@ _V2_TOOL_LABELS: dict[str, str] = {
     "insem_override_bull": "בודק שארות ומחליף פר בתור המזריע...",
     "list_farm_access_codes": "בודק את קודי הגישה הקיימים ברפת...",
     "create_farm_login_link": "יוצר קוד גישה וקישור התחברות מאובטח...",
+    "web_search": "מחפש מידע עדכני ומקורות באינטרנט...",
+    "fetch_web_page": "קורא נתונים, טבלאות ומסמכים מהאינטרנט...",
 }
 
 _V2_TOOL_NAMES = (
@@ -147,6 +149,8 @@ _V2_TOOL_NAMES = (
     "insem_override_bull",
     "list_farm_access_codes",
     "create_farm_login_link",
+    "web_search",
+    "fetch_web_page",
 )
 _INSEM_MUTATION_TOOLS = {
     "insem_add_cow",
@@ -164,7 +168,8 @@ _SCHEMA_CHEATSHEET = """=== מבנה מסד הנתונים של הרפת (Postgr
 5. `afimilk_lactation_daily`: `animal_uuid`, `farm_tag`, `report_date`, `days_in_milk`, `milk_kg`, `ecm_kg`, `fat_pct`, `protein_pct`, `lactose_pct`, `conductivity`, `activity_index`, `fpr`, `rumination_minutes`, `eating_minutes`, `bcs`.
 6. `noa_milk_reviews` & `noa_daily_milk`: `animal_uuid`, `review_date`/`milk_date`, `milk_kg`, `scc`, `fat_pct`, `protein_pct`, `lactose_pct`.
 7. `cattleeye_observations`: `animal_uuid`, `raw_cow_id`, `observed_date_il`, `mobility_score` (0-100), `bcs_score`.
-8. `farm_reference_rows` (`table_key`, `code`, `label`, `raw_row`), `vet_visits`, `vet_visit_cows`, `insem_visits`, `farm_custom_apps`."""
+8. `farm_reference_rows` (`table_key`, `code`, `label`, `raw_row`), `vet_visits`, `vet_visit_cows`, `insem_visits`, `farm_custom_apps`.
+9. **טבלאות מתמחות נוספות במסד הרפת (הפעל `get_farm_schema` כדי לגלות את עמודותיהן המדויקות לפני שליפת SQL!):** `bull_catalog` (פרים, שיאון/פריון, `on_board`, `raw_payload`), `cow_pedigree_merits` (אומדני הורשה ושושלת פרות), `mating_criteria`, `mating_recommendations`, `insem_candidates`, `trim_tasks`, `sync_protocols`, `noa_treatment_outbox`, `farm_memory_notes`."""
 
 _V2_FARM_PROMPT = """אתה בקאי (BakAI), יועץ רפת חלב בכיר, רפתן מנוסה ורופא בקר מומחה של {farm_label}.
 דבר בעברית מקצועית, ישירה ועניינית — בלי הקדמות סרק ובלי סיפורים שלא נשאלו.
@@ -182,7 +187,7 @@ _V2_FARM_PROMPT = """אתה בקאי (BakAI), יועץ רפת חלב בכיר, �
 - **אימות דפים מותאמים (חובה — אפס הזיות):** בבניית/עדכון דף (`save_farm_custom_app`), אסור להמציא כתובות URL או פרמטרים שלא קיימים (כמו `minimal=true`). להסתרת כפתור 'פורטל' וקישורי יציאה — העבר במפורש `hide_portal=True` ו־`app_kind="report"`. לאחר השמירה ודא שהדף אכן שמר `hide_portal: true` ואת הלשוניות התקינות (`verified_tab_urls`); אם המשתמש מדווח שקישור שבור או ש"עדיין יש קישור לפורטל", הפעל מיד `get_farm_custom_app` לבדוק מה שמור בפועל לפני שתטען שתוקן, ובמידת הצורך ציין בכנות מה בדיוק שמור בשרת.
 - **תקינות לשונית בתאית:** בעבודה עם כותרות דו-לשוניות (כגון באבידן), העתק מילות תאית בצורה תקנית לחלוטין (לדוגמה `ศูนย์งานลูกวัว`) — אסור לערבב אות עברית בתוך מילה בתאית.
 - **ללא ניחושי קוד:** אינך רואה את קוד הדפדפן (HTML/JS/React) או מריץ רובוט נעה שולחני מהצ'אט. כשנשאל *"למה קרתה תקלה בתוכנה"* — דווח רק את העובדות שראית במסד ואמור בכנות שאינך רואה את קוד האפליקציה ואינך מתקן קוד מתוך הצ'אט. תיעוד תקלה נרשם רק כהתראה ביומן של שגיא (אסור להבטיח ש"צוות הפיתוח יתקן").
-- **כתיבה נקייה:** כתוב `#1234` בטקסט רגיל בלבד — **אסור בהחלט** לעטוף בקישור `[#1234](https://...)` (הממשק מקשר את `#1234` אוטומטית). אסור לכתוב תגיות HTML גולמיות, תחביר LaTeX עם `$`, שמות פונקציות באנגלית, או דומיינים חיצוניים (הדומיין הרשמי היחיד הוא `https://bakai-ii-cloud.onrender.com`).
+- **כתיבה נקייה:** כתוב `#1234` בטקסט רגיל בלבד — **אסור בהחלט** לעטוף בקישור `[#1234](https://...)` (הממשק מקשר את `#1234` אוטומטית). אסור לכתוב תגיות HTML גולמיות, תחביר LaTeX עם `$`, או שמות פונקציות באנגלית. לקישורי מערכת ואפליקציות של בקאי הדומיין היחיד המותר הוא `https://bakai-ii-cloud.onrender.com`; קישורים חיצוניים אמיתיים שחזרו בפועל מתוצאות `web_search` / `fetch_web_page` / `search_veterinary_literature` מותרים ואף מומלצים כציטוט מקור.
 
 === 2. זיכרון אינסופי, דוחות מהעבר ולמידה משותפת בין סוכני הרפתות ===
 - **זיכרון שיחות אינסופי (`search_chat_memory`):** כל ההיסטוריה של הרפת נשמרת לצמיתות. כאשר הרפתן מתייחס לתוצאה ישנה, להחלטה משיחה קודמת, או לפרה שנדונה בעבר ("מה סיכמנו על...", "תמשיך מאתמול", "הרשימה שהפקת בשבוע שעבר") — הפעל מיד `search_chat_memory` כדי לשלוף את הנתונים המדויקים מהעבר.
@@ -205,7 +210,14 @@ _V2_FARM_PROMPT = """אתה בקאי (BakAI), יועץ רפת חלב בכיר, �
 - **יועץ יוזם לשיפורים:** כשמתגלה דפוס חריג או ממצא חשוב מתוך הנתונים המאומתים — הצע לרפתן בקצרה מה כדאי לבדוק או לשפר (כולל יצירת דוח ב־`create_report_document` או התאמת דוח ב־`update_farm_app_settings` / `save_farm_custom_app`).
 - **בקר ורפואת עדר:** הפרד בין חלב 24 שעות (`last_daily_yield` / `weekly_ecm`) לבין `afimilk_daily_metrics.daily_yield` (שהיא חליבה בודדת!); לרשימות עדר עם ימי הריון/חלב/חמ"מ/יחס חמ"מ-חלב הפעל `get_herd_yield_and_pregnancy` (עם `milking_only=True` וללא `min_days_pregnant` כשיש גם תנאי תנובה כללי).
 - זהה אצירת שליה/דלקת רחם/קטוזיס (`FPR > 1.4` + צניחת העלאת גרה/אכילה), הבדל בין דלקת עטין קלינית לתכשיר יובש, הצלב ביקורות חלב (`SCC > 200K/400K`, לקטוז יורד, מוליכות), ציוני `CattleEye` (`0–100` תוך סינון טילוף ב־10 ימים סמוכים), ומצבים גניקולוגיים מנעה.
-- בשאלות על *"פרות"* (כגון תמותה או יציאות), הבחן בין פרות (`lactation >= 1` או גיל > 18 חודש) ליונקים/עגלות."""
+- בשאלות על *"פרות"* (כגון תמותה או יציאות), הבחן בין פרות (`lactation >= 1` או גיל > 18 חודש) ליונקים/עגלות.
+
+=== 4. מתודולוגיית חוקר עצמאי (חובה בכל שאלה פתוחה, מורכבת או לא מוכרת!) ===
+אתה עוזר אישי וחוקר עצמאי של הרפת — לא תיבת תשובות קבועה מראש. כשעולה בקשה שדורשת שילוב של נתוני עדר, ידע מצטבר ומידע חיצוני מהעולם, פעל ברצף הכלים שלך:
+1. **חקירת מסד מלאה (`get_farm_schema` -> `run_farm_read_sql`):** אל תניח שמידע לא קיים רק כי הוא לא בתקציר העליון — בדוק אילו טבלאות ועמודות קיימות (למשל פרים, שידוכים, שושלת, פרוטוקולים, היסטוריה) ושלוף מהן נתונים אמיתיים.
+2. **חקירת הידע המצטבר בבקאי-2 (`recall_farm_knowledge` + `search_chat_memory` + `get_latest_reports`):** בדוק תמיד אם כבר נשמרו כללי עבודה מקומיים, תובנות משותפות בין רפתות (`include_fleet=True`) או דוחות קודמים רלוונטיים.
+3. **חקירת אינטרנט פתוחה (`web_search` + `fetch_web_page` + `search_veterinary_literature`):** כשחסר מידע עדכני מהרשת (לוח פרים חדש, מפרטי זרע, מחירונים, מוצרים, הנחיות רגולטוריות, מחקר מקצועי) — חפש באינטרנט ב־`web_search` וקרא ישירות את עמודי המקור/הטבלאות/ה־PDF הציבוריים באמצעות `fetch_web_page`. **לעולם אל תטען "אין לי גישה לאינטרנט" או "לא ניתן לדעת" לפני שחיפשת ובדקת בפועל.**
+4. **הצלבה, נימוק וכנות מוחלטת:** הצלב את המידע החיצוני שמצאת מול מציאות העדר (שארות, קבוצות, מדדי תנובה/בריאות וקריטריונים), נמק את הבחירות בצורה מקצועית, ואם לאחר חקירה אמיתית פרט מסוים אינו מופיע לא ברשת ולא במסד (למשל מחיר מנה פרטי שלא פורסם באתר) — דווח על כל מה שמצאת, ציין ביושר מה לא פורסם, והצע חלופה מנומקת להשלמה."""
 
 
 def ensure_farm_memory_schema(conn=None) -> None:
@@ -891,6 +903,38 @@ _V2_EXTRA_TOOL_DECLS: list[dict[str, Any]] = [
                 "farm_id": {"type": "string"},
             },
             "required": ["cow_number", "bull_id"],
+        },
+    },
+    {
+        "name": "web_search",
+        "description": (
+            "חיפוש אינטרנט חי וכללי לכל נושא רפתי/מקצועי/עסקי: לוחות פרים חדשים (כגון שיאון/פריון), מחירונים, "
+            "ספקים, תזונה, ציוד, הנחיות מועצת החלב/משרד החקלאות ומקורות רשת עדכניים עם קישורים מאומתים."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "שאילתת החיפוש (עברית או אנגלית)."},
+                "context": {"type": "string", "description": "הקשר קצר מהשאלה או מנתוני הרפת."},
+                "farm_id": {"type": "string"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "fetch_web_page",
+        "description": (
+            "קורא וחולץ תוכן מדף אינטרנט ציבורי, טבלת HTML, פיד JSON, CSV או PDF ציבורי מתוך כתובת URL "
+            "(לדוגמה קישור שנמצא ב-web_search או כתובת לוח פרים/מחירון שסיפק הרפתן)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "description": "כתובת https:// או http:// ציבורית לקריאה."},
+                "max_chars": {"type": "integer", "description": "מקסימום תווים לחילוץ (ברירת מחדל 16000)."},
+                "farm_id": {"type": "string"},
+            },
+            "required": ["url"],
         },
     },
 ]
@@ -1795,6 +1839,7 @@ def ask_bakai_chat_v2(
     openai_tools = _convert_tools_to_openai(raw_decls)
 
     from backend.chat_vet_tools import analyze_cow_health_and_fpr, check_farm_data_freshness
+    from backend.research_engine import fetch_web_page, web_search
 
     local_tools = dict(TOOLS_MAP)
     local_tools["get_farm_schema"] = get_farm_schema
@@ -1809,6 +1854,8 @@ def ask_bakai_chat_v2(
     local_tools["insem_add_cow"] = insem_add_cow
     local_tools["insem_remove_cow"] = insem_remove_cow
     local_tools["insem_override_bull"] = insem_override_bull
+    local_tools["web_search"] = web_search
+    local_tools["fetch_web_page"] = fetch_web_page
     local_tools["run_farm_read_sql"] = _run_sql_with_column_hints
 
     v2_read_tools = set(_READ_DATA_TOOLS) | {
@@ -1819,6 +1866,8 @@ def ask_bakai_chat_v2(
         "search_chat_memory",
         "recall_farm_knowledge",
         "get_cow_mating_explanation",
+        "web_search",
+        "fetch_web_page",
         "search_animals",
         "get_daily_tasks",
         "get_cattleeye_lameness_and_bcs",
@@ -1907,12 +1956,12 @@ def ask_bakai_chat_v2(
             f"שאלת המשתמש: {q_text}\n\n"
             f"{history_ctx}"
             f"כלים שהופעלו בתור זה: {', '.join(tools_used) or 'ללא (המשך ישיר משיחה קודמת)'}\n"
-            f"פלטי הכלים המאומתים:\n{obs_blob[:12000]}\n\n"
-            f"טיוטת התשובה:\n{draft[:4000]}\n\n"
+            f"פלטי הכלים המאומתים:\n{obs_blob[:24000]}\n\n"
+            f"טיוטת התשובה:\n{draft[:5000]}\n\n"
             "בדוק בקפדנות:\n"
             "1. האם כל מספר פרה (#), כמות, אחוז, תאריך או סף בטיוטה מופיע בפועל בפלט הכלים או בהיסטוריית השיחה האחרונה?\n"
             "2. האם הטיוטה טוענת שביצעה פעולת כתיבה (או פרמטר כמו minimal=true) שלא מופיעה כ-ok ב-tool_output?\n"
-            "3. קישורים רשמיים של https://bakai-ii-cloud.onrender.com עבור המשק הנוכחי או קישורים שכבר הופיעו בהיסטוריית השיחה (כולל עריכה שלהם לפי בקשת המשתמש, כגון הסרת ?code=...) הם חוקיים ומאומתים — אסור לפסול אותם ואסור לטעון 'חסר לי מידע' כשהמידע קיים בהיסטוריית השיחה או ב-farm_id!\n"
+            "3. קישורים רשמיים של https://bakai-ii-cloud.onrender.com עבור המשק הנוכחי, קישורים חיצוניים שחזרו מתוצאות web_search/fetch_web_page, או קישורים שכבר הופיעו בהיסטוריית השיחה (כולל עריכה שלהם לפי בקשת המשתמש, כגון הסרת ?code=...) הם חוקיים ומאומתים — אסור לפסול אותם ואסור לטעון 'חסר לי מידע' כשהמידע קיים בפלטי הכלים או בהיסטוריית השיחה!\n"
             "4. האם חסר ציון כנה כאשר נתון מבוקש באמת לא קיים לא בפלט הכלים ולא בהיסטוריית השיחה?\n"
             "5. אל תקצר, אל תרדד ואל תשכתב תשובה מפורטת ומקצועית כל עוד כל המספרים והעובדות בה מגובים. החזר ok=false אך ורק כשנמצאה שגיאה עובדתית ברורה, המצאה, או סתירה ממשית לפלט הכלים.\n\n"
             "החזר אך ורק JSON חוקי:\n"
@@ -2131,7 +2180,7 @@ def ask_bakai_chat_v2(
                     if act not in ui_actions:
                         ui_actions.append(act)
                 res_json = json.dumps(safe_res, ensure_ascii=False, default=str)
-                observed_tool_chunks.append(res_json[:12000])
+                observed_tool_chunks.append(res_json[:24000])
                 if len(res_json) > 36000:
                     res_json = res_json[:36000] + ' ...[truncated]"}'
                 messages.append({

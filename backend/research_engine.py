@@ -10,13 +10,17 @@ Provides multi-farm, NOA-grounded clinical & operational research tools for BakA
 """
 from __future__ import annotations
 
+import base64
 import datetime as dt
+from html.parser import HTMLParser
+import ipaddress
 import json
 import math
 import os
 import re
+import socket
 from typing import Any
-from urllib.parse import urlunparse
+from urllib.parse import urljoin, urlparse, urlunparse
 
 import httpx
 
@@ -1583,6 +1587,383 @@ def _to_english_vet_query(q: str) -> str:
     return base or "mastitis rumination dairy cows"
 
 
+_GEMINI_SEARCH_MODELS = (
+    "models/gemini-2.5-flash",
+    "models/gemini-3-flash-preview",
+    "models/gemini-2.5-pro",
+)
+
+
+def _gemini_google_search(prompt: str, timeout_sec: float = 24.0) -> tuple[str | None, list[dict[str, str]], str | None]:
+    """Run Gemini GenerateContent with live Google Search Grounding; return (text, sources, error)."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return None, [], "GEMINI_API_KEY is not configured"
+    headers = {"Content-Type": "application/json", "X-goog-api-key": api_key}
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "tools": [{"google_search": {}}],
+        "generationConfig": {"temperature": 0.15},
+    }
+    last_err = ""
+    for model_path in _GEMINI_SEARCH_MODELS:
+        url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/{model_path}:generateContent", "", "", ""))
+        try:
+            r = httpx.post(url, headers=headers, json=payload, timeout=timeout_sec)
+            if r.status_code == 200:
+                data = r.json()
+                cand = (data.get("candidates") or [{}])[0]
+                parts = (cand.get("content") or {}).get("parts") or []
+                text = "".join(p.get("text", "") for p in parts).strip()
+                gm = cand.get("groundingMetadata") or {}
+                chunks = gm.get("groundingChunks") or []
+                sources: list[dict[str, str]] = []
+                seen_u: set[str] = set()
+                for ch in chunks[:10]:
+                    web = ch.get("web") or {}
+                    u = str(web.get("uri") or "").strip()
+                    if u and u not in seen_u:
+                        seen_u.add(u)
+                        sources.append({"title": str(web.get("title") or u), "url": u})
+                if text or sources:
+                    return text, sources, None
+            last_err = f"HTTP {r.status_code}: {r.text[:200]}"
+        except Exception as exc:
+            last_err = str(exc)
+    return None, [], last_err or "Google Search returned no results"
+
+
+class _DDGResultParser(HTMLParser):
+    """Extract search titles, links, and snippets from DuckDuckGo HTML fallback."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.results: list[dict[str, str]] = []
+        self._in_a = False
+        self._in_snip = False
+        self._cur_title: list[str] = []
+        self._cur_url = ""
+        self._cur_snip: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        ad = dict(attrs)
+        cls = ad.get("class") or ""
+        if tag == "a" and "result__a" in cls:
+            self._in_a = True
+            self._cur_title = []
+            self._cur_url = str(ad.get("href") or "")
+        elif "result__snippet" in cls:
+            self._in_snip = True
+            self._cur_snip = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "a" and self._in_a:
+            self._in_a = False
+            title = " ".join("".join(self._cur_title).split())
+            if title and self._cur_url:
+                self.results.append({"title": title, "url": self._cur_url, "snippet": ""})
+        elif self._in_snip and tag in ("a", "div", "td", "span"):
+            self._in_snip = False
+            if self.results:
+                self.results[-1]["snippet"] = " ".join("".join(self._cur_snip).split())[:350]
+
+    def handle_data(self, data: str) -> None:
+        if self._in_a:
+            self._cur_title.append(data)
+        elif self._in_snip:
+            self._cur_snip.append(data)
+
+
+def _is_public_ip(ip_str: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    return not (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
+def _validate_public_url(raw_url: str) -> tuple[str | None, str | None]:
+    """Validate that url is public http/https and does not resolve to internal/loopback/private IPs."""
+    u = str(raw_url or "").strip()
+    if not u:
+        return None, "חובה לציין כתובת URL תקינה"
+    if not re.match(r"^https?://", u, re.I):
+        u = "https://" + u
+    try:
+        parsed = urlparse(u)
+    except Exception as exc:
+        return None, f"כתובת URL לא תקינה: {exc}"
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        return None, "מותרת גישה רק לכתובות http/https ציבוריות"
+    host = parsed.hostname.strip().lower()
+    if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0", "metadata.google.internal") or host.endswith((".local", ".internal")):
+        return None, "גישה לכתובות מקומיות או פנימיות אסורה מטעמי אבטחה"
+    if re.match(r"^\d+\.\d+\.\d+\.\d+$", host) or ":" in host:
+        if not _is_public_ip(host):
+            return None, "כתובת IP פנימית חסומה מטעמי אבטחה"
+        return u, None
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except Exception as exc:
+        return None, f"לא ניתן לאתר את השרת ({host}): {exc}"
+    ips = {info[4][0] for info in infos if info and info[4]}
+    if not ips or not all(_is_public_ip(ip) for ip in ips):
+        return None, f"הדומיין {host} מפנה לכתובת פנימית וחסום מטעמי אבטחה"
+    return u, None
+
+
+class _HTMLReadableParser(HTMLParser):
+    """Extract clean readable text, pipe-formatted HTML tables, and links without external dependencies."""
+
+    def __init__(self, base_url: str) -> None:
+        super().__init__()
+        self.base_url = base_url
+        self._skip_depth = 0
+        self._in_title = False
+        self._in_row = False
+        self._in_cell = False
+        self._in_a = False
+        self._cur_href = ""
+        self._cur_link_text: list[str] = []
+        self._cur_cell: list[str] = []
+        self._cur_row: list[str] = []
+        self.title = ""
+        self.chunks: list[str] = []
+        self.links: list[dict[str, str]] = []
+        self._seen_links: set[str] = set()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if t in ("script", "style", "noscript", "svg", "template"):
+            self._skip_depth += 1
+            return
+        if self._skip_depth:
+            return
+        if t == "title":
+            self._in_title = True
+        elif t in ("p", "div", "section", "article", "h1", "h2", "h3", "h4", "li", "br"):
+            self.chunks.append("\n")
+        elif t == "tr":
+            self._in_row = True
+            self._cur_row = []
+        elif t in ("td", "th") and self._in_row:
+            self._in_cell = True
+            self._cur_cell = []
+        elif t == "a":
+            href = str(dict(attrs).get("href") or "").strip()
+            if href and not href.startswith(("#", "javascript:", "mailto:")):
+                self._in_a = True
+                self._cur_href = urljoin(self.base_url, href)
+                self._cur_link_text = []
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in ("script", "style", "noscript", "svg", "template"):
+            self._skip_depth = max(0, self._skip_depth - 1)
+            return
+        if self._skip_depth:
+            return
+        if t == "title":
+            self._in_title = False
+        elif t in ("td", "th") and self._in_cell:
+            self._in_cell = False
+            self._cur_row.append(" ".join("".join(self._cur_cell).split()))
+        elif t == "tr" and self._in_row:
+            self._in_row = False
+            if any(self._cur_row):
+                self.chunks.append("\n| " + " | ".join(self._cur_row) + " |\n")
+        elif t == "a" and self._in_a:
+            self._in_a = False
+            lbl = " ".join("".join(self._cur_link_text).split())[:90]
+            if self._cur_href and self._cur_href not in self._seen_links and len(self.links) < 30:
+                self._seen_links.add(self._cur_href)
+                self.links.append({"text": lbl or self._cur_href, "url": self._cur_href})
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth:
+            return
+        if self._in_title:
+            self.title += data
+        if self._in_a:
+            self._cur_link_text.append(data)
+        if self._in_cell:
+            self._cur_cell.append(data)
+        elif not self._in_row:
+            self.chunks.append(data)
+
+
+def web_search(
+    query: str,
+    context: str = "",
+    farm_id: str = "0320013",
+) -> dict[str, Any]:
+    """General live web search for dairy industry catalogs (e.g. Sion/Prion bulls), suppliers, regulations, feed, equipment & specs."""
+    del farm_id
+    q = _clean(query)
+    if not q:
+        return {"error": "נא לציין שאילתת חיפוש באינטרנט"}
+
+    prompt = (
+        "אתה עוזר מחקר מקצועי לרפתן בישראל. בצע חיפוש עדכני באינטרנט והשב בעברית מדויקת ועובדתית.\n"
+        f"נושא החיפוש: {q}\n"
+        + (f"הקשר מהרפת: {_clean(context)}\n" if context else "")
+        + "ציין שמות, מספרים, קישורים מדויקים לאתרים רשמיים ומקורות שמצאת. אם פרט מסוים אינו מופיע ברשת — ציין זאת ביושר."
+    )
+    text, sources, g_err = _gemini_google_search(prompt, timeout_sec=24.0)
+    if text:
+        return {
+            "query": q,
+            "provider": "google_search",
+            "summary": text,
+            "sources": sources,
+            "note": "ניתן להפעיל fetch_web_page על כל כתובת URL מהמקורות לקריאת נתונים מלאים, טבלאות או פידים.",
+        }
+
+    # Open DuckDuckGo HTML fallback when Gemini Search is unavailable
+    try:
+        r = httpx.get(
+            "https://html.duckduckgo.com/html/",
+            params={"q": q},
+            headers={"User-Agent": "BakAI-II/2.0 (+dairy-research)"},
+            timeout=15.0,
+        )
+        if r.status_code == 200:
+            parser = _DDGResultParser()
+            parser.feed(r.text)
+            if parser.results:
+                return {
+                    "query": q,
+                    "provider": "duckduckgo_web",
+                    "results": parser.results[:8],
+                    "sources": [{"title": x["title"], "url": x["url"]} for x in parser.results[:8]],
+                    "note": "ניתן להפעיל fetch_web_page על הכתובות שנמצאו לקריאת התוכן המלא.",
+                }
+    except Exception as exc:
+        g_err = f"{g_err}; DDG: {exc}".strip("; ")
+    return {"query": q, "error": g_err or "חיפוש האינטרנט לא החזיר תוצאות"}
+
+
+def fetch_web_page(
+    url: str,
+    max_chars: int = 16000,
+    farm_id: str = "0320013",
+) -> dict[str, Any]:
+    """Safely fetch & parse a public web URL (HTML page/tables, JSON feed, CSV/TXT, or PDF via Gemini)."""
+    del farm_id
+    clean_url, err = _validate_public_url(url)
+    if err or not clean_url:
+        return {"url": url, "error": err or "כתובת URL לא תקינה"}
+
+    lim = max(2000, min(int(max_chars or 16000), 28000))
+    cur_url = clean_url
+    resp = None
+    headers = {"User-Agent": "BakAI-II/2.0 (+dairy-research)", "Accept": "*/*"}
+    try:
+        for _ in range(4):
+            resp = httpx.get(cur_url, headers=headers, timeout=22.0, follow_redirects=False)
+            if resp.status_code in (301, 302, 303, 307, 308) and resp.headers.get("location"):
+                next_u = urljoin(cur_url, resp.headers["location"])
+                validated_next, r_err = _validate_public_url(next_u)
+                if r_err or not validated_next:
+                    return {"url": cur_url, "error": r_err or "הפניה חסומה מטעמי אבטחה"}
+                cur_url = validated_next
+                continue
+            break
+    except Exception as exc:
+        return {"url": cur_url, "error": f"שגיאת רשת בגישה לכתובת: {exc}"}
+
+    if resp is None:
+        return {"url": cur_url, "error": "לא התקבלה תגובה מהשרת"}
+    if resp.status_code >= 400:
+        return {"url": cur_url, "status_code": resp.status_code, "error": f"HTTP {resp.status_code} בקריאת הכתובת"}
+
+    raw_bytes = resp.content[:6_000_000]
+    ctype = str(resp.headers.get("content-type") or "").lower()
+
+    # PDF handling (extract tables/text via Gemini document reader if available)
+    if "application/pdf" in ctype or cur_url.lower().split("?")[0].endswith(".pdf"):
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        if not api_key:
+            return {"url": cur_url, "content_type": "pdf", "error": "קובץ PDF התקבל אך GEMINI_API_KEY אינו מוגדר לחילוץ טקסט"}
+        b64 = base64.b64encode(raw_bytes).decode("ascii")
+        g_payload = {
+            "contents": [{
+                "role": "user",
+                "parts": [
+                    {"inlineData": {"mimeType": "application/pdf", "data": b64}},
+                    {"text": "חלץ את כל הטקסט, הטבלאות, השמות, המספרים והמחירים מהמסמך בנאמנות מוחלטת בלי לדלג ובלי להמציא מידע."},
+                ],
+            }],
+            "generationConfig": {"temperature": 0.05},
+        }
+        for mpath in ("models/gemini-2.5-flash", "models/gemini-3-flash-preview"):
+            try:
+                gr = httpx.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/{mpath}:generateContent",
+                    headers={"Content-Type": "application/json", "X-goog-api-key": api_key},
+                    json=g_payload,
+                    timeout=35.0,
+                )
+                if gr.status_code == 200:
+                    cands = (gr.json().get("candidates") or [{}])[0]
+                    txt = "".join(p.get("text", "") for p in ((cands.get("content") or {}).get("parts") or [])).strip()
+                    if txt:
+                        return {"url": cur_url, "content_type": "pdf", "extracted_text": txt[:lim], "truncated": len(txt) > lim}
+            except Exception:
+                continue
+        return {"url": cur_url, "content_type": "pdf", "error": "קובץ PDF הורד אך החילוץ נכשל"}
+
+    # Text / JSON / HTML decoding
+    try:
+        text_body = raw_bytes.decode(resp.encoding or "utf-8", errors="replace")
+    except Exception:
+        text_body = raw_bytes.decode("utf-8", errors="replace")
+
+    stripped = text_body.lstrip()
+    if "application/json" in ctype or stripped.startswith(("{", "[")):
+        try:
+            parsed = json.loads(text_body)
+            if isinstance(parsed, dict) and isinstance(parsed.get("Data"), list):
+                rows = parsed["Data"]
+                preview = json.dumps(rows[:80], ensure_ascii=False, default=str)[:lim]
+                return {"url": cur_url, "content_type": "json", "total_rows": len(rows), "data_preview": preview, "truncated": len(rows) > 80}
+            if isinstance(parsed, list):
+                preview = json.dumps(parsed[:80], ensure_ascii=False, default=str)[:lim]
+                return {"url": cur_url, "content_type": "json", "total_rows": len(parsed), "data_preview": preview, "truncated": len(parsed) > 80}
+            dumped = json.dumps(parsed, ensure_ascii=False, default=str)
+            return {"url": cur_url, "content_type": "json", "data_preview": dumped[:lim], "truncated": len(dumped) > lim}
+        except Exception:
+            pass
+
+    if "html" in ctype or "<html" in stripped[:400].lower():
+        parser = _HTMLReadableParser(cur_url)
+        parser.feed(text_body)
+        joined = re.sub(r"[ \t]+", " ", "".join(parser.chunks))
+        joined = re.sub(r"\n{3,}", "\n\n", joined).strip()
+        return {
+            "url": cur_url,
+            "content_type": "html",
+            "title": " ".join(parser.title.split())[:200],
+            "text": joined[:lim],
+            "truncated": len(joined) > lim,
+            "links": parser.links[:20],
+        }
+
+    return {
+        "url": cur_url,
+        "content_type": ctype or "text",
+        "text": text_body[:lim],
+        "truncated": len(text_body) > lim,
+    }
+
+
 def search_veterinary_literature(
     query: str,
     context: str = "",
@@ -1594,47 +1975,16 @@ def search_veterinary_literature(
     if not q:
         return {"error": "נא לציין נושא לחיפוש בספרות המקצועית"}
 
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    last_err = ""
-    if api_key:
-        prompt = (
-            "אתה חוקר וטרינרי ורפתן מומחה. השב בעברית תמציתית ומדויקת על השאלה הבאה בהתבסס על ספרות וטרינרית ומידע מקצועי עדכני מהאינטרנט (בנוגע לפרות חלב, חיישני רפת, דלקות עטין, מטבוליזם, רומינציה, יחס שומן/חלבון וכו').\n"
-            f"שאלה: {q}\n"
-            + (f"הקשר מהרפת: {_clean(context)}\n" if context else "")
-            + "ציין מספרים/סף מחקרי מקובל וזמני הקדמה (כמה ימים/שעות לפני מופע קליני מופיעים הסימנים)."
-        )
-        headers = {"Content-Type": "application/json", "X-goog-api-key": api_key}
-        payload = {
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "tools": [{"google_search": {}}],
-            "generationConfig": {"temperature": 0.15},
-        }
-        for model_path in (
-            "models/gemini-3.5-flash-lite",
-            "models/gemini-3.8-flash",
-            "models/gemini-3.6-flash",
-            "models/gemini-flash-latest",
-        ):
-            url = urlunparse(("https", "generativelanguage.googleapis.com", f"/v1beta/{model_path}:generateContent", "", "", ""))
-            try:
-                r = httpx.post(url, headers=headers, json=payload, timeout=25)
-                if r.status_code == 200:
-                    data = r.json()
-                    cand = (data.get("candidates") or [{}])[0]
-                    parts = (cand.get("content") or {}).get("parts") or []
-                    text = "".join(p.get("text", "") for p in parts).strip()
-                    gm = cand.get("groundingMetadata") or {}
-                    chunks = gm.get("groundingChunks") or []
-                    sources = []
-                    for ch in chunks[:6]:
-                        web = ch.get("web") or {}
-                        if web.get("uri"):
-                            sources.append({"title": web.get("title") or web["uri"], "url": web["uri"]})
-                    if text:
-                        return {"query": q, "provider": "google_search", "summary": text, "sources": sources}
-                last_err = f"HTTP {r.status_code}: {r.text[:200]}"
-            except Exception as exc:
-                last_err = str(exc)
+    prompt = (
+        "אתה חוקר וטרינרי ורפתן מומחה. השב בעברית תמציתית ומדויקת על השאלה הבאה בהתבסס על ספרות וטרינרית ומידע מקצועי עדכני מהאינטרנט (בנוגע לפרות חלב, חיישני רפת, דלקות עטין, מטבוליזם, רומינציה, יחס שומן/חלבון וכו').\n"
+        f"שאלה: {q}\n"
+        + (f"הקשר מהרפת: {_clean(context)}\n" if context else "")
+        + "ציין מספרים/סף מחקרי מקובל וזמני הקדמה (כמה ימים/שעות לפני מופע קליני מופיעים הסימנים)."
+    )
+    text, sources, last_err = _gemini_google_search(prompt, timeout_sec=25.0)
+    if text:
+        return {"query": q, "provider": "google_search", "summary": text, "sources": sources[:6]}
+    last_err = last_err or ""
 
     # Open scientific literature fallback: Europe PMC (with abstracts) + PubMed
     eng_q = _to_english_vet_query(q)
