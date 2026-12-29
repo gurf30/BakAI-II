@@ -151,6 +151,52 @@ def verify_open_outboxes_against_noa(cur, farm_id: str) -> dict[str, int]:
     """, (farm_id,))
     res["cleaned"] += cur.rowcount
 
+    # Collapse any multi-day follow-up outbox rows onto the course's first day (start_date)
+    cur.execute("""
+        SELECT o.outbox_id::text AS outbox_id, o.cow_number, t.start_date, o.app_drug,
+               o.noa_diag_code, o.noa_treat_code, o.noa_drug_code,
+               o.verb, o.dose, o.repeat_days, o.notes
+        FROM noa_treatment_outbox o
+        JOIN treatment_tasks t ON t.id = o.task_id
+        WHERE o.farm_id = %s
+          AND o.status IN ('pending', 'needs_review')
+          AND t.start_date IS NOT NULL
+          AND o.treatment_date > t.start_date
+        ORDER BY o.treatment_date ASC;
+    """, (farm_id,))
+    follow_rows = [dict(r) for r in cur.fetchall()]
+    for r in follow_rows:
+        cur.execute("""
+            SELECT 1 FROM noa_treatment_outbox
+            WHERE farm_id = %s AND cow_number = %s AND treatment_date = %s::date
+              AND UPPER(app_drug) = UPPER(%s)
+            LIMIT 1;
+        """, (farm_id, r["cow_number"], r["start_date"], r["app_drug"]))
+        if cur.fetchone():
+            cur.execute(
+                "DELETE FROM noa_treatment_outbox WHERE farm_id = %s AND outbox_id = %s::uuid;",
+                (farm_id, r["outbox_id"]),
+            )
+            res["cleaned"] += cur.rowcount
+        else:
+            ql = build_treatment_queue_line(
+                cow_number=r["cow_number"],
+                treatment_date=r["start_date"],
+                diag_code=r.get("noa_diag_code"),
+                noa_treat_code=r.get("noa_treat_code"),
+                noa_drug_code=r.get("noa_drug_code"),
+                verb=r.get("verb"),
+                dose=r.get("dose"),
+                repeat_days=r.get("repeat_days"),
+                notes=r.get("notes"),
+            )
+            cur.execute("""
+                UPDATE noa_treatment_outbox
+                SET treatment_date = %s::date, queue_line = %s, updated_at = NOW()
+                WHERE farm_id = %s AND outbox_id = %s::uuid;
+            """, (r["start_date"], ql, farm_id, r["outbox_id"]))
+            res["cleaned"] += cur.rowcount
+
     cur.execute("""
         SELECT o.outbox_id::text AS outbox_id, o.cow_number, o.treatment_date,
                o.app_drug, o.noa_drug_name, o.repeat_days, t.end_date

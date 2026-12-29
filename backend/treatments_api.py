@@ -443,10 +443,26 @@ def _enqueue_noa_outbox(cur, farm_id: str, task: dict[str, Any]) -> None:
     if str(task.get("source") or "") not in ("manual", "vet", "calf"):
         return
     cow = str(task.get("cow_number") or "").strip()
-    tdate = _d10(task.get("injection_date"))
+    inj_d = _d10(task.get("injection_date"))
+    start_d = _d10(task.get("start_date"))
+    tdate = start_d or inj_d
     drug = str(task.get("drug") or "").strip()
     if not cow or not tdate or not drug:
         return
+
+    # Multi-day courses must be entered in NOA ONLY once, on the first day of treatment (start_date).
+    if inj_d and start_d and inj_d > start_d:
+        cur.execute(
+            """
+            SELECT 1 FROM noa_treatment_outbox
+            WHERE farm_id = %s AND cow_number = %s AND treatment_date = %s::date
+              AND UPPER(app_drug) = UPPER(%s)
+            LIMIT 1
+            """,
+            (farm_id, cow, tdate, drug),
+        )
+        if cur.fetchone():
+            return
 
     # 1) Lookup drug against drug_catalog & explicit drug_code_map (letter-only key like drug_code_lookup.py)
     cur.execute(
@@ -579,9 +595,21 @@ def _enqueue_noa_outbox(cur, farm_id: str, task: dict[str, Any]) -> None:
             times_per_day = EXCLUDED.times_per_day,
             repeat_days = EXCLUDED.repeat_days,
             notes = COALESCE(NULLIF(noa_treatment_outbox.notes, ''), EXCLUDED.notes),
-            queue_line = COALESCE(EXCLUDED.queue_line, noa_treatment_outbox.queue_line),
-            status = EXCLUDED.status,
-            error_message = EXCLUDED.error_message,
+            queue_line = CASE
+                WHEN noa_treatment_outbox.status IN ('sent', 'verified', 'skipped')
+                THEN noa_treatment_outbox.queue_line
+                ELSE COALESCE(EXCLUDED.queue_line, noa_treatment_outbox.queue_line)
+            END,
+            status = CASE
+                WHEN noa_treatment_outbox.status IN ('sent', 'verified', 'skipped')
+                THEN noa_treatment_outbox.status
+                ELSE EXCLUDED.status
+            END,
+            error_message = CASE
+                WHEN noa_treatment_outbox.status IN ('sent', 'verified', 'skipped')
+                THEN noa_treatment_outbox.error_message
+                ELSE EXCLUDED.error_message
+            END,
             updated_at = NOW()
         """,
         (
