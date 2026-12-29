@@ -339,6 +339,114 @@ def _recalc_batch_status(cur, farm_id: str, batch_id: str) -> None:
         )
 
 
+def _enrich_candidates_insem_preg(
+    cur, candidates: list[dict[str, Any]], test_date: str
+) -> None:
+    """Attach live days_since_insem / days_pregnant (up to test_date) from INSEM events and HERD_SNAPSHOT."""
+    if not candidates:
+        return
+    try:
+        td = dt.date.fromisoformat(test_date)
+    except Exception:
+        return
+    cows = sorted({str(c.get("cow_number") or "").strip() for c in candidates if str(c.get("cow_number") or "").strip()})
+    if not cows:
+        return
+
+    latest_insem: dict[str, dt.date] = {}
+    latest_snap: dict[str, dict[str, Any]] = {}
+    try:
+        cur.execute(
+            """
+            SELECT DISTINCT ON (a.farm_tag)
+                a.farm_tag, e.event_date::date AS edate
+            FROM events_ledger e
+            JOIN animals a ON a.animal_uuid = e.animal_uuid
+            WHERE a.farm_tag = ANY(%s)
+              AND e.event_category = 'INSEM'
+              AND e.event_date::date <= %s::date
+              AND e.event_date >= (%s::date - INTERVAL '420 days')
+            ORDER BY a.farm_tag, e.event_date DESC;
+            """,
+            (cows, test_date, test_date),
+        )
+        for r in cur.fetchall():
+            tag = _clean(r.get("farm_tag"))
+            if tag and r.get("edate"):
+                latest_insem[tag] = r["edate"]
+    except Exception:
+        pass
+
+    try:
+        cur.execute(
+            """
+            SELECT DISTINCT ON (a.farm_tag)
+                a.farm_tag,
+                e.event_date::date AS snap_date,
+                e.payload->>'group_name' AS group_name,
+                NULLIF(e.payload->>'lactation', '')::int AS lactation,
+                NULLIF(e.payload->>'days_in_milk', '')::int AS days_in_milk,
+                NULLIF(e.payload->>'days_pregnant', '')::int AS days_pregnant,
+                NULLIF(e.payload->>'days_since_insemination', '')::int AS days_since_insem
+            FROM events_ledger e
+            JOIN animals a ON a.animal_uuid = e.animal_uuid
+            WHERE a.farm_tag = ANY(%s)
+              AND e.event_category = 'HERD_SNAPSHOT'
+              AND e.event_date::date <= %s::date
+            ORDER BY a.farm_tag, e.event_date DESC;
+            """,
+            (cows, test_date),
+        )
+        for r in cur.fetchall():
+            tag = _clean(r.get("farm_tag"))
+            if tag:
+                latest_snap[tag] = dict(r)
+    except Exception:
+        pass
+
+    for c in candidates:
+        cow = str(c.get("cow_number") or "").strip()
+        snap = latest_snap.get(cow) or {}
+        if not c.get("cow_details") and snap:
+            parts = []
+            if snap.get("group_name"):
+                parts.append(str(snap["group_name"]))
+            if snap.get("lactation"):
+                parts.append(f"תחלובה {snap['lactation']}")
+            if snap.get("days_in_milk") is not None:
+                parts.append(f"{snap['days_in_milk']} ימ\"ח")
+            if parts:
+                c["cow_details"] = " · ".join(parts)
+
+        ai_date: dt.date | None = None
+        if c.get("insemination_date"):
+            try:
+                ai_date = dt.date.fromisoformat(str(c["insemination_date"])[:10])
+            except Exception:
+                ai_date = None
+        if ai_date is None and cow in latest_insem:
+            ai_date = latest_insem[cow]
+            c["insemination_date"] = ai_date.isoformat()
+
+        days_since_insem: int | None = None
+        if ai_date is not None:
+            diff = (td - ai_date).days
+            if diff >= 0:
+                days_since_insem = diff
+        elif snap.get("days_since_insem") is not None and snap.get("snap_date"):
+            diff = int(snap["days_since_insem"]) + (td - snap["snap_date"]).days
+            if diff >= 0:
+                days_since_insem = diff
+        c["days_since_insem"] = days_since_insem
+
+        if c.get("days_pregnant") is None and snap.get("days_pregnant") and int(snap["days_pregnant"]) > 0 and snap.get("snap_date"):
+            sd = snap["snap_date"]
+            if ai_date is None or sd >= ai_date:
+                dp = int(snap["days_pregnant"]) + (td - sd).days
+                if dp > 0:
+                    c["days_pregnant"] = dp
+
+
 def _serialize_candidate(r: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": str(r["candidate_id"]),
@@ -1017,6 +1125,7 @@ def milk_day_detail(farm_id: str, test_date: str, request: Request, sync_board: 
             (farm_id, tdate),
         )
         candidates = [_serialize_candidate(dict(r)) for r in cur.fetchall()]
+        _enrich_candidates_insem_preg(cur, candidates, tdate)
 
         # Detect duplicate barcode conflicts across non-empty barcodes
         bc_map: dict[str, list[str]] = {}

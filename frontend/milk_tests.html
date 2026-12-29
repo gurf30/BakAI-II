@@ -58,6 +58,9 @@
     .day-tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     .day-tbl { width: 100%; border-collapse: collapse; font-size: calc(12.5px * var(--font-scale)); }
     .day-tbl th { background: #EFF4FA; color: var(--primary); font-weight: 800; padding: 6px 5px; text-align: right; border-bottom: 2px solid var(--border); white-space: nowrap; font-size: calc(11.5px * var(--font-scale)); }
+    .day-tbl th.sortable { cursor: pointer; user-select: none; transition: background 0.12s; }
+    .day-tbl th.sortable:hover { background: #DCE7F5; }
+    .day-tbl th.sorted { color: #2563EB; }
     .day-tbl td { padding: 5px; border-bottom: 1px solid #e2e8f0; white-space: nowrap; vertical-align: middle; }
     .day-tbl tr.cand-tr.scanned td { background: #f0fdf4; }
     .day-tbl tr.cand-tr.conflict td { background: #fef2f2; }
@@ -693,19 +696,26 @@
         </div>
       `;
 
-      const batches = HOME.batches || [];
+      const batches = sortItems(HOME.batches || [], SORT_STATE.home, {
+        batch_date: b => b.batch_date || '',
+        status: b => b.status || '',
+        total_cows: b => Number(b.total_cows || 0),
+        scanned_cows: b => Number(b.scanned_cows || 0),
+        result_cows: b => Number(b.result_cows || 0),
+        pos_neg: b => Number(b.positive_cows || 0) * 10000 - Number(b.negative_cows || 0),
+      });
       const batchesHtml = batches.length
         ? `<div class="card" style="padding:6px 8px;">
             <div class="day-tbl-wrap">
               <table class="day-tbl">
                 <thead>
                   <tr>
-                    <th>תאריך</th>
-                    <th>סטטוס</th>
-                    <th>פרות</th>
-                    <th>נסרקו</th>
-                    <th>תוצ'</th>
-                    <th>חי'/של'</th>
+                    ${sortTh('home', 'batch_date', 'תאריך')}
+                    ${sortTh('home', 'status', 'סטטוס')}
+                    ${sortTh('home', 'total_cows', 'פרות')}
+                    ${sortTh('home', 'scanned_cows', 'נסרקו')}
+                    ${sortTh('home', 'result_cows', "תוצ'")}
+                    ${sortTh('home', 'pos_neg', "חי'/של'")}
                     <th></th>
                   </tr>
                 </thead>
@@ -753,6 +763,53 @@
       return `${connWarn}${topCard}${batchesHtml}${orphansHtml}`;
     }
 
+    const SORT_STATE = {
+      home: { key: 'batch_date', dir: -1 },
+      day: { key: 'cow_number', dir: 1 },
+      scan: { key: 'idx', dir: 1 },
+      dispatch: { key: 'idx', dir: 1 },
+    };
+
+    function toggleSort(tbl, key) {
+      const st = SORT_STATE[tbl];
+      if (!st) return;
+      if (st.key === key) st.dir = -st.dir;
+      else { st.key = key; st.dir = 1; }
+      if (tbl === 'scan') updateScanUi();
+      else renderView();
+    }
+
+    function sortTh(tbl, key, label, styleAttr = '') {
+      const st = SORT_STATE[tbl] || {};
+      const active = st.key === key;
+      const arrow = active ? (st.dir > 0 ? ' ▲' : ' ▼') : '';
+      return `<th class="sortable ${active ? 'sorted' : ''}" ${styleAttr ? `style="${styleAttr}"` : ''} onclick="toggleSort('${tbl}','${key}')">${esc(label)}${arrow}</th>`;
+    }
+
+    function sortItems(items, spec, getters) {
+      const list = [...(items || [])];
+      if (!spec || !spec.key || !getters || !getters[spec.key]) return list;
+      const getVal = getters[spec.key];
+      const dir = spec.dir || 1;
+      list.sort((a, b) => {
+        const av = getVal(a);
+        const bv = getVal(b);
+        const aEmpty = av === null || av === undefined || av === '' || av === '—';
+        const bEmpty = bv === null || bv === undefined || bv === '' || bv === '—';
+        if (aEmpty && bEmpty) return 0;
+        if (aEmpty) return 1;
+        if (bEmpty) return -1;
+        if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir;
+        const an = Number(String(av).replace(/,/g, ''));
+        const bn = Number(String(bv).replace(/,/g, ''));
+        if (!Number.isNaN(an) && !Number.isNaN(bn) && String(av).trim() !== '' && String(bv).trim() !== '') {
+          return (an - bn) * dir;
+        }
+        return String(av).localeCompare(String(bv), 'he', { numeric: true }) * dir;
+      });
+      return list;
+    }
+
     function parseShortCowMeta(c) {
       const det = String(c.cow_details || '');
       let grp = '—';
@@ -768,17 +825,47 @@
 
       const catShort = shortCat(c.category);
 
-      let daysVal = '—';
-      if (c.days != null) {
-        daysVal = String(c.days);
-      } else if (c.days_pregnant != null) {
-        daysVal = String(c.days_pregnant);
-      } else if (c.insemination_date && SELECTED_DATE) {
-        const d0 = new Date(c.insemination_date + 'T00:00:00');
+      let daysSinceInsem = null;
+      if (c.insemination_date && SELECTED_DATE) {
+        const d0 = new Date(String(c.insemination_date).slice(0, 10) + 'T00:00:00');
         const d1 = new Date(SELECTED_DATE + 'T00:00:00');
         const diff = Math.round((d1 - d0) / 86400000);
-        if (Number.isFinite(diff) && diff >= 0) daysVal = String(diff);
+        if (Number.isFinite(diff) && diff >= 0) daysSinceInsem = diff;
+      } else if (c.days_since_insem != null && Number(c.days_since_insem) >= 0) {
+        daysSinceInsem = Number(c.days_since_insem);
+      } else if (c.category !== 'לפני יבוש' && c.days != null && Number(c.days) >= 0) {
+        daysSinceInsem = Number(c.days);
       }
+
+      let daysPreg = null;
+      if (c.days_pregnant != null && Number(c.days_pregnant) > 0) {
+        daysPreg = Number(c.days_pregnant);
+      } else if (c.category === 'לפני יבוש' && c.days != null && Number(c.days) > 0) {
+        daysPreg = Number(c.days);
+      }
+
+      let daysVal = '—';
+      let daysSortVal = null;
+      let daysKind = '';
+      if (daysPreg != null) {
+        daysVal = `${daysPreg} בהריון`;
+        daysSortVal = daysPreg;
+        daysKind = 'preg';
+      } else if (daysSinceInsem != null) {
+        daysVal = `${daysSinceInsem} מהזרעה`;
+        daysSortVal = daysSinceInsem;
+        daysKind = 'insem';
+      }
+
+      const daysHtml = daysSortVal != null
+        ? `<strong>${daysSortVal}</strong> <span style="font-size:10.5px;color:${daysKind === 'preg' ? '#1B365D' : 'var(--muted)'};font-weight:700;">${daysKind === 'preg' ? 'בהריון' : 'מהזרעה'}</span>`
+        : '—';
+
+      const titleParts = [];
+      if (daysPreg != null) titleParts.push(`בהריון: ${daysPreg} ימים`);
+      if (daysSinceInsem != null) titleParts.push(`מהזרעה: ${daysSinceInsem} ימים`);
+      if (c.insemination_date) titleParts.push(`תאריך הזרעה: ${fmtDateHe(c.insemination_date)}`);
+      const daysTitle = titleParts.join(' · ');
 
       const resTxt = String(c.result || '');
       const isPos = resTxt.includes('חיוב') && !resTxt.includes('שליל');
@@ -791,7 +878,7 @@
       } else {
         stHtml = shortResult('', c.status);
       }
-      return { grp, lact, dim, catShort, daysVal, stHtml, isPos, isNeg };
+      return { grp, lact, dim, catShort, daysVal, daysHtml, daysSortVal, daysTitle, daysSinceInsem, daysPreg, stHtml, isPos, isNeg };
     }
 
     function renderDay() {
@@ -834,27 +921,39 @@
             ⚠️ ברקוד כפול: ${Object.entries(dupMap).map(([bc, cw]) => `${bc} (${cw.join(', ')})`).join(' · ')}
           </div>` : '';
 
+      const dayRows = sortItems(
+        cands.map((c, origIdx) => ({ c, origIdx, m: parseShortCowMeta(c) })),
+        SORT_STATE.day,
+        {
+          cow_number: x => Number(x.c.cow_number) || x.c.cow_number,
+          grp: x => x.m.grp,
+          lact: x => (x.m.lact === '—' ? null : Number(x.m.lact)),
+          dim: x => (x.m.dim === '—' ? null : Number(x.m.dim)),
+          cat: x => x.m.catShort,
+          days: x => x.m.daysSortVal,
+          status: x => String(x.c.result || x.c.tube_barcode || x.c.status || ''),
+        }
+      );
+
       const listHtml = cands.length
         ? `<div class="card" style="padding:6px 8px;">
             <div class="day-tbl-wrap">
               <table class="day-tbl">
                 <thead>
                   <tr>
-                    <th>פרה</th>
-                    <th>ק'</th>
-                    <th>תח'</th>
-                    <th>ימ"ח</th>
-                    <th>סוג</th>
-                    <th>ימים</th>
-                    <th>מבחנה / סטטוס</th>
+                    ${sortTh('day', 'cow_number', 'פרה')}
+                    ${sortTh('day', 'grp', "ק'")}
+                    ${sortTh('day', 'lact', "תח'")}
+                    ${sortTh('day', 'dim', 'ימ"ח')}
+                    ${sortTh('day', 'cat', 'סוג')}
+                    ${sortTh('day', 'days', 'ימים מהזרעה / הריון')}
+                    ${sortTh('day', 'status', 'מבחנה / סטטוס')}
                     ${!isSent ? '<th></th>' : ''}
                   </tr>
                 </thead>
                 <tbody>
-                  ${cands.map((c, idx) => {
-                    const m = parseShortCowMeta(c);
+                  ${dayRows.map(({ c, origIdx, m }) => {
                     const rowCls = c.barcode_conflict ? 'conflict' : (m.isPos ? 'pos' : (m.isNeg ? 'neg' : (c.tube_barcode ? 'scanned' : '')));
-                    const daysTitle = c.insemination_date ? `הזרעה: ${fmtDateHe(c.insemination_date)}` : '';
                     return `
                       <tr class="cand-tr ${rowCls}">
                         <td><button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}')">${esc(c.cow_number)}</button></td>
@@ -862,10 +961,10 @@
                         <td>${esc(m.lact)}</td>
                         <td>${esc(m.dim)}</td>
                         <td><span class="pill p-open" style="padding:1px 6px;" title="${esc(c.category || '')}">${esc(m.catShort)}</span></td>
-                        <td title="${esc(daysTitle)}" style="font-weight:700;">${esc(m.daysVal)}</td>
+                        <td title="${esc(m.daysTitle)}">${m.daysHtml}</td>
                         <td>${m.stHtml}</td>
                         ${!isSent ? `<td style="text-align:left;"><div style="display:inline-flex;gap:4px;">
-                          <button class="btn act-mini" title="סרוק מבחנה" onclick="SCAN_IDX=${idx};setView('scan')">📷</button>
+                          <button class="btn act-mini" title="סרוק מבחנה" onclick="SCAN_IDX=${origIdx};setView('scan')">📷</button>
                           ${!c.result ? `<button class="btn btn-danger act-mini" title="הסר" onclick="removeCandidate('${esc(c.id)}')">🗑️</button>` : ''}
                         </div></td>` : ''}
                       </tr>
@@ -962,13 +1061,25 @@
     }
 
     function _renderScanTableRowsHtml(cands, isSent) {
-      return cands.map((c, idx) => {
+      const rows = sortItems(
+        cands.map((c, origIdx) => ({ c, origIdx, m: parseShortCowMeta(c) })),
+        SORT_STATE.scan,
+        {
+          idx: x => x.origIdx,
+          cow_number: x => Number(x.c.cow_number) || x.c.cow_number,
+          cat: x => x.m.catShort,
+          days: x => x.m.daysSortVal,
+          barcode: x => x.c.tube_barcode || '',
+        }
+      );
+      return rows.map(({ c, origIdx, m }) => {
         const canClr = !isSent && !!c.tube_barcode && !c.result && c.status !== 'נשלחה' && c.status !== 'התקבלו תוצאות';
         return `
-        <tr class="clickable-row" style="${idx===SCAN_IDX ? 'background:#EFF4FA;font-weight:800;' : ''}" onclick="goScanCow(${idx})">
-          <td>${idx+1}</td>
+        <tr class="clickable-row" style="${origIdx===SCAN_IDX ? 'background:#EFF4FA;font-weight:800;' : ''}" onclick="goScanCow(${origIdx})">
+          <td>${origIdx+1}</td>
           <td><strong>${esc(c.cow_number)}</strong></td>
-          <td>${esc(shortCat(c.category))}</td>
+          <td>${esc(m.catShort)}</td>
+          <td title="${esc(m.daysTitle)}">${m.daysHtml}</td>
           <td dir="ltr">${c.tube_barcode ? (c._saveState === 'saving' ? `⏳ ${esc(c.tube_barcode)}` : (c.barcode_conflict ? `⚠️ ${esc(c.tube_barcode)}` : `✓ ${esc(c.tube_barcode)}`)) : '—'}</td>
           ${!isSent ? `<td style="text-align:left;" onclick="event.stopPropagation()">${canClr ? `<button class="btn btn-danger act-mini" title="בטל שיוך" onclick="saveBarcode('${esc(c.id)}', '')">✕</button>` : ''}</td>` : ''}
         </tr>
@@ -999,9 +1110,17 @@
         const inpAfter = document.getElementById('scanBarcodeInp');
         if (inpAfter) inpAfter.dataset.candId = curCow.id;
       }
-      if (tbody) tbody.innerHTML = _renderScanTableRowsHtml(cands, isSent);
+      if (tbody) {
+        const thead = tbody.closest('table')?.querySelector('thead');
+        if (thead) thead.innerHTML = _renderScanTheadHtml(isSent);
+        tbody.innerHTML = _renderScanTableRowsHtml(cands, isSent);
+      }
       const clrBtn = document.getElementById('scanClearAllBtn');
       if (clrBtn) clrBtn.style.display = (!isSent && scannedCnt > 0) ? 'inline-flex' : 'none';
+    }
+
+    function _renderScanTheadHtml(isSent) {
+      return `<tr>${sortTh('scan', 'idx', '#')}${sortTh('scan', 'cow_number', 'פרה')}${sortTh('scan', 'cat', 'סוג')}${sortTh('scan', 'days', 'ימים מהזרעה / הריון')}${sortTh('scan', 'barcode', 'ברקוד')}${!isSent ? '<th></th>' : ''}</tr>`;
     }
 
     function renderScan() {
@@ -1036,7 +1155,7 @@
           </div>
           <div class="day-tbl-wrap">
             <table class="day-tbl">
-              <thead><tr><th>#</th><th>פרה</th><th>סוג</th><th>ברקוד</th>${!isSent ? '<th></th>' : ''}</tr></thead>
+              <thead>${_renderScanTheadHtml(isSent)}</thead>
               <tbody id="scanTableBody">
                 ${_renderScanTableRowsHtml(cands, isSent)}
               </tbody>
@@ -1223,14 +1342,33 @@
           <div class="day-tbl-wrap">
             <table class="day-tbl">
               <thead>
-                <tr><th>#</th><th>פרה</th><th>סוג</th><th>ברקוד</th><th>סטטוס</th></tr>
+                <tr>
+                  ${sortTh('dispatch', 'idx', '#')}
+                  ${sortTh('dispatch', 'cow_number', 'פרה')}
+                  ${sortTh('dispatch', 'cat', 'סוג')}
+                  ${sortTh('dispatch', 'days', 'ימים מהזרעה / הריון')}
+                  ${sortTh('dispatch', 'barcode', 'ברקוד')}
+                  ${sortTh('dispatch', 'status', 'סטטוס')}
+                </tr>
               </thead>
               <tbody>
-                ${cands.map((c, i) => `
+                ${sortItems(
+                  cands.map((c, origIdx) => ({ c, origIdx, m: parseShortCowMeta(c) })),
+                  SORT_STATE.dispatch,
+                  {
+                    idx: x => x.origIdx,
+                    cow_number: x => Number(x.c.cow_number) || x.c.cow_number,
+                    cat: x => x.m.catShort,
+                    days: x => x.m.daysSortVal,
+                    barcode: x => x.c.tube_barcode || '',
+                    status: x => String(x.c.result || x.c.status || ''),
+                  }
+                ).map(({ c, origIdx, m }) => `
                   <tr>
-                    <td>${i+1}</td>
+                    <td>${origIdx+1}</td>
                     <td><button class="cow-link" onclick="openCowCard('${esc(c.cow_number)}')">${esc(c.cow_number)}</button></td>
-                    <td>${esc(shortCat(c.category))}</td>
+                    <td>${esc(m.catShort)}</td>
+                    <td title="${esc(m.daysTitle)}">${m.daysHtml}</td>
                     <td style="font-weight:800;" dir="ltr">${esc(c.tube_barcode || 'חסר!')}</td>
                     <td>${shortResult(c.result, c.status)}</td>
                   </tr>
@@ -1382,7 +1520,7 @@
               <input type="checkbox" style="width:18px;height:18px;accent-color:#2563EB;flex-shrink:0;" ${RECS_SELECTED.has(m.cow_number) ? 'checked' : ''} onchange="if(this.checked) RECS_SELECTED.add('${esc(m.cow_number)}'); else RECS_SELECTED.delete('${esc(m.cow_number)}'); renderRecsModal();" />
               <div style="flex:1;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:13px;">
                 <div><strong>${esc(m.cow_number)}</strong> · <span class="pill p-open" style="padding:1px 6px;">${esc(meta.catShort)}</span> · <span style="color:var(--muted);">${esc(meta.grp)} · תח' ${esc(meta.lact)}</span></div>
-                <span style="font-size:12px;font-weight:700;color:var(--primary);">${esc(meta.daysVal)} י'</span>
+                <span style="font-size:12px;font-weight:700;color:var(--primary);">${esc(meta.daysVal)}</span>
               </div>
             </label>
           `; }).join('')}
