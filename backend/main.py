@@ -89,6 +89,7 @@ from ingestion.ingest_afimilk_alerts import (
     ingest_single_alert_file as ingest_afimilk_alert_csv,
     parse_report_dt_from_name as parse_afi_alert_dt,
 )
+from ingestion.ingest_afimilk_cowmilk import ingest_cowmilk_json_file
 from ingestion.ingest_afimilk_savefile import ingest_single_savefile as ingest_afimilk_savefile_csv
 from ingestion.ingest_cattleeye import ingest_csv as ingest_cattleeye_csv
 from ingestion.ingest_icba import ingest_icba_file
@@ -6304,6 +6305,12 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                 elif rtype == "afimilk_lactation":
                     result = ingest_afimilk_lactation_xlsx(saved_path, farm_id=farm_id)
                     logger.info("[INGEST_BG] Completed ingest_afimilk_lactation file=%s result=%s", saved_path.name, result)
+                elif rtype == "afimilk_cowmilk_json" or (
+                    saved_path.suffix.lower() == ".json"
+                    and saved_path.name.lower().startswith("herdmgmt_cowmilk_")
+                ):
+                    result = ingest_cowmilk_json_file(saved_path, farm_id=farm_id)
+                    logger.info("[INGEST_BG] Completed ingest_afimilk_cowmilk file=%s result=%s", saved_path.name, result)
                 elif rtype == "afimilk_rumination" or (
                     saved_path.suffix.lower() == ".csv"
                     and saved_path.name.lower() != "manifest.csv"

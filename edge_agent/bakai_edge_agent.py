@@ -94,9 +94,34 @@ def report_type_for(folder_rtype: str, filename: str) -> str:
         or folder_rtype == "CATTLEEYE"
     ):
         return "cattleeye"
+    if lower.endswith(".json") and lower.startswith("herdmgmt_cowmilk_"):
+        return "afimilk_cowmilk_json"
     if (lower.startswith("icba") and lower.endswith(".dat")) or folder_rtype == "ICBA_MILK":
         return "ICBA_MILK"
     return folder_rtype
+
+
+def _collect_afifarm_json_dirs(cfg: dict) -> list[Path]:
+    candidates: list[Path] = []
+    raw_dirs = cfg.get("afifarm_json_export_dirs")
+    if isinstance(raw_dirs, list):
+        candidates.extend(Path(str(d)) for d in raw_dirs if str(d).strip())
+    elif isinstance(raw_dirs, str) and raw_dirs.strip():
+        candidates.append(Path(raw_dirs.strip()))
+    if cfg.get("afifarm_json_export_dir"):
+        candidates.append(Path(str(cfg["afifarm_json_export_dir"])))
+    candidates.append(Path(r"C:\AfiFarm Export"))
+    seen: set[str] = set()
+    out: list[Path] = []
+    for p in candidates:
+        try:
+            key = str(p.resolve()).lower()
+        except Exception:
+            key = str(p).lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(p)
+    return out
 
 def _collect_icba_sources(cfg: dict) -> list[Path]:
     candidates = []
@@ -303,6 +328,46 @@ def stage_exports(cfg: dict, state: dict):
             max_global_wm = dir_max_ts
     if max_global_wm > 0:
         state["onedrive_afishare_watermark_ts"] = max_global_wm
+
+    # 5. Optional read-only scan of AfiFarm JSON exports (C:\AfiFarm Export -> HerdMgmt_CowMilk_*.json).
+    # Farms without this folder/export silently skip with zero errors.
+    json_wm_map = state.setdefault("afifarm_json_watermarks", {})
+    for json_dir in _collect_afifarm_json_dirs(cfg):
+        if not json_dir.exists() or not json_dir.is_dir():
+            continue
+        dir_key = str(json_dir).lower()
+        dir_wm = float(json_wm_map.get(dir_key, default_first_wm))
+        dir_max_ts = dir_wm
+        newest_unsent: tuple[float, Path, str] | None = None
+        for entry in os.scandir(json_dir):
+            if not entry.is_file():
+                continue
+            ename = entry.name.lower()
+            if not (ename.startswith("herdmgmt_cowmilk_") and ename.endswith(".json")):
+                continue
+            st = entry.stat()
+            if st.st_size == 0 or st.st_mtime <= dir_wm:
+                continue
+            item = Path(entry.path)
+            try:
+                digest = sha256_file(item)
+            except PermissionError:
+                continue
+            if st.st_mtime > dir_max_ts:
+                dir_max_ts = st.st_mtime
+            if digest in state["sent_hashes"] or digest in staged_digests:
+                continue
+            if newest_unsent is None or st.st_mtime > newest_unsent[0]:
+                newest_unsent = (st.st_mtime, item, digest)
+        if newest_unsent is not None:
+            _, item, digest = newest_unsent
+            staged_digests.add(digest)
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            staged_name = f"afimilk_cowmilk_json__{ts}__{item.name}"
+            shutil.copy2(item, PENDING_DIR / staged_name)
+            print(f"[STAGED AFIFARM JSON] Copied CowMilk export ({json_dir}) -> {staged_name}")
+        json_wm_map[dir_key] = dir_max_ts
+
     save_state(state)
 
 def _report_edge_incident(cfg: dict, state: dict, endpoint: str, error_code: str, error_message: str, occurrences: int = 1):
