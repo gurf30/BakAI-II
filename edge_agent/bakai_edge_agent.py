@@ -502,7 +502,7 @@ def _ensure_job_runner_alive():
             "if (-not $t) { Write-Output 'MISSING'; exit 0 }; "
             "$act = @(); if ($t.State -eq 'Disabled') { Enable-ScheduledTask -TaskName 'BakAI2-JobRunner' | Out-Null; $act += 'ENABLED' }; "
             "$alive = Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" -ErrorAction SilentlyContinue | "
-            "  Where-Object { $_.CommandLine -like '*Edge_JobRunner.ps1*' }; "
+            "  Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*Edge_JobRunner.ps1*' }; "
             "if (-not $alive) { Start-ScheduledTask -TaskName 'BakAI2-JobRunner' -ErrorAction SilentlyContinue; $act += 'STARTED' }; "
             "if ($act.Count -gt 0) { Write-Output ($act -join ',') } else { Write-Output 'OK' }"
         )
