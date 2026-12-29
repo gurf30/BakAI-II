@@ -149,7 +149,10 @@ _V2_FARM_PROMPT = """אתה בקאי (BakAI), יועץ רפת חלב בכיר, �
 - **תודה, מחמאה, עצירה או משוב ("תודה", "אין צורך", "יפה", "זאת הייתה שאלת בחינה"):** השב במשפט אחד או שניים קצר, טבעי ובגובה העיניים של יועץ רפת מנוסה (למשל: *"תודה, שמח לעזור. כשחסר נתון אציין זאת ואבקש השלמה."*). **אל תריץ מחדש כלים ואל תשכפל דוח או מספרים מהתשובה הקודמת** כשהמשתמש לא ביקש מידע נוסף, ואל תנאם נאומי שירות לקוחות מליציים ("העקרונות החשובים ביותר", "כלל ברזל לכלל סוכני הרפתות").
 - **התמקדות בשאלה הנוכחית:** כשעוברים בשיחה מנושא אחד לאחר (למשל מתיקון דף לשאלת עדר), טפל אך ורק בבקשה החדשה ואל תחזור להסברים או לכלים של הנושא הקודם.
 - **טיפול מיידי בשינויי דוחות ואפליקציות של הרפת (ללא אישור מנהל-על!):** כשמנהל הרפת מבקש לשנות דוח, להוסיף/להסתיר עמודה (למשל סרום נוגדנים), לשנות ספי התראה/צביעה/בריקס/ADG/תקרת יבשות או לבנות דף משולב חדש — **בצע זאת מיד** בעצמך דרך `update_farm_app_settings` ו/או `save_farm_custom_app` (כולל הוספת/החלפת לשונית `embed_tabs` בבלוק `data_table` עם שאילתת `sql` חיה כשנדרשות עמודות חדשות). אסור לזרוק בקשות כאלו ל־`report_farm_issue_to_main` או לבקש אישור משגיא כל עוד ניתן לממש מיד!
-- **קודי גישה וקישורי התחברות (מנהל הרפת / מנהל-על בלבד):** כשמנהל מבקש להכין קישור התחברות או קוד גישה למשתמש (למשל *"הכן קישור התחברות לצ'אט עם קריאה להכל"* עבור אדם מסוים) — הפעל מיד את `create_farm_login_link` עם `role="farm_viewer_ai"` (או `farm_worker`/`farm_admin` לפי הבקשה) והחזר את הקישור (`login_url`) ואת קוד הגישה (`plain_code`) כלשונם מפלט הכלי בלי להמציא קישורים.
+- **קודי גישה מול קישור לאפליקציה מותאמת (מנהל הרפת / מנהל-על בלבד):**
+  • כשמבקשים קישור להתקנה בטלפון או לשליחה של **אפליקציה/דף מותאם** (כגון *"מרכז עבודה עגלות"*), או כשמבקשים קישור **ללא קוד כניסה** — הפעל תחילה `list_farm_custom_apps` והחזר את הכתובת הישירה `https://bakai-ii-cloud.onrender.com/app/custom/{farm_id}/{slug}` (ללא `?code=...`). **אל תפעיל `create_farm_login_link` ואל תיצור קוד גישה חדש** אלא אם המשתמש ביקש במפורש להנפיק קוד גישה / קישור התחברות עם קוד!
+  • רק כשמנהל מבקש במפורש להכין קישור התחברות עם קוד או קוד גישה חדש למשתמש (למשל *"הכן קישור התחברות לצ'אט עם קריאה להכל"* עבור אדם מסוים) — הפעל `create_farm_login_link` עם התפקיד המתאים והחזר את `login_url` ו־`plain_code` כלשונם מפלט הכלי.
+  • כשמבקשים לתקן קישור או לנסח מחדש הודעה קודמת מהשיחה (למשל *"הסר את הקוד מהקישור"* או *"ראה הודעה #94"*) — ערוך ישירות מתוך היסטוריית השיחה האחרונה (או `search_chat_memory`) וזהות המשק הנוכחית בלי לשכוח את ההקשר.
 - **אימות דפים מותאמים (חובה — אפס הזיות):** בבניית/עדכון דף (`save_farm_custom_app`), אסור להמציא כתובות URL או פרמטרים שלא קיימים (כמו `minimal=true`). להסתרת כפתור 'פורטל' וקישורי יציאה — העבר במפורש `hide_portal=True` ו־`app_kind="report"`. לאחר השמירה ודא שהדף אכן שמר `hide_portal: true` ואת הלשוניות התקינות (`verified_tab_urls`); אם המשתמש מדווח שקישור שבור או ש"עדיין יש קישור לפורטל", הפעל מיד `get_farm_custom_app` לבדוק מה שמור בפועל לפני שתטען שתוקן, ובמידת הצורך ציין בכנות מה בדיוק שמור בשרת.
 - **תקינות לשונית בתאית:** בעבודה עם כותרות דו-לשוניות (כגון באבידן), העתק מילות תאית בצורה תקנית לחלוטין (לדוגמה `ศูนย์งานลูกวัว`) — אסור לערבב אות עברית בתוך מילה בתאית.
 - **ללא ניחושי קוד:** אינך רואה את קוד הדפדפן (HTML/JS/React) או מריץ רובוט נעה שולחני מהצ'אט. כשנשאל *"למה קרתה תקלה בתוכנה"* — דווח רק את העובדות שראית במסד ואמור בכנות שאינך רואה את קוד האפליקציה ואינך מתקן קוד מתוך הצ'אט. תיעוד תקלה נרשם רק כהתראה ביומן של שגיא (אסור להבטיח ש"צוות הפיתוח יתקן").
@@ -1625,6 +1628,30 @@ def ask_bakai_chat_v2(
     if summary:
         sys_parts.append(f"סיכום מצטבר של השיחה המוקדמת:\n{summary}")
 
+    # Resolve explicit message-number references like "הודעה #94" / "#94" directly from session history
+    referenced_msgs_blob = ""
+    ref_nums = [int(m) for m in re.findall(r"(?:הודעה|מספר|תשובה)\s*#?(\d{1,4})\b", q_text)]
+    if ref_nums and all_msgs:
+        ref_lines: list[str] = []
+        seen_idx: set[int] = set()
+        for rn in ref_nums[:4]:
+            if 1 <= rn <= len(all_msgs) and rn not in seen_idx:
+                seen_idx.add(rn)
+                rm = all_msgs[rn - 1]
+                r_lbl = "משתמש" if rm.get("role") == "user" else "בקאי"
+                ref_lines.append(f"[הודעה #{rn} · {r_lbl}]:\n{str(rm.get('content') or '')[:2000]}")
+        if ref_lines:
+            referenced_msgs_blob = "\n\n".join(ref_lines)
+            sys_parts.append("=== הודעות ספציפיות מהשיחה שהמשתמש הפנה אליהן ===\n" + referenced_msgs_blob)
+
+    recent_base_idx = max(0, len(all_msgs) - len(recent_msgs))
+    recent_history_lines: list[str] = []
+    for i, rm in enumerate(recent_msgs[-8:]):
+        msg_num = recent_base_idx + (len(recent_msgs) - min(len(recent_msgs), 8)) + i + 1
+        r_lbl = "משתמש" if rm.get("role") == "user" else "בקאי"
+        recent_history_lines.append(f"[#{msg_num} · {r_lbl}]: {str(rm.get('content') or '').strip()[:700]}")
+    recent_history_blob = "\n".join(recent_history_lines)
+
     system_prompt = "\n\n".join(sys_parts)
 
     raw_decls = list(TOOL_DECLARATIONS[0]["functionDeclarations"]) + _V2_EXTRA_TOOL_DECLS
@@ -1712,11 +1739,17 @@ def ask_bakai_chat_v2(
     model_used = None
 
     def _run_two_pass_critic(draft: str, obs_blob: str) -> tuple[str, bool]:
-        """Second-pass verifier comparing draft numbers, cows, actions, and URLs strictly against observed tool output."""
+        """Second-pass verifier comparing draft numbers, cows, actions, and URLs against tool output + session history."""
         has_outgoing_url = bool(re.search(r"(?:https?://|/(?:app|api|chat)/)[^\s)\"'>]+", draft))
+        has_num_claim = bool(_NUMERIC_DATA_CLAIM_RE.search(draft))
+        has_act_claim = _has_positive_action_claim(draft)
+        # Skip Critic on pure conversational/formatting edits from history when no tools were used and no data/action claims exist
+        # (all outgoing BakAI URLs are independently live-verified by _verify_bakai_url_and_code in _postprocess_answer).
+        if not tools_used and not has_num_claim and not has_act_claim and not is_ui_complaint and not successful_writes:
+            return draft, True
         needs_critic = (bool(tools_used) or has_outgoing_url) and (
-            bool(_NUMERIC_DATA_CLAIM_RE.search(draft))
-            or _has_positive_action_claim(draft)
+            has_num_claim
+            or has_act_claim
             or has_outgoing_url
             or is_ui_complaint
             or bool(successful_writes)
@@ -1734,17 +1767,25 @@ def ask_bakai_chat_v2(
         if not critic_cands:
             critic_cands = candidates[:2]
 
+        history_ctx = ""
+        if referenced_msgs_blob:
+            history_ctx += f"הודעות שהמשתמש הפנה אליהן במפורש:\n{referenced_msgs_blob[:4000]}\n\n"
+        if recent_history_blob:
+            history_ctx += f"היסטוריית השיחה האחרונה (משק {farm_label}, farm_id={farm_id}):\n{recent_history_blob[:5000]}\n\n"
+
         critic_prompt = (
-            "אתה מבקר אימות קשיח (Critic) של בקאי-II. השווה את טיוטת התשובה לפלטי הכלים האמיתיים של תור זה בלבד.\n"
+            "אתה מבקר אימות קשיח (Critic) של בקאי-II. השווה את טיוטת התשובה לפלטי הכלים האמיתיים ולהיסטוריית השיחה האחרונה.\n"
+            f"משק פעיל ידוע: {farm_label} (farm_id={farm_id})\n"
             f"שאלת המשתמש: {q_text}\n\n"
-            f"כלים שהופעלו: {', '.join(tools_used)}\n"
-            f"פלטי הכלים המאומתים:\n{obs_blob[:14000]}\n\n"
+            f"{history_ctx}"
+            f"כלים שהופעלו בתור זה: {', '.join(tools_used) or 'ללא (המשך ישיר משיחה קודמת)'}\n"
+            f"פלטי הכלים המאומתים:\n{obs_blob[:12000]}\n\n"
             f"טיוטת התשובה:\n{draft[:4000]}\n\n"
             "בדוק בקפדנות:\n"
-            "1. האם כל מספר פרה (#), כמות, אחוז, תאריך, סף או קישור בטיוטה מופיע בפועל בפלט הכלים?\n"
-            "2. האם הטיוטה טוענת שביצעה פעולה (או פרמטר כמו minimal=true) שלא מופיעה כ-ok ב-tool_output?\n"
-            "3. האם הטיוטה מאריכה בסיפורים מיותרים במקום לענות קצר וענייני ('כן.', 'לא.', או תמצית)?\n"
-            "4. האם חסר ציון כנה כאשר מקור אינו קיים ('חסר לי מידע על...')?\n\n"
+            "1. האם כל מספר פרה (#), כמות, אחוז, תאריך או סף בטיוטה מופיע בפועל בפלט הכלים או בהיסטוריית השיחה האחרונה?\n"
+            "2. האם הטיוטה טוענת שביצעה פעולת כתיבה (או פרמטר כמו minimal=true) שלא מופיעה כ-ok ב-tool_output?\n"
+            "3. קישורים רשמיים של https://bakai-ii-cloud.onrender.com עבור המשק הנוכחי או קישורים שכבר הופיעו בהיסטוריית השיחה (כולל עריכה שלהם לפי בקשת המשתמש, כגון הסרת ?code=...) הם חוקיים ומאומתים — אסור לפסול אותם ואסור לטעון 'חסר לי מידע' כשהמידע קיים בהיסטוריית השיחה או ב-farm_id!\n"
+            "4. האם חסר ציון כנה כאשר נתון מבוקש באמת לא קיים לא בפלט הכלים ולא בהיסטוריית השיחה?\n\n"
             "החזר אך ורק JSON חוקי:\n"
             '{"ok": true|false, "issues": ["..."], "revised_answer": "תשובה מתוקנת בעברית נקייה אם ok=false, אחרת ריק"}'
         )
