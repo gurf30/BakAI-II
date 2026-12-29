@@ -575,6 +575,15 @@
       } catch {}
     }
 
+    function handleBoardSyncFailure(res) {
+      const reason = (res && res.reason && res.reason !== 'not_connected') ? res.reason : 'נדרשת התחברות ב־SMS למועצת החלב';
+      BOARD_LOGIN_MSG = { tone: 'err', text: `${reason} — בצע אימות SMS כאן מהמחשב או מהטלפון.` };
+      if (res && res.board) _syncBoardStateCache(res.board);
+      if (confirm(`${reason}\n\nלפתוח עכשיו את מסך ההתחברות ב־SMS?`)) {
+        setView('settings');
+      }
+    }
+
     async function syncAllPendingResults() {
       try {
         const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/results/sync`, {
@@ -584,7 +593,7 @@
           showToast(res.updated ? `✓ עודכנו ${res.updated} תוצאות ממועצת החלב` : 'נבדק מול המועצה — אין תוצאות חדשות');
           await loadHome(true);
         } else {
-          alert(res.reason || 'נדרשת התחברות ב־SMS במסך הגדרות');
+          handleBoardSyncFailure(res);
         }
       } catch (e) { alert(e.message); }
     }
@@ -892,6 +901,11 @@
       const negCnt = cands.filter(c => String(c.result||'').includes('שליל')).length;
       const stShort = !b ? 'חדש' : (b.status === 'התקבלו תוצאות' ? 'התקבלו' : (b.status === 'נשלחה למועצה' ? 'נשלחה' : 'פתוחה'));
 
+      const brd = (HOME && HOME.board && (HOME.board.connected || HOME.board.board_farm_id)) ? HOME.board : (DAY_DATA.board || {});
+      const brdPill = brd.connected
+        ? `<button type="button" class="pill" style="background:rgba(220,252,231,0.22);color:#dcfce7;border:1px solid rgba(134,239,172,0.5);cursor:pointer;" onclick="setView('settings')">✓ מועצה ${esc(brd.board_farm_id || '')}</button>`
+        : `<button type="button" class="pill" style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;cursor:pointer;" onclick="setView('settings')">🔑 חבר מועצה ב-SMS</button>`;
+
       const headerCard = `
         <div class="card" style="background:linear-gradient(135deg,#1B365D,#2B4C7E);color:#fff;padding:10px 12px;">
           <div class="compact-bar">
@@ -899,6 +913,7 @@
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <span style="font-size:19px;font-weight:900;" dir="ltr">${fmtShortDate(SELECTED_DATE)}</span>
                 <span class="pill" style="background:rgba(255,255,255,0.18);color:#fff;">${esc(stShort)}</span>
+                ${brdPill}
               </div>
               <div style="font-size:12px;opacity:0.92;margin-top:2px;">${cands.length} פרות · ${scannedCnt} נסרקו · ${resCnt} תוצ'${resCnt ? ` (✓${posCnt} ✕${negCnt})` : ''}</div>
             </div>
@@ -1384,28 +1399,66 @@
       `;
     }
 
+    let BOARD_LOGIN_MSG = null;
+
+    function _syncBoardStateCache(boardObj) {
+      if (!boardObj) return;
+      if (HOME) {
+        HOME.board = boardObj;
+        try { localStorage.setItem(`bakai_milk_home_${FARM_ID}`, JSON.stringify(HOME)); } catch {}
+      }
+      if (DAY_DATA) {
+        DAY_DATA.board = boardObj;
+        if (SELECTED_DATE) {
+          try { localStorage.setItem(`bakai_milk_day_${FARM_ID}_${SELECTED_DATE}`, JSON.stringify(DAY_DATA)); } catch {}
+        }
+      }
+    }
+
     function renderSettings() {
-      const brd = (DAY_DATA.board && DAY_DATA.board.board_farm_id) ? DAY_DATA.board : (HOME.board || {});
+      const brd = (HOME && HOME.board && (HOME.board.connected || HOME.board.board_farm_id)) ? HOME.board : (DAY_DATA.board || {});
+      const connTime = brd.connected_at ? String(brd.connected_at).slice(0, 16).replace('T', ' ') : '';
+      const msgHtml = BOARD_LOGIN_MSG
+        ? `<div style="padding:8px 10px;border-radius:10px;font-size:12.5px;font-weight:700;background:${BOARD_LOGIN_MSG.tone==='ok'?'#dcfce7':(BOARD_LOGIN_MSG.tone==='err'?'#fef2f2':'#EFF4FA')};color:${BOARD_LOGIN_MSG.tone==='ok'?'#166534':(BOARD_LOGIN_MSG.tone==='err'?'#991b1b':'#1B365D')};border:1px solid ${BOARD_LOGIN_MSG.tone==='ok'?'#86efac':(BOARD_LOGIN_MSG.tone==='err'?'#fca5a5':'#B6C7DE')};">${esc(BOARD_LOGIN_MSG.text)}</div>`
+        : '';
       return `
-        <div class="card" style="max-width:480px;padding:12px 14px;">
+        <div class="card" style="max-width:520px;padding:13px 15px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
-            <strong style="color:var(--primary);font-size:15px;">⚙️ חיבור למועצת החלב</strong>
-            <span class="pill ${brd.connected ? 'p-done' : 'p-sent'}">${brd.connected ? `✓ מחובר (${esc(brd.board_farm_id)})` : 'נדרש אימות SMS'}</span>
+            <strong style="color:var(--primary);font-size:15px;">⚙️ חיבור למועצת החלב (מהמחשב או מהטלפון)</strong>
+            <span class="pill ${brd.connected ? 'p-done' : 'p-sent'}">${brd.connected ? `✓ מחובר (${esc(brd.board_farm_id || '')})` : 'נדרש אימות SMS'}</span>
+          </div>
+
+          ${brd.connected ? `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:8px 10px;margin-bottom:10px;font-size:12.5px;">
+              <div>
+                <strong style="color:#166534;">מחובר למועצה · משק ${esc(brd.board_farm_id || '')} (${esc(brd.board_farm_name || '')})</strong>
+                ${connTime ? `<div style="color:#15803d;font-size:11.5px;">חובר לאחרונה: <span dir="ltr">${esc(connTime)}</span></div>` : ''}
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn" id="checkBoardBtn" style="padding:5px 9px;font-size:12px;" onclick="checkBoardConnection()">🔄 בדוק חיבור חי</button>
+                <button type="button" class="btn btn-danger" style="padding:5px 9px;font-size:12px;" onclick="disconnectBoard()">נתק</button>
+              </div>
+            </div>
+          ` : ''}
+
+          <div style="font-size:12px;color:var(--muted);margin-bottom:9px;line-height:1.45;">
+            החיבור נשמר בענן עבור כל המכשירים. ניתן לשלוח SMS לנייד ולהקליד כאן במחשב את קוד האימות שהגיע בטלפון:
           </div>
 
           <div style="display:flex;flex-direction:column;gap:9px;">
+            ${msgHtml}
             <div>
-              <label style="font-size:12px;font-weight:800;">טלפון מורשה</label>
+              <label style="font-size:12px;font-weight:800;">1. טלפון מורשה לקבלת SMS</label>
               <div style="display:flex;gap:6px;margin-top:3px;">
-                <input id="boardPhoneInp" type="tel" value="${esc(brd.cellphone || localStorage.getItem('milkBoardPhone') || '052-6132565')}" style="flex:1;padding:6px 9px;" />
-                <button class="btn btn-primary" style="padding:6px 10px;font-size:12.5px;" onclick="sendBoardSms()">📩 שלח SMS</button>
+                <input id="boardPhoneInp" type="tel" dir="ltr" value="${esc(brd.cellphone || localStorage.getItem('milkBoardPhone') || '052-6132565')}" style="flex:1;padding:7px 9px;text-align:right;" />
+                <button type="button" class="btn btn-primary" id="sendBoardSmsBtn" style="padding:7px 11px;font-size:12.5px;" onclick="sendBoardSms()">📩 שלח SMS</button>
               </div>
             </div>
             <div>
-              <label style="font-size:12px;font-weight:800;">קוד אימות (SMS)</label>
+              <label style="font-size:12px;font-weight:800;">2. הזן קוד אימות שהגיע לנייד</label>
               <div style="display:flex;gap:6px;margin-top:3px;">
-                <input id="boardOtpInp" type="text" inputmode="numeric" placeholder="קוד 5 ספרות..." style="flex:1;padding:6px 9px;" onkeydown="if(event.key==='Enter') verifyBoardOtp();" />
-                <button class="btn btn-mint" style="padding:6px 10px;font-size:12.5px;" onclick="verifyBoardOtp()">✓ אמת וחבר</button>
+                <input id="boardOtpInp" type="text" inputmode="numeric" autocomplete="one-time-code" dir="ltr" placeholder="קוד SMS מהטלפון..." style="flex:1;padding:7px 9px;font-weight:800;text-align:center;" onkeydown="if(event.key==='Enter') verifyBoardOtp();" />
+                <button type="button" class="btn btn-mint" id="verifyBoardOtpBtn" style="padding:7px 12px;font-size:12.5px;" onclick="verifyBoardOtp()">✓ אמת וחבר</button>
               </div>
             </div>
             <div style="border-top:1px solid var(--border);padding-top:9px;">
@@ -1413,7 +1466,7 @@
               <div style="display:flex;gap:6px;margin-top:3px;">
                 <input id="boardFarmIdInp" type="text" value="${esc(brd.board_farm_id || '333')}" style="width:90px;padding:6px 9px;" />
                 <input id="boardFarmNameInp" type="text" value="${esc(brd.board_farm_name || 'גורפינקל שגיא-נ')}" style="flex:1;padding:6px 9px;" />
-                <button class="btn" style="padding:6px 10px;font-size:12.5px;" onclick="saveBoardFarmLink()">שמור</button>
+                <button type="button" class="btn" style="padding:6px 10px;font-size:12.5px;" onclick="saveBoardFarmLink()">שמור</button>
               </div>
             </div>
           </div>
@@ -1987,7 +2040,7 @@
           showToast(res.updated ? `✓ עודכנו ${res.updated} תוצאות חדשות` : 'נבדק מול המועצה — אין תוצאות חדשות');
           await Promise.all([loadDay(SELECTED_DATE, false), loadHome(true)]);
         } else {
-          alert(res.reason || 'נדרשת התחברות ב־SMS במסך הגדרות');
+          handleBoardSyncFailure(res);
         }
       } catch (e) { alert(e.message); }
     }
@@ -1995,39 +2048,99 @@
     async function sendBoardSms() {
       const cellphone = document.getElementById('boardPhoneInp').value.trim();
       localStorage.setItem('milkBoardPhone', cellphone);
+      const btn = document.getElementById('sendBoardSmsBtn');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ שולח...'; }
       try {
         const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/board/login1`, {
           method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ cellphone }),
         });
-        if (res.response === 'success') showToast('📩 קוד SMS נשלח לנייד');
-        else alert(res.errorMsg || 'שליחת SMS נכשלה');
-      } catch (e) { alert(e.message); }
+        if (res.response === 'success') {
+          BOARD_LOGIN_MSG = { tone: 'ok', text: `📩 נשלח קוד SMS לטלפון ${cellphone} — הזן כאן את הקוד שהגיע לנייד ולחץ "אמת וחבר".` };
+          showToast('📩 קוד SMS נשלח לנייד');
+          renderView();
+          setTimeout(() => document.getElementById('boardOtpInp')?.focus(), 40);
+        } else {
+          BOARD_LOGIN_MSG = { tone: 'err', text: res.errorMsg || 'שליחת SMS נכשלה מול מועצת החלב' };
+          renderView();
+        }
+      } catch (e) {
+        BOARD_LOGIN_MSG = { tone: 'err', text: e.message };
+        renderView();
+      } finally {
+        const b2 = document.getElementById('sendBoardSmsBtn');
+        if (b2) { b2.disabled = false; b2.textContent = '📩 שלח SMS'; }
+      }
     }
 
     async function verifyBoardOtp() {
       const cellphone = document.getElementById('boardPhoneInp').value.trim();
       const code = document.getElementById('boardOtpInp').value.trim();
+      if (!code) {
+        BOARD_LOGIN_MSG = { tone: 'err', text: 'יש להזין את קוד האימות שהגיע ב-SMS לטלפון.' };
+        renderView();
+        setTimeout(() => document.getElementById('boardOtpInp')?.focus(), 40);
+        return;
+      }
+      const btn = document.getElementById('verifyBoardOtpBtn');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ מאמת...'; }
       try {
         const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/board/login2`, {
           method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ cellphone, code }),
         });
         if (res.response === 'success') {
+          _syncBoardStateCache(res.board);
+          BOARD_LOGIN_MSG = { tone: 'ok', text: `✓ חובר בהצלחה למועצת החלב (משק ${res.board?.board_farm_id || ''}).` };
           showToast('✓ החיבור למועצת החלב נשמר ב־Neon');
           await loadHome(true);
           renderView();
         } else {
-          alert(res.errorMsg || 'קוד שגוי או פג תוקף');
+          BOARD_LOGIN_MSG = { tone: 'err', text: res.errorMsg || 'קוד שגוי או פג תוקף — נסה לשלוח SMS חדש.' };
+          renderView();
         }
+      } catch (e) {
+        BOARD_LOGIN_MSG = { tone: 'err', text: e.message };
+        renderView();
+      } finally {
+        const b2 = document.getElementById('verifyBoardOtpBtn');
+        if (b2) { b2.disabled = false; b2.textContent = '✓ אמת וחבר'; }
+      }
+    }
+
+    async function checkBoardConnection() {
+      const btn = document.getElementById('checkBoardBtn');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ בודק...'; }
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/board/check`, { method: 'POST' });
+        _syncBoardStateCache(res.board);
+        BOARD_LOGIN_MSG = res.connected
+          ? { tone: 'ok', text: `✓ החיבור החי למועצת החלב תקין (${(res.farms || []).map(f => f.farmName || f.farmId).join(', ') || 'פעיל'}).` }
+          : { tone: 'err', text: res.reason || 'החיבור פג תוקף — יש להתחבר מחדש ב-SMS.' };
+        await loadHome(true);
+        renderView();
+      } catch (e) {
+        BOARD_LOGIN_MSG = { tone: 'err', text: e.message };
+        renderView();
+      }
+    }
+
+    async function disconnectBoard() {
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/board/disconnect`, { method: 'POST' });
+        _syncBoardStateCache(res.board);
+        BOARD_LOGIN_MSG = { tone: 'info', text: 'החיבור נותק. הזן טלפון ושלח SMS להתחברות מחדש.' };
+        await loadHome(true);
+        renderView();
       } catch (e) { alert(e.message); }
     }
 
     async function saveBoardFarmLink() {
       const bid = document.getElementById('boardFarmIdInp').value.trim();
       const bnm = document.getElementById('boardFarmNameInp').value.trim();
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/board/select-farm`, {
+      const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/milk-tests/board/select-farm`, {
         method: 'POST', headers: {'Content-Type':'application/json'},
         body: JSON.stringify({ board_farm_id: bid, user_farm_id: bid, board_farm_name: bnm }),
       });
+      _syncBoardStateCache(res.board);
       showToast('✓ שיוך המשק נשמר');
       await loadHome(true);
       renderView();

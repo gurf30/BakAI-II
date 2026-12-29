@@ -226,12 +226,26 @@ def _milk_board_post(payload: dict[str, Any], timeout: int = 25) -> dict[str, An
     req = urllib.request.Request(
         MILK_BOARD_URL,
         data=raw_body,
-        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
+            "Origin": "https://milk.irgu.net",
+            "Referer": "https://milk.irgu.net/",
+            "Accept-Language": "he-IL,he;q=0.9,en;q=0.8",
+        },
         method="POST",
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             txt = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as e:
+        err_txt = ""
+        try:
+            err_txt = e.read().decode("utf-8", errors="replace")[:240]
+        except Exception:
+            pass
+        return {"response": "error", "errorCode": f"http_{e.code}", "errorMsg": f"שגיאת שרת מועצת החלב ({e.code}): {err_txt or e.reason}"}
     except urllib.error.URLError as e:
         return {"response": "error", "errorCode": "network", "errorMsg": f"שגיאת תקשורת מול שרת מועצת החלב: {e.reason}"}
     except Exception as e:
@@ -790,6 +804,11 @@ def _sync_results_from_board(cur, farm_id: str, from_iso: str, to_iso: str) -> d
     )
     if res_data.get("response") != "success":
         err = res_data.get("errorMsg") or "שגיאה במשיכת תוצאות ממועצת החלב"
+        if res_data.get("errorCode") not in ("network", "badResponse") and any(
+            k in str(err) for k in ("חיבור", "התחבר", "session", "סשן", "אסימון", "פג")
+        ):
+            cur.execute("UPDATE milk_board_sessions SET session_token = '', updated_at = NOW() WHERE farm_id = %s;", (farm_id,))
+            _invalidate_cache(farm_id)
         return {"synced": False, "reason": err, "updated": 0, "board_response": res_data}
 
     samples = _normalize_board_samples(res_data)
@@ -1598,8 +1617,8 @@ def board_login_stage1(farm_id: str, body: Login1Body, request: Request):
     now = time.monotonic()
     with _SMS_THROTTLE_LOCK:
         hist = [t for t in _SMS_SENT_AT.get(phone, []) if now - t < 300.0]
-        if hist and (now - hist[-1]) < 30.0:
-            raise HTTPException(status_code=429, detail="נא להמתין 30 שניות לפני שליחת קוד SMS נוסף")
+        if hist and (now - hist[-1]) < 15.0:
+            raise HTTPException(status_code=429, detail="נא להמתין 15 שניות לפני שליחת קוד SMS נוסף")
         hist.append(now)
         _SMS_SENT_AT[phone] = hist
     return _milk_board_post({"action": "loginStage1", "cellphone": phone})
@@ -1723,6 +1742,49 @@ def board_select_farm(farm_id: str, body: SelectFarmBody, request: Request):
             """,
             (body.board_farm_id, body.user_farm_id, body.board_farm_id, body.board_farm_name, farm_id),
         )
+        ver = _bump_version(cur, farm_id)
+        conn.commit()
+        return {"ok": True, "board": _get_board_status(cur, farm_id), "version": ver}
+    finally:
+        conn.close()
+
+
+@router.post("/board/check")
+def board_check_connection(farm_id: str, request: Request):
+    """Test stored Milk Board session live against milk.irgu.net; clear expired token if rejected."""
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=False)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_milk_schema(conn)
+        cur = conn.cursor()
+        cur.execute("SELECT session_token, board_farm_id FROM milk_board_sessions WHERE farm_id=%s;", (farm_id,))
+        r = cur.fetchone()
+        tok = _clean((r or {}).get("session_token"))
+        if not tok:
+            return {"ok": False, "connected": False, "reason": "אין סשן שמור — נדרשת התחברות ב-SMS", "board": _get_board_status(cur, farm_id)}
+        live = _milk_board_post({"action": "getFarms", "session": tok})
+        if live.get("response") == "success":
+            return {"ok": True, "connected": True, "farms": live.get("farms") or [], "board": _get_board_status(cur, farm_id)}
+        err_code = str(live.get("errorCode") or "")
+        err_msg = str(live.get("errorMsg") or "החיבור למועצה פג תוקף")
+        if err_code not in ("network",):
+            cur.execute("UPDATE milk_board_sessions SET session_token = '', updated_at = NOW() WHERE farm_id = %s;", (farm_id,))
+            _bump_version(cur, farm_id)
+            conn.commit()
+            return {"ok": False, "connected": False, "reason": err_msg, "board": _get_board_status(cur, farm_id)}
+        return {"ok": False, "connected": bool((r or {}).get("board_farm_id")), "network_error": True, "reason": err_msg, "board": _get_board_status(cur, farm_id)}
+    finally:
+        conn.close()
+
+
+@router.post("/board/disconnect")
+def board_disconnect(farm_id: str, request: Request):
+    require_farm_access(request, farm_id, allow_worker=True, allow_viewer=False)
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_milk_schema(conn)
+        cur = conn.cursor()
+        cur.execute("UPDATE milk_board_sessions SET session_token = '', updated_at = NOW() WHERE farm_id = %s;", (farm_id,))
         ver = _bump_version(cur, farm_id)
         conn.commit()
         return {"ok": True, "board": _get_board_status(cur, farm_id), "version": ver}
