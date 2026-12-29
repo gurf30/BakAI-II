@@ -863,7 +863,7 @@ body[data-route="birth"] #f-birth,body[data-route="pen_move"] #f-move,body[data-
     </div>
     <div class="hint">23% ומעלה = תקין · 23% ขึ้นไป = ดี</div>
     <div class="lbl" style="margin-top:12px"><span>תאריך אריזת הקולוסטרום · מנה 2</span><span class="th">วันที่บรรจุนมน้ำเหลือง · มื้อที่ 2</span></div>
-    <input type="date" name="colostrum2_date" value="__TODAY__">
+    <input type="date" name="colostrum2_date" value="">
     <div class="lbl" style="margin-top:12px"><span>שעת האכלה · מנה 2</span><span class="th">เวลากินนม · มื้อที่ 2</span></div>
     <input type="time" name="colostrum2_time" value="">
   </div>
@@ -928,6 +928,110 @@ fetch(API+'?list=1').then(function(r){return r.json()}).then(function(j){
     };
   }
 }).catch(function(){});
+
+var _tok=localStorage.getItem('bakai_session_token')||'';
+var _sp=new URLSearchParams(location.search);
+var _kParam=_sp.get('k')||'';
+var _qsKeep=[];
+if(_kParam) _qsKeep.push('k='+encodeURIComponent(_kParam));
+if(_sp.get('embed')==='1') _qsKeep.push('embed=1');
+var _qsSuffix=_qsKeep.length?('&'+_qsKeep.join('&')):'';
+
+// Protect phone weighings against mobile network drops / deploy restarts with draft recovery + auto-retry
+var forms=document.querySelectorAll('section form');
+for(var fi=0;fi<forms.length;fi++){
+  (function(frm){
+    var stgEl=frm.querySelector('input[name="stage"]');
+    if(!stgEl) return;
+    var stg=stgEl.value;
+    var draftKey='bakai_avidan_calf_draft_'+stg;
+    var saveErr=document.createElement('div');
+    saveErr.style.cssText='display:none;background:#fdeceb;color:#b3261e;border:1px solid #f0c9c6;border-radius:11px;padding:10px 12px;margin-top:10px;font-size:15px;font-weight:700;text-align:center';
+    frm.appendChild(saveErr);
+    try{
+      var saved=JSON.parse(localStorage.getItem(draftKey)||'null');
+      if(saved && typeof saved==='object'){
+        Object.keys(saved).forEach(function(k){
+          var el=frm.querySelector('[name="'+k+'"]');
+          if(!el) return;
+          if(el.type==='radio'){
+            var rd=frm.querySelector('input[name="'+k+'"][value="'+saved[k]+'"]');
+            if(rd) rd.checked=true;
+          }else if(saved[k]!==undefined && saved[k]!==''){
+            el.value=saved[k];
+          }
+        });
+      }
+    }catch(_){}
+    var _saveDraft=function(){
+      try{
+        var obj={};
+        var fd=new FormData(frm);
+        fd.forEach(function(v,k){ if(k!=='stage') obj[k]=v; });
+        localStorage.setItem(draftKey, JSON.stringify(obj));
+      }catch(_){}
+    };
+    frm.addEventListener('input', _saveDraft);
+    frm.addEventListener('change', _saveDraft);
+
+    frm.addEventListener('submit', function(ev){
+      ev.preventDefault();
+      saveErr.style.display='none';
+      _saveDraft();
+      var btn=frm.querySelector('button[type="submit"]');
+      if(btn && btn.disabled) return;
+      var origTxt=btn?btn.textContent:'שמור';
+      if(btn){ btn.disabled=true; btn.textContent='שומר... · กำลังบันทึก...'; }
+      var payload={};
+      new FormData(frm).forEach(function(v,k){ payload[k]=v; });
+      var hdrs={'Content-Type':'application/json'};
+      if(_tok) hdrs['Authorization']='Bearer '+_tok;
+      var attemptPost=function(tryNo){
+        fetch(API+( _kParam ? ('?k='+encodeURIComponent(_kParam)) : '' ), {
+          method:'POST', credentials:'same-origin', headers:hdrs, body:JSON.stringify(payload)
+        }).then(function(r){
+          return r.json().catch(function(){return {ok:false,error:'http_'+r.status};}).then(function(d){ return {status:r.status,data:d}; });
+        }).then(function(res){
+          if(res.status>=500 && tryNo<2){
+            setTimeout(function(){ attemptPost(tryNo+1); }, 900*(tryNo+1));
+            return;
+          }
+          if(res.data && res.data.ok){
+            try{ localStorage.removeItem(draftKey); }catch(_){}
+            var fmap={birth:'birth',pen_move:'move',weaning:'wean'};
+            var fKey=fmap[stg]||'birth';
+            var wrap=document.querySelector('.wrap');
+            if(wrap){
+              wrap.innerHTML='<div style="background:#fff;border:1px solid #dfe8e3;border-radius:16px;padding:26px 18px;text-align:center;margin-top:16px">'
+                +'<h1 style="font-size:23px;color:#17663c;margin:0 0 6px">נשמר · บันทึกแล้ว</h1>'
+                +'<div style="font-size:19px;color:#17663c;font-weight:700;margin:0 0 18px">השקילה נרשמה · บันทึกน้ำหนักแล้ว</div>'
+                +'<div style="font-size:38px;font-weight:800;margin:10px 0 22px">'+esc(res.data.weight)+' ק"ג</div>'
+                +'<a href="/app/avidan/calf-form?f='+fKey+_qsSuffix+'" style="display:block;text-decoration:none;padding:17px;border-radius:14px;font-size:19px;font-weight:800;margin-bottom:10px;background:#1d5c47;color:#fff">שקילה נוספת · ชั่งอีกครั้ง</a>'
+                +'<a href="/app/avidan/calf-edit-form?id='+encodeURIComponent(res.data.id)+_qsSuffix+'" style="display:block;text-decoration:none;padding:17px;border-radius:14px;font-size:19px;font-weight:800;margin-bottom:10px;background:#eef3f0;color:#12362c">תיקון או הוספת מנה 2 · แก้ไข / เพิ่มมื้อที่ 2</a>'
+                +'<a href="/app/avidan/calf-form'+(_qsSuffix?'?'+_qsSuffix.slice(1):'')+'" style="display:block;text-decoration:none;padding:17px;border-radius:14px;font-size:19px;font-weight:800;background:#eef3f0;color:#12362c">לדף הבית · กลับหน้าแรก</a>'
+                +'</div>';
+            }
+            return;
+          }
+          var errMap={weight:'חסר משקל תקין · น้ำหนักไม่ถูกต้อง',date:'חסר תאריך · ไม่มีวันที่',calf_or_dam:'חסר מספר עגלה או מספר אם · ไม่มีหมายเลข',forbidden:'אין הרשאת שמירה — הטיוטה נשמרה בטלפון. התחבר בקוד עובד ונסה שוב'};
+          var code=(res.data&&res.data.error)||'';
+          saveErr.textContent=errMap[code]||'לא נשמר ('+(code||res.status)+') — הטיוטה נשמרה, לחץ שמור שוב';
+          saveErr.style.display='block';
+          if(btn){ btn.disabled=false; btn.textContent=origTxt; }
+        }).catch(function(){
+          if(tryNo<2){
+            setTimeout(function(){ attemptPost(tryNo+1); }, 1000*(tryNo+1));
+            return;
+          }
+          saveErr.textContent='אין קליטה או שהשרת עמוס — הטיוטה נשמרה בטלפון, אל תצא ולחץ שמור שוב כשיש קליטה';
+          saveErr.style.display='block';
+          if(btn){ btn.disabled=false; btn.textContent=origTxt; }
+        });
+      };
+      attemptPost(0);
+    });
+  })(forms[fi]);
+}
 }catch(e){}
 })();
 </script>

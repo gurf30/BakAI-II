@@ -128,10 +128,13 @@ function showGate(msg = '') {
   document.getElementById('mainWrap').classList.add('hidden');
   const gb = document.getElementById('gateBox');
   gb.classList.remove('hidden');
-  if (window.renderBakaiPinGate) {
-    window.renderBakaiPinGate('pinMount', {
-      title: msg || `כניסה למשק ${URL_FARM}`,
-      onSubmit: async (payload) => {
+  if (window.BakaiPinGate && window.BakaiPinGate.mount) {
+    window.BakaiPinGate.mount('pinMount', {
+      initialError: msg || '',
+      submitLabel: 'כניסה למסך הרפת',
+      onSubmit: async (code) => {
+        const c = String(code || '').trim();
+        const payload = URL_FARM ? { code: c, farm_id: URL_FARM } : { code: c };
         const res = await fetch('/api/auth/login', {
           method: 'POST', credentials: 'same-origin',
           headers: {'Content-Type':'application/json'},
@@ -139,10 +142,16 @@ function showGate(msg = '') {
         });
         const d = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(d.detail || 'קוד שגוי');
-        if (d.session_token) localStorage.setItem('bakai_session_token', d.session_token);
+        if (d.session_token) {
+          localStorage.setItem('bakai_session_token', d.session_token);
+          localStorage.setItem('bakai_session_exp', String(Date.now() + 30 * 24 * 3600 * 1000));
+        }
         await init();
       }
     });
+    if (URL_FARM && window.BakaiFarmLock) {
+      window.BakaiFarmLock.showLockBadge('pinMount', URL_FARM, '');
+    }
   }
 }
 
