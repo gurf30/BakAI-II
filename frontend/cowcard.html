@@ -1263,10 +1263,12 @@
     async function init() {
       syncModeButtons();
       try {
-        if (CUR_COW) {
-          loadCow(CUR_COW);
-        } else if (EMBED) {
-          document.getElementById('mainWrap').innerHTML = '<div class="empty-state">בחר פרה להצגה...</div>';
+        if (!SHARE_TOKEN && window.BakaiPinGate && window.BakaiPinGate.consumeUrlCode) {
+          const codeRes = await window.BakaiPinGate.consumeUrlCode({ farmId: URL_FARM || '' });
+          if (!codeRes.ok) {
+            showLoginGate(codeRes.error || 'קוד גישה בקישור שגוי או פג תוקף');
+            return;
+          }
         }
         if (!SHARE_TOKEN) {
           const authPromise = fetchJson('/api/auth/me').then(me => {
@@ -1279,7 +1281,6 @@
               const validIds = (me.farms || []).map(f => f.farm_id);
               if (!validIds.includes(FARM_ID)) {
                 FARM_ID = me.default_farm_id;
-                if (CUR_COW) loadCow(CUR_COW);
               }
             }
             localStorage.setItem('bakai_active_farm', FARM_ID);
@@ -1287,10 +1288,14 @@
           });
           const allowed = await authPromise;
           if (!allowed) return;
-          if (!CUR_COW && !EMBED) openHerdListView();
+          if (CUR_COW) loadCow(CUR_COW);
+          else if (!EMBED) openHerdListView();
+          else document.getElementById('mainWrap').innerHTML = '<div class="empty-state">בחר פרה להצגה...</div>';
           if (!EMBED) ensureHerdListLoaded();
-        } else if (!CUR_COW && !EMBED) {
-          openHerdListView();
+        } else {
+          if (CUR_COW) loadCow(CUR_COW);
+          else if (!EMBED) openHerdListView();
+          else document.getElementById('mainWrap').innerHTML = '<div class="empty-state">בחר פרה להצגה...</div>';
         }
         if (EMBED) {
           try { window.parent.postMessage({ type: 'bakai-cowcard-ready', farmId: FARM_ID }, '*'); } catch {}

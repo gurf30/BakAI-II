@@ -608,6 +608,72 @@
 
   installResilienceLayer();
 
-  global.BakaiPinGate = { mount };
+  async function consumeUrlCode(opts = {}) {
+    const farmId = (opts && opts.farmId ? String(opts.farmId) : getUrlFarm() || '').trim();
+    const confirmReplaceManager = opts.confirmReplaceManager !== false;
+    let urlCode = '';
+    try {
+      const sp = new URLSearchParams(global.location.search);
+      urlCode = (sp.get('code') || '').trim();
+      if (urlCode) {
+        sp.delete('code');
+        const nextQs = sp.toString();
+        const nextUrl = global.location.pathname + (nextQs ? `?${nextQs}` : '') + (global.location.hash || '');
+        global.history.replaceState({}, '', nextUrl);
+      }
+    } catch (_) {}
+    if (!urlCode) return { hasCode: false, ok: true };
+
+    if (confirmReplaceManager) {
+      try {
+        const tok = localStorage.getItem('bakai_session_token') || '';
+        const h = tok ? { Authorization: `Bearer ${tok}` } : {};
+        const meRes = await fetch('/api/auth/me', { credentials: 'same-origin', headers: h });
+        if (meRes.ok) {
+          const meNow = await meRes.json().catch(() => null);
+          const u = meNow && meNow.user;
+          if (u && (u.role === 'super_admin' || u.role === 'farm_admin')) {
+            const roleHe = u.role === 'super_admin' ? 'מנהל-על' : 'מנהל רפת';
+            const replace = global.confirm(
+              `אתה כבר מחובר במכשיר זה כ־"${u.label}" (${roleHe}).\n` +
+              `הקישור שנפתח שייך לקוד גישה של משתמש אחר.\n\n` +
+              `אישור = להתחבר עם הקוד מהקישור (תאבד את הרשאת ה${roleHe})\n` +
+              `ביטול = להישאר מחובר כ${roleHe}`
+            );
+            if (!replace) {
+              if (meNow.session_token) {
+                localStorage.setItem('bakai_session_token', meNow.session_token);
+                localStorage.setItem('bakai_session_exp', String(Date.now() + 30 * 24 * 3600 * 1000));
+              }
+              return { hasCode: true, ok: true, keptManager: true, auth: meNow };
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    try {
+      const payload = farmId ? { code: urlCode, farm_id: farmId } : { code: urlCode };
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { hasCode: true, ok: false, error: body.detail || 'קוד גישה בקישור שגוי או פג תוקף' };
+      }
+      if (body.session_token) {
+        localStorage.setItem('bakai_session_token', body.session_token);
+        localStorage.setItem('bakai_session_exp', String(Date.now() + 30 * 24 * 3600 * 1000));
+      }
+      return { hasCode: true, ok: true, auth: body };
+    } catch (err) {
+      return { hasCode: true, ok: false, error: (err && err.message) || 'שגיאת רשת בהתחברות מהקישור' };
+    }
+  }
+
+  global.BakaiPinGate = { mount, consumeUrlCode };
   global.BakaiFarmLock = { getUrlFarm, isFarmAllowed, mismatchMessage, showLockBadge };
 })(window);

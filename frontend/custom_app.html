@@ -348,6 +348,13 @@ async function loadApp() {
 
 async function init() {
   try {
+    if (window.BakaiPinGate && window.BakaiPinGate.consumeUrlCode) {
+      const codeRes = await window.BakaiPinGate.consumeUrlCode({ farmId: URL_FARM });
+      if (!codeRes.ok) {
+        showGate(codeRes.error || 'קוד גישה בקישור שגוי או פג תוקף');
+        return;
+      }
+    }
     const me = await api('/api/auth/me');
     document.getElementById('gateBox').classList.add('hidden');
     document.getElementById('mainWrap').classList.remove('hidden');

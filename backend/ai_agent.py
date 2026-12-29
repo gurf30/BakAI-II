@@ -1853,6 +1853,8 @@ def create_farm_login_link(
     label: str,
     role: str = "farm_viewer_ai",
     target: str = "chat",
+    cow_tag: str = "",
+    custom_slug: str = "",
     plain_code: str = "",
     expires_days: int | None = None,
     farm_id: str = "0320013",
@@ -1886,6 +1888,22 @@ def create_farm_login_link(
     if not clean_role:
         return {"error": f"תפקיד לא חוקי: '{role}'. ניתן לבחור רק קריאה וצ'אט (farm_viewer_ai), עובד (farm_worker) או מנהל רפת (farm_admin)."}
 
+    clean_cow = re.sub(r"\s+", "", str(cow_tag or "").lstrip("#"))
+    clean_slug = re.sub(r"[^A-Za-z0-9_-]", "", str(custom_slug or "").strip())
+    if clean_cow:
+        try:
+            fconn = resolve_farm_db_conn(fid)
+            try:
+                with fconn.cursor() as fcur:
+                    fcur.execute("SELECT farm_tag FROM animals WHERE farm_tag = %s LIMIT 1;", (clean_cow,))
+                    row_cow = fcur.fetchone()
+                if not row_cow:
+                    return {"error": f"פרה #{clean_cow} לא נמצאה במאגר משק {fid}."}
+            finally:
+                fconn.close()
+        except Exception as exc:
+            logger.warning("cow_tag lookup warning for %s/%s: %s", fid, clean_cow, exc)
+
     exp_int: int | None = None
     if expires_days is not None and str(expires_days).strip() != "":
         try:
@@ -1903,18 +1921,46 @@ def create_farm_login_link(
     )
     code_val = str(rec.get("plain_code") or "")
     tgt = str(target or "chat").strip().lower()
+    if clean_cow:
+        tgt = "cowcard"
+    elif clean_slug:
+        tgt = "custom"
+
     chat_url = f"{PUBLIC_BASE_URL}/app/chat/?farm={quote(fid)}&code={quote(code_val)}"
     portal_url = f"{PUBLIC_BASE_URL}/?farm={quote(fid)}&code={quote(code_val)}"
-    login_url = portal_url if tgt in ("portal", "home", "dashboard") else chat_url
+    target_paths = {
+        "chat": "/app/chat/",
+        "portal": "/",
+        "home": "/",
+        "dashboard": "/",
+        "cowcard": "/app/cowcard/",
+        "cow": "/app/cowcard/",
+        "worker": "/app/worker/",
+        "vet": "/app/vet/",
+        "insem": "/app/insem/",
+        "mating": "/app/mating/",
+        "hoof": "/app/hoof/",
+        "milk_tests": "/app/milk-tests/",
+        "milk-tests": "/app/milk-tests/",
+        "noa_outbox": "/app/noa-outbox/",
+        "noa-outbox": "/app/noa-outbox/",
+    }
+    if clean_cow:
+        login_url = f"{PUBLIC_BASE_URL}/app/cowcard/?farm={quote(fid)}&cow={quote(clean_cow)}&code={quote(code_val)}"
+    elif clean_slug:
+        login_url = f"{PUBLIC_BASE_URL}/app/custom/{quote(fid)}/{quote(clean_slug)}?code={quote(code_val)}"
+    else:
+        base_path = target_paths.get(tgt, "/app/chat/")
+        login_url = f"{PUBLIC_BASE_URL}{base_path}?farm={quote(fid)}&code={quote(code_val)}"
 
     # Self-verify DB auth + live route before returning to caller
     auth_check = verify_plain_code(code_val)
     if not auth_check or auth_check.get("code_id") != rec.get("code_id"):
         return {"error": "אימות הקוד שנוצר במסד נכשל — הקישור לא נמסר."}
+    ok_login, msg_login = _verify_bakai_url_and_code(login_url)
     ok_chat, msg_chat = _verify_bakai_url_and_code(chat_url)
-    ok_portal, msg_portal = _verify_bakai_url_and_code(portal_url)
-    if not ok_chat or not ok_portal:
-        return {"error": f"בדיקת תקינות הקישור נכשלה ({msg_chat}; {msg_portal})"}
+    if not ok_login or not ok_chat:
+        return {"error": f"בדיקת תקינות הקישור נכשלה ({msg_login}; {msg_chat})"}
 
     return _json_safe({
         "ok": True,
@@ -1924,6 +1970,9 @@ def create_farm_login_link(
         "farm_id": fid,
         "role": clean_role,
         "role_he": _ROLE_HEBREW_LABELS.get(clean_role, clean_role),
+        "target": tgt,
+        "cow_tag": clean_cow or None,
+        "custom_slug": clean_slug or None,
         "plain_code": code_val,
         "login_url": login_url,
         "chat_login_url": chat_url,
@@ -2639,9 +2688,11 @@ TOOL_DECLARATIONS = [{
             "parameters": {
                 "type": "OBJECT",
                 "properties": {
-                    "label": {"type": "STRING", "description": "שם מלא / תיאור המשתמש (למשל 'הדר קמר')"},
-                    "role": {"type": "STRING", "description": "'farm_viewer_ai' (קריאה להכל + צ'אט, ברירת מחדל), 'farm_worker', או 'farm_admin'"},
-                    "target": {"type": "STRING", "description": "'chat' (כניסה ישירה לצ'אט, ברירת מחדל) או 'portal' (לפורטל הראשי)"},
+                    "label": {"type": "STRING", "description": "שם מלא / תיאור המשתמש או השיתוף (למשל 'הדר קמר' או 'שיתוף כרטיס פרה 1457')"},
+                    "role": {"type": "STRING", "description": "'farm_viewer_ai' (קריאה + צ'אט + כרטיס פרה, ברירת מחדל), 'farm_worker', או 'farm_admin'"},
+                    "target": {"type": "STRING", "description": "'chat' (צ'אט, ברירת מחדל), 'portal' (פורטל), 'cowcard' (כרטיס פרה), 'worker', 'vet', 'insem', 'mating', 'hoof', 'milk_tests', 'noa_outbox', או 'custom'"},
+                    "cow_tag": {"type": "STRING", "description": "אופציונלי: מספר פרה (למשל '1457') ליצירת קישור ישיר שפותח מיד את כרטיס הפרה (/app/cowcard/) כולל קוד ההתחברות"},
+                    "custom_slug": {"type": "STRING", "description": "אופציונלי: slug של דף/אפליקציה מותאמת ליצירת קישור ישיר אליה כולל קוד ההתחברות"},
                     "plain_code": {"type": "STRING", "description": "אופציונלי: קוד מותאם אישית (6+ תווים). השאר ריק ליצירת קוד מאובטח אוטומטי"},
                     "expires_days": {"type": "INTEGER", "description": "אופציונלי: תוקף בימים (ללא הגבלה אם לא צוין)"},
                     "farm_id": {"type": "STRING"},

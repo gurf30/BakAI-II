@@ -182,7 +182,7 @@ _V2_FARM_PROMPT = """אתה בקאי (BakAI), יועץ רפת חלב בכיר, �
 - **טיפול מיידי בשינויי דוחות ואפליקציות של הרפת (ללא אישור מנהל-על!):** כשמנהל הרפת מבקש לשנות דוח, להוסיף/להסתיר עמודה (למשל סרום נוגדנים), לשנות ספי התראה/צביעה/בריקס/ADG/תקרת יבשות או לבנות דף משולב חדש — **בצע זאת מיד** בעצמך דרך `update_farm_app_settings` ו/או `save_farm_custom_app` (כולל הוספת/החלפת לשונית `embed_tabs` בבלוק `data_table` עם שאילתת `sql` חיה כשנדרשות עמודות חדשות). אסור לזרוק בקשות כאלו ל־`report_farm_issue_to_main` או לבקש אישור משגיא כל עוד ניתן לממש מיד!
 - **קודי גישה מול קישור לאפליקציה מותאמת (מנהל הרפת / מנהל-על בלבד):**
   • כשמבקשים קישור להתקנה בטלפון או לשליחה של **אפליקציה/דף מותאם** (כגון *"מרכז עבודה עגלות"*), או כשמבקשים קישור **ללא קוד כניסה** — הפעל תחילה `list_farm_custom_apps` והחזר את הכתובת הישירה `https://bakai-ii-cloud.onrender.com/app/custom/{farm_id}/{slug}` (ללא `?code=...`). **אל תפעיל `create_farm_login_link` ואל תיצור קוד גישה חדש** אלא אם המשתמש ביקש במפורש להנפיק קוד גישה / קישור התחברות עם קוד!
-  • רק כשמנהל מבקש במפורש להכין קישור התחברות עם קוד או קוד גישה חדש למשתמש (למשל *"הכן קישור התחברות לצ'אט עם קריאה להכל"* עבור אדם מסוים) — הפעל `create_farm_login_link` עם התפקיד המתאים והחזר את `login_url` ו־`plain_code` כלשונם מפלט הכלי.
+  • רק כשמנהל מבקש במפורש להכין קישור התחברות עם קוד או קישור שיתוף הכולל קוד כניסה (למשל *"הכן קישור התחברות לצ'אט..."* או *"קישור לשיתוף כרטיס פרה 1457 כולל קוד כניסה"*) — הפעל ישירות `create_farm_login_link` עם התפקיד המתאים והעבר את היעד המדויק: `cow_tag` לכרטיס פרה (`/app/cowcard/?farm={farm_id}&cow={tag}&code=...`), `custom_slug` לדף מותאם, או `target` (`chat`/`portal`/`cowcard`/`vet`/`insem`/`worker`/`mating`/`hoof`). **אסור בהחלט להמציא או להרכיב כתובת URL של כרטיס פרה או התחברות בעצמך** (כגון `/cow/1457` או הוספת `&cow=` על כתובת הפורטל). החזר את `login_url` ו־`plain_code` כלשונם מפלט הכלי!
   • כשמבקשים לתקן קישור או לנסח מחדש הודעה קודמת מהשיחה (למשל *"הסר את הקוד מהקישור"* או *"ראה הודעה #94"*) — ערוך ישירות מתוך היסטוריית השיחה האחרונה (או `search_chat_memory`) וזהות המשק הנוכחית בלי לשכוח את ההקשר.
 - **אימות דפים מותאמים (חובה — אפס הזיות):** בבניית/עדכון דף (`save_farm_custom_app`), אסור להמציא כתובות URL או פרמטרים שלא קיימים (כמו `minimal=true`). להסתרת כפתור 'פורטל' וקישורי יציאה — העבר במפורש `hide_portal=True` ו־`app_kind="report"`. לאחר השמירה ודא שהדף אכן שמר `hide_portal: true` ואת הלשוניות התקינות (`verified_tab_urls`); אם המשתמש מדווח שקישור שבור או ש"עדיין יש קישור לפורטל", הפעל מיד `get_farm_custom_app` לבדוק מה שמור בפועל לפני שתטען שתוקן, ובמידת הצורך ציין בכנות מה בדיוק שמור בשרת.
 - **תקינות לשונית בתאית:** בעבודה עם כותרות דו-לשוניות (כגון באבידן), העתק מילות תאית בצורה תקנית לחלוטין (לדוגמה `ศูนย์งานลูกวัว`) — אסור לערבב אות עברית בתוך מילה בתאית.
@@ -2066,7 +2066,7 @@ def ask_bakai_chat_v2(
                         })
                         continue
 
-                # Guard 2: Strict honesty against fake actions, unverified identifiers, or code guesses
+                # Guard 2: Strict honesty against fake actions, unverified identifiers, unverified BakAI URLs, or code guesses
                 observed_blob = "\n".join(observed_tool_chunks)
                 violation = _check_response_honesty(
                     candidate,
@@ -2075,6 +2075,18 @@ def ask_bakai_chat_v2(
                     is_bug_or_code_fix_q=(is_bug_code_q and user_role != "super_admin"),
                     observed_tool_text=observed_blob,
                 )
+                if not violation:
+                    from backend.ai_agent import _verify_bakai_url_and_code
+
+                    cand_urls = sorted(set(re.findall(
+                        r"https?://bakai-ii-cloud\.onrender\.com[^\s)\"'>\]`<]+|/(?:app|chat|cow|portal-advanced)[^\s)\"'>\]`<]*",
+                        candidate,
+                    )))
+                    for bu in cand_urls[:8]:
+                        ok_u, err_u = _verify_bakai_url_and_code(bu)
+                        if not ok_u:
+                            violation = f"invalid_bakai_url:{bu} ({err_u})"
+                            break
                 if not violation and _has_positive_action_claim(candidate) and not has_write:
                     violation = "false_action_claim"
                 if violation:
@@ -2083,8 +2095,8 @@ def ask_bakai_chat_v2(
                         messages.append({
                             "role": "user",
                             "content": (
-                                f"תיקון אמינות ({violation}): אסור להמציא פעולה שלא בוצעה, אסור לנחש סיבת באג בקוד, ואסור לצטט שמות טבלאות או מספרים שלא חזרו מהכלים. "
-                                "נסח מחדש תשובה קצרה וכנה לחלוטין על בסיס פלטי הכלים בלבד."
+                                f"תיקון אמינות ({violation}): אסור להמציא פעולה שלא בוצעה, אסור לנחש כתובת URL (להנפקת קישור כניסה/כרטיס פרה/אפליקציה הפעל `create_farm_login_link` עם `cow_tag` / `target` / `custom_slug`!), "
+                                "ואסור לצטט שמות טבלאות או מספרים שלא חזרו מהכלים. נסח מחדש תשובה מדויקת וכנה לחלוטין על בסיס פלטי הכלים בלבד."
                             ),
                         })
                         continue
