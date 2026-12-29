@@ -33,6 +33,7 @@ from backend.avidan_apps_api import router as avidan_apps_router
 from backend.farm_studio_api import router as farm_studio_router
 from backend.hoof_api import router as hoof_router
 from backend.whatsapp_api import router as whatsapp_router
+from backend.external_readonly_chat_api import router as external_readonly_chat_router
 from backend.history_backfill import router as history_backfill_router, sync_farm_backfill_queue
 
 from backend.ai_agent import (
@@ -202,6 +203,7 @@ app.include_router(avidan_apps_router)
 app.include_router(farm_studio_router)
 app.include_router(hoof_router)
 app.include_router(whatsapp_router)
+app.include_router(external_readonly_chat_router)
 
 
 def get_db_conn(farm_id: str):

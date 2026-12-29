@@ -1346,7 +1346,13 @@ def _refresh_summary_v2(
     return txt or prev_summary
 
 
-def _postprocess_answer(answer: str, farm_id: str, question: str, tools_used: list[str]) -> str:
+def _postprocess_answer(
+    answer: str,
+    farm_id: str,
+    question: str,
+    tools_used: list[str],
+    allow_side_effects: bool = True,
+) -> str:
     from backend.ai_agent import (
         PUBLIC_BASE_URL,
         _build_report_urls,
@@ -1378,7 +1384,7 @@ def _postprocess_answer(answer: str, farm_id: str, question: str, tools_used: li
         r"(https?://[^\s)\"'>]+)?(/api/farms/[^/\s]+/reports/([0-9a-fA-F-]{36})(?:/view|/download)?(?:\?[^\s)\"'>]*)?)"
     )
     matches = list(rid_pattern.finditer(text))
-    if matches:
+    if matches and allow_side_effects:
         rep_cache: dict[str, dict] = {}
         for m in matches:
             rid = m.group(3)
@@ -1639,6 +1645,31 @@ def _extract_attachment_prompt_parts(att: dict[str, Any]) -> list[dict[str, Any]
     return [{"type": "text", "text": f"[קובץ מצורף {name} ({mime}, {len(raw)} bytes) — פורמט בינארי שאינו טקסטואלי]"}]
 
 
+EXTERNAL_READONLY_TOOL_ALLOWLIST: frozenset[str] = frozenset({
+    "get_herd_summary",
+    "get_herd_yield_and_pregnancy",
+    "get_group_breakdown",
+    "get_cow_details",
+    "search_animals",
+    "get_noa_milk_history",
+    "get_afimilk_metrics",
+    "get_afimilk_live_alerts",
+    "get_milk_drop_alerts",
+    "get_reproduction_events",
+    "get_annual_herd_statistics",
+    "get_daily_tasks",
+    "get_cattleeye_lameness_and_bcs",
+    "check_farm_data_freshness",
+    "analyze_cow_health_and_fpr",
+    "get_cow_mating_explanation",
+    "lookup_reference_table",
+    "list_reference_tables",
+    "get_farm_database_overview",
+    "get_farm_schema",
+    "run_farm_read_sql",
+})
+
+
 def ask_bakai_chat_v2(
     question: str,
     farm_id: str = "0320013",
@@ -1650,6 +1681,11 @@ def ask_bakai_chat_v2(
     on_event: Any = None,
     provider: str | None = None,
     app_context: dict[str, Any] | None = None,
+    *,
+    stateless: bool = False,
+    allowed_tools: frozenset[str] | None = None,
+    deadline_sec: float | None = None,
+    extra_system_instruction: str | None = None,
 ) -> dict[str, Any]:
     """Modular, multi-provider (Grok / Muse / Gemini) BakAI-II chat orchestrator with infinite memory."""
     from backend.ai_agent import (
@@ -1694,78 +1730,99 @@ def ask_bakai_chat_v2(
         farm_id = "MAIN"
 
     farm_label = "כל המערכת והרפתות (מצב תפעולי — MAIN)" if is_main_global else f"משק {farm_id}"
-    conn = _get_conn()
-    try:
-        ensure_chat_schema(conn)
-        ensure_farm_memory_schema(conn)
-        with conn.cursor() as cur:
-            if not is_main_global:
-                try:
+    all_msgs: list[dict[str, Any]] = []
+    recent_msgs: list[dict[str, Any]] = []
+    summary: str | None = None
+    user_seq: int | None = None
+    user_created_at: str | None = None
+
+    if stateless:
+        session_id = None
+        if not is_main_global:
+            conn = _get_conn()
+            try:
+                with conn.cursor() as cur:
                     cur.execute("SELECT farm_name FROM farms WHERE farm_id = %s", (farm_id,))
                     frow = cur.fetchone()
                     if frow and frow.get("farm_name"):
                         farm_label = f"{frow['farm_name']} (משק {farm_id})"
-                except Exception:
-                    pass
-            if session_id:
-                cur.execute(
-                    "SELECT session_id::text AS session_id, title, summary, summarized_count FROM chat_sessions WHERE session_id = %s::uuid AND farm_id = %s",
-                    (session_id, farm_id),
-                )
-                sess = cur.fetchone()
-                if not sess:
-                    session_id = None
-            if not session_id:
-                cur.execute(
-                    "INSERT INTO chat_sessions (farm_id, title) VALUES (%s, %s) RETURNING session_id::text AS session_id, title, summary, summarized_count",
-                    (farm_id, (q_text[:60] or "שיחה חדשה")),
-                )
-                sess = cur.fetchone()
-                session_id = sess["session_id"]
-                conn.commit()
-
-            cur.execute(
-                "SELECT role, content, tool_calls, created_at FROM chat_messages WHERE session_id = %s::uuid ORDER BY seq ASC, created_at ASC",
-                (session_id,),
-            )
-            all_msgs = [dict(r) for r in cur.fetchall()]
-
-            summary = sess["summary"]
-            summarized_count = sess["summarized_count"] or 0
-            if len(all_msgs) > V2_MAX_HISTORY_MESSAGES and (len(all_msgs) - V2_MAX_HISTORY_MESSAGES) >= (summarized_count + 6):
-                older = all_msgs[:-V2_MAX_HISTORY_MESSAGES]
-                new_summary = _refresh_summary_v2(candidates, older[summarized_count:], summary)
-                if new_summary:
-                    summary = new_summary
-                    summarized_count = len(older)
+            except Exception:
+                pass
+            finally:
+                conn.close()
+    else:
+        conn = _get_conn()
+        try:
+            ensure_chat_schema(conn)
+            ensure_farm_memory_schema(conn)
+            with conn.cursor() as cur:
+                if not is_main_global:
+                    try:
+                        cur.execute("SELECT farm_name FROM farms WHERE farm_id = %s", (farm_id,))
+                        frow = cur.fetchone()
+                        if frow and frow.get("farm_name"):
+                            farm_label = f"{frow['farm_name']} (משק {farm_id})"
+                    except Exception:
+                        pass
+                if session_id:
                     cur.execute(
-                        "UPDATE chat_sessions SET summary = %s, summarized_count = %s WHERE session_id = %s::uuid",
-                        (summary, summarized_count, session_id),
+                        "SELECT session_id::text AS session_id, title, summary, summarized_count FROM chat_sessions WHERE session_id = %s::uuid AND farm_id = %s",
+                        (session_id, farm_id),
                     )
+                    sess = cur.fetchone()
+                    if not sess:
+                        session_id = None
+                if not session_id:
+                    cur.execute(
+                        "INSERT INTO chat_sessions (farm_id, title) VALUES (%s, %s) RETURNING session_id::text AS session_id, title, summary, summarized_count",
+                        (farm_id, (q_text[:60] or "שיחה חדשה")),
+                    )
+                    sess = cur.fetchone()
+                    session_id = sess["session_id"]
                     conn.commit()
 
-            cur.execute(
-                "INSERT INTO chat_messages (session_id, role, content, attachments) VALUES (%s::uuid, 'user', %s, %s) RETURNING seq, created_at",
-                (session_id, q_text, Json(clean_atts) if clean_atts else None),
-            )
-            _u_row = cur.fetchone()
-            user_seq = int(_u_row["seq"])
-            user_created_at = _u_row["created_at"].isoformat() if isinstance(_u_row.get("created_at"), datetime) else None
-            cur.execute(
-                "UPDATE chat_sessions SET title = COALESCE(NULLIF(title, ''), %s), updated_at = NOW() WHERE session_id = %s::uuid",
-                (q_text[:60], session_id),
-            )
-            conn.commit()
-            recent_msgs = all_msgs[-V2_MAX_HISTORY_MESSAGES:]
-    finally:
-        conn.close()
+                cur.execute(
+                    "SELECT role, content, tool_calls, created_at FROM chat_messages WHERE session_id = %s::uuid ORDER BY seq ASC, created_at ASC",
+                    (session_id,),
+                )
+                all_msgs = [dict(r) for r in cur.fetchall()]
 
-    _emit({
-        "type": "session",
-        "session_id": session_id,
-        "user_seq": user_seq,
-        "user_created_at": user_created_at,
-    })
+                summary = sess["summary"]
+                summarized_count = sess["summarized_count"] or 0
+                if len(all_msgs) > V2_MAX_HISTORY_MESSAGES and (len(all_msgs) - V2_MAX_HISTORY_MESSAGES) >= (summarized_count + 6):
+                    older = all_msgs[:-V2_MAX_HISTORY_MESSAGES]
+                    new_summary = _refresh_summary_v2(candidates, older[summarized_count:], summary)
+                    if new_summary:
+                        summary = new_summary
+                        summarized_count = len(older)
+                        cur.execute(
+                            "UPDATE chat_sessions SET summary = %s, summarized_count = %s WHERE session_id = %s::uuid",
+                            (summary, summarized_count, session_id),
+                        )
+                        conn.commit()
+
+                cur.execute(
+                    "INSERT INTO chat_messages (session_id, role, content, attachments) VALUES (%s::uuid, 'user', %s, %s) RETURNING seq, created_at",
+                    (session_id, q_text, Json(clean_atts) if clean_atts else None),
+                )
+                _u_row = cur.fetchone()
+                user_seq = int(_u_row["seq"])
+                user_created_at = _u_row["created_at"].isoformat() if isinstance(_u_row.get("created_at"), datetime) else None
+                cur.execute(
+                    "UPDATE chat_sessions SET title = COALESCE(NULLIF(title, ''), %s), updated_at = NOW() WHERE session_id = %s::uuid",
+                    (q_text[:60], session_id),
+                )
+                conn.commit()
+                recent_msgs = all_msgs[-V2_MAX_HISTORY_MESSAGES:]
+        finally:
+            conn.close()
+
+        _emit({
+            "type": "session",
+            "session_id": session_id,
+            "user_seq": user_seq,
+            "user_created_at": user_created_at,
+        })
 
     # Build clean system prompt + infinite learned farm knowledge + saved reports index
     if is_main_global:
@@ -1774,9 +1831,12 @@ def ask_bakai_chat_v2(
         sys_parts = [_V2_FARM_PROMPT.replace("{farm_label}", farm_label), _SCHEMA_CHEATSHEET]
     sys_parts.append(f"הזמן הנוכחי: {datetime.now().strftime('%Y-%m-%d %H:%M')}.")
 
-    preloaded_mem = _load_farm_memory_context("GLOBAL" if is_main_global else farm_id)
-    if preloaded_mem:
-        sys_parts.append(preloaded_mem)
+    if not stateless:
+        preloaded_mem = _load_farm_memory_context("GLOBAL" if is_main_global else farm_id)
+        if preloaded_mem:
+            sys_parts.append(preloaded_mem)
+    if extra_system_instruction:
+        sys_parts.append(extra_system_instruction)
 
     if str(farm_id) == "155100":
         sys_parts.append(
@@ -1833,9 +1893,11 @@ def ask_bakai_chat_v2(
     system_prompt = "\n\n".join(sys_parts)
 
     raw_decls = list(TOOL_DECLARATIONS[0]["functionDeclarations"]) + _V2_EXTRA_TOOL_DECLS
-    if user_role == "super_admin":
+    if user_role == "super_admin" and allowed_tools is None:
         raw_decls = raw_decls + list(_SUPER_ADMIN_TOOL_DECLS)
     raw_decls = _filter_v2_tool_declarations(raw_decls, str(farm_id), str(user_role or ""), is_main_global)
+    if allowed_tools is not None:
+        raw_decls = [d for d in raw_decls if d.get("name") in allowed_tools]
     openai_tools = _convert_tools_to_openai(raw_decls)
 
     from backend.chat_vet_tools import analyze_cow_health_and_fpr, check_farm_data_freshness
@@ -1908,7 +1970,7 @@ def ask_bakai_chat_v2(
         "למה נוצר", "למה קרה", "למה נשלח", "למה הוזן", "למה האפליקציה", "שלא יקרה שוב", "לתקן את האפליקציה", "באג",
     ))
 
-    deadline = time.monotonic() + V2_TOTAL_DEADLINE_SEC
+    deadline = time.monotonic() + (float(deadline_sec) if deadline_sec is not None else V2_TOTAL_DEADLINE_SEC)
     tools_used: list[str] = []
     successful_writes: list[str] = []
     ui_actions: list[dict[str, Any]] = []
@@ -2147,7 +2209,9 @@ def ask_bakai_chat_v2(
                 else:
                     fn_args["farm_id"] = farm_id
 
-                if fn_name in _SUPER_ADMIN_ONLY_TOOLS and user_role != "super_admin":
+                if allowed_tools is not None and fn_name not in allowed_tools:
+                    result = {"error": "כלי זה אינו מותר בממשק שירות לקריאה בלבד."}
+                elif fn_name in _SUPER_ADMIN_ONLY_TOOLS and user_role != "super_admin":
                     result = {"error": "Tool restricted to super_admin"}
                 elif fn_name in _FARM_BUILDER_ADMIN_TOOLS and user_role not in ("farm_admin", "super_admin"):
                     _role_he = {
@@ -2211,36 +2275,44 @@ def ask_bakai_chat_v2(
         recoverable = True
 
     if not recoverable and answer_text:
-        answer_text = _postprocess_answer(answer_text, farm_id, q_text, tools_used)
+        answer_text = _postprocess_answer(answer_text, farm_id, q_text, tools_used, allow_side_effects=(not stateless))
 
-    conn = _get_conn()
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "INSERT INTO chat_messages (session_id, role, content, tool_calls) VALUES (%s::uuid, 'assistant', %s, %s) RETURNING seq, created_at",
-                (session_id, answer_text, Json(tools_used) if tools_used else None),
-            )
-            _b_row = cur.fetchone()
-            bot_seq = int(_b_row["seq"])
-            bot_created_at = _b_row["created_at"].isoformat() if isinstance(_b_row.get("created_at"), datetime) else None
-            cur.execute(
-                "UPDATE chat_sessions SET title = COALESCE(NULLIF(title, ''), %s), updated_at = NOW() WHERE session_id = %s::uuid",
-                (q_text[:60], session_id),
-            )
-            cur.execute("SELECT COUNT(*) AS cnt FROM chat_messages WHERE session_id = %s::uuid", (session_id,))
-            msg_count = cur.fetchone()["cnt"]
-            cur.execute("SELECT title FROM chat_sessions WHERE session_id = %s::uuid", (session_id,))
-            title_row = cur.fetchone()
-        conn.commit()
-    finally:
-        conn.close()
+    bot_seq: int | None = None
+    bot_created_at: str | None = None
+    msg_count = 0
+    title_out = q_text[:60]
+
+    if not stateless:
+        conn = _get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO chat_messages (session_id, role, content, tool_calls) VALUES (%s::uuid, 'assistant', %s, %s) RETURNING seq, created_at",
+                    (session_id, answer_text, Json(tools_used) if tools_used else None),
+                )
+                _b_row = cur.fetchone()
+                bot_seq = int(_b_row["seq"])
+                bot_created_at = _b_row["created_at"].isoformat() if isinstance(_b_row.get("created_at"), datetime) else None
+                cur.execute(
+                    "UPDATE chat_sessions SET title = COALESCE(NULLIF(title, ''), %s), updated_at = NOW() WHERE session_id = %s::uuid",
+                    (q_text[:60], session_id),
+                )
+                cur.execute("SELECT COUNT(*) AS cnt FROM chat_messages WHERE session_id = %s::uuid", (session_id,))
+                msg_count = cur.fetchone()["cnt"]
+                cur.execute("SELECT title FROM chat_sessions WHERE session_id = %s::uuid", (session_id,))
+                title_row = cur.fetchone()
+                if title_row and title_row.get("title"):
+                    title_out = title_row["title"]
+            conn.commit()
+        finally:
+            conn.close()
 
     out_payload = {
         "session_id": session_id,
-        "title": title_row["title"] if title_row else q_text[:60],
+        "title": title_out,
         "answer": answer_text,
         "tools_used": tools_used,
-        "ui_actions": ui_actions,
+        "ui_actions": [] if stateless else ui_actions,
         "message_count": msg_count,
         "user_seq": user_seq,
         "user_created_at": user_created_at,
@@ -2252,6 +2324,7 @@ def ask_bakai_chat_v2(
         "provider": provider_used,
         "model": model_used,
         "verified": critic_verified,
+        "stateless": stateless,
     }
     if on_event and answer_text and not recoverable:
         step = 120
