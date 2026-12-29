@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
 <title>BakAI-II | פורטל המשק</title>
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" type="image/png" href="/logo-512.png?v=4">
@@ -15,7 +15,7 @@
 <script src="/static/bakai_herd_table.js?v=2" defer></script>
 <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
 <script src="/static/bakai_agent_voice.js?v=6" defer></script>
-<script src="/static/bakai_chat_kit.js?v=12" defer></script>
+<script src="/static/bakai_chat_kit.js?v=13" defer></script>
 <meta name="theme-color" content="#1B365D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -4105,6 +4105,23 @@ async function initApp() {
       const cleanUrl = new URL(window.location.href);
       cleanUrl.searchParams.delete('code');
       window.history.replaceState({}, '', cleanUrl.toString());
+    } catch (_) {}
+    // Never silently replace an existing manager session with a code from a shared link
+    try {
+      const meNow = await fetchJson('/api/auth/me');
+      const u = meNow && meNow.user;
+      if (u && (u.role === 'super_admin' || u.role === 'farm_admin')) {
+        const roleHe = u.role === 'super_admin' ? 'מנהל-על' : 'מנהל רפת';
+        const replace = confirm(`אתה כבר מחובר במכשיר זה כ־"${u.label}" (${roleHe}).\nהקישור שנפתח שייך לקוד גישה של משתמש אחר.\n\nאישור = להתחבר עם הקוד מהקישור (תאבד את הרשאת ה${roleHe})\nביטול = להישאר מחובר כ${roleHe}`);
+        if (!replace) {
+          if (meNow.session_token) saveStoredSessionToken(meNow.session_token);
+          if (applyAuthUi(meNow) === false) return;
+          hideLoginOverlay();
+          await loadDashboard();
+          openDeepLinkedView();
+          return;
+        }
+      }
     } catch (_) {}
     try {
       await submitLogin(_urlCodeInit);

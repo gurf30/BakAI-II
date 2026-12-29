@@ -1917,7 +1917,15 @@ def ask_bakai_chat_v2(
                 if fn_name in _SUPER_ADMIN_ONLY_TOOLS and user_role != "super_admin":
                     result = {"error": "Tool restricted to super_admin"}
                 elif fn_name in _FARM_BUILDER_ADMIN_TOOLS and user_role not in ("farm_admin", "super_admin"):
-                    result = {"error": "פעולה זו מותרת למנהל הרפת בלבד."}
+                    _role_he = {
+                        "farm_viewer_ai": "צפייה וצ'אט בלבד",
+                        "farm_worker": "עובד רפת",
+                    }.get(str(user_role or ""), str(user_role or "לא מזוהה"))
+                    result = {"error": (
+                        f"פעולה זו מותרת למנהל הרפת בלבד. המשתמש המחובר כרגע במכשיר זה הוא בהרשאת '{_role_he}' "
+                        "(ככל הנראה נפתח במכשיר קישור התחברות של משתמש אחר, וההתחברות הוחלפה). "
+                        "יש להתחבר מחדש במכשיר עם קוד המנהל ואז לחזור על הבקשה."
+                    )}
                 elif fn_name in _INSEM_MUTATION_TOOLS and user_role == "farm_viewer_ai":
                     result = {"error": "משתמש צפייה בלבד אינו מורשה לשנות את תור המזריע."}
                 elif _missing_main_farm:

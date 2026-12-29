@@ -309,6 +309,13 @@
         #aiDrawer .chat-input-bar textarea { min-height: 36px !important; padding: 6px 9px !important; font-size: 14px !important; }
         #aiDrawer .bck-attach-btn { width: 36px !important; height: 36px !important; }
         #aiDrawer #aiSendBtn { padding: 7px 11px !important; font-size: 13px !important; }
+        /* Keyboard-aware sizing: drawer follows the visible viewport so the input bar never hides behind the on-screen keyboard */
+        #aiDrawer:not([data-standalone="1"]) {
+          height: var(--bck-vvh, 100dvh) !important;
+          max-height: var(--bck-vvh, 100dvh) !important;
+          top: var(--bck-vvt, 0px) !important;
+        }
+        #aiDrawer .chat-input-bar { flex-shrink: 0 !important; }
       }
     `;
     document.head.appendChild(st);
@@ -2202,6 +2209,43 @@
 
     return s.replace(/\u0000BCKTOK(\d+)\u0000/g, (_, i) => tokens[Number(i)] || '');
   }
+
+  // Mobile keyboard fix: track the visual viewport so the chat input stays visible above the on-screen keyboard
+  function installKeyboardViewportFix() {
+    if (global.__bckVvFix) return;
+    global.__bckVvFix = true;
+    const root = document.documentElement;
+    const vv = global.visualViewport;
+    function scrollChatToEnd() {
+      const box = document.getElementById('chatMessages');
+      if (box) box.scrollTop = box.scrollHeight;
+    }
+    function apply() {
+      if (!vv) return;
+      root.style.setProperty('--bck-vvh', Math.round(vv.height) + 'px');
+      root.style.setProperty('--bck-vvt', Math.round(vv.offsetTop) + 'px');
+      const ae = document.activeElement;
+      if (ae && ae.id === 'aiQuestion') scrollChatToEnd();
+    }
+    if (vv) {
+      vv.addEventListener('resize', apply);
+      vv.addEventListener('scroll', apply);
+      apply();
+    }
+    document.addEventListener('focusin', (e) => {
+      const t = e.target;
+      if (!t || t.id !== 'aiQuestion') return;
+      [120, 350, 650].forEach((ms) => setTimeout(() => {
+        apply();
+        try { t.scrollIntoView({ block: 'nearest' }); } catch (_) {}
+        scrollChatToEnd();
+      }, ms));
+    });
+    document.addEventListener('focusout', (e) => {
+      if (e.target && e.target.id === 'aiQuestion') setTimeout(apply, 250);
+    });
+  }
+  installKeyboardViewportFix();
 
   global.BakaiChatKit = {
     copyText,

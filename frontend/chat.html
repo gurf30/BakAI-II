@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
   <title>BakAI-II | צ׳אט חכם</title>
   <link rel="icon" type="image/png" sizes="192x192" href="/logo-192.png?v=4" />
   <link rel="icon" type="image/png" sizes="512x512" href="/logo-512.png?v=4" />
@@ -41,6 +41,7 @@
       flex-direction: column;
       height: 100vh;
       height: 100dvh;
+      height: var(--bck-vvh, 100dvh);
       overflow: hidden;
     }
     .topbar {
@@ -156,7 +157,7 @@
   </style>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_version.js" defer></script>
-  <script src="/static/bakai_chat_kit.js?v=12"></script>
+  <script src="/static/bakai_chat_kit.js?v=13"></script>
   <script src="/static/bakai_cowcard_modal.js?v=3"></script>
   <script src="/static/bakai_agent_voice.js?v=6"></script>
 </head>
@@ -464,6 +465,22 @@ async function startNewChatSession() { const c = getChatCtrl(); if (c) await c.s
       const cleanUrl = new URL(window.location.href);
       cleanUrl.searchParams.delete('code');
       window.history.replaceState({}, '', cleanUrl.toString());
+    } catch (_) {}
+    // Never silently replace an existing manager session with a code from a shared link
+    try {
+      const meNow = await fetchJson('/api/auth/me');
+      const u = meNow && meNow.user;
+      if (u && (u.role === 'super_admin' || u.role === 'farm_admin')) {
+        const roleHe = u.role === 'super_admin' ? 'מנהל-על' : 'מנהל רפת';
+        const replace = confirm(`אתה כבר מחובר במכשיר זה כ־"${u.label}" (${roleHe}).\nהקישור שנפתח שייך לקוד גישה של משתמש אחר.\n\nאישור = להתחבר עם הקוד מהקישור (תאבד את הרשאת ה${roleHe})\nביטול = להישאר מחובר כ${roleHe}`);
+        if (!replace) {
+          if (meNow.session_token) saveStoredSessionToken(meNow.session_token);
+          if (applyAuthUi(meNow) === false) return;
+          hideLoginOverlay();
+          await startChatUi();
+          return;
+        }
+      }
     } catch (_) {}
     try {
       await submitLogin(_qCode);
