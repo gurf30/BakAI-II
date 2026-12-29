@@ -41,9 +41,10 @@ export default function FontSizeControl() {
       role="radiogroup"
       aria-label="גודל תווים"
       dir="ltr"
+      translate="no"
       onKeyDown={onKeyDown}
-      className="shrink-0 flex items-stretch h-10 rounded-[10px] border overflow-hidden"
-      style={{ width: 118, borderColor: "#d4d4d4", backgroundColor: "#ffffff" }}
+      className="notranslate shrink-0 flex items-stretch h-10 rounded-[10px] border overflow-hidden"
+      style={{ width: 118, borderColor: "#D6DFEA", backgroundColor: "#ffffff" }}
     >
       {SCALES.map((s, i) => {
         const active = idx === i;

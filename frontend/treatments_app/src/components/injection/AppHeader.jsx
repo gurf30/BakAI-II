@@ -44,13 +44,13 @@ export default function AppHeader() {
           </button>
         )}
 
-        <div className="flex items-center gap-1.5 min-w-0 grow basis-[140px]">
+        <div className="bakai-hdr-brand flex flex-wrap items-center gap-1.5 min-w-0 grow basis-[150px]">
           <Image
             src={BAKAI_LOGO_192}
             fittingType="fill"
             alt="BakAI-II"
             className="shrink-0 rounded-full bg-white p-0.5"
-            style={{ width: 38, height: 38 }}
+            style={{ width: 34, height: 34 }}
           />
           <h1
             dir={isRtlLang(lang) ? "rtl" : "ltr"}
@@ -61,17 +61,11 @@ export default function AppHeader() {
           </h1>
           <span
             dir="ltr"
-            className="shrink-0 text-[0.5625rem] font-bold leading-none rounded px-1.5 py-0.5"
+            translate="no"
+            className="notranslate shrink-0 text-[0.5625rem] font-bold leading-none rounded px-1.5 py-0.5"
             style={{ color: "#E7EEF6", backgroundColor: "rgba(255,255,255,0.18)" }}
           >
             BakAI-II
-          </span>
-          <span
-            dir="ltr"
-            className="shrink-0 text-[0.5625rem] font-bold leading-none rounded px-1 py-0.5"
-            style={{ color: "rgba(255,255,255,0.75)", backgroundColor: "rgba(255,255,255,0.12)" }}
-          >
-            {APP_VERSION}
           </span>
         </div>
 

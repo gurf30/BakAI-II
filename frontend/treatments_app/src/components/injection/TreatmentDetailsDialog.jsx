@@ -77,13 +77,13 @@ function MilkRow({ label, date, danger }) {
   if (!date) return null;
   const chipStyle = danger
     ? { backgroundColor: "#fee2e2", color: "#b91c1c", borderColor: "#f87171" }
-    : { backgroundColor: "#dcfce7", color: "#15803d", borderColor: "#34d399" };
+    : { backgroundColor: "#ECF7F0", color: "#1E5D38", borderColor: "#BAE0C8" };
   return (
     <div
       className="grid grid-cols-[1fr_auto] items-center gap-3 py-2 border-b last:border-b-0"
       style={{ borderColor: "#e2e8f0" }}
     >
-      <span className="text-[0.625rem] font-semibold leading-snug" style={{ color: danger ? "#b91c1c" : "#15803d" }}>
+      <span className="text-[0.625rem] font-semibold leading-snug" style={{ color: danger ? "#b91c1c" : "#1E5D38" }}>
         <TrilingualText stack t={label} />
       </span>
       <span

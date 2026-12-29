@@ -42,7 +42,7 @@ export default function CowTreatmentsList({ tasks, currentTaskId }) {
               className="rounded-lg border-2 px-2 py-1.5"
               style={{
                 borderColor: g.isCurrent ? "#2563EB" : "#e2e8f0",
-                backgroundColor: g.isCurrent ? "#f0fdf4" : "#f8fafc",
+                backgroundColor: g.isCurrent ? "#EFF4FA" : "#ffffff",
               }}
             >
               <div className="flex items-center justify-between gap-1.5">
@@ -54,7 +54,7 @@ export default function CowTreatmentsList({ tasks, currentTaskId }) {
                 </span>
                 <span
                   className="shrink-0 flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.625rem] font-bold"
-                  style={{ backgroundColor: "#dcfce7", color: "#15803d" }}
+                  style={{ backgroundColor: "#E7EEF6", color: "#1B365D", border: "1px solid #B6C7DE" }}
                 >
                   <Check className="w-3 h-3 shrink-0" strokeWidth={3} />
                   {g.done}/{g.total}
@@ -106,7 +106,7 @@ export default function CowTreatmentsList({ tasks, currentTaskId }) {
                   {g.milk_ok_date && (
                     <span
                       className="flex items-center gap-1 rounded-full border px-2 py-0.5 text-[0.625rem] font-bold"
-                      style={{ backgroundColor: "#dcfce7", borderColor: "#34d399", color: "#15803d" }}
+                      style={{ backgroundColor: "#ECF7F0", borderColor: "#BAE0C8", color: "#1E5D38" }}
                     >
                       <Milk className="w-3 h-3 shrink-0" strokeWidth={2.5} />
                       <TrilingualText t={T.milkOkDate} /> {fmtDate(g.milk_ok_date)}

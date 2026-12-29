@@ -120,8 +120,8 @@ export default function TaskCard({ task, onToggle, onDeleted, hideToggle = false
       dir={isRtlLang(lang) ? "rtl" : "ltr"}
       className="relative overflow-hidden p-1 pr-2.5 rounded-lg border-2 transition-colors"
       style={{
-        borderColor: isPregnant ? "#7f0000" : done ? "#2563EB" : "#cbd5e1",
-        backgroundColor: isPregnant ? "#C80000" : done ? "#dcfce7" : "#ffffff",
+        borderColor: isPregnant ? "#7f0000" : done ? "#93B4D8" : "#D6DFEA",
+        backgroundColor: isPregnant ? "#C80000" : done ? "#EFF4FA" : "#ffffff",
         borderWidth: isPregnant ? 3 : undefined,
       }}
     >
@@ -141,7 +141,7 @@ export default function TaskCard({ task, onToggle, onDeleted, hideToggle = false
       <span
         aria-hidden="true"
         className="absolute inset-y-0 right-0 w-1.5"
-        style={{ backgroundColor: problematic ? "#c62828" : "#2563EB" }}
+        style={{ backgroundColor: problematic ? "#b91c1c" : done ? "#1B365D" : "#2563EB" }}
       />
       {/* title row — cow number + drug name (both prominent) + checkbox */}
       <div className="flex items-start justify-between gap-1.5">
@@ -300,8 +300,9 @@ export default function TaskCard({ task, onToggle, onDeleted, hideToggle = false
             </span>
             {done && task.done_by && (
               <span
-                className="inline-block rounded-md px-1.5 py-0.5 text-[0.625rem] font-bold truncate"
-                style={{ backgroundColor: "#bbf7d0", color: "#14532d" }}
+                translate="no"
+                className="notranslate inline-block rounded-md px-1.5 py-0.5 text-[0.625rem] font-bold truncate"
+                style={{ backgroundColor: "#E7EEF6", color: "#1B365D", border: "1px solid #B6C7DE" }}
               >
                 ✓ {task.done_by}
               </span>

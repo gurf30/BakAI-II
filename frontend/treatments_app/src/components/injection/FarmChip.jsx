@@ -32,8 +32,9 @@ export default function FarmChip() {
         )}
         {userLabel && (
           <span
-            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-bold leading-none whitespace-nowrap"
-            style={{ backgroundColor: "#2563EB", color: "#ffffff" }}
+            translate="no"
+            className="notranslate inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-bold leading-none whitespace-nowrap"
+            style={{ backgroundColor: "#2B4C7E", color: "#ffffff", border: "1px solid rgba(255,255,255,0.22)" }}
           >
             <UserCheck className="w-3 h-3 shrink-0" strokeWidth={2.5} />
             {userLabel}

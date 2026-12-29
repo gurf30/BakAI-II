@@ -13,15 +13,17 @@ export function LanguageProvider({ children }) {
     setLangState(getDeviceLang());
   }, []);
 
-  // global direction follows the selected language (Hebrew RTL, EN/TH LTR)
+  // global direction and lang follow the selected language (Hebrew RTL, EN/TH/ML LTR)
   useEffect(() => {
     document.documentElement.dir = isRtlLang(lang) ? "rtl" : "ltr";
+    document.documentElement.lang = lang || "he";
   }, [lang]);
 
   const setLang = (value) => {
     const code = normalizeLang(value, true);
     try {
       localStorage.setItem(LANG_KEY, code);
+      localStorage.setItem("bakai_lang", code);
     } catch (e) {}
     setLangState(code);
   };

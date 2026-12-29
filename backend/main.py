@@ -5481,6 +5481,7 @@ def serve_bakai_version_js():
   function getHeaderTarget(){{
     return (
       document.querySelector('.sticky-header .brand-group') ||
+      document.querySelector('header .bakai-hdr-brand') ||
       document.querySelector('.topbar .brand-row') ||
       document.querySelector('.topbar .topbar-left') ||
       document.querySelector('.topbar .brand') ||
@@ -5556,7 +5557,8 @@ def serve_bakai_version_js():
     if(!m){{
       m = document.createElement('div');
       m.id = 'bakaiUserMenu';
-      m.className = 'bakai-user-menu no-print';
+      m.className = 'bakai-user-menu notranslate no-print';
+      m.setAttribute('translate', 'no');
       m.innerHTML =
         '<div class="bakai-user-menu-hdr">' +
           '<div class="bakai-user-menu-name" id="bakaiUserMenuName"></div>' +
@@ -5627,7 +5629,8 @@ def serve_bakai_version_js():
       uPill = document.createElement('button');
       uPill.type = 'button';
       uPill.id = 'bakaiTopUserPill';
-      uPill.className = 'bakai-user-pill no-print';
+      uPill.className = 'bakai-user-pill notranslate no-print';
+      uPill.setAttribute('translate', 'no');
       uPill.dir = 'rtl';
       uPill.innerHTML = '<span class="bakai-user-ico" aria-hidden="true">👤</span><span class="bakai-user-txt"></span><span class="bakai-user-car" aria-hidden="true">▾</span>';
       uPill.addEventListener('click', toggleUserMenu);
@@ -5696,7 +5699,8 @@ def serve_bakai_version_js():
     if(!pill){{
       pill = document.createElement('span');
       pill.id = 'bakaiTopVersionPill';
-      pill.className = 'bakai-ver-pill no-print';
+      pill.className = 'bakai-ver-pill notranslate no-print';
+      pill.setAttribute('translate', 'no');
       pill.dir = 'ltr';
     }}
     pill.textContent = VER.display;

@@ -9,8 +9,9 @@ const chipStyle = (active) => ({
   height: 34,
   paddingInline: 10,
   borderRadius: 8,
-  backgroundColor: active ? "#2563EB" : "#eceff1",
-  color: active ? "#ffffff" : "#2B4C7E",
+  backgroundColor: active ? "#1B365D" : "#E7EEF6",
+  color: active ? "#ffffff" : "#1B365D",
+  border: active ? "1px solid #1B365D" : "1px solid #D6DFEA",
   fontWeight: 700,
   fontSize: "0.8125rem",
 });

@@ -57,7 +57,7 @@ export default function NavTabs() {
     <div
       dir={isRtlLang(lang) ? "rtl" : "ltr"}
       className="no-print shrink-0 flex items-center gap-1.5 px-2 py-1.5 overflow-x-auto no-scrollbar"
-      style={{ backgroundColor: "#f8fafc", borderBottom: "1px solid #e2e8f0" }}
+      style={{ backgroundColor: "#F7F5EF", borderBottom: "1px solid #D6DFEA" }}
     >
       {TABS.map((tab) => {
         const active = tab.path === "/" ? pathname === "/" : pathname.startsWith(tab.path);
@@ -70,8 +70,9 @@ export default function NavTabs() {
             className="shrink-0 flex items-center gap-1.5 rounded-lg px-3 text-[0.8125rem] font-bold transition active:scale-95"
             style={{
               height: 44,
-              backgroundColor: active ? "#2563EB" : "#eceff1",
-              color: active ? "#ffffff" : "#2B4C7E",
+              backgroundColor: active ? "#1B365D" : "#E7EEF6",
+              color: active ? "#ffffff" : "#1B365D",
+              border: active ? "1px solid #1B365D" : "1px solid #D6DFEA",
             }}
           >
             <Icon className="w-4 h-4 shrink-0" />
@@ -81,8 +82,8 @@ export default function NavTabs() {
                 dir="ltr"
                 className="rounded-md px-1.5 py-0.5 text-[0.6875rem] font-bold leading-none"
                 style={{
-                  backgroundColor: active ? "rgba(255,255,255,0.3)" : "#E7EEF6",
-                  color: active ? "#ffffff" : "#2B4C7E",
+                  backgroundColor: active ? "rgba(255,255,255,0.24)" : "#ffffff",
+                  color: active ? "#ffffff" : "#1B365D",
                 }}
               >
                 {stats.done}/{stats.total}

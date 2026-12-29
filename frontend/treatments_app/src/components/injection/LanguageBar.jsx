@@ -5,7 +5,7 @@ import { useLang } from "@/lib/LanguageContext";
 export const LANGS = [
   { code: "he", label: "עב" },
   { code: "en", label: "EN" },
-  { code: "th", label: "ไท" },
+  { code: "th", label: "ไทย" },
   { code: "ml", label: "ML" },
 ];
 
@@ -15,15 +15,16 @@ export default function LanguageBar() {
   const { lang, setLang } = useLang();
 
   return (
-    <div className="shrink-0 flex items-center gap-0.5">
+    <div translate="no" className="notranslate shrink-0 flex items-center gap-0.5">
       <Globe className="w-3.5 h-3.5 mx-0.5" style={{ color: "#93C5FD" }} />
       {LANGS.map((o) => (
         <button
           key={o.code}
           type="button"
+          translate="no"
           onClick={() => setLang(o.code)}
           aria-label={o.code}
-          className="rounded-md px-1.5 py-1 text-[0.6875rem] font-bold leading-none transition active:scale-95"
+          className="notranslate rounded-md px-1.5 py-1 text-[0.6875rem] font-bold leading-none transition active:scale-95"
           style={
             lang === o.code
               ? { backgroundColor: "#EFF4FA", color: "#1B365D" }

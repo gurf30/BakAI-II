@@ -19,8 +19,9 @@ export default function HomeFab() {
   const label = T.home[lang] || T.home.he;
   const portalLabel =
     role === "farm_worker"
-      ? (lang === "en" ? "Worker Portal" : "פורטל עובדים")
-      : (lang === "en" ? "Main Portal" : "פורטל בקאי-II");
+      ? (lang === "en" ? "Worker Portal" : lang === "th" ? "พอร์ทัลพนักงาน" : lang === "ml" ? "പോർട്ടൽ" : "פורטל עובדים")
+      : (lang === "en" ? "Main Portal" : lang === "th" ? "หน้าหลัก" : lang === "ml" ? "പോർട്ടൽ" : "פורטל בקאי-II");
+  const portalShort = lang === "en" ? "Portal" : lang === "th" ? "หน้าหลัก" : lang === "ml" ? "പോർട്ടൽ" : "פורטל";
 
   const goToPortal = () => {
     const rawFarm = getUrlFarm() || getDeviceFarm() || "";
@@ -46,7 +47,7 @@ export default function HomeFab() {
           right: 16,
           width: 52,
           height: 52,
-          backgroundColor: isHome ? "#cbd5e1" : "#2563EB",
+          backgroundColor: isHome ? "#cbd5e1" : "#1B365D",
           color: "#ffffff",
           cursor: isHome ? "default" : "pointer",
         }}
@@ -65,7 +66,7 @@ export default function HomeFab() {
           right: 76,
           width: 52,
           height: 52,
-          backgroundColor: "#0F766E",
+          backgroundColor: "#2B4C7E",
           color: "#ffffff",
           cursor: "pointer",
           gap: 2,
@@ -73,7 +74,7 @@ export default function HomeFab() {
         }}
       >
         <LayoutGrid className="w-5 h-5" strokeWidth={2.3} />
-        <span style={{ fontSize: 9, fontWeight: 900, lineHeight: 1 }}>פורטל</span>
+        <span style={{ fontSize: 9, fontWeight: 900, lineHeight: 1 }}>{portalShort}</span>
       </button>
     </>
   );
