@@ -640,6 +640,11 @@
         const d = await res.clone().json();
         const u = d && d.user;
         if (!u || u.role !== 'farm_worker') return;
+        if (u.auto_worker_name) {
+          const n = String(u.device_worker_name || u.label || '').trim();
+          if (n) localStorage.setItem('bakai_worker_name', n);
+          return;
+        }
         if (u.device_worker_name) {
           localStorage.setItem('bakai_worker_name', u.device_worker_name);
           return;

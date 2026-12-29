@@ -5,11 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>BakAI-II | אפליקציית רפת מותאמת</title>
   <link rel="icon" type="image/png" sizes="192x192" href="/logo-192.png?v=4" />
+  <link rel="apple-touch-icon" href="/logo-512.png?v=4" />
+  <link rel="manifest" id="customManifestLink" href="/manifest.json" />
+  <meta name="theme-color" content="#1B365D" />
+  <script>
+    (function () {
+      var parts = (window.location.pathname || '').split('/').filter(Boolean);
+      if (parts[0] === 'app' && parts[1] === 'custom' && parts[2] && parts[3]) {
+        var ml = document.getElementById('customManifestLink');
+        if (ml) ml.href = '/app/custom/' + encodeURIComponent(parts[2]) + '/' + encodeURIComponent(parts[3]) + '/manifest.json';
+      }
+    })();
+  </script>
   <script src="/static/bakai_version.js"></script>
   <script src="/static/bakai_app_fabs.js?v=4"></script>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_cowcard_modal.js?v=3" defer></script>
   <script src="/static/bakai_print_kit.js?v=1" defer></script>
+  <script src="/static/bakai_pwa.js?v=2" defer></script>
   <style>
     :root {
       --bg: #F4F7FC; --surface: #ffffff; --brand: #1B365D; --brand2: #2B4C7E; --cobalt: #2563EB;
@@ -80,6 +93,7 @@
           </div>
         </div>
         <div style="display:flex;gap:7px;flex-wrap:wrap;" id="hdrActions">
+          <div class="topbar-actions" style="display:flex;gap:7px;flex-wrap:wrap;"></div>
           <button type="button" class="btn btn-ghost" onclick="loadApp()">🔄 רענן</button>
           <a class="btn btn-ghost" id="studioEditLink" href="#" style="display:none;">🎨 ערוך בסטודיו</a>
           <a class="btn btn-ghost" id="portalBackLink" href="/">🏠 פורטל</a>

@@ -233,6 +233,7 @@ class CreateAccessCodeRequest(BaseModel):
     farm_id: str | None = None
     plain_code: str | None = None
     expires_days: int | None = None
+    named_worker: bool = False
 
 
 class DeviceRegisterRequest(BaseModel):
@@ -297,14 +298,18 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
     eff_label = info["label"]
     code_label = info["label"]
     dev_worker_name = None
+    meta = info.get("metadata") or {}
+    is_named_worker = bool(isinstance(meta, dict) and meta.get("named_worker")) and info["role"] == "farm_worker"
     if dev_id:
         dev_rec = _get_device_record(dev_id, str(eff_farm))
         if dev_rec and dev_rec.get("is_blocked"):
             raise HTTPException(status_code=403, detail="מכשיר זה נחסם על ידי מנהל הרפת")
+        auto_name = code_label if (is_named_worker and (not dev_rec or dev_rec.get("code_id") != info["code_id"] or not dev_rec.get("worker_name"))) else None
         dev_rec = touch_or_register_device(
             dev_id,
             str(eff_farm),
             code_id=info["code_id"],
+            worker_name=auto_name,
             user_agent=str(request.headers.get("user-agent") or ""),
             force_db=True,
         ) or dev_rec
@@ -312,6 +317,8 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
             dev_worker_name = dev_rec["worker_name"]
             if info["role"] == "farm_worker":
                 eff_label = dev_worker_name
+        elif is_named_worker:
+            dev_worker_name = code_label
 
     response.set_cookie(
         key=COOKIE_NAME,
@@ -346,6 +353,7 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
             "allowed_apps": info.get("allowed_apps"),
             "device_id": dev_id or None,
             "device_worker_name": dev_worker_name,
+            "auto_worker_name": is_named_worker,
         },
         "farms": farms,
         "default_farm_id": default_farm_id,
@@ -393,6 +401,7 @@ def auth_me(request: Request, response: Response):
             "allowed_apps": user.get("allowed_apps"),
             "device_id": user.get("device_id"),
             "device_worker_name": user.get("device_worker_name"),
+            "auto_worker_name": bool(user.get("auto_worker_name")),
         },
         "farms": farms,
         "default_farm_id": default_farm_id,
@@ -874,6 +883,7 @@ def admin_create_access_code(req: CreateAccessCodeRequest, request: Request):
         farm_id=target_farm,
         plain_code=req.plain_code,
         expires_days=req.expires_days,
+        metadata={"named_worker": True} if (req.named_worker and req.role == "farm_worker") else None,
     )
     return {"code": rec}
 

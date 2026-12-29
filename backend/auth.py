@@ -452,6 +452,7 @@ def create_access_code_record(
     plain_code: str | None = None,
     expires_days: int | None = None,
     allowed_apps: list[str] | None = None,
+    metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if role not in ALLOWED_ROLES:
         raise HTTPException(status_code=400, detail=f"Invalid role: {role}")
@@ -480,15 +481,16 @@ def create_access_code_record(
                     raise HTTPException(status_code=404, detail=f"Active farm '{farm_id}' not found")
             cur.execute(
                 """
-                INSERT INTO access_codes (label, role, farm_id, code_hash, code_hint, expires_at, allowed_apps)
+                INSERT INTO access_codes (label, role, farm_id, code_hash, code_hint, expires_at, allowed_apps, metadata)
                 VALUES (
                     %s, %s, %s, %s, %s,
                     CASE WHEN %s::int IS NOT NULL THEN NOW() + (%s || ' days')::interval ELSE NULL END,
+                    %s::jsonb,
                     %s::jsonb
                 )
-                RETURNING code_id::text AS code_id, label, role, farm_id, code_hint, is_active, created_at, expires_at, allowed_apps
+                RETURNING code_id::text AS code_id, label, role, farm_id, code_hint, is_active, created_at, expires_at, allowed_apps, metadata
                 """,
-                (label.strip(), role, farm_id, digest, hint, expires_days, expires_days, json.dumps(allowed_apps) if allowed_apps else None),
+                (label.strip(), role, farm_id, digest, hint, expires_days, expires_days, json.dumps(allowed_apps) if allowed_apps else None, json.dumps(metadata or {})),
             )
             row = dict(cur.fetchone())
         conn.commit()
@@ -510,7 +512,7 @@ def verify_plain_code(code: str) -> dict[str, Any] | None:
             cur.execute(
                 """
                 SELECT ac.code_id::text AS code_id, ac.label, ac.role, ac.farm_id,
-                       f.farm_name, ac.is_active, ac.expires_at, ac.allowed_apps
+                       f.farm_name, ac.is_active, ac.expires_at, ac.allowed_apps, ac.metadata
                 FROM access_codes ac
                 LEFT JOIN farms f ON f.farm_id = ac.farm_id
                 WHERE ac.code_hash = %s
@@ -773,6 +775,9 @@ def touch_or_register_device(
 
 
 def _apply_device_identity(user_dict: dict[str, Any], request: Request) -> dict[str, Any]:
+    meta = user_dict.get("metadata") or {}
+    is_named = bool(isinstance(meta, dict) and meta.get("named_worker")) and user_dict.get("role") == "farm_worker"
+    user_dict["auto_worker_name"] = is_named
     dev_id = extract_device_id_from_request(request)
     if not dev_id:
         return user_dict
@@ -782,14 +787,23 @@ def _apply_device_identity(user_dict: dict[str, Any], request: Request) -> dict[
         raise HTTPException(status_code=403, detail="מכשיר זה נחסם על ידי מנהל הרפת")
     user_dict["device_id"] = dev_id
     wname = str((dev or {}).get("worker_name") or "").strip()
+    if is_named and (not wname or dev.get("code_id") != user_dict.get("code_id")):
+        wname = str(user_dict.get("label") or "").strip()
     if wname:
         user_dict["device_worker_name"] = wname
         if user_dict.get("role") == "farm_worker":
             user_dict["code_label"] = user_dict.get("label")
             user_dict["label"] = wname
-    if not dev or dev.get("code_id") != user_dict.get("code_id"):
+    if not dev or dev.get("code_id") != user_dict.get("code_id") or (is_named and not (dev or {}).get("worker_name")):
         ua = str(request.headers.get("user-agent") or "")
-        touch_or_register_device(dev_id, dev_farm, code_id=user_dict.get("code_id"), user_agent=ua, force_db=(dev is None))
+        touch_or_register_device(
+            dev_id,
+            dev_farm,
+            code_id=user_dict.get("code_id"),
+            worker_name=(wname if is_named else None),
+            user_agent=ua,
+            force_db=(dev is None or is_named),
+        )
     else:
         touch_or_register_device(dev_id, dev_farm, code_id=user_dict.get("code_id"), user_agent=str(request.headers.get("user-agent") or ""))
     return user_dict
@@ -905,7 +919,7 @@ def get_current_user(request: Request) -> dict[str, Any]:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT code_id::text AS code_id, label, role, farm_id, is_active, expires_at, allowed_apps
+                SELECT code_id::text AS code_id, label, role, farm_id, is_active, expires_at, allowed_apps, metadata
                 FROM access_codes
                 WHERE code_id = %s::uuid
                 """,

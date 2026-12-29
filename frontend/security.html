@@ -196,7 +196,10 @@
             </div>
             <div>
               <label>קוד גישה מותאם (6+ תווים, או ריק ליצירה אוטומטית)</label>
-              <input id="cPlain" placeholder="לדוגמה 000104" dir="ltr" />
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input id="cPlain" placeholder="לדוגמה 000104" dir="ltr" />
+                <button type="button" class="btn btn-sm" style="white-space:nowrap;" onclick="fillRandomPin()">🎲 6 ספרות</button>
+              </div>
             </div>
             <div>
               <label>תפקיד והרשאה</label>
@@ -206,6 +209,10 @@
                 <option value="farm_admin">מנהל רפת (ניהול + מחיקה)</option>
                 <option value="super_admin">מנהל-על (כל הרפתות)</option>
               </select>
+              <label id="cNamedWorkerWrap" style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11.5px;color:#1B365D;cursor:pointer;">
+                <input type="checkbox" id="cNamedWorker" style="width:auto;margin:0;" />
+                קוד שמי אישי (זיהוי אוטומטי ללא שאלת שם בטלפון)
+              </label>
             </div>
             <div id="cFarmWrap">
               <label>שיוך לרפת</label>
@@ -219,13 +226,30 @@
               <button class="btn btn-primary" style="width:100%;justify-content:center;" onclick="createCode()">➕ הוסף קוד</button>
             </div>
           </div>
-          <div id="codeRevealBox" class="reveal-box">
-            <div>
-              <strong>הקוד נוצר בהצלחה</strong> (שמור אותו — מוצג כאן פעם אחת):
-              <code id="codeRevealVal"></code>
+          <div id="codeRevealBox" class="reveal-box" style="flex-direction:column;align-items:stretch;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div>
+                <strong>הקוד נוצר בהצלחה</strong> (שמור אותו — מוצג כאן פעם אחת):
+                <code id="codeRevealVal"></code>
+                <span id="codeRevealLabel" style="font-weight:700;margin-right:6px;"></span>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <button type="button" class="btn btn-sm" onclick="copyText(document.getElementById('codeRevealVal').textContent)">📋 העתק קוד</button>
+                <button type="button" class="btn btn-sm btn-primary" id="copyCodeShareUrlBtn" onclick="copySelectedShareUrl()">🔗 העתק קישור להתקנה</button>
+                <button type="button" class="btn btn-sm btn-mint" id="copyCodeWaMsgBtn" onclick="copySelectedWaMessage()">💬 העתק הודעה לוואטסאפ</button>
+                <button type="button" class="btn btn-sm" id="toggleCodeQrBtn" onclick="toggleCodeQrCard()">📱 הצג QR לסריקה</button>
+              </div>
             </div>
-            <button class="btn btn-sm" onclick="copyText(document.getElementById('codeRevealVal').textContent)">📋 העתק קוד</button>
-            <button class="btn btn-sm btn-primary" id="copyCodeChatUrlBtn" onclick="copyText(window._lastCodeChatUrl || '')">🔗 העתק קישור לצ'אט</button>
+            <div id="codeShareTargetRow" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;">
+              <span style="font-weight:700;">יעד הקישור וה-QR:</span>
+              <select id="codeShareTarget" onchange="refreshCodeSharePreview()" style="max-width:340px;padding:5px 8px;font-size:12px;"></select>
+            </div>
+            <div id="codeQrCard" style="display:none;background:#fff;border:1.5px solid #B6C7DE;border-radius:12px;padding:14px;text-align:center;margin-top:4px;">
+              <div id="codeQrTitle" style="font-weight:900;font-size:16px;color:#1B365D;margin-bottom:4px;"></div>
+              <div id="codeQrSub" style="font-size:12.5px;color:#475569;margin-bottom:10px;"></div>
+              <img id="codeQrImg" alt="QR Code" style="width:240px;height:240px;border:1px solid #e2e8f0;border-radius:10px;padding:6px;background:#fff;" />
+              <div id="codeQrUrlText" dir="ltr" style="font-family:monospace;font-size:11px;color:#475569;margin-top:8px;word-break:break-all;"></div>
+            </div>
           </div>
         </div>
 
@@ -678,6 +702,14 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
       const role = document.getElementById('cRole').value;
       const wrap = document.getElementById('cFarmWrap');
       wrap.style.display = (role === 'super_admin') ? 'none' : 'block';
+      const nwWrap = document.getElementById('cNamedWorkerWrap');
+      if (nwWrap) nwWrap.style.display = (role === 'farm_worker') ? 'flex' : 'none';
+    }
+
+    function fillRandomPin() {
+      const n = Math.floor(100000 + Math.random() * 900000);
+      const inp = document.getElementById('cPlain');
+      if (inp) inp.value = String(n);
     }
 
     function copyText(txt) {
@@ -1316,12 +1348,67 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
       `).join('');
     }
 
+    function buildShareTargetUrl(targetPath) {
+      const st = window._lastCreatedCode || {};
+      const farmId = st.farmId || '0320013';
+      const code = st.plainCode || '';
+      const base = `${window.location.origin}${targetPath}`;
+      const u = new URL(base);
+      if (!targetPath.startsWith('/app/custom/')) u.searchParams.set('farm', farmId);
+      if (code) u.searchParams.set('code', code);
+      if (targetPath !== '/app/chat/') u.searchParams.set('install', '1');
+      return u.toString();
+    }
+
+    function refreshCodeSharePreview() {
+      const sel = document.getElementById('codeShareTarget');
+      const targetPath = (sel && sel.value) ? sel.value : '/app/worker/';
+      const fullUrl = buildShareTargetUrl(targetPath);
+      window._lastCodeShareUrl = fullUrl;
+      const st = window._lastCreatedCode || {};
+      const qrCard = document.getElementById('codeQrCard');
+      if (qrCard && qrCard.style.display !== 'none') {
+        const optLbl = sel && sel.selectedOptions && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : '';
+        document.getElementById('codeQrTitle').textContent = `${st.label || ''} · קוד: ${st.plainCode || ''}`;
+        document.getElementById('codeQrSub').textContent = optLbl;
+        document.getElementById('codeQrImg').src = `https://api.qrserver.com/v1/create-qr-code/?size=420x420&ecc=M&margin=20&data=${encodeURIComponent(fullUrl)}`;
+        document.getElementById('codeQrUrlText').textContent = fullUrl;
+      }
+    }
+
+    function copySelectedShareUrl() {
+      refreshCodeSharePreview();
+      copyText(window._lastCodeShareUrl || '');
+    }
+
+    function copySelectedWaMessage() {
+      refreshCodeSharePreview();
+      const st = window._lastCreatedCode || {};
+      const sel = document.getElementById('codeShareTarget');
+      const optLbl = sel && sel.selectedOptions && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : 'פורטל עובדים';
+      const msg =
+        `🐄 ${optLbl} (${st.farmId || ''})\n` +
+        `עובד: ${st.label || ''}\n` +
+        `קישור כניסה והתקנה:\n${window._lastCodeShareUrl || ''}\n\n` +
+        `קוד כניסה ידני: ${st.plainCode || ''}`;
+      copyText(msg);
+    }
+
+    function toggleCodeQrCard() {
+      const card = document.getElementById('codeQrCard');
+      if (!card) return;
+      const show = card.style.display === 'none';
+      card.style.display = show ? 'block' : 'none';
+      if (show) refreshCodeSharePreview();
+    }
+
     async function createCode() {
       const label = document.getElementById('cLabel').value.trim();
       const plain = document.getElementById('cPlain').value.trim();
       const role = document.getElementById('cRole').value;
       const farmId = role === 'super_admin' ? null : document.getElementById('cFarm').value;
       const expRaw = document.getElementById('cExp').value.trim();
+      const namedWorker = role === 'farm_worker' && !!document.getElementById('cNamedWorker')?.checked;
       if (!label) return alert('יש להזין שם / תיאור לקוד');
       if (plain && plain.length < 6) return alert('קוד גישה מותאם חייב להכיל 6 תווים לפחות');
       try {
@@ -1333,16 +1420,46 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
             farm_id: farmId,
             plain_code: plain || null,
             expires_days: expRaw ? Number(expRaw) : null,
+            named_worker: namedWorker,
           }),
         });
         document.getElementById('cLabel').value = '';
         document.getElementById('cPlain').value = '';
         document.getElementById('cExp').value = '';
+        if (document.getElementById('cNamedWorker')) document.getElementById('cNamedWorker').checked = false;
         document.getElementById('codeRevealVal').textContent = res.code.plain_code;
+        document.getElementById('codeRevealLabel').textContent = `(${res.code.label})`;
         const linkFarm = res.code.farm_id || farmId || '0320013';
+        window._lastCreatedCode = {
+          label: res.code.label,
+          role: res.code.role,
+          farmId: linkFarm,
+          plainCode: res.code.plain_code,
+        };
         window._lastCodeChatUrl = `${window.location.origin}/app/chat/?farm=${encodeURIComponent(linkFarm)}&code=${encodeURIComponent(res.code.plain_code)}`;
-        const urlBtn = document.getElementById('copyCodeChatUrlBtn');
-        if (urlBtn) urlBtn.style.display = res.code.role === 'super_admin' ? 'none' : 'inline-flex';
+        const isSuper = res.code.role === 'super_admin';
+        document.getElementById('codeShareTargetRow').style.display = isSuper ? 'none' : 'flex';
+        document.getElementById('copyCodeShareUrlBtn').style.display = isSuper ? 'none' : 'inline-flex';
+        document.getElementById('copyCodeWaMsgBtn').style.display = isSuper ? 'none' : 'inline-flex';
+        document.getElementById('toggleCodeQrBtn').style.display = isSuper ? 'none' : 'inline-flex';
+        document.getElementById('codeQrCard').style.display = 'none';
+        if (!isSuper) {
+          const sel = document.getElementById('codeShareTarget');
+          const opts = [
+            { path: '/app/worker/', label: '👷 פורטל עובדים (התקנה)' },
+            { path: '/app/chat/', label: '💬 צ׳אט העדר החכם' },
+          ];
+          try {
+            const appsRes = await api(`/api/farms/${encodeURIComponent(linkFarm)}/custom-apps?published=true`);
+            const cApps = (appsRes && appsRes.apps) || [];
+            cApps.slice().reverse().forEach(a => {
+              opts.unshift({ path: a.url, label: `${a.icon_emoji || '📊'} ${a.title}` });
+            });
+          } catch (_) {}
+          sel.innerHTML = opts.map(o => `<option value="${esc(o.path)}">${esc(o.label)}</option>`).join('');
+          if (res.code.role === 'farm_viewer_ai') sel.value = '/app/chat/';
+          refreshCodeSharePreview();
+        }
         document.getElementById('codeRevealBox').style.display = 'flex';
         await loadSecurityAll();
       } catch (e) {

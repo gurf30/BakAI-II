@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from backend.auth import require_farm_access, resolve_farm_db_conn
@@ -1312,6 +1312,43 @@ def serve_avidan_studio():
     if not p.exists():
         raise HTTPException(status_code=404, detail="Studio UI not found")
     return FileResponse(p, headers=_NO_STORE_HDR)
+
+
+@router.get("/app/custom/{farm_id}/{slug}/manifest.json")
+def serve_custom_app_manifest(farm_id: str, slug: str):
+    app_obj = None
+    try:
+        app_obj = studio_get_app(farm_id, slug, include_live=False)
+    except Exception:
+        app_obj = None
+    clean_slug = (app_obj or {}).get("slug") or _slugify(slug, "custom-app")
+    title = str((app_obj or {}).get("title") or clean_slug).strip()
+    short_title = title.split(" (")[0].strip()[:24] or "BakAI App"
+    start_url = f"/app/custom/{farm_id}/{clean_slug}"
+    return JSONResponse({
+        "id": start_url,
+        "name": f"BakAI-II | {title}",
+        "short_name": short_title,
+        "start_url": start_url,
+        "scope": start_url,
+        "display": "standalone",
+        "background_color": "#F4F7FC",
+        "theme_color": "#1B365D",
+        "dir": "rtl",
+        "lang": "he",
+        "icons": [
+            {"src": "/logo-192.png?v=4", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/logo-512.png?v=4", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        ],
+    }, headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/app/custom/{farm_id}/{slug}/sw.js")
+def serve_custom_app_sw(farm_id: str, slug: str):
+    from backend.main import _sw_response
+
+    clean_slug = _slugify(slug, "custom-app")
+    return _sw_response(f"/app/custom/{farm_id}/{clean_slug}")
 
 
 @router.get("/app/custom/{farm_id}/{slug}")

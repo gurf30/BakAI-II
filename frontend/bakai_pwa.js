@@ -2,6 +2,11 @@
 (function () {
   function detectScope() {
     const p = window.location.pathname || '/';
+    const mCustom = p.match(/^\/app\/custom\/([^/]+)\/([^/]+)/);
+    if (mCustom) {
+      const base = `/app/custom/${mCustom[1]}/${mCustom[2]}`;
+      return { sw: `${base}/sw.js`, scope: base, appKey: base };
+    }
     const prefixes = [
       '/app/treatments/manage',
       '/app/treatments',
