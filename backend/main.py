@@ -373,6 +373,7 @@ def auth_status(request: Request):
 @app.post("/api/auth/logout")
 def auth_logout(response: Response):
     response.delete_cookie(COOKIE_NAME, path="/")
+    response.delete_cookie("bkW", path="/")
     return {"status": "logged_out"}
 
 
@@ -5426,6 +5427,7 @@ def serve_bakai_version_js():
   var _userCacheKey = 'bakai_top_user_info_v1';
   var _userState = null;
   var _fetchingUser = false;
+  var _lastMeAt = 0;
 
   function ensureStyle(){{
     if(document.getElementById('bakaiVerPillStyle')) return;
@@ -5434,12 +5436,22 @@ def serve_bakai_version_js():
     st.textContent =
       '.bakai-ver-pill{{display:inline-flex;align-items:center;gap:4px;background:rgba(239,244,250,0.96);color:#1B365D;border:1px solid #93B4D8;border-radius:999px;font-size:10.5px;font-weight:800;padding:2px 8px;line-height:1.25;white-space:nowrap;flex-shrink:0;font-variant-numeric:tabular-nums;box-shadow:0 1px 3px rgba(15,27,24,0.1);letter-spacing:0.01em;z-index:96;}}' +
       '.bakai-ver-pill.bakai-ver-fixed{{position:fixed;top:6px;left:10px;opacity:0.94;}}' +
-      '.bakai-user-pill{{display:inline-flex;align-items:center;gap:5px;background:rgba(236,246,255,0.98);color:#1B365D;border:1px solid #93C5FD;border-radius:999px;font-size:11.5px;font-weight:800;padding:2px 9px;line-height:1.3;white-space:nowrap;max-width:190px;overflow:hidden;text-overflow:ellipsis;flex-shrink:0;box-shadow:0 1px 3px rgba(15,27,24,0.08);z-index:96;font-family:inherit;}}' +
+      '.bakai-user-pill{{display:inline-flex;align-items:center;gap:4px;background:rgba(236,246,255,0.98);color:#1B365D;border:1px solid #93C5FD;border-radius:999px;font-size:11.5px;font-weight:800;padding:2px 9px;line-height:1.3;white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis;flex-shrink:0;box-shadow:0 1px 3px rgba(15,27,24,0.08);z-index:96;font-family:inherit;cursor:pointer;transition:background-color 0.14s,border-color 0.14s;}}' +
+      '.bakai-user-pill:hover{{background:#DBEAFE;border-color:#2563EB;}}' +
       '.bakai-user-pill.bakai-user-fixed{{position:fixed;top:6px;right:10px;opacity:0.96;}}' +
       '.bakai-user-pill .bakai-user-ico{{font-size:11px;line-height:1;flex-shrink:0;}}' +
       '.bakai-user-pill .bakai-user-txt{{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}}' +
-      '@media (max-width:520px){{.bakai-user-pill{{max-width:125px;font-size:10.5px;padding:2px 7px;}}}}' +
-      '@media print{{.bakai-ver-pill.bakai-ver-fixed,.bakai-user-pill.bakai-user-fixed{{display:none!important;}}}}';
+      '.bakai-user-pill .bakai-user-car{{font-size:9px;opacity:0.75;flex-shrink:0;}}' +
+      '.bakai-user-menu{{position:fixed;z-index:9999;min-width:215px;max-width:min(280px,92vw);background:#ffffff;color:#111C2D;border:1.5px solid #93C5FD;border-radius:14px;padding:10px;box-shadow:0 14px 36px rgba(15,23,42,0.22);font-family:Segoe UI,Arial,sans-serif;direction:rtl;text-align:right;display:none;}}' +
+      '.bakai-user-menu.open{{display:block;}}' +
+      '.bakai-user-menu-hdr{{padding:4px 6px 9px;border-bottom:1px solid #E2E8F0;margin-bottom:8px;}}' +
+      '.bakai-user-menu-name{{font-weight:900;font-size:14px;color:#1B365D;}}' +
+      '.bakai-user-menu-meta{{font-size:11.5px;color:#52627A;margin-top:2px;}}' +
+      '.bakai-user-logout-btn{{width:100%;display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid #FCA5A5;background:#FEF2F2;color:#B91C1C;border-radius:10px;padding:9px 12px;font-weight:800;font-size:13px;cursor:pointer;font-family:inherit;}}' +
+      '.bakai-user-logout-btn:hover{{background:#FEE2E2;}}' +
+      '.bakai-user-logout-btn:disabled{{opacity:0.6;cursor:wait;}}' +
+      '@media (max-width:520px){{.bakai-user-pill{{max-width:135px;font-size:10.5px;padding:2px 7px;}}}}' +
+      '@media print{{.bakai-ver-pill.bakai-ver-fixed,.bakai-user-pill.bakai-user-fixed,.bakai-user-menu{{display:none!important;}}}}';
     document.head.appendChild(st);
   }}
   function isHiddenCtx(){{
@@ -5500,6 +5512,99 @@ def serve_bakai_version_js():
       }}
     }}catch(_e){{}}
   }}
+  function closeUserMenu(){{
+    var m = document.getElementById('bakaiUserMenu');
+    if(m) m.classList.remove('open');
+  }}
+  function performLogout(){{
+    var btn = document.getElementById('bakaiUserLogoutBtn');
+    if(btn){{ btn.disabled = true; btn.textContent = '⏳ מתנתק...'; }}
+    _userState = null;
+    try{{ sessionStorage.removeItem(_userCacheKey); }}catch(_e){{}}
+    try{{ sessionStorage.removeItem('bakai_tab_farm'); }}catch(_e){{}}
+    try{{
+      localStorage.removeItem('bakai_session_token');
+      localStorage.removeItem('bakai_session_exp');
+      localStorage.removeItem('bakai_worker_name');
+      localStorage.removeItem('bakai_active_farm');
+    }}catch(_e){{}}
+    try{{ document.cookie = 'bkW=; path=/; max-age=0'; }}catch(_e){{}}
+    var nextUrl = window.location.href;
+    try{{
+      var u = new URL(window.location.href);
+      u.searchParams.delete('code');
+      u.searchParams.delete('share');
+      u.searchParams.delete('vet_share');
+      u.searchParams.delete('hoof_share');
+      nextUrl = u.toString();
+    }}catch(_e){{}}
+    var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function(){{ try{{ ctrl.abort(); }}catch(_e){{}} }}, 2500) : null;
+    fetch('/api/auth/logout', {{
+      method: 'POST',
+      credentials: 'include',
+      signal: ctrl ? ctrl.signal : undefined
+    }}).catch(function(){{}}).finally(function(){{
+      if(timer) clearTimeout(timer);
+      if(nextUrl !== window.location.href) window.location.replace(nextUrl);
+      else window.location.reload();
+    }});
+  }}
+  window.bakaiSwitchOrLogoutUser = performLogout;
+  function ensureUserMenu(){{
+    var m = document.getElementById('bakaiUserMenu');
+    if(!m){{
+      m = document.createElement('div');
+      m.id = 'bakaiUserMenu';
+      m.className = 'bakai-user-menu no-print';
+      m.innerHTML =
+        '<div class="bakai-user-menu-hdr">' +
+          '<div class="bakai-user-menu-name" id="bakaiUserMenuName"></div>' +
+          '<div class="bakai-user-menu-meta" id="bakaiUserMenuMeta"></div>' +
+        '</div>' +
+        '<button type="button" class="bakai-user-logout-btn" id="bakaiUserLogoutBtn">🚪 יציאה מהחשבון / החלף משתמש</button>';
+      document.body.appendChild(m);
+      m.querySelector('#bakaiUserLogoutBtn').addEventListener('click', performLogout);
+      document.addEventListener('click', function(ev){{
+        var pill = document.getElementById('bakaiTopUserPill');
+        if(m.classList.contains('open') && !m.contains(ev.target) && (!pill || !pill.contains(ev.target))){{
+          closeUserMenu();
+        }}
+      }});
+      document.addEventListener('keydown', function(ev){{
+        if(ev.key === 'Escape') closeUserMenu();
+      }});
+    }}
+    return m;
+  }}
+  function toggleUserMenu(ev){{
+    if(ev){{ ev.preventDefault(); ev.stopPropagation(); }}
+    var pill = document.getElementById('bakaiTopUserPill');
+    var info = readCachedUser() || {{}};
+    var m = ensureUserMenu();
+    if(m.classList.contains('open')){{
+      closeUserMenu();
+      return;
+    }}
+    var nm = String(info.name || '').trim() || 'משתמש';
+    var rLbl = roleHe(info.role);
+    var metaParts = [];
+    if(rLbl) metaParts.push(rLbl);
+    if(info.farm_id) metaParts.push('משק ' + info.farm_id);
+    var nmEl = document.getElementById('bakaiUserMenuName');
+    var mtEl = document.getElementById('bakaiUserMenuMeta');
+    if(nmEl) nmEl.textContent = '👤 ' + nm;
+    if(mtEl) mtEl.textContent = metaParts.join(' · ') || 'מחובר למערכת';
+    m.classList.add('open');
+    if(pill){{
+      var rect = pill.getBoundingClientRect();
+      var vw = document.documentElement.clientWidth || window.innerWidth || 360;
+      var mw = m.offsetWidth || 225;
+      var left = Math.max(8, Math.min(rect.right - mw, vw - mw - 8));
+      m.style.left = Math.round(left) + 'px';
+      m.style.top = Math.round(rect.bottom + 6) + 'px';
+    }}
+  }}
   function mountUserBadge(){{
     if(!document.body || isHiddenCtx()) return;
     ensureStyle();
@@ -5515,20 +5620,23 @@ def serve_bakai_version_js():
     var uPill = document.getElementById('bakaiTopUserPill');
     if(!name){{
       if(uPill) uPill.style.display = 'none';
+      closeUserMenu();
       return;
     }}
     if(!uPill){{
-      uPill = document.createElement('span');
+      uPill = document.createElement('button');
+      uPill.type = 'button';
       uPill.id = 'bakaiTopUserPill';
       uPill.className = 'bakai-user-pill no-print';
       uPill.dir = 'rtl';
-      uPill.innerHTML = '<span class="bakai-user-ico" aria-hidden="true">👤</span><span class="bakai-user-txt"></span>';
+      uPill.innerHTML = '<span class="bakai-user-ico" aria-hidden="true">👤</span><span class="bakai-user-txt"></span><span class="bakai-user-car" aria-hidden="true">▾</span>';
+      uPill.addEventListener('click', toggleUserMenu);
     }}
     uPill.style.display = 'inline-flex';
     var txtEl = uPill.querySelector('.bakai-user-txt');
     if(txtEl) txtEl.textContent = name;
     var rLbl = roleHe(info && info.role);
-    uPill.title = 'משתמש מחובר: ' + name + (rLbl ? ' (' + rLbl + ')' : '');
+    uPill.title = 'משתמש מחובר: ' + name + (rLbl ? ' (' + rLbl + ')' : '') + ' · לחץ ליציאה מהחשבון';
     var target = getHeaderTarget();
     var verPill = document.getElementById('bakaiTopVersionPill');
     if(target){{
@@ -5546,7 +5654,21 @@ def serve_bakai_version_js():
     }}
     applyWindowTitle(name);
   }}
+  function applyUserPayload(d){{
+    if(d && d.user){{
+      _lastMeAt = Date.now();
+      var nm = String(d.user.device_worker_name || d.user.label || '').trim();
+      _userState = nm ? {{ name: nm, role: d.user.role || '', farm_id: d.user.farm_id || '' }} : null;
+      try{{
+        if(_userState) sessionStorage.setItem(_userCacheKey, JSON.stringify(_userState));
+        else sessionStorage.removeItem(_userCacheKey);
+      }}catch(_e){{}}
+      window.__BAKAI_CURRENT_USER__ = _userState;
+      mountUserBadge();
+    }}
+  }}
   function fetchUser(force){{
+    if(!force && (Date.now() - _lastMeAt) < 3000) return;
     if(_fetchingUser && !force) return;
     _fetchingUser = true;
     try{{
@@ -5563,16 +5685,7 @@ def serve_bakai_version_js():
         }}
         return r.json().catch(function(){{ return null; }});
       }}).then(function(d){{
-        if(d && d.user){{
-          var nm = String(d.user.device_worker_name || d.user.label || '').trim();
-          _userState = nm ? {{ name: nm, role: d.user.role || '', farm_id: d.user.farm_id || '' }} : null;
-          try{{
-            if(_userState) sessionStorage.setItem(_userCacheKey, JSON.stringify(_userState));
-            else sessionStorage.removeItem(_userCacheKey);
-          }}catch(_e){{}}
-          window.__BAKAI_CURRENT_USER__ = _userState;
-          mountUserBadge();
-        }}
+        if(d) applyUserPayload(d);
       }}).catch(function(){{}}).finally(function(){{ _fetchingUser = false; }});
     }}catch(_e){{ _fetchingUser = false; }}
   }}
@@ -5605,7 +5718,13 @@ def serve_bakai_version_js():
       var req = arguments[0];
       var url = typeof req === 'string' ? req : (req && req.url ? req.url : '');
       var p = _origFetch.apply(this, arguments);
-      if(url && (url.indexOf('/api/auth/login') !== -1 || url.indexOf('/api/auth/logout') !== -1 || url.indexOf('/api/auth/claim-device') !== -1)){{
+      if(url && url.indexOf('/api/auth/me') !== -1){{
+        p.then(function(res){{
+          if(res && res.ok){{
+            res.clone().json().then(applyUserPayload).catch(function(){{}});
+          }}
+        }}).catch(function(){{}});
+      }} else if(url && (url.indexOf('/api/auth/login') !== -1 || url.indexOf('/api/auth/logout') !== -1 || url.indexOf('/api/auth/claim-device') !== -1)){{
         p.then(function(){{ setTimeout(function(){{ fetchUser(true); }}, 200); }}).catch(function(){{}});
       }}
       return p;
@@ -5615,10 +5734,10 @@ def serve_bakai_version_js():
   window.refreshBakaiUserBadge = function(){{ fetchUser(true); }};
   window.addEventListener('focus', function(){{ fetchUser(false); }});
   if(document.readyState === 'loading'){{
-    document.addEventListener('DOMContentLoaded', function(){{ mountBadge(); fetchUser(false); }});
+    document.addEventListener('DOMContentLoaded', function(){{ mountBadge(); setTimeout(function(){{ fetchUser(false); }}, 450); }});
   }} else {{
     mountBadge();
-    fetchUser(false);
+    setTimeout(function(){{ fetchUser(false); }}, 450);
   }}
   setTimeout(mountBadge, 450);
   setTimeout(function(){{ mountBadge(); if(!_userState) fetchUser(false); }}, 1500);

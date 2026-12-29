@@ -391,7 +391,12 @@ async function init() {
   } catch (e) {
     if (!String(e.message || '').includes('קוד גישה')) {
       document.getElementById('mainWrap').classList.remove('hidden');
-      document.getElementById('mainWrap').innerHTML = `<div class="card"><div class="note-box warn">${esc(e.message)}</div></div>`;
+      document.getElementById('mainWrap').innerHTML =
+        `<div class="card"><div class="note-box warn">${esc(e.message)}</div>` +
+        `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">` +
+        `<button type="button" class="btn btn-cobalt" onclick="window.location.reload()">🔄 נסה שוב</button>` +
+        `<button type="button" class="btn" style="color:#b91c1c;border-color:#fca5a5;" onclick="if(window.bakaiSwitchOrLogoutUser){window.bakaiSwitchOrLogoutUser();}else{localStorage.removeItem('bakai_session_token');showGate();}">🚪 התנתק / החלף קוד</button>` +
+        `</div></div>`;
     }
   }
 }

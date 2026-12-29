@@ -108,7 +108,7 @@ def get_auth_secret() -> bytes:
 class _PooledConn:
     """Proxy around a psycopg2 pooled connection so conn.close() returns it cleanly to the pool."""
 
-    def __init__(self, pool_obj: pg_pool.ThreadedConnectionPool, raw_conn: Any):
+    def __init__(self, pool_obj: pg_pool.ThreadedConnectionPool | None, raw_conn: Any):
         self._pool = pool_obj
         self._conn = raw_conn
         self._returned = False
@@ -129,6 +129,19 @@ class _PooledConn:
         if self._returned:
             return
         self._returned = True
+        if self._pool is None:
+            _CONN_LAST_USED.pop(id(self._conn), None)
+            try:
+                if not self._conn.closed:
+                    if not self._conn.autocommit:
+                        try:
+                            self._conn.rollback()
+                        except Exception:
+                            pass
+                    self._conn.close()
+            except Exception:
+                pass
+            return
         try:
             if not self._conn.closed:
                 try:
@@ -172,7 +185,7 @@ def _get_pool(dsn: str) -> pg_pool.ThreadedConnectionPool:
         if p is None:
             p = pg_pool.ThreadedConnectionPool(
                 minconn=1,
-                maxconn=20,
+                maxconn=32,
                 dsn=dsn,
                 cursor_factory=RealDictCursor,
                 connect_timeout=10,
@@ -187,8 +200,14 @@ def _get_pool(dsn: str) -> pg_pool.ThreadedConnectionPool:
 
 def _borrow_conn(dsn: str) -> _PooledConn:
     pool_obj = _get_pool(dsn)
-    for _ in range(3):
-        raw = pool_obj.getconn()
+    for attempt in range(4):
+        try:
+            raw = pool_obj.getconn()
+        except pg_pool.PoolError:
+            if attempt < 3:
+                time.sleep(0.12)
+                continue
+            break
         if raw.closed:
             try:
                 pool_obj.putconn(raw, close=True)
@@ -210,8 +229,8 @@ def _borrow_conn(dsn: str) -> _PooledConn:
                 continue
         _CONN_LAST_USED[id(raw)] = time.monotonic()
         return _PooledConn(pool_obj, raw)
-    raw = psycopg2.connect(dsn, cursor_factory=RealDictCursor)
-    return _PooledConn(pool_obj, raw)
+    raw = psycopg2.connect(dsn, cursor_factory=RealDictCursor, connect_timeout=10)
+    return _PooledConn(None, raw)
 
 
 def get_core_conn():
