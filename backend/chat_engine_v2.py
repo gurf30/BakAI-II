@@ -31,8 +31,8 @@ from psycopg2.extras import Json
 
 logger = logging.getLogger("bakai.chat_v2")
 
-V2_MAX_HISTORY_MESSAGES = 14
-V2_TOTAL_DEADLINE_SEC = 85.0
+V2_MAX_HISTORY_MESSAGES = 26
+V2_TOTAL_DEADLINE_SEC = 95.0
 V2_MAX_TOOL_ROUNDS = 8
 
 _EXHAUSTED_UNTIL: dict[tuple[str, str], float] = {}
@@ -104,7 +104,33 @@ _BLIND_DENIAL_PHRASES = (
     "לא קיים במסד",
     "אין במסד הנתונים נתוני",
 )
+_FARM_ENTITY_COUNT_RE = re.compile(r"\b\d+\s*(?:פרות|עגלות|אירועים|שקילות|רשומות)\b")
+_HERD_DATA_QUESTION_RE = re.compile(
+    r"(?:כמה\s+(?:פרות|עגלות|אירועים|הזרעות|המלטות|טיפולים|שקילות|חלב|חליבות|ייבושים)"
+    r"|רשימת\s|ממוצע\s+(?:העדר|הרפת|הקבוצה|תנובה)|אחוז\s+ההתעברות\s+ברפת"
+    r"|אצלנו|בעדר\b|במשק\b|החודש\b|השבוע\b|היום\b|מאתמול\b|של\s+פרה|של\s+הפרה|#\d{2,5})"
+)
+_LIVE_HERD_ASSERTION_RE = re.compile(
+    r"(?:בעדר\b|במשק\b|אצלנו\b|נמצאו\s+\d+|רשומות\s+במערכת|נכון\s+ל(?:היום|אתמול|\d)|סה\"כ\s+\d+)"
+)
 _NUMERIC_DATA_CLAIM_RE = re.compile(r"(?:#\d{2,5}|\b\d+\s*(?:פרות|עגלות|אירועים|שקילות|רשומות|אחוז|%)\b)")
+
+_V2_TOOL_LABELS: dict[str, str] = {
+    "get_herd_yield_and_pregnancy": "שולף ימי הריון ותנובות מהעדר...",
+    "check_farm_data_freshness": "בודק טריות מקורות הנתונים של הרפת...",
+    "analyze_cow_health_and_fpr": "מנתח מדדי FPR, חליבות אחרונות וחשדות בריאות...",
+    "search_chat_memory": "מחפש בהיסטוריית השיחות והממצאים מהעבר...",
+    "save_farm_knowledge": "שומר ידע קבוע בזיכרון הרפת...",
+    "recall_farm_knowledge": "שולף כללים ותובנות שנלמדו ברפת...",
+    "get_farm_schema": "בודק מבנה עמודות במסד הנתונים...",
+    "ui_navigate_cow": "פותח כרטיס פרה בממשק...",
+    "get_cow_mating_explanation": "בודק נתוני שידוכים וגנטיקה של הפרה...",
+    "insem_add_cow": "מוסיף פרה לביקור המזריע...",
+    "insem_remove_cow": "מעדכן/מסיר פרה מתור המזריע...",
+    "insem_override_bull": "בודק שארות ומחליף פר בתור המזריע...",
+    "list_farm_access_codes": "בודק את קודי הגישה הקיימים ברפת...",
+    "create_farm_login_link": "יוצר קוד גישה וקישור התחברות מאובטח...",
+}
 
 _V2_TOOL_NAMES = (
     "get_farm_schema",
@@ -996,7 +1022,7 @@ def _call_anthropic_one(
     sys_txt, anth_msgs = _messages_to_anthropic(messages)
     payload: dict[str, Any] = {
         "model": model_id,
-        "max_tokens": 4096,
+        "max_tokens": 6144,
         "messages": anth_msgs,
         "temperature": temperature,
     }
@@ -1054,6 +1080,7 @@ def _call_openai_compat(
     tools: list[dict[str, Any]] | None,
     deadline: float,
     temperature: float = 0.08,
+    use_reasoning: bool = False,
 ) -> tuple[dict[str, Any] | None, str | None, str | None, str | None]:
     """Call unified LLM candidate chain across Claude / Grok / OpenAI / Muse / Gemini."""
     last_err = ""
@@ -1076,6 +1103,8 @@ def _call_openai_compat(
             "messages": messages,
             "temperature": temperature,
         }
+        if use_reasoning and is_heavy and pid in ("openai", "gemini", "grok"):
+            payload["reasoning_effort"] = "medium"
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
@@ -1083,7 +1112,7 @@ def _call_openai_compat(
             "Authorization": f"Bearer {key}",
             "Content-Type": "application/json",
         }
-        for attempt in range(2):
+        for attempt in range(3):
             try:
                 resp = httpx.post(url, headers=headers, json=payload, timeout=req_timeout)
             except (httpx.TimeoutException, httpx.RequestError) as exc:
@@ -1115,13 +1144,104 @@ def _call_openai_compat(
                     time.sleep(0.7)
                     continue
                 break
-            if resp.status_code == 400 and "temperature" in body_txt.lower() and "temperature" in payload:
-                payload.pop("temperature", None)
-                continue
+            if resp.status_code == 400:
+                low_body = body_txt.lower()
+                if "reasoning_effort" in payload and any(
+                    k in low_body for k in ("reasoning", "extra", "unknown", "unsupported")
+                ):
+                    payload.pop("reasoning_effort", None)
+                    continue
+                if "temperature" in payload and "temperature" in low_body:
+                    payload.pop("temperature", None)
+                    continue
             break
 
     logger.warning("chat_engine_v2 exhausted candidates: %s", last_err)
     return None, None, None, last_err or _FRIENDLY_ERROR_MSG
+
+
+def _format_tool_trace_hebrew(tool_calls_val: Any) -> str:
+    """Convert stored tool_calls list/json into a compact Hebrew trace without exposing raw snake_case identifiers."""
+    if not tool_calls_val:
+        return ""
+    names: list[str] = []
+    if isinstance(tool_calls_val, str):
+        try:
+            parsed = json.loads(tool_calls_val)
+            if isinstance(parsed, list):
+                names = [str(x) for x in parsed if x]
+        except Exception:
+            return ""
+    elif isinstance(tool_calls_val, list):
+        for item in tool_calls_val:
+            if isinstance(item, str) and item:
+                names.append(item)
+            elif isinstance(item, dict):
+                fn = (item.get("function") or {}).get("name") or item.get("name")
+                if fn:
+                    names.append(str(fn))
+    if not names:
+        return ""
+    try:
+        from backend.ai_agent import _TOOL_STATUS_LABELS as _base_labels
+    except Exception:
+        _base_labels = {}
+    labels: list[str] = []
+    for fn in names:
+        lbl = (_V2_TOOL_LABELS.get(fn) or _base_labels.get(fn) or "שליפת נתונים").strip().rstrip(".")
+        if lbl and lbl not in labels:
+            labels.append(lbl)
+        if len(labels) >= 5:
+            break
+    if not labels:
+        return ""
+    return f"[כלים שהופעלו בתור קודם: {', '.join(labels)}]"
+
+
+def _select_critic_candidates(
+    candidates: list[tuple[str, str, str, str]],
+    primary_model: str | None = None,
+) -> list[tuple[str, str, str, str]]:
+    """Keep strong primary-capable candidates for verification so flash never downgrades pro prose."""
+    if not candidates:
+        return []
+    ordered = list(candidates)
+    if primary_model:
+        matching = [c for c in ordered if c[3] == primary_model]
+        rest = [c for c in ordered if c[3] != primary_model]
+        if matching:
+            ordered = matching + rest
+    return ordered[:3]
+
+
+def _filter_v2_tool_declarations(
+    raw_decls: list[dict[str, Any]],
+    farm_id: str,
+    user_role: str,
+    is_main_global: bool,
+) -> list[dict[str, Any]]:
+    """Omit irrelevant farm-specific or unauthorized tools from the model's function declaration list."""
+    from backend.ai_agent import _FARM_BUILDER_ADMIN_TOOLS
+
+    omit: set[str] = set()
+    if str(farm_id) != "155100" and not is_main_global and user_role != "super_admin":
+        omit.add("get_avidan_reports_data")
+    if user_role not in ("farm_admin", "super_admin"):
+        omit.update(_FARM_BUILDER_ADMIN_TOOLS)
+    if user_role == "farm_viewer_ai":
+        omit.update(_INSEM_MUTATION_TOOLS)
+    return [d for d in raw_decls if d.get("name") not in omit]
+
+
+def _is_ungrounded_farm_claim(candidate: str, question: str, history_blob: str) -> bool:
+    """Return True when Guard 1 sees an unverified farm cow ID or live herd count, while allowing general advice."""
+    known_text = f"{question or ''}\n{history_blob or ''}"
+    for cid in re.findall(r"#(\d{2,5})\b", candidate or ""):
+        if f"#{cid}" not in known_text:
+            return True
+    if _FARM_ENTITY_COUNT_RE.search(candidate or ""):
+        return bool(_HERD_DATA_QUESTION_RE.search(question or "") or _LIVE_HERD_ASSERTION_RE.search(candidate or ""))
+    return False
 
 
 def _build_openai_history(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1133,6 +1253,10 @@ def _build_openai_history(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             continue
         if role == "assistant" and any(text.startswith(p) for p in _FAILED_HISTORY_PREFIXES):
             continue
+        if role == "assistant":
+            trace = _format_tool_trace_hebrew(r.get("tool_calls"))
+            if trace:
+                text = f"{text}\n{trace}"
         if msgs and msgs[-1]["role"] == role:
             if role == "user" and msgs[-1]["content"] == text:
                 continue
@@ -1152,13 +1276,18 @@ def _refresh_summary_v2(
     """Cumulatively summarize older session messages so infinite session context stays compact."""
     if not older_msgs or not candidates:
         return prev_summary
-    transcript = "\n".join(
-        f"{'רפתן' if m['role'] == 'user' else 'בקאי'}: {str(m.get('content') or '')[:400]}"
-        for m in older_msgs[-24:]
-    )
+    lines: list[str] = []
+    for m in older_msgs[-24:]:
+        who = "רפתן" if m.get("role") == "user" else "בקאי"
+        snippet = str(m.get("content") or "")[:1000]
+        trace = _format_tool_trace_hebrew(m.get("tool_calls")) if m.get("role") != "user" else ""
+        if trace:
+            snippet = f"{snippet} {trace}".strip()
+        lines.append(f"{who}: {snippet}")
+    transcript = "\n".join(lines)
     prompt = (
-        "עדכן את הסיכום המצטבר של השיחה בעברית תמציתית (עד 12 נקודות מדויקות). "
-        "שמור מספרי פרות, מספרי דוחות, החלטות ותובנות חשובות שנאמרו:\n"
+        "עדכן את הסיכום המצטבר של השיחה בעברית תמציתית (עד 15 נקודות מדויקות). "
+        "שמור מספרי פרות, מספרי דוחות, החלטות, המלצות, שאלות פתוחות ותובנות חשובות שנאמרו:\n"
         + (f"סיכום מצטבר קודם:\n{prev_summary}\n\n" if prev_summary else "")
         + f"הודעות נוספות שהתווספו:\n{transcript}"
     )
@@ -1552,7 +1681,7 @@ def ask_bakai_chat_v2(
                 conn.commit()
 
             cur.execute(
-                "SELECT role, content, created_at FROM chat_messages WHERE session_id = %s::uuid ORDER BY seq ASC, created_at ASC",
+                "SELECT role, content, tool_calls, created_at FROM chat_messages WHERE session_id = %s::uuid ORDER BY seq ASC, created_at ASC",
                 (session_id,),
             )
             all_msgs = [dict(r) for r in cur.fetchall()]
@@ -1646,10 +1775,15 @@ def ask_bakai_chat_v2(
 
     recent_base_idx = max(0, len(all_msgs) - len(recent_msgs))
     recent_history_lines: list[str] = []
-    for i, rm in enumerate(recent_msgs[-8:]):
-        msg_num = recent_base_idx + (len(recent_msgs) - min(len(recent_msgs), 8)) + i + 1
+    for i, rm in enumerate(recent_msgs[-10:]):
+        msg_num = recent_base_idx + (len(recent_msgs) - min(len(recent_msgs), 10)) + i + 1
         r_lbl = "משתמש" if rm.get("role") == "user" else "בקאי"
-        recent_history_lines.append(f"[#{msg_num} · {r_lbl}]: {str(rm.get('content') or '').strip()[:700]}")
+        snippet = str(rm.get("content") or "").strip()[:1200]
+        if rm.get("role") != "user":
+            trace = _format_tool_trace_hebrew(rm.get("tool_calls"))
+            if trace:
+                snippet = f"{snippet} {trace}".strip()
+        recent_history_lines.append(f"[#{msg_num} · {r_lbl}]: {snippet}")
     recent_history_blob = "\n".join(recent_history_lines)
 
     system_prompt = "\n\n".join(sys_parts)
@@ -1657,6 +1791,7 @@ def ask_bakai_chat_v2(
     raw_decls = list(TOOL_DECLARATIONS[0]["functionDeclarations"]) + _V2_EXTRA_TOOL_DECLS
     if user_role == "super_admin":
         raw_decls = raw_decls + list(_SUPER_ADMIN_TOOL_DECLS)
+    raw_decls = _filter_v2_tool_declarations(raw_decls, str(farm_id), str(user_role or ""), is_main_global)
     openai_tools = _convert_tools_to_openai(raw_decls)
 
     from backend.chat_vet_tools import analyze_cow_health_and_fpr, check_farm_data_freshness
@@ -1758,20 +1893,13 @@ def ask_bakai_chat_v2(
             return draft, bool(tools_used)
 
         _emit({"type": "status", "text": "מאמת נתונים ומוודא אפס המצאות..."})
-        critic_cands = []
-        for c in candidates:
-            pid, u, k, mod = c
-            if pid == "gemini" and "flash" not in mod:
-                continue
-            critic_cands.append(c)
-        if not critic_cands:
-            critic_cands = candidates[:2]
+        critic_cands = _select_critic_candidates(candidates, model_used)
 
         history_ctx = ""
         if referenced_msgs_blob:
             history_ctx += f"הודעות שהמשתמש הפנה אליהן במפורש:\n{referenced_msgs_blob[:4000]}\n\n"
         if recent_history_blob:
-            history_ctx += f"היסטוריית השיחה האחרונה (משק {farm_label}, farm_id={farm_id}):\n{recent_history_blob[:5000]}\n\n"
+            history_ctx += f"היסטוריית השיחה האחרונה (משק {farm_label}, farm_id={farm_id}):\n{recent_history_blob[:6000]}\n\n"
 
         critic_prompt = (
             "אתה מבקר אימות קשיח (Critic) של בקאי-II. השווה את טיוטת התשובה לפלטי הכלים האמיתיים ולהיסטוריית השיחה האחרונה.\n"
@@ -1785,7 +1913,8 @@ def ask_bakai_chat_v2(
             "1. האם כל מספר פרה (#), כמות, אחוז, תאריך או סף בטיוטה מופיע בפועל בפלט הכלים או בהיסטוריית השיחה האחרונה?\n"
             "2. האם הטיוטה טוענת שביצעה פעולת כתיבה (או פרמטר כמו minimal=true) שלא מופיעה כ-ok ב-tool_output?\n"
             "3. קישורים רשמיים של https://bakai-ii-cloud.onrender.com עבור המשק הנוכחי או קישורים שכבר הופיעו בהיסטוריית השיחה (כולל עריכה שלהם לפי בקשת המשתמש, כגון הסרת ?code=...) הם חוקיים ומאומתים — אסור לפסול אותם ואסור לטעון 'חסר לי מידע' כשהמידע קיים בהיסטוריית השיחה או ב-farm_id!\n"
-            "4. האם חסר ציון כנה כאשר נתון מבוקש באמת לא קיים לא בפלט הכלים ולא בהיסטוריית השיחה?\n\n"
+            "4. האם חסר ציון כנה כאשר נתון מבוקש באמת לא קיים לא בפלט הכלים ולא בהיסטוריית השיחה?\n"
+            "5. אל תקצר, אל תרדד ואל תשכתב תשובה מפורטת ומקצועית כל עוד כל המספרים והעובדות בה מגובים. החזר ok=false אך ורק כשנמצאה שגיאה עובדתית ברורה, המצאה, או סתירה ממשית לפלט הכלים.\n\n"
             "החזר אך ורק JSON חוקי:\n"
             '{"ok": true|false, "issues": ["..."], "revised_answer": "תשובה מתוקנת בעברית נקייה אם ok=false, אחרת ריק"}'
         )
@@ -1804,7 +1933,7 @@ def ask_bakai_chat_v2(
             parsed = json.loads(raw_c)
             if isinstance(parsed, dict) and parsed.get("ok") is False:
                 rev = str(parsed.get("revised_answer") or "").strip()
-                if rev:
+                if len(rev) >= 20:
                     logger.info("chat_engine_v2 critic revised answer (issues=%s)", parsed.get("issues"))
                     return rev, True
         except Exception:
@@ -1826,7 +1955,8 @@ def ask_bakai_chat_v2(
             synth_msgs,
             tools=None,
             deadline=time.monotonic() + 18.0,
-            temperature=0.08,
+            temperature=0.2,
+            use_reasoning=True,
         )
         return str((s_msg or {}).get("content") or "").strip()
 
@@ -1845,7 +1975,8 @@ def ask_bakai_chat_v2(
                 messages,
                 tools=openai_tools,
                 deadline=deadline,
-                temperature=0.08,
+                temperature=0.2,
+                use_reasoning=True,
             )
             if used_pid:
                 provider_used = used_pid
@@ -1869,11 +2000,11 @@ def ask_bakai_chat_v2(
                 has_read = any(t in v2_read_tools for t in tools_used)
                 has_write = len(successful_writes) > 0
 
-                # Guard 1: Zero data tools called yet claiming cow numbers, blind denial ("אין גישה"), or replying to broken-page complaint without inspecting
+                # Guard 1: Zero data tools called yet claiming unverified cow tags/herd counts, blind denial ("אין גישה"), or replying to broken-page complaint without inspecting
                 if not has_read and not has_write and not verify_nudged:
                     if (
                         any(p in candidate for p in _BLIND_DENIAL_PHRASES)
-                        or _NUMERIC_DATA_CLAIM_RE.search(candidate)
+                        or _is_ungrounded_farm_claim(candidate, q_text, f"{recent_history_blob}\n{referenced_msgs_blob}")
                         or (is_ui_complaint and not tools_used)
                     ):
                         verify_nudged = True
@@ -1978,23 +2109,7 @@ def ask_bakai_chat_v2(
                     else:
                         seen_calls.add(sig)
                         tools_used.append(fn_name)
-                        v2_labels = {
-                            "get_herd_yield_and_pregnancy": "שולף ימי הריון ותנובות מהעדר...",
-                            "check_farm_data_freshness": "בודק טריות מקורות הנתונים של הרפת...",
-                            "analyze_cow_health_and_fpr": "מנתח מדדי FPR, חליבות אחרונות וחשדות בריאות...",
-                            "search_chat_memory": "מחפש בהיסטוריית השיחות והממצאים מהעבר...",
-                            "save_farm_knowledge": "שומר ידע קבוע בזיכרון הרפת...",
-                            "recall_farm_knowledge": "שולף כללים ותובנות שנלמדו ברפת...",
-                            "get_farm_schema": "בודק מבנה עמודות במסד הנתונים...",
-                            "ui_navigate_cow": "פותח כרטיס פרה בממשק...",
-                            "get_cow_mating_explanation": "בודק נתוני שידוכים וגנטיקה של הפרה...",
-                            "insem_add_cow": "מוסיף פרה לביקור המזריע...",
-                            "insem_remove_cow": "מעדכן/מסיר פרה מתור המזריע...",
-                            "insem_override_bull": "בודק שארות ומחליף פר בתור המזריע...",
-                            "list_farm_access_codes": "בודק את קודי הגישה הקיימים ברפת...",
-                            "create_farm_login_link": "יוצר קוד גישה וקישור התחברות מאובטח...",
-                        }
-                        label = v2_labels.get(fn_name) or _TOOL_STATUS_LABELS.get(fn_name, "בודק נתונים במערכת...")
+                        label = _V2_TOOL_LABELS.get(fn_name) or _TOOL_STATUS_LABELS.get(fn_name, "בודק נתונים במערכת...")
                         _emit({"type": "status", "text": label})
                         fn = local_tools.get(fn_name)
                         if fn is None:
