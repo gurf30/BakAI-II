@@ -235,6 +235,17 @@ class CreateAccessCodeRequest(BaseModel):
     expires_days: int | None = None
 
 
+class DeviceRegisterRequest(BaseModel):
+    worker_name: str
+    device_id: str | None = None
+    farm_id: str | None = None
+
+
+class DeviceRenameRequest(BaseModel):
+    worker_name: str
+    farm_id: str | None = None
+
+
 @app.get("/health")
 def healthcheck():
     return {"status": "ok"}
@@ -279,6 +290,29 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
         if info["role"] == "super_admin" and not any(f.get("farm_id") == target_farm for f in farms):
             raise HTTPException(status_code=404, detail=f"משק {target_farm} לא נמצא או אינו פעיל")
     token = sign_session_token(info)
+    from backend.auth import DEVICE_COOKIE_NAME, _get_device_record, extract_device_id_from_request, touch_or_register_device
+
+    dev_id = extract_device_id_from_request(request)
+    eff_farm = info.get("farm_id") or target_farm or (farms[0]["farm_id"] if farms else "0320013")
+    eff_label = info["label"]
+    code_label = info["label"]
+    dev_worker_name = None
+    if dev_id:
+        dev_rec = _get_device_record(dev_id, str(eff_farm))
+        if dev_rec and dev_rec.get("is_blocked"):
+            raise HTTPException(status_code=403, detail="מכשיר זה נחסם על ידי מנהל הרפת")
+        dev_rec = touch_or_register_device(
+            dev_id,
+            str(eff_farm),
+            code_id=info["code_id"],
+            user_agent=str(request.headers.get("user-agent") or ""),
+            force_db=True,
+        ) or dev_rec
+        if dev_rec and dev_rec.get("worker_name"):
+            dev_worker_name = dev_rec["worker_name"]
+            if info["role"] == "farm_worker":
+                eff_label = dev_worker_name
+
     response.set_cookie(
         key=COOKIE_NAME,
         value=token,
@@ -288,6 +322,16 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
         secure=_is_https_request(request),
         path="/",
     )
+    if dev_id:
+        response.set_cookie(
+            key=DEVICE_COOKIE_NAME,
+            value=dev_id,
+            max_age=365 * 24 * 3600,
+            httponly=False,
+            samesite="lax",
+            secure=_is_https_request(request),
+            path="/",
+        )
     if target_farm and info["role"] == "super_admin" and any(f.get("farm_id") == target_farm for f in farms):
         default_farm_id = target_farm
     else:
@@ -295,10 +339,13 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
     return {
         "user": {
             "code_id": info["code_id"],
-            "label": info["label"],
+            "label": eff_label,
+            "code_label": code_label,
             "role": info["role"],
             "farm_id": info.get("farm_id"),
             "allowed_apps": info.get("allowed_apps"),
+            "device_id": dev_id or None,
+            "device_worker_name": dev_worker_name,
         },
         "farms": farms,
         "default_farm_id": default_farm_id,
@@ -340,14 +387,61 @@ def auth_me(request: Request, response: Response):
         "user": {
             "code_id": user["code_id"],
             "label": user["label"],
+            "code_label": user.get("code_label") or user["label"],
             "role": user["role"],
             "farm_id": user.get("farm_id"),
             "allowed_apps": user.get("allowed_apps"),
+            "device_id": user.get("device_id"),
+            "device_worker_name": user.get("device_worker_name"),
         },
         "farms": farms,
         "default_farm_id": default_farm_id,
         "session_token": token,
     }
+
+
+@app.post("/api/auth/register-device")
+def auth_register_device(req: DeviceRegisterRequest, request: Request, response: Response):
+    """Bind a phone browser's device_id to a human worker name for generic worker access codes."""
+    from backend.auth import DEVICE_COOKIE_NAME, extract_device_id_from_request, touch_or_register_device
+
+    user = get_current_user(request)
+    wname = " ".join(str(req.worker_name or "").split())[:100]
+    if len(wname) < 2:
+        raise HTTPException(status_code=400, detail="נא להזין שם עובד (לפחות 2 תווים)")
+    dev_id = (
+        "".join(ch for ch in str(req.device_id or "").strip() if ch.isalnum() or ch in ("-", "_"))[:80]
+        or extract_device_id_from_request(request)
+        or user.get("device_id")
+        or ""
+    )
+    if not dev_id:
+        raise HTTPException(status_code=400, detail="מזהה מכשיר חסר")
+    target_farm = str(user.get("farm_id") or req.farm_id or "0320013").strip()
+    if target_farm == "320013":
+        target_farm = "0320013"
+    rec = touch_or_register_device(
+        dev_id,
+        target_farm,
+        code_id=user.get("code_id"),
+        worker_name=wname,
+        user_agent=str(request.headers.get("user-agent") or ""),
+        force_db=True,
+    )
+    if not rec:
+        raise HTTPException(status_code=500, detail="שגיאה בשמירת פרטי המכשיר")
+    if rec.get("is_blocked"):
+        raise HTTPException(status_code=403, detail="מכשיר זה נחסם על ידי מנהל הרפת")
+    response.set_cookie(
+        key=DEVICE_COOKIE_NAME,
+        value=dev_id,
+        max_age=365 * 24 * 3600,
+        httponly=False,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
+    return {"ok": True, "device": rec, "worker_name": wname}
 
 
 @app.get("/api/auth/status")
@@ -842,6 +936,43 @@ def admin_revoke_access_code(code_id: str, request: Request):
         return {"status": "revoked", "code_id": code_id}
     finally:
         conn.close()
+
+
+@app.get("/api/admin/devices")
+def admin_list_devices(request: Request, farm_id: str | None = None):
+    from backend.auth import list_farm_devices
+
+    user = _require_security_admin(request)
+    eff_farm = farm_id if user["role"] == "super_admin" else user.get("farm_id")
+    return {"devices": list_farm_devices(eff_farm)}
+
+
+@app.patch("/api/admin/devices/{device_id}/toggle")
+def admin_toggle_device(device_id: str, request: Request, farm_id: str | None = None):
+    from backend.auth import toggle_farm_device_block
+
+    user = _require_security_admin(request)
+    eff_farm = (farm_id or user.get("farm_id") or "").strip() if user["role"] == "super_admin" else str(user.get("farm_id") or "").strip()
+    if not eff_farm:
+        raise HTTPException(status_code=400, detail="חובה לציין farm_id")
+    rec = toggle_farm_device_block(device_id, eff_farm)
+    if not rec:
+        raise HTTPException(status_code=404, detail="המכשיר לא נמצא")
+    return rec
+
+
+@app.patch("/api/admin/devices/{device_id}/rename")
+def admin_rename_device(device_id: str, req: DeviceRenameRequest, request: Request):
+    from backend.auth import rename_farm_device
+
+    user = _require_security_admin(request)
+    eff_farm = (req.farm_id or user.get("farm_id") or "").strip() if user["role"] == "super_admin" else str(user.get("farm_id") or "").strip()
+    if not eff_farm:
+        raise HTTPException(status_code=400, detail="חובה לציין farm_id")
+    rec = rename_farm_device(device_id, eff_farm, req.worker_name)
+    if not rec:
+        raise HTTPException(status_code=404, detail="המכשיר לא נמצא")
+    return rec
 
 
 class ClientErrorReportRequest(BaseModel):

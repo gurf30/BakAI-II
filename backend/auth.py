@@ -22,6 +22,7 @@ load_dotenv()
 
 COOKIE_NAME = "bakai_session"
 MAIN_COOKIE_NAME = "bakai_main_session"
+DEVICE_COOKIE_NAME = "bakai_device_id"
 SESSION_TTL_SECONDS = 30 * 24 * 3600  # 30 days
 ALLOWED_ROLES = ("super_admin", "farm_admin", "farm_worker", "farm_viewer_ai")
 SAFE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
@@ -29,6 +30,9 @@ SAFE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 _AUTH_SCHEMA_READY = False
 _USER_ACTIVE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _USER_CACHE_LOCK = threading.Lock()
+_DEVICE_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any] | None]] = {}
+_DEVICE_TOUCHED_AT: dict[tuple[str, str], float] = {}
+_DEVICE_CACHE_LOCK = threading.Lock()
 _FARM_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _FARM_CACHE_LOCK = threading.Lock()
 _FARM_SCHEMA_READY: set[str] = set()
@@ -257,6 +261,20 @@ def ensure_auth_schema(conn=None) -> None:
 
                 CREATE INDEX IF NOT EXISTS idx_access_codes_farm_role
                     ON access_codes (farm_id, role, is_active);
+
+                CREATE TABLE IF NOT EXISTS farm_devices (
+                    device_id VARCHAR(80) NOT NULL,
+                    farm_id VARCHAR(20) NOT NULL,
+                    code_id UUID,
+                    worker_name VARCHAR(120) NOT NULL DEFAULT '',
+                    user_agent TEXT NOT NULL DEFAULT '',
+                    is_blocked BOOLEAN NOT NULL DEFAULT FALSE,
+                    first_seen_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+                    last_seen_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+                    PRIMARY KEY (device_id, farm_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_farm_devices_farm
+                    ON farm_devices (farm_id, last_seen_at DESC);
 
                 CREATE TABLE IF NOT EXISTS bakai_system_incidents (
                     incident_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -637,6 +655,229 @@ def extract_token_from_request(request: Request) -> str | None:
     return request.cookies.get(COOKIE_NAME)
 
 
+def extract_device_id_from_request(request: Request) -> str:
+    raw = (request.headers.get("x-bakai-device-id") or request.cookies.get(DEVICE_COOKIE_NAME) or "").strip()
+    clean = "".join(ch for ch in raw if ch.isalnum() or ch in ("-", "_"))
+    return clean[:80]
+
+
+def invalidate_device_cache(device_id: str | None = None, farm_id: str | None = None) -> None:
+    with _DEVICE_CACHE_LOCK:
+        if device_id and farm_id:
+            _DEVICE_CACHE.pop((device_id, farm_id), None)
+            _DEVICE_TOUCHED_AT.pop((device_id, farm_id), None)
+        elif device_id:
+            for k in [k for k in _DEVICE_CACHE if k[0] == device_id]:
+                _DEVICE_CACHE.pop(k, None)
+                _DEVICE_TOUCHED_AT.pop(k, None)
+        else:
+            _DEVICE_CACHE.clear()
+            _DEVICE_TOUCHED_AT.clear()
+
+
+def _normalize_device_farm(farm_id: str | None, request: Request | None = None) -> str:
+    fid = str(farm_id or "").strip()
+    if not fid and request is not None:
+        fid = str(request.query_params.get("farm") or "").strip()
+    if fid == "320013":
+        fid = "0320013"
+    return fid or "GLOBAL"
+
+
+def _get_device_record(device_id: str, farm_id: str) -> dict[str, Any] | None:
+    if not device_id or not farm_id:
+        return None
+    key = (device_id, farm_id)
+    now_m = time.monotonic()
+    with _DEVICE_CACHE_LOCK:
+        hit = _DEVICE_CACHE.get(key)
+        if hit and (now_m - hit[0]) < 15.0:
+            return dict(hit[1]) if hit[1] else None
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT device_id, farm_id, code_id::text AS code_id, worker_name, user_agent, is_blocked, first_seen_at, last_seen_at
+                FROM farm_devices
+                WHERE device_id = %s AND farm_id = %s
+                """,
+                (device_id, farm_id),
+            )
+            row = cur.fetchone()
+        rec = dict(row) if row else None
+        with _DEVICE_CACHE_LOCK:
+            if len(_DEVICE_CACHE) > 500:
+                _DEVICE_CACHE.clear()
+            _DEVICE_CACHE[key] = (now_m, rec)
+        return dict(rec) if rec else None
+    finally:
+        conn.close()
+
+
+def touch_or_register_device(
+    device_id: str,
+    farm_id: str,
+    code_id: str | None = None,
+    worker_name: str | None = None,
+    user_agent: str = "",
+    force_db: bool = False,
+) -> dict[str, Any] | None:
+    """Record/update phone device presence and optional worker name for shared/generic worker codes."""
+    clean_dev = "".join(ch for ch in str(device_id or "").strip() if ch.isalnum() or ch in ("-", "_"))[:80]
+    clean_farm = "0320013" if str(farm_id or "").strip() == "320013" else (str(farm_id or "").strip() or "GLOBAL")
+    if not clean_dev:
+        return None
+    key = (clean_dev, clean_farm)
+    now_m = time.monotonic()
+    if not force_db and worker_name is None:
+        with _DEVICE_CACHE_LOCK:
+            last_t = _DEVICE_TOUCHED_AT.get(key, 0.0)
+            if (now_m - last_t) < 300.0:
+                return None
+
+    clean_name = " ".join(str(worker_name or "").split())[:100] if worker_name is not None else None
+    clean_ua = str(user_agent or "").strip()[:300]
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO farm_devices (device_id, farm_id, code_id, worker_name, user_agent, last_seen_at)
+                VALUES (%s, %s, %s::uuid, COALESCE(%s, ''), %s, NOW())
+                ON CONFLICT (device_id, farm_id) DO UPDATE SET
+                    code_id = COALESCE(EXCLUDED.code_id, farm_devices.code_id),
+                    worker_name = CASE
+                        WHEN %s IS NOT NULL THEN %s
+                        ELSE farm_devices.worker_name
+                    END,
+                    user_agent = COALESCE(NULLIF(EXCLUDED.user_agent, ''), farm_devices.user_agent),
+                    last_seen_at = NOW()
+                RETURNING device_id, farm_id, code_id::text AS code_id, worker_name, user_agent, is_blocked, first_seen_at, last_seen_at
+                """,
+                (clean_dev, clean_farm, code_id or None, clean_name, clean_ua, clean_name, clean_name or ""),
+            )
+            row = cur.fetchone()
+        conn.commit()
+        rec = dict(row) if row else None
+        with _DEVICE_CACHE_LOCK:
+            _DEVICE_TOUCHED_AT[key] = now_m
+            _DEVICE_CACHE[key] = (now_m, rec)
+        return dict(rec) if rec else None
+    except Exception:
+        return None
+    finally:
+        conn.close()
+
+
+def _apply_device_identity(user_dict: dict[str, Any], request: Request) -> dict[str, Any]:
+    dev_id = extract_device_id_from_request(request)
+    if not dev_id:
+        return user_dict
+    dev_farm = _normalize_device_farm(user_dict.get("farm_id"), request)
+    dev = _get_device_record(dev_id, dev_farm)
+    if dev and dev.get("is_blocked"):
+        raise HTTPException(status_code=403, detail="מכשיר זה נחסם על ידי מנהל הרפת")
+    user_dict["device_id"] = dev_id
+    wname = str((dev or {}).get("worker_name") or "").strip()
+    if wname:
+        user_dict["device_worker_name"] = wname
+        if user_dict.get("role") == "farm_worker":
+            user_dict["code_label"] = user_dict.get("label")
+            user_dict["label"] = wname
+    if not dev or dev.get("code_id") != user_dict.get("code_id"):
+        ua = str(request.headers.get("user-agent") or "")
+        touch_or_register_device(dev_id, dev_farm, code_id=user_dict.get("code_id"), user_agent=ua, force_db=(dev is None))
+    else:
+        touch_or_register_device(dev_id, dev_farm, code_id=user_dict.get("code_id"), user_agent=str(request.headers.get("user-agent") or ""))
+    return user_dict
+
+
+def list_farm_devices(farm_id: str | None = None) -> list[dict[str, Any]]:
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            if farm_id:
+                fid = "0320013" if str(farm_id).strip() == "320013" else str(farm_id).strip()
+                cur.execute(
+                    """
+                    SELECT fd.device_id, fd.farm_id, fd.code_id::text AS code_id,
+                           COALESCE(ac.label, '') AS code_label, COALESCE(ac.role, '') AS code_role,
+                           fd.worker_name, fd.user_agent, fd.is_blocked, fd.first_seen_at, fd.last_seen_at
+                    FROM farm_devices fd
+                    LEFT JOIN access_codes ac ON ac.code_id = fd.code_id
+                    WHERE fd.farm_id = %s
+                    ORDER BY fd.is_blocked ASC, fd.last_seen_at DESC
+                    """,
+                    (fid,),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT fd.device_id, fd.farm_id, fd.code_id::text AS code_id,
+                           COALESCE(ac.label, '') AS code_label, COALESCE(ac.role, '') AS code_role,
+                           fd.worker_name, fd.user_agent, fd.is_blocked, fd.first_seen_at, fd.last_seen_at
+                    FROM farm_devices fd
+                    LEFT JOIN access_codes ac ON ac.code_id = fd.code_id
+                    ORDER BY fd.is_blocked ASC, fd.last_seen_at DESC
+                    LIMIT 300
+                    """
+                )
+            return [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def toggle_farm_device_block(device_id: str, farm_id: str) -> dict[str, Any] | None:
+    fid = "0320013" if str(farm_id).strip() == "320013" else str(farm_id).strip()
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE farm_devices
+                SET is_blocked = NOT is_blocked
+                WHERE device_id = %s AND farm_id = %s
+                RETURNING device_id, farm_id, worker_name, is_blocked
+                """,
+                (device_id, fid),
+            )
+            row = cur.fetchone()
+        conn.commit()
+        invalidate_device_cache(device_id, fid)
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def rename_farm_device(device_id: str, farm_id: str, worker_name: str) -> dict[str, Any] | None:
+    fid = "0320013" if str(farm_id).strip() == "320013" else str(farm_id).strip()
+    clean_name = " ".join(str(worker_name or "").split())[:100]
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE farm_devices
+                SET worker_name = %s
+                WHERE device_id = %s AND farm_id = %s
+                RETURNING device_id, farm_id, worker_name, is_blocked
+                """,
+                (clean_name, device_id, fid),
+            )
+            row = cur.fetchone()
+        conn.commit()
+        invalidate_device_cache(device_id, fid)
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
 def get_current_user(request: Request) -> dict[str, Any]:
     """Authenticate cookie/Bearer session or X-Access-Code header and verify code is active in Neon."""
     access_hdr = (request.headers.get("x-access-code") or "").strip()
@@ -644,7 +885,7 @@ def get_current_user(request: Request) -> dict[str, Any]:
         info = verify_plain_code(access_hdr)
         if not info:
             raise HTTPException(status_code=401, detail="Invalid or inactive X-Access-Code")
-        return info
+        return _apply_device_identity(dict(info), request)
 
     tok = extract_token_from_request(request)
     payload = decode_session_token(tok or "")
@@ -656,7 +897,7 @@ def get_current_user(request: Request) -> dict[str, Any]:
     with _USER_CACHE_LOCK:
         hit = _USER_ACTIVE_CACHE.get(cid)
         if hit and (now_m - hit[0]) < 15.0:
-            return dict(hit[1])
+            return _apply_device_identity(dict(hit[1]), request)
 
     conn = get_core_conn()
     try:
@@ -682,7 +923,7 @@ def get_current_user(request: Request) -> dict[str, Any]:
                 if len(_USER_ACTIVE_CACHE) > 200:
                     _USER_ACTIVE_CACHE.clear()
                 _USER_ACTIVE_CACHE[cid] = (time.monotonic(), user_dict)
-            return user_dict
+            return _apply_device_identity(dict(user_dict), request)
     finally:
         conn.close()
 

@@ -930,6 +930,12 @@ fetch(API+'?list=1').then(function(r){return r.json()}).then(function(j){
 }).catch(function(){});
 
 var _tok=localStorage.getItem('bakai_session_token')||'';
+var _devId=localStorage.getItem('bakai_device_id')||'';
+var _devWorker=(localStorage.getItem('bakai_worker_name')||'').trim();
+if(_devWorker){
+  var wInps=document.querySelectorAll('input[name="worker"],input[name="worker_name"]');
+  for(var wi=0;wi<wInps.length;wi++){ if(!wInps[wi].value) wInps[wi].value=_devWorker; }
+}
 var _sp=new URLSearchParams(location.search);
 var _kParam=_sp.get('k')||'';
 var _qsKeep=[];
@@ -986,6 +992,7 @@ for(var fi=0;fi<forms.length;fi++){
       new FormData(frm).forEach(function(v,k){ payload[k]=v; });
       var hdrs={'Content-Type':'application/json'};
       if(_tok) hdrs['Authorization']='Bearer '+_tok;
+      if(_devId) hdrs['X-Bakai-Device-Id']=_devId;
       var attemptPost=function(tryNo){
         fetch(API+( _kParam ? ('?k='+encodeURIComponent(_kParam)) : '' ), {
           method:'POST', credentials:'same-origin', headers:hdrs, body:JSON.stringify(payload)

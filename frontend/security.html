@@ -259,6 +259,31 @@
             </table>
           </div>
         </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <div>
+              <strong>📱 טלפונים ומכשירים מזוהים (זיהוי עובדים לפי מכשיר)</strong>
+              <div style="font-size:12px;color:var(--muted);margin-top:2px;">בעבודה עם קוד עובד גנרי, כל טלפון מתבקש להזין שם פעם אחת ונרשם כאן למעקב וחסימה פרטנית.</div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>שם עובד במכשיר</th>
+                  <th>מכשיר / דפדפן</th>
+                  <th>קוד בשימוש</th>
+                  <th>רפת</th>
+                  <th>סטטוס</th>
+                  <th>נראה לאחרונה</th>
+                  <th>פעולות</th>
+                </tr>
+              </thead>
+              <tbody id="devicesBody"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
       <!-- Tab 2: Farms & Agent Keys -->
@@ -561,6 +586,7 @@
 let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013';
     let ME = null;
     let CODES = [];
+    let DEVICES = [];
     let FARMS = [];
     let FLEET = null;
     let INCIDENTS = [];
@@ -686,13 +712,15 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
         if (superOpt) superOpt.style.display = isSuper ? '' : 'none';
         if (!isSuper && roleSel.value === 'super_admin') roleSel.value = 'farm_worker';
 
-        const [codesRes, farmsRes, incRes, fleetRes] = await Promise.all([
+        const [codesRes, farmsRes, incRes, fleetRes, devRes] = await Promise.all([
           api('/api/admin/access-codes'),
           api('/api/admin/farms'),
           api(`/api/admin/incidents?status=${encodeURIComponent(document.getElementById('incStatusFilter')?.value || 'open')}&limit=100`).catch(() => ({ incidents: [], summary: {} })),
           api('/api/admin/fleet-health').catch(() => null),
+          api('/api/admin/devices').catch(() => ({ devices: [] })),
         ]);
         CODES = codesRes.codes || [];
+        DEVICES = devRes.devices || [];
         FARMS = farmsRes.farms || [];
         FLEET = fleetRes;
         INCIDENTS = incRes.incidents || [];
@@ -708,6 +736,7 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
 
         renderStats();
         renderCodes();
+        renderDevices();
         renderFarms();
         renderFleet();
         renderIncidents();
@@ -765,6 +794,60 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
           </tr>
         `;
       }).join('');
+    }
+
+    function shortDeviceAgent(ua) {
+      const s = String(ua || '');
+      const os = /iPhone|iPad/i.test(s) ? 'iPhone/iOS' : (/Android/i.test(s) ? 'Android' : (/Windows/i.test(s) ? 'Windows' : 'דפדפן'));
+      const br = /Edg/i.test(s) ? 'Edge' : (/Chrome/i.test(s) ? 'Chrome' : (/Safari/i.test(s) ? 'Safari' : ''));
+      return br ? `${os} · ${br}` : os;
+    }
+
+    function renderDevices() {
+      const tbody = document.getElementById('devicesBody');
+      if (!tbody) return;
+      if (!DEVICES.length) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:16px;">טרם נרשמו מכשירים. ברגע שעובד נכנס מהטלפון, המכשיר מופיע כאן.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = DEVICES.map((d) => {
+        const wname = d.worker_name ? esc(d.worker_name) : '<span style="color:var(--muted);">טרם הוזן שם</span>';
+        const seen = d.last_seen_at ? esc(String(d.last_seen_at).slice(0, 16).replace('T', ' ')) : '—';
+        return `
+          <tr>
+            <td><strong>${wname}</strong> <button type="button" class="btn btn-sm" onclick="renameDevice('${esc(d.device_id)}','${esc(d.farm_id)}','${esc(d.worker_name || '')}')" title="עדכן שם עובד">✏️</button></td>
+            <td><div>${esc(shortDeviceAgent(d.user_agent))}</div><div dir="ltr" style="font-size:11px;color:var(--muted);font-family:monospace;">${esc(String(d.device_id || '').slice(0, 16))}</div></td>
+            <td>${esc(d.code_label || '—')}</td>
+            <td>${esc(d.farm_id)}</td>
+            <td>${d.is_blocked ? '<span class="pill p-bad">חסום</span>' : '<span class="pill p-ok">פעיל</span>'}</td>
+            <td dir="ltr">${seen}</td>
+            <td>
+              <button type="button" class="btn btn-sm ${d.is_blocked ? 'btn-mint' : 'btn-danger'}" onclick="toggleDevice('${esc(d.device_id)}','${esc(d.farm_id)}')">
+                ${d.is_blocked ? '🔓 בטל חסימה' : '🔒 חסום מכשיר'}
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function toggleDevice(deviceId, farmId) {
+      try {
+        await api(`/api/admin/devices/${encodeURIComponent(deviceId)}/toggle?farm_id=${encodeURIComponent(farmId)}`, { method: 'PATCH' });
+        await loadSecurityAll();
+      } catch (e) { alert('שגיאה: ' + e.message); }
+    }
+
+    async function renameDevice(deviceId, farmId, curName) {
+      const next = prompt('הכנס שם עובד עבור מכשיר זה:', curName || '');
+      if (next === null) return;
+      try {
+        await api(`/api/admin/devices/${encodeURIComponent(deviceId)}/rename`, {
+          method: 'PATCH',
+          body: JSON.stringify({ worker_name: next.trim(), farm_id: farmId }),
+        });
+        await loadSecurityAll();
+      } catch (e) { alert('שגיאה: ' + e.message); }
     }
 
     function fmtAge(mins) {

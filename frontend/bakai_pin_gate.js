@@ -507,6 +507,159 @@
       return false;
     }
 
+    let _suppressDevicePrompt = false;
+    let _devicePromptOpen = false;
+    let _deviceBlockedShown = false;
+
+    function getOrCreateDeviceId() {
+      let devId = '';
+      try {
+        devId = (localStorage.getItem('bakai_device_id') || '').trim();
+        if (!devId) {
+          devId = (global.crypto && typeof global.crypto.randomUUID === 'function')
+            ? global.crypto.randomUUID()
+            : ('dev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10));
+          localStorage.setItem('bakai_device_id', devId);
+        }
+        document.cookie = 'bakai_device_id=' + encodeURIComponent(devId) + '; path=/; max-age=31536000; SameSite=Lax';
+      } catch (_) {}
+      return devId;
+    }
+
+    function attachDeviceHeader(input, init) {
+      const devId = getOrCreateDeviceId();
+      if (!devId) return [input, init];
+      try {
+        if (typeof Request !== 'undefined' && input instanceof Request) {
+          const h = new Headers(input.headers || {});
+          if (init && init.headers) {
+            new Headers(init.headers).forEach((v, k) => h.set(k, v));
+          }
+          if (!h.has('X-Bakai-Device-Id')) h.set('X-Bakai-Device-Id', devId);
+          return [input, Object.assign({}, init || {}, { headers: h })];
+        }
+        const h = new Headers((init && init.headers) || {});
+        if (!h.has('X-Bakai-Device-Id')) h.set('X-Bakai-Device-Id', devId);
+        return [input, Object.assign({}, init || {}, { headers: h })];
+      } catch (_) {
+        return [input, init];
+      }
+    }
+
+    function showDeviceBlockedBanner(msg) {
+      if (_deviceBlockedShown) return;
+      _deviceBlockedShown = true;
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,0.72);display:flex;align-items:center;justify-content:center;padding:20px;direction:rtl;font-family:inherit;';
+      box.innerHTML = `<div style="max-width:400px;width:100%;background:#fff;border-radius:18px;padding:24px 20px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,0.35);">
+        <div style="font-size:38px;margin-bottom:8px;">🔒</div>
+        <h2 style="margin:0 0 8px;color:#b91c1c;font-size:20px;">הגישה ממכשיר זה נחסמה</h2>
+        <p style="margin:0 0 12px;color:#334155;font-size:14.5px;line-height:1.6;">${escapeHtml(msg || 'מנהל הרפת חסם מכשיר זה. פנה למנהל הרפת.')}</p>
+        <div style="font-size:12px;color:#64748b;direction:ltr;">Device ID: ${escapeHtml(getOrCreateDeviceId())}</div>
+      </div>`;
+      if (document.body) document.body.appendChild(box);
+    }
+
+    function promptDeviceWorkerName(opts = {}) {
+      if (_devicePromptOpen && !opts.force) return;
+      _devicePromptOpen = true;
+      const existing = document.getElementById('bakaiDeviceWorkerModal');
+      if (existing) existing.remove();
+      const curName = (opts.currentName || localStorage.getItem('bakai_worker_name') || '').trim();
+      const modal = document.createElement('div');
+      modal.id = 'bakaiDeviceWorkerModal';
+      modal.style.cssText = 'position:fixed;inset:0;z-index:99995;background:rgba(15,23,42,0.68);display:flex;align-items:center;justify-content:center;padding:18px;direction:rtl;font-family:-apple-system,"Segoe UI",Rubik,Arial,sans-serif;';
+      modal.innerHTML = `
+        <div style="max-width:430px;width:100%;background:#fff;border-radius:20px;padding:22px 18px;box-shadow:0 20px 45px rgba(15,23,42,0.3);border:1.5px solid #cbd5e1;">
+          <div style="font-size:28px;text-align:center;margin-bottom:6px;">👷‍♂️📱</div>
+          <h2 style="margin:0 0 4px;font-size:19px;color:#1B365D;text-align:center;">מי משתמש בטלפון הזה?</h2>
+          <div style="font-size:14px;color:#2f6f57;font-weight:700;text-align:center;margin-bottom:10px;">Who is using this phone? · คุณชื่ออะไร?</div>
+          <p style="margin:0 0 12px;font-size:13px;color:#475569;text-align:center;line-height:1.5;">
+            השם יישמר קבוע במכשיר זה ויופיע ליד כל פעולה או שקילה שתבצע.<br/>
+            <span style="font-size:12px;color:#64748b;">บันทึกชื่อครั้งเดียวสำหรับโทรศัพท์เครื่องนี้</span>
+          </p>
+          <input id="bakaiDevWorkerInp" type="text" value="${escapeHtml(curName)}" placeholder="הקלד שם מלא · Full Name · ชื่อของคุณ"
+            style="width:100%;box-sizing:border-box;padding:13px 12px;font-size:18px;font-weight:700;border:2px solid #94a3b8;border-radius:12px;margin-bottom:10px;text-align:right;font-family:inherit;" />
+          <div id="bakaiDevWorkerErr" style="min-height:18px;font-size:12.5px;color:#b91c1c;font-weight:700;margin-bottom:8px;text-align:center;"></div>
+          <button id="bakaiDevWorkerBtn" type="button"
+            style="width:100%;padding:14px;font-size:17px;font-weight:800;border:none;border-radius:12px;background:#1B365D;color:#fff;cursor:pointer;font-family:inherit;">
+            שמור והמשך · Save · บันทึก
+          </button>
+        </div>
+      `;
+      (document.body || document.documentElement).appendChild(modal);
+      const inp = document.getElementById('bakaiDevWorkerInp');
+      const btn = document.getElementById('bakaiDevWorkerBtn');
+      const errEl = document.getElementById('bakaiDevWorkerErr');
+      if (inp) setTimeout(() => inp.focus(), 60);
+
+      async function saveWorker() {
+        const name = (inp ? inp.value : '').trim();
+        if (name.length < 2) {
+          if (errEl) errEl.textContent = 'נא להקליד שם (לפחות 2 תווים) · กรุณาใส่ชื่อ';
+          return;
+        }
+        if (btn) { btn.disabled = true; btn.textContent = 'שומר...'; }
+        try {
+          const tok = localStorage.getItem('bakai_session_token') || '';
+          const h = { 'Content-Type': 'application/json', 'X-Bakai-Device-Id': getOrCreateDeviceId() };
+          if (tok) h.Authorization = 'Bearer ' + tok;
+          const r = await origFetch('/api/auth/register-device', {
+            method: 'POST', credentials: 'same-origin', headers: h,
+            body: JSON.stringify({ worker_name: name, device_id: getOrCreateDeviceId(), farm_id: opts.farmId || getUrlFarm() || '' }),
+          });
+          const body = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(body.detail || 'שגיאה בשמירה');
+          localStorage.setItem('bakai_worker_name', name);
+          modal.remove();
+          _devicePromptOpen = false;
+          if (typeof opts.onSaved === 'function') opts.onSaved(name);
+          else global.location.reload();
+        } catch (ex) {
+          if (errEl) errEl.textContent = ex.message || 'שגיאה בשמירה';
+          if (btn) { btn.disabled = false; btn.textContent = 'שמור והמשך · Save · บันทึก'; }
+        }
+      }
+      if (btn) btn.onclick = saveWorker;
+      if (inp) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveWorker(); });
+    }
+
+    async function handleAuthDeviceCheck(path, res) {
+      if (!res) return;
+      if (res.status === 403) {
+        try {
+          const b = await res.clone().json();
+          if (b && b.detail && String(b.detail).includes('נחסם')) {
+            showDeviceBlockedBanner(b.detail);
+          }
+        } catch (_) {}
+        return;
+      }
+      if (!res.ok || (path !== '/api/auth/me' && path !== '/api/auth/login') || _suppressDevicePrompt || global._bakaiSuppressDevPrompt) return;
+      try {
+        const d = await res.clone().json();
+        const u = d && d.user;
+        if (!u || u.role !== 'farm_worker') return;
+        if (u.device_worker_name) {
+          localStorage.setItem('bakai_worker_name', u.device_worker_name);
+          return;
+        }
+        const savedLocal = (localStorage.getItem('bakai_worker_name') || '').trim();
+        if (savedLocal.length >= 2 && !global._bakaiAutoSyncedDev) {
+          global._bakaiAutoSyncedDev = true;
+          const tok = localStorage.getItem('bakai_session_token') || '';
+          const h = { 'Content-Type': 'application/json', 'X-Bakai-Device-Id': getOrCreateDeviceId() };
+          if (tok) h.Authorization = 'Bearer ' + tok;
+          origFetch('/api/auth/register-device', {
+            method: 'POST', credentials: 'same-origin', headers: h,
+            body: JSON.stringify({ worker_name: savedLocal, device_id: getOrCreateDeviceId(), farm_id: u.farm_id || '' }),
+          }).catch(() => {});
+          return;
+        }
+        promptDeviceWorkerName({ farmId: u.farm_id || '' });
+      } catch (_) {}
+    }
+
     async function fetchWithRetry(input, init) {
       let urlObj = null;
       try {
@@ -517,6 +670,9 @@
       const sameOrigin = urlObj.origin === global.location.origin;
       const path = urlObj.pathname || '';
       const method = extractMethod(input, init);
+      if (sameOrigin) {
+        [input, init] = attachDeviceHeader(input, init);
+      }
       const isExcluded = !sameOrigin
         || !path.startsWith('/api/')
         || path.startsWith('/api/client-errors')
@@ -529,7 +685,9 @@
 
       const allowRetry = !isExcluded && (method === 'GET' || method === 'HEAD' || hasHeader(input, init, 'X-Bakai-Retry'));
       if (!allowRetry) {
-        return origFetch(input, init);
+        const directRes = await origFetch(input, init);
+        if (sameOrigin) handleAuthDeviceCheck(path, directRes);
+        return directRes;
       }
 
       const { endpointKey, farmId } = normalizeEndpoint(path, method);
@@ -626,9 +784,11 @@
 
     if (confirmReplaceManager) {
       try {
+        global._bakaiSuppressDevPrompt = true;
         const tok = localStorage.getItem('bakai_session_token') || '';
         const h = tok ? { Authorization: `Bearer ${tok}` } : {};
         const meRes = await fetch('/api/auth/me', { credentials: 'same-origin', headers: h });
+        global._bakaiSuppressDevPrompt = false;
         if (meRes.ok) {
           const meNow = await meRes.json().catch(() => null);
           const u = meNow && meNow.user;
@@ -674,6 +834,23 @@
     }
   }
 
-  global.BakaiPinGate = { mount, consumeUrlCode };
+  function getDeviceId() {
+    try {
+      let d = (localStorage.getItem('bakai_device_id') || '').trim();
+      if (!d) {
+        d = (global.crypto && typeof global.crypto.randomUUID === 'function')
+          ? global.crypto.randomUUID()
+          : ('dev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10));
+        localStorage.setItem('bakai_device_id', d);
+      }
+      document.cookie = 'bakai_device_id=' + encodeURIComponent(d) + '; path=/; max-age=31536000; SameSite=Lax';
+      return d;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  getDeviceId();
+  global.BakaiPinGate = { mount, consumeUrlCode, getDeviceId };
   global.BakaiFarmLock = { getUrlFarm, isFarmAllowed, mismatchMessage, showLockBadge };
 })(window);
