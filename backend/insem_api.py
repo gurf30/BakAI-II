@@ -624,8 +624,13 @@ def _evaluate_company_bulls(
 
 
 def _enrich_candidates(
-    cur, farm_id: str, wdate: dt.date, comp: str, criteria: dict[str, Any]
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    cur,
+    farm_id: str,
+    wdate: dt.date,
+    comp: str,
+    criteria: dict[str, Any],
+    default_beef_bull: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     cur.execute("""
         SELECT
             c.candidate_id::text AS id,
@@ -832,8 +837,18 @@ def _enrich_candidates(
             }
         elif valid_bulls:
             effective_primary = valid_bulls[0]
+        elif default_beef_bull and default_beef_bull.get("bull_id") and str(default_beef_bull["bull_id"]) != "66667":
+            effective_primary = {
+                "bull_id": str(default_beef_bull["bull_id"]),
+                "bull_name": str(default_beef_bull.get("bull_name") or default_beef_bull["bull_id"]),
+                "breed": str(default_beef_bull.get("breed") or ""),
+                "is_beef": True,
+                "auto_beef_default": True,
+                "needs_beef_choice": False,
+                "is_sexed": False,
+            }
         else:
-            effective_primary = {"bull_id": "66667", "bull_name": "פר בשר", "is_beef": True, "needs_beef_choice": True}
+            effective_primary = {"bull_id": "66667", "bull_name": "פר בשר", "is_beef": True, "needs_beef_choice": True, "is_sexed": False}
 
         execs = execs_by_cow.get(cow_num, [])
         offer_beef = len(valid_bulls) == 0 and not (man_id or man_name)
@@ -846,6 +861,7 @@ def _enrich_candidates(
         r["offer_beef"] = offer_beef
         r["beef_notes"] = rejected_notes or (r.get("beef_reasons") if offer_beef else [])
         r["executions_today"] = execs
+        r["insem_code"] = (execs[-1].get("insem_code") if execs else None) or "0"
         r["noa_status"] = execs[-1].get("noa_status") if execs else None
         dfi = r.get("days_from_insem")
         if dfi is not None and int(dfi) > 0 and insem_cnt > 0:
@@ -1004,7 +1020,7 @@ def insem_context(farm_id: str, request: Request):
             SELECT item_code, item_name
             FROM farm_reference_rows
             WHERE table_key = 'insem_codes' AND COALESCE(is_active, TRUE) = TRUE
-            ORDER BY item_code;
+            ORDER BY CASE WHEN item_code ~ '^[0-9]+$' THEN item_code::int ELSE 9999 END, item_code;
         """)
         insem_codes = [{"code": r["item_code"], "name": r["item_name"]} for r in cur.fetchall() if r.get("item_name")]
 
@@ -1162,7 +1178,19 @@ def insem_overview(
                     conn.commit()
 
         criteria, _, _ = load_farm_criteria(cur, farm_id)
-        candidates, company_bulls, catalog_bulls = _enrich_candidates(cur, farm_id, wdate, comp, criteria)
+        beef_defaults_by_company = {
+            c_key: _company_beef_bull_stats(cur, farm_id, c_key, before_date=wdate)
+            for c_key in COMPANIES
+        }
+        beef_defaults = beef_defaults_by_company.get(comp) or beef_defaults_by_company.get("שיאון")
+        candidates, company_bulls, catalog_bulls = _enrich_candidates(
+            cur,
+            farm_id,
+            wdate,
+            comp,
+            criteria,
+            default_beef_bull=(beef_defaults or {}).get("default_bull"),
+        )
         if is_share:
             candidates = [c for c in candidates if c.get("in_visit")]
 
@@ -1199,12 +1227,6 @@ def insem_overview(
             }
             for x in cur.fetchall()
         ]
-
-        beef_defaults_by_company = {
-            c_key: _company_beef_bull_stats(cur, farm_id, c_key, before_date=wdate)
-            for c_key in COMPANIES
-        }
-        beef_defaults = beef_defaults_by_company.get(comp) or beef_defaults_by_company.get("שיאון")
 
         res_obj = {
             "farm_id": farm_id,
@@ -2688,7 +2710,7 @@ def undo_insemination(farm_id: str, cow_number: str, body: UndoInsemBody, reques
         exec_ids = [r["exec_id"] for r in cur.fetchall()]
         if exec_ids:
             cur.execute(
-                "DELETE FROM noa_insem_outbox WHERE farm_id=%s AND exec_id = ANY(%s::uuid[]) AND status IN ('pending', 'skipped');",
+                "DELETE FROM noa_insem_outbox WHERE farm_id=%s AND exec_id = ANY(%s::uuid[]) AND status IN ('pending', 'skipped', 'needs_review', 'error');",
                 (farm_id, exec_ids),
             )
             cur.execute("DELETE FROM insem_executions WHERE farm_id=%s AND work_date=%s AND cow_number=%s;", (farm_id, wdate, cow))
