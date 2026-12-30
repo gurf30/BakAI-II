@@ -5,7 +5,7 @@ import os
 import subprocess
 from pathlib import Path
 
-BAKAI_APP_VERSION = "v3.09"
+BAKAI_APP_VERSION = "v3.10"
 
 
 def resolve_bakai_git_sha() -> str:

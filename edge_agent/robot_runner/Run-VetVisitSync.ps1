@@ -5,7 +5,8 @@
     [string]$ExportDir = "",
     [string]$ConfigPath = "",
     [string]$StateFile = "C:\BakAI2_Data\config\vetvisit_detail_done.json",
-    [string]$LogFile = "C:\BakAI2_Data\logs\vetvisit_sync.log"
+    [string]$LogFile = "C:\BakAI2_Data\logs\vetvisit_sync.log",
+    [switch]$NoRetry
 )
 
 $ErrorActionPreference = "Stop"
@@ -38,17 +39,67 @@ function Save-VetState {
     ($done | ConvertTo-Json -Depth 4) | Set-Content -LiteralPath $StateFile -Encoding UTF8
 }
 
+function Build-VetResumeArgs([switch]$DisableRetry) {
+    $resArgs = @()
+    if ($AllLastYear) { $resArgs += "-AllLastYear" }
+    if ($ExportDir) { $resArgs += @("-ExportDir", $ExportDir) }
+    if ($ConfigPath) { $resArgs += @("-ConfigPath", $ConfigPath) }
+    if ($DisableRetry -or $NoRetry) { $resArgs += "-NoRetry" }
+    return $resArgs
+}
+
+function Invoke-VetSyncChild([string[]]$ChildArgs) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & powershell.exe @ChildArgs 2>&1 | ForEach-Object {
+        $s = "$_"
+        Write-Host $s
+        Add-Content -LiteralPath $LogFile -Value $s -Encoding UTF8
+    }
+    $c = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    return $c
+}
+
+function Wait-ForNoaIdle([int]$MaxWaitSec = 180) {
+    $busyPattern = 'Bakai2_(AfimilkLactation|AfimilkRumination|Export|HerdData|HerdDataAll|MilkDaily|MilkReviewDetail|InsemEntry|TreatmentEntry|GenericExport|EstimatesExport)|Run-(AfimilkLactation|AfimilkRumination|DailyExports|MilkReviewSync|HistoricalBackfill|FarmOnboarding)|NOA_RobotCore|AutoTest_Loop'
+    $waited = 0
+    while ($waited -lt $MaxWaitSec) {
+        $busy = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" -ErrorAction SilentlyContinue | Where-Object {
+            $_.ProcessId -ne $PID -and $_.CommandLine -match $busyPattern
+        })
+        if ($busy.Count -eq 0) { return $true }
+        if ($waited -eq 0) { Log-Vet "Waiting for another BakAI UI robot to finish ($($busy[0].ProcessId))..." }
+        Start-Sleep -Seconds 5
+        $waited += 5
+    }
+    Log-Vet "WARN: Timed out waiting ${MaxWaitSec}s for active robot; proceeding carefully."
+    return $false
+}
+
+[void](Wait-ForNoaIdle -MaxWaitSec 180)
+
 Log-Vet "Step 1: Exporting VetVisitsList (AllLastYear=$AllLastYear WatchTopRows=$WatchTopRows MaxExports=$MaxExports)"
 $listArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ExportScript, '-Report', 'VetVisitsList')
 if ($ExportDir) { $listArgs += @('-ExportDir', $ExportDir) }
 if ($ConfigPath) { $listArgs += @('-ConfigPath', $ConfigPath) }
-$prevEap = $ErrorActionPreference
-$ErrorActionPreference = "Continue"
-& powershell.exe @listArgs 2>&1 | ForEach-Object { Add-Content -LiteralPath $LogFile -Value "$_" -Encoding UTF8 }
-$listCode = $LASTEXITCODE
-$ErrorActionPreference = $prevEap
+$listCode = Invoke-VetSyncChild $listArgs
+if ($listCode -eq 1) {
+    Log-Vet "WARN: VetVisitsList exited 1; retrying once in 8s..."
+    Start-Sleep -Seconds 8
+    $listCode = Invoke-VetSyncChild $listArgs
+}
 if ($listCode -ne 0) {
     Log-Vet "ERROR: VetVisitsList failed with exit=$listCode"
+    if ($listCode -eq 9) {
+        Log-Vet "Human input detected during VetVisitsList (exit 9). Scheduling idle resume in +5m."
+        $resArgs = Build-VetResumeArgs
+        [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-VetVisitSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 5)
+    } elseif (-not $NoRetry) {
+        Log-Vet "Scheduling one-shot recovery resume for failed VetVisitsList (exit=$listCode)."
+        $resArgs = Build-VetResumeArgs -DisableRetry
+        [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-VetVisitSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 5)
+    }
     exit $listCode
 }
 
@@ -174,11 +225,12 @@ foreach ($item in $toExport) {
     if ($ExportDir) { $detArgs += @('-ExportDir', $ExportDir) }
     if ($ConfigPath) { $detArgs += @('-ConfigPath', $ConfigPath) }
 
-    $prevEap = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    & powershell.exe @detArgs 2>&1 | ForEach-Object { Add-Content -LiteralPath $LogFile -Value "$_" -Encoding UTF8 }
-    $code = $LASTEXITCODE
-    $ErrorActionPreference = $prevEap
+    $code = Invoke-VetSyncChild $detArgs
+    if ($code -eq 1) {
+        Log-Vet "[RETRY] row=$($v.row) date=$($v.date_iso) exited 1; retrying once in 5s..."
+        Start-Sleep -Seconds 5
+        $code = Invoke-VetSyncChild $detArgs
+    }
     if ($code -eq 0) {
         $done[$v.date_iso] = @{
             cow_count  = [int]$v.cow_count
@@ -194,10 +246,7 @@ foreach ($item in $toExport) {
         if ($code -eq 9) {
             Exit-BakaiBatchApprovalScope $__batchFlag
             Log-Vet "Human input detected (exit 9). Stopping safely and scheduling idle resume in +5m."
-            $resArgs = @()
-            if ($AllLastYear) { $resArgs += "-AllLastYear" }
-            if ($ExportDir) { $resArgs += @("-ExportDir", $ExportDir) }
-            if ($ConfigPath) { $resArgs += @("-ConfigPath", $ConfigPath) }
+            $resArgs = Build-VetResumeArgs
             [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-VetVisitSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 5)
             exit 9
         }
@@ -207,6 +256,13 @@ foreach ($item in $toExport) {
 
 Exit-BakaiBatchApprovalScope $__batchFlag
 Log-Vet "VetVisitSync complete. Exported=$ran Failed=$failed TotalDone=$($done.Count)"
+if ($failed -gt 0) {
+    if (-not $NoRetry) {
+        Log-Vet "Scheduling one-shot recovery resume for $failed failed VetVisitDetail row(s)."
+        $resArgs = Build-VetResumeArgs -DisableRetry
+        [void](Register-BakaiResumeTask -TaskName "BakAI2-Resume-VetVisitSync" -ScriptPath $MyInvocation.MyCommand.Path -ScriptArgs $resArgs -IdleMinutes 5)
+    }
+    exit 1
+}
 Unregister-BakaiResumeTask -TaskName "BakAI2-Resume-VetVisitSync"
-if ($failed -gt 0) { exit 1 }
 exit 0

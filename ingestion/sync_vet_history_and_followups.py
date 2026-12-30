@@ -3,12 +3,22 @@ from __future__ import annotations
 
 import os
 import threading
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import psycopg2
 from dotenv import load_dotenv
 from psycopg2.extras import Json
+
+try:
+    IL_TZ = ZoneInfo("Asia/Jerusalem")
+except Exception:
+    IL_TZ = timezone(timedelta(hours=2))
+
+
+def _today_il() -> date:
+    return datetime.now(IL_TZ).date()
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env.local")
@@ -167,21 +177,22 @@ def sync_vet_history(
             if f:
                 diag_map.setdefault((evd, ftag), []).append(f)
 
+    today_il = _today_il()
     visits_done = 0
     cows_done = 0
     for vd in past_dates:
-        init_status = "active" if vd >= date.today() else "completed"
+        init_status = "active" if vd >= today_il else "completed"
         cur.execute("""
             INSERT INTO vet_visits (farm_id, visit_date, status, created_by)
             VALUES (%s, %s, %s, 'noa_history')
             ON CONFLICT (farm_id, visit_date) DO UPDATE SET
                 status = CASE
-                    WHEN vet_visits.visit_date < CURRENT_DATE THEN 'completed'
+                    WHEN vet_visits.visit_date < %s THEN 'completed'
                     ELSE vet_visits.status
                 END,
                 updated_at = NOW()
             RETURNING visit_id::text;
-        """, (farm_id, vd, init_status))
+        """, (farm_id, vd, init_status, today_il))
         vid = cur.fetchone()[0]
         visits_done += 1
 
@@ -233,7 +244,7 @@ def sync_vet_history(
             reasons_seen: list[str] = []
             vtypes_seen: list[str] = []
             grp = ""
-            done_yn = vd < date.today()
+            done_yn = vd < today_il
             for fd in recs:
                 r_txt = _txt(fd.get("סיבת זימון"))
                 if r_txt and r_txt not in reasons_seen:
@@ -334,7 +345,7 @@ def sync_vet_history(
             for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d/%m/%y"):
                 try:
                     pdt = _dt.strptime(ds, fmt).date()
-                    if pdt >= date.today():
+                    if pdt >= today_il:
                         zero_dates.append(pdt)
                     break
                 except ValueError:

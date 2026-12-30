@@ -83,6 +83,19 @@ def _inspect_single_farm(
             out["alerts"].append({"level": "red", "text": f"{pend} קבצים תקועים בתור ההעלאה"})
         elif pend >= 10:
             out["alerts"].append({"level": "yellow", "text": f"{pend} קבצים ממתינים בתור"})
+
+        tasks_list = heartbeat.get("tasks_json") or []
+        task_states = {
+            str(t.get("TaskName") or ""): str(t.get("State") or "")
+            for t in tasks_list
+            if isinstance(t, dict) and t.get("TaskName")
+        }
+        for crit_task in ("BakAI2-VetVisitWatch", "BakAI2-DailyExports", "BakAI2-EdgeAgent", "BakAI2-AutoUpdate"):
+            st = task_states.get(crit_task)
+            if st == "Disabled":
+                out["alerts"].append({"level": "red", "text": f"משימת תחנה מושבתת (Disabled): {crit_task}"})
+        if task_states and "BakAI2-VetVisitWatch" not in task_states:
+            out["alerts"].append({"level": "yellow", "text": "משימת סנכרון ביקורי רופא (BakAI2-VetVisitWatch) אינה רשומה בתחנה"})
     else:
         out["edge"] = {"status": "no_heartbeat_yet"}
 
@@ -148,7 +161,8 @@ def _inspect_single_farm(
                   AND file_type IN (
                       'NOA_HERD', 'NOA_EVENTS', 'NOA_DIAGTREAT', 'NOA_INSEM',
                       'ICBA_MILK', 'AFIMILK_EAT_RUMIN', 'AFIMILK_READY_INSEM',
-                      'AFIMILK_HEALTH_ANOMALIES', 'CATTLEEYE'
+                      'AFIMILK_HEALTH_ANOMALIES', 'CATTLEEYE',
+                      'NOA_VETVISITS_LIST', 'NOA_VETVISIT_DETAIL'
                   )
                 GROUP BY file_type
             """)
@@ -197,6 +211,33 @@ def _inspect_single_farm(
         icba_ing = out["ingestions"].get("ICBA_MILK")
         if icba_ing and icba_ing.get("age_minutes") is not None and icba_ing["age_minutes"] > 36 * 60:
             out["alerts"].append({"level": "yellow", "text": f"ICBA_MILK ישן ({round(icba_ing['age_minutes']/60)} שע׳)"})
+
+        vet_list_ing = out["ingestions"].get("NOA_VETVISITS_LIST")
+        if vet_list_ing and vet_list_ing.get("age_minutes") is not None:
+            if vet_list_ing["age_minutes"] > 12 * 60:
+                out["alerts"].append({"level": "red", "text": f"סנכרון רשימת ביקורי רופא מנועה לא רץ {round(vet_list_ing['age_minutes']/60, 1)} שע׳"})
+            elif vet_list_ing["age_minutes"] > 6 * 60:
+                out["alerts"].append({"level": "yellow", "text": f"עיכוב בסנכרון ביקורי רופא מנועה ({round(vet_list_ing['age_minutes']/60, 1)} שע׳)"})
+        else:
+            out["alerts"].append({"level": "yellow", "text": "טרם נקלטה רשימת ביקורי רופא (NOA_VETVISITS_LIST)"})
+
+        try:
+            cur.execute("""
+                SELECT
+                    (SELECT MAX(COALESCE(
+                        NULLIF(SUBSTRING(payload->'fields'->>'תאריך ביקור' FROM 1 FOR 10), '')::date,
+                        (event_date AT TIME ZONE 'Asia/Jerusalem')::date
+                    )) FROM events_ledger WHERE event_category = 'VET_VISIT_DETAIL') AS max_ledger_vd,
+                    (SELECT MAX(visit_date) FROM vet_visits WHERE farm_id = %s) AS max_vet_vd;
+            """, (fid,))
+            vchk = dict(cur.fetchone() or {})
+            if vchk.get("max_ledger_vd") and (not vchk.get("max_vet_vd") or vchk["max_ledger_vd"] > vchk["max_vet_vd"]):
+                out["alerts"].append({
+                    "level": "red",
+                    "text": f"ביקור רופא ({vchk['max_ledger_vd']}) נקלט מנועה אך טרם סונכרן לטבלת הווטרינר",
+                })
+        except Exception:
+            pass
 
         inc = out["incidents"]
         if int(inc.get("exhausted_count") or 0) > 0:

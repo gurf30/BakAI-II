@@ -2,7 +2,7 @@
     [string]$RepoRoot = "",
     [string]$DailyTime = "06:00",
     [int]$EdgeIntervalMinutes = 5,
-    [int]$VetWatchIntervalHours = 3,
+    [int]$VetWatchIntervalHours = 2,
     [string]$ConfigPath = "C:\BakAI2_Data\config\farm_identity.json",
     [string]$LogDir = "C:\BakAI2_Data\logs",
     [string]$PythonExe = "",
