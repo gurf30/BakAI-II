@@ -387,6 +387,191 @@ def _get_last_company(cur, farm_id: str) -> str:
     return "שיאון"
 
 
+def _company_beef_bull_stats(
+    cur,
+    farm_id: str,
+    company: str,
+    before_date: dt.date | None = None,
+) -> dict[str, Any]:
+    """Return the most-used concrete beef bull in the last 3 visits of `company` plus recent farm beef bulls."""
+    comp = _normalize_company(company) or "שיאון"
+    ref_dt = before_date or _today_il()
+    cache_key = (farm_id, f"beef_stats:{comp}:{ref_dt.isoformat()}")
+    now_m = time.monotonic()
+    with _INSEM_CACHE_LOCK:
+        hit = _INSEM_CACHE.get(cache_key)
+        if hit and (now_m - hit[0]) < 60.0:
+            return hit[1]
+
+    cur.execute(
+        """
+        WITH beef_ref AS (
+            SELECT DISTINCT ON (LTRIM(bull_id, '0'))
+                   bull_id, bull_name, breed, LTRIM(bull_id, '0') AS nbid
+            FROM (
+                SELECT bull_id, bull_name,
+                       COALESCE(NULLIF(raw_payload->>'breed', ''), '') AS breed,
+                       0 AS prio
+                FROM bull_catalog
+                WHERE farm_id = %s AND (is_beef = TRUE OR company = 'בשר') AND bull_id <> '66667'
+                UNION ALL
+                SELECT COALESCE(NULLIF(item_code, ''), row_data->>'זיהוי פר') AS bull_id,
+                       COALESCE(NULLIF(row_data->>'שם פר', ''), item_name) AS bull_name,
+                       COALESCE(NULLIF(row_data->>'גזע הפר', ''), '') AS breed,
+                       1 AS prio
+                FROM farm_reference_rows
+                WHERE table_key = 'bulls'
+                  AND COALESCE(row_data->>'גזע הפר', '') ~* '(שרול|בלגי|אנגוס|לימוז|סימנטל|פלקווי|ווגיו|בשר)'
+                  AND COALESCE(NULLIF(item_code, ''), row_data->>'זיהוי פר', '') <> '66667'
+            ) sub
+            WHERE NULLIF(bull_id, '') IS NOT NULL
+            ORDER BY LTRIM(bull_id, '0'), prio
+        ),
+        visit_signals AS (
+            SELECT dt, comp, COUNT(*) AS wt, MIN(src_prio) AS src_prio
+            FROM (
+                SELECT work_date AS dt, company AS comp, 1 AS src_prio
+                FROM insem_executions
+                WHERE farm_id = %s AND company IN ('שיאון', 'פריון') AND work_date < %s
+                UNION ALL
+                SELECT e.event_date::date AS dt,
+                       CASE
+                           WHEN COALESCE(e.payload->'fields'->>'חברה', '') ~ 'פריון'
+                             OR COALESCE(e.payload->'fields'->>'שם מזריע', '') ~ '(-\\s*פ|פריון)' THEN 'פריון'
+                           WHEN COALESCE(e.payload->'fields'->>'חברה', '') ~ 'שיאון' THEN 'שיאון'
+                           ELSE bc.company
+                       END AS comp,
+                       2 AS src_prio
+                FROM events_ledger e
+                LEFT JOIN bull_catalog bc
+                  ON bc.farm_id = %s
+                 AND LTRIM(bc.bull_id, '0') = LTRIM(COALESCE(e.payload->'fields'->>'מספר פר', ''), '0')
+                 AND bc.company IN ('שיאון', 'פריון')
+                WHERE e.event_category IN ('INSEM', 'INSEMINATION')
+                  AND e.event_date::date < %s
+                UNION ALL
+                SELECT visit_date AS dt, company AS comp, 3 AS src_prio
+                FROM insem_visits
+                WHERE farm_id = %s AND company IN ('שיאון', 'פריון') AND visit_date < %s
+            ) raw_sig
+            WHERE comp IN ('שיאון', 'פריון')
+            GROUP BY dt, comp
+        ),
+        visit_comp AS (
+            SELECT DISTINCT ON (dt) dt, comp
+            FROM visit_signals
+            ORDER BY dt DESC, src_prio ASC, wt DESC
+        ),
+        comp_visits AS (
+            SELECT dt
+            FROM visit_comp
+            WHERE comp = %s
+              AND EXISTS (
+                  SELECT 1 FROM events_ledger e
+                  WHERE e.event_category IN ('INSEM', 'INSEMINATION') AND e.event_date::date = visit_comp.dt
+                  UNION ALL
+                  SELECT 1 FROM insem_executions ex
+                  WHERE ex.farm_id = %s AND ex.work_date = visit_comp.dt
+              )
+            ORDER BY dt DESC
+            LIMIT 3
+        ),
+        all_beef_events AS (
+            SELECT e.event_date::date AS dt,
+                   COALESCE(a.farm_tag, e.animal_uuid::text) AS cow_key,
+                   COALESCE(br.bull_id, NULLIF(TRIM(e.payload->'fields'->>'מספר פר'), '')) AS bid,
+                   COALESCE(br.bull_name, NULLIF(TRIM(e.payload->'fields'->>'שם פר'), ''), br.bull_id) AS bname,
+                   COALESCE(NULLIF(br.breed, ''), NULLIF(TRIM(e.payload->'fields'->>'גזע'), ''), '') AS breed,
+                   (COALESCE(TRIM(e.payload->'fields'->>'מספר פר'), '') ~ '^[0-9]+$') AS has_num,
+                   e.event_date AS ts
+            FROM events_ledger e
+            LEFT JOIN animals a ON a.animal_uuid = e.animal_uuid
+            LEFT JOIN beef_ref br
+              ON br.nbid = LTRIM(COALESCE(e.payload->'fields'->>'מספר פר', ''), '0')
+              OR (COALESCE(TRIM(e.payload->'fields'->>'שם פר'), '') <> '' AND br.bull_name = TRIM(COALESCE(e.payload->'fields'->>'שם פר', '')))
+              OR (COALESCE(TRIM(e.payload->'fields'->>'מספר פר'), '') <> '' AND br.bull_name = TRIM(COALESCE(e.payload->'fields'->>'מספר פר', '')))
+            WHERE e.event_category IN ('INSEM', 'INSEMINATION')
+              AND e.event_date::date < %s
+              AND COALESCE(TRIM(e.payload->'fields'->>'מספר פר'), '') NOT IN ('', '66667')
+              AND (
+                  br.bull_id IS NOT NULL
+                  OR (COALESCE(e.payload->'fields'->>'גזע', '') <> '' AND COALESCE(e.payload->'fields'->>'גזע', '') !~ 'הולשטיין')
+              )
+            UNION ALL
+            SELECT ex.work_date AS dt,
+                   ex.cow_number AS cow_key,
+                   COALESCE(br.bull_id, ex.bull_id) AS bid,
+                   COALESCE(br.bull_name, ex.bull_name, br.bull_id) AS bname,
+                   COALESCE(br.breed, '') AS breed,
+                   (COALESCE(ex.bull_id, '') ~ '^[0-9]+$') AS has_num,
+                   ex.created_at AS ts
+            FROM insem_executions ex
+            LEFT JOIN beef_ref br
+              ON br.nbid = LTRIM(COALESCE(ex.bull_id, ''), '0')
+              OR (COALESCE(ex.bull_name, '') <> '' AND br.bull_name = TRIM(ex.bull_name))
+            WHERE ex.farm_id = %s
+              AND ex.work_date < %s
+              AND ex.is_beef = TRUE
+              AND COALESCE(TRIM(ex.bull_id), '') NOT IN ('', '66667')
+        ),
+        dedup_beef AS (
+            SELECT DISTINCT ON (dt, cow_key) dt, cow_key, bid, bname, breed
+            FROM all_beef_events
+            WHERE bid IS NOT NULL AND bid <> '66667'
+            ORDER BY dt, cow_key, has_num DESC, ts DESC
+        )
+        SELECT
+            (SELECT ARRAY_AGG(dt::text ORDER BY dt DESC) FROM comp_visits) AS last_3_dates,
+            d.bid AS bull_id,
+            MAX(d.bname) AS bull_name,
+            MAX(NULLIF(d.breed, '')) AS breed,
+            COUNT(*) FILTER (WHERE d.dt IN (SELECT dt FROM comp_visits))::int AS uses_last3,
+            COUNT(DISTINCT d.dt) FILTER (WHERE d.dt IN (SELECT dt FROM comp_visits))::int AS visits_last3,
+            COUNT(*)::int AS total_uses,
+            MAX(d.dt)::text AS last_used
+        FROM dedup_beef d
+        GROUP BY d.bid
+        ORDER BY uses_last3 DESC, visits_last3 DESC, MAX(d.dt) DESC, total_uses DESC, d.bid
+        LIMIT 12;
+        """,
+        (farm_id, farm_id, ref_dt, farm_id, ref_dt, farm_id, ref_dt, comp, farm_id, ref_dt, farm_id, ref_dt),
+    )
+    rows = [dict(r) for r in cur.fetchall()]
+    last_3_dates = list((rows[0].get("last_3_dates") or []) if rows else [])
+    recent_bulls: list[dict[str, Any]] = []
+    for r in rows:
+        recent_bulls.append({
+            "bull_id": str(r["bull_id"]),
+            "bull_name": str(r.get("bull_name") or r["bull_id"]),
+            "breed": str(r.get("breed") or "בשר"),
+            "uses_last3": int(r.get("uses_last3") or 0),
+            "visits_last3": int(r.get("visits_last3") or 0),
+            "total_uses": int(r.get("total_uses") or 0),
+            "last_used": r.get("last_used"),
+        })
+
+    # If the company had 0 beef bulls in its last 3 visits, default to the most recently used farm beef bull
+    default_bull = None
+    if recent_bulls:
+        if recent_bulls[0]["uses_last3"] > 0:
+            default_bull = {**recent_bulls[0], "source": "last_3_visits"}
+        else:
+            fallback = max(recent_bulls, key=lambda x: (x.get("last_used") or "", x.get("total_uses") or 0))
+            default_bull = {**fallback, "source": "recent_farm_beef"}
+
+    res = {
+        "company": comp,
+        "last_3_dates": last_3_dates,
+        "default_bull": default_bull,
+        "recent_bulls": recent_bulls,
+    }
+    with _INSEM_CACHE_LOCK:
+        now_s = time.monotonic()
+        _prune_cache(_INSEM_CACHE, now_s, max_entries=24, ttl_sec=60.0)
+        _INSEM_CACHE[cache_key] = (now_s, res)
+    return res
+
+
 def _build_share_url(request: Request, farm_id: str, visit_date: str, comp: str) -> tuple[str, int]:
     tok, exp = create_insem_share_token(farm_id, visit_date, comp, ttl_seconds=6 * 3600)
     base = str(request.base_url).rstrip("/")
@@ -570,10 +755,10 @@ def _enrich_candidates(
                 ed[k] = float(ed[k])
         execs_by_cow.setdefault(er["cow_number"], []).append(ed)
 
-    # Load active bulls for BOTH companies so Home table can show top pick cleanly
+    # Load active bulls for BOTH companies (+ in-stock beef bulls) so Home/Work pickers stay fast and light
     cur.execute("""
         SELECT * FROM bull_catalog
-        WHERE farm_id=%s AND is_active=TRUE
+        WHERE farm_id=%s AND (is_active=TRUE OR ((is_beef=TRUE OR company='בשר') AND COALESCE(in_stock, FALSE)=TRUE AND bull_id <> '66667'))
         ORDER BY COALESCE(on_board, FALSE) DESC, COALESCE(in_stock, FALSE) DESC, pi_score DESC NULLS LAST, bull_name;
     """, (farm_id,))
     all_bulls = [dict(b) for b in cur.fetchall()]
@@ -582,9 +767,9 @@ def _enrich_candidates(
     catalog_bulls: list[dict[str, Any]] = []
     for b in all_bulls:
         c_name = b.get("company")
-        if c_name in bulls_by_comp and b.get("on_board") and b.get("in_stock"):
+        if b.get("is_active") and c_name in bulls_by_comp and b.get("on_board") and b.get("in_stock"):
             bulls_by_comp[c_name][str(b["bull_id"])] = b
-        if c_name == comp and b.get("on_board") and b.get("in_stock"):
+        if b.get("is_active") and c_name == comp and b.get("on_board") and b.get("in_stock"):
             company_bulls.append({
                 "bull_id": b["bull_id"],
                 "bull_name": b["bull_name"],
@@ -594,17 +779,18 @@ def _enrich_candidates(
                 "is_sexed": bool(b.get("is_sexed")),
                 "is_beef": bool(b.get("is_beef")),
             })
-        catalog_bulls.append({
-            "bull_id": b["bull_id"],
-            "bull_name": b["bull_name"],
-            "company": c_name or "",
-            "on_board": bool(b.get("on_board")),
-            "in_stock": bool(b.get("in_stock")),
-            "is_beef": bool(b.get("is_beef")),
-            "is_sexed": bool(b.get("is_sexed")),
-            "pi_score": float(b["pi_score"]) if b.get("pi_score") is not None else None,
-            "ecm_bv": float(b["ecm_bv"]) if b.get("ecm_bv") is not None else None,
-        })
+        if b.get("is_active") or b.get("is_beef") or c_name == "בשר":
+            catalog_bulls.append({
+                "bull_id": b["bull_id"],
+                "bull_name": b["bull_name"],
+                "company": c_name or "",
+                "on_board": bool(b.get("on_board")),
+                "in_stock": bool(b.get("in_stock")),
+                "is_beef": bool(b.get("is_beef")) or c_name == "בשר",
+                "is_sexed": bool(b.get("is_sexed")),
+                "pi_score": float(b["pi_score"]) if b.get("pi_score") is not None else None,
+                "ecm_bv": float(b["ecm_bv"]) if b.get("ecm_bv") is not None else None,
+            })
 
     out = []
     for r in rows:
@@ -638,7 +824,7 @@ def _enrich_candidates(
         elif valid_bulls:
             effective_primary = valid_bulls[0]
         else:
-            effective_primary = {"bull_id": "66667", "bull_name": "פר בשר", "is_beef": True}
+            effective_primary = {"bull_id": "66667", "bull_name": "פר בשר", "is_beef": True, "needs_beef_choice": True}
 
         execs = execs_by_cow.get(cow_num, [])
         offer_beef = len(valid_bulls) == 0 and not (man_id or man_name)
@@ -814,11 +1000,12 @@ def insem_context(farm_id: str, request: Request):
         insem_codes = [{"code": r["item_code"], "name": r["item_name"]} for r in cur.fetchall() if r.get("item_name")]
 
         cur.execute("""
-            SELECT bull_id, bull_name
+            SELECT bull_id, bull_name,
+                   COALESCE(NULLIF(raw_payload->>'breed', ''), 'בשר') AS breed
             FROM bull_catalog
-            WHERE farm_id = %s AND (is_beef = TRUE OR bull_id = '66667') AND is_active = TRUE
-            ORDER BY CASE WHEN bull_id='66667' THEN 0 ELSE 1 END, bull_name
-            LIMIT 30;
+            WHERE farm_id = %s AND (is_beef = TRUE OR company = 'בשר') AND bull_id <> '66667'
+            ORDER BY COALESCE(in_stock, FALSE) DESC, COALESCE(is_active, FALSE) DESC, bull_name
+            LIMIT 60;
         """, (farm_id,))
         beef_bulls = [dict(r) for r in cur.fetchall()]
 
@@ -1004,6 +1191,12 @@ def insem_overview(
             for x in cur.fetchall()
         ]
 
+        beef_defaults_by_company = {
+            c_key: _company_beef_bull_stats(cur, farm_id, c_key, before_date=wdate)
+            for c_key in COMPANIES
+        }
+        beef_defaults = beef_defaults_by_company.get(comp) or beef_defaults_by_company.get("שיאון")
+
         res_obj = {
             "farm_id": farm_id,
             "work_date": wdate.isoformat(),
@@ -1017,6 +1210,8 @@ def insem_overview(
             "company_bulls": company_bulls,
             "catalog_bulls": catalog_bulls,
             "catch_extras": catch_extras,
+            "beef_defaults": beef_defaults,
+            "beef_defaults_by_company": beef_defaults_by_company,
         }
         with _INSEM_CACHE_LOCK:
             now_s = time.monotonic()
@@ -2105,6 +2300,14 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
     cow = _clean(cow_number)
     comp = _normalize_company(body.company) or ("בשר" if body.is_beef else "שיאון")
     actor = _clean(body.inseminator_name) or sess.get("label") or "מזריע"
+    if not body.not_insem:
+        early_bid = _clean(body.bull_id)
+        early_name = _clean(body.bull_name)
+        if not early_bid or early_bid == "66667" or (body.is_beef and early_name in ("פר בשר", "בשר")):
+            raise HTTPException(
+                status_code=400,
+                detail="כאשר הפר הוא פר בשר, חובה לבחור פר בשר ספציפי לפני סימון 'הוזרעה'",
+            )
 
     conn = resolve_farm_db_conn(farm_id)
     try:
@@ -2152,8 +2355,11 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
             return {"ok": True, "cow_number": cow, "status": "skipped", "not_insem_reason": reason, "version": ver}
 
         bid = _clean(body.bull_id)
-        if not bid:
-            raise HTTPException(status_code=400, detail="נא לבחור פר או להזין מספר פר")
+        if not bid or bid == "66667":
+            raise HTTPException(
+                status_code=400,
+                detail="כאשר הפר הוא פר בשר, חובה לבחור פר בשר ספציפי לפני סימון 'הוזרעה'",
+            )
 
         criteria, _, _ = load_farm_criteria(cur, farm_id)
         bull, ref_name = _lookup_any_bull(cur, farm_id, bid)
@@ -2161,6 +2367,11 @@ def record_insemination(farm_id: str, cow_number: str, body: RecordInsemBody, re
             bid = str(bull["bull_id"])
         bname = _clean(body.bull_name) or (bull.get("bull_name") if bull else None) or ref_name or bid
         is_beef = body.is_beef or bool(bull and bull.get("is_beef")) or bid == "66667"
+        if bid == "66667" or (is_beef and bname in ("פר בשר", "בשר", "")):
+            raise HTTPException(
+                status_code=400,
+                detail="כאשר הפר הוא פר בשר, חובה לבחור פר בשר ספציפי לפני סימון 'הוזרעה'",
+            )
 
         embryo_ecm = None
         inb_pct = None

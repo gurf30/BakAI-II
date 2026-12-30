@@ -113,10 +113,16 @@
     .work-cow-card.done { border-color: #2B4C7E; background: #EFF4FA; }
     .work-cow-card.skipped { border-color: #fca5a5; background: #fef7f7; }
     .work-cow-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .work-bull-box { margin-top: 8px; padding: 7px 10px; border-radius: 10px; border: 1px solid #cbd5e1; background: #f8fafc; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .work-bull-box.beef-chosen { background: #fff7ed; border-color: #fdba74; }
+    .work-bull-box.needs-beef { background: #fef2f2; border: 1.5px solid #f87171; }
+    .work-bull-name { font-weight: 900; font-size: 13.5px; color: var(--primary-dark); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .work-actions { display: flex; gap: 6px; margin-top: 8px; align-items: stretch; }
     .btn-exec-main { flex: 1; background: #2563EB; color: #fff; border: none; border-radius: 11px; padding: 10px 12px; font-weight: 900; font-size: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; font-family: inherit; text-align: center; }
-    .btn-exec-main:active { transform: scale(0.98); }
+    .btn-exec-main:active:not(:disabled) { transform: scale(0.98); }
+    .btn-exec-main:disabled { background: #cbd5e1; color: #475569; cursor: not-allowed; opacity: 0.78; }
     .work-subdrawer { margin-top: 9px; padding-top: 9px; border-top: 1px dashed var(--border); display: flex; flex-direction: column; gap: 8px; }
+    .beef-picker-panel { background: #fff7ed; border: 1.5px solid #fb923c; border-radius: 11px; padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; }
     .bull-pick-pill { border: 1px solid #B6C7DE; background: #EFF4FA; color: var(--primary-dark); border-radius: 10px; padding: 7px 10px; font-weight: 800; font-size: 12.5px; cursor: pointer; text-align: right; display: flex; justify-content: space-between; align-items: center; width: 100%; font-family: inherit; }
     .bull-pick-pill.active { background: var(--primary-dark); color: #fff; border-color: var(--primary-dark); }
 
@@ -292,6 +298,9 @@
     let WORK_FILTER = null; // null | 'pending' | 'done'
     let WORK_SORT = localStorage.getItem('insem_sort') || 'group';
     let EXPANDED_WORK_COW = null;
+    let BEEF_PICKER_COW = null;
+    let BEEF_NOA_SEARCH_RESULTS = {}; // { [cowNum]: [...] }
+    let BEEF_NOA_SEARCH_TIMER = null;
     let SHOW_DEFERRED_IN_STEP1 = true;
 
     let INSEM_DROPDOWN_OPEN = false;
@@ -1001,14 +1010,95 @@
       if (COW_DRAFTS[c.cow_number]) return COW_DRAFTS[c.cow_number];
       const savedEx = (Array.isArray(c.executions_today) && c.executions_today.length) ? c.executions_today[c.executions_today.length - 1] : null;
       const ep = c.effective_primary || {};
-      const bid = (savedEx && savedEx.bull_id) || ep.bull_id || '66667';
-      const bname = (savedEx && savedEx.bull_name) || ep.bull_name || 'פר בשר';
+      if (savedEx && savedEx.bull_id && String(savedEx.bull_id) !== '66667') {
+        return {
+          bull_id: String(savedEx.bull_id),
+          bull_name: String(savedEx.bull_name || savedEx.bull_id),
+          is_beef: Boolean(savedEx.is_beef),
+          is_sexed: Boolean(savedEx.is_sexed),
+          needs_beef_choice: false,
+        };
+      }
+      if (ep.bull_id && String(ep.bull_id) !== '66667' && !ep.needs_beef_choice) {
+        return {
+          bull_id: String(ep.bull_id),
+          bull_name: String(ep.bull_name || ep.bull_id),
+          is_beef: Boolean(ep.is_beef),
+          is_sexed: Boolean(ep.is_sexed),
+          needs_beef_choice: false,
+        };
+      }
       return {
-        bull_id: bid,
-        bull_name: bname,
-        is_beef: savedEx ? Boolean(savedEx.is_beef) : Boolean(ep.is_beef || ep.bull_id === '66667' || c.offer_beef),
-        is_sexed: savedEx ? Boolean(savedEx.is_sexed) : Boolean(ep.is_sexed),
+        bull_id: '66667',
+        bull_name: 'פר בשר',
+        is_beef: true,
+        is_sexed: false,
+        needs_beef_choice: true,
       };
+    }
+
+    function needsBeefSelection(draft) {
+      if (!draft) return true;
+      if (!draft.is_beef) return false;
+      const bid = String(draft.bull_id || '').trim();
+      return Boolean(draft.needs_beef_choice || !bid || bid === '66667');
+    }
+
+    function getCompanyBeefMeta() {
+      const byComp = OVERVIEW.beef_defaults_by_company || {};
+      return byComp[COMPANY] || OVERVIEW.beef_defaults || { default_bull: null, recent_bulls: [], last_3_dates: [] };
+    }
+
+    function getBeefPickerOptions(currentBullId) {
+      const meta = getCompanyBeefMeta();
+      const defBull = meta.default_bull || null;
+      const opts = [];
+      const seen = new Set();
+      const pushOpt = (b, badge = '') => {
+        if (!b || !b.bull_id) return;
+        const bid = String(b.bull_id).trim();
+        if (!bid || bid === '66667' || seen.has(bid)) return;
+        seen.add(bid);
+        opts.push({
+          bull_id: bid,
+          bull_name: String(b.bull_name || bid).trim(),
+          breed: String(b.breed || '').trim(),
+          badge,
+          uses_last3: Number(b.uses_last3 || 0),
+        });
+      };
+      if (defBull) {
+        const tag = defBull.uses_last3 > 0
+          ? `ברירת מחדל · הכי נפוץ ב-3 ביקורים האחרונים של ${COMPANY} (${defBull.uses_last3})`
+          : `ברירת מחדל · בשימוש אחרון`;
+        pushOpt(defBull, tag);
+      }
+      (meta.recent_bulls || []).forEach(b => pushOpt(b, b.uses_last3 > 0 ? `${b.uses_last3} ב-3 אחרונים` : 'בשימוש אחרון'));
+      (CTX.beef_bulls || []).forEach(b => pushOpt(b));
+      (OVERVIEW.catalog_bulls || []).filter(b => b.is_beef || b.company === 'בשר').forEach(b => pushOpt(b));
+
+      const selectedId = (currentBullId && currentBullId !== '66667' && seen.has(String(currentBullId)))
+        ? String(currentBullId)
+        : (defBull && defBull.bull_id ? String(defBull.bull_id) : (opts[0] ? opts[0].bull_id : ''));
+      return { meta, defBull, opts, selectedId };
+    }
+
+    function toggleWorkBullDrawer(cowNum, forceBeefPicker = null) {
+      const opening = EXPANDED_WORK_COW !== cowNum;
+      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
+      const draft = c ? getCowDraft(c) : { is_beef: false };
+      if (forceBeefPicker === true) {
+        EXPANDED_WORK_COW = cowNum;
+        BEEF_PICKER_COW = cowNum;
+      } else if (!opening) {
+        EXPANDED_WORK_COW = null;
+        BEEF_PICKER_COW = null;
+      } else {
+        EXPANDED_WORK_COW = cowNum;
+        BEEF_PICKER_COW = (draft.is_beef || needsBeefSelection(draft)) ? cowNum : null;
+      }
+      BULL_QUERY = '';
+      renderVisit();
     }
 
     function renderStep4Work() {
@@ -1125,37 +1215,108 @@
         : (isSkip ? `<span class="badge b-red">✗ לא הוזרעה (${esc(c.not_insem_reason || '—')})</span>` : '');
 
       const isExpanded = EXPANDED_WORK_COW === c.cow_number;
+      const isBeefMode = BEEF_PICKER_COW === c.cow_number;
+      const mustChooseBeef = needsBeefSelection(draft);
       const top3 = (c.recommended_bulls || []).slice(0, 3);
+      const beefPickerHtml = isBeefMode ? (() => {
+        const bp = getBeefPickerOptions(draft.bull_id);
+        const noaExtra = BEEF_NOA_SEARCH_RESULTS[c.cow_number] || [];
+        return `
+          <div class="beef-picker-panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong style="font-size:12.5px;color:#9a3412;">🥩 בחירת פר בשר (${esc(COMPANY)})</strong>
+              ${bp.defBull ? `<span class="badge b-amber">ברירת מחדל: ${esc(bp.defBull.bull_name)} (#${esc(bp.defBull.bull_id)})</span>` : ''}
+            </div>
+            ${bp.opts.length ? `
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <select id="beefSelect_${esc(c.cow_number)}" style="flex:1;min-width:170px;font-weight:800;font-size:13px;">
+                  ${bp.opts.map(o => `<option value="${esc(o.bull_id)}" data-name="${esc(o.bull_name)}" ${o.bull_id===bp.selectedId?'selected':''}>${esc(o.bull_name)} (#${esc(o.bull_id)})${o.breed ? ' · ' + esc(o.breed) : ''}${o.badge ? ' — ' + esc(o.badge) : ''}</option>`).join('')}
+                </select>
+                <button type="button" class="btn btn-primary btn-sm"
+                  onclick="confirmBeefSelect('${esc(c.cow_number)}', ${isDone ? 'false' : 'true'})">
+                  ✓ בחר פר זה
+                </button>
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                ${bp.opts.slice(0, 4).map((o, idx) => `
+                  <button type="button" class="btn btn-sm ${draft.bull_id===o.bull_id && !mustChooseBeef ? 'btn-primary' : ''}"
+                    onclick="selectDraftBull('${esc(c.cow_number)}','${esc(o.bull_id)}','${esc(o.bull_name)}',true,${isDone ? 'false' : 'true'})">
+                    ${idx===0 && bp.defBull && o.bull_id===bp.defBull.bull_id ? '⭐ ' : ''}${esc(o.bull_name)} (#${esc(o.bull_id)})
+                  </button>
+                `).join('')}
+              </div>
+            ` : `<div style="font-size:12px;color:#9a3412;">לא נמצאה היסטוריית פרי בשר — חפש לפי שם או מספר מנעה (806):</div>`}
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input type="text" placeholder="חפש פר בשר נוסף בנעה (שם / מספר)..." value="${esc(BULL_QUERY)}" style="flex:1;font-size:12.5px;"
+                oninput="BULL_QUERY=this.value;searchBeefNoaLive('${esc(c.cow_number)}', this.value);"
+                onkeydown="if(event.key==='Enter') lookupAndSetBull('${esc(c.cow_number)}', this.value, ${isDone ? 'false' : 'true'}, true)" />
+              <button type="button" class="btn btn-soft btn-sm" onclick="searchBeefNoaLive('${esc(c.cow_number)}', BULL_QUERY, true)">חפש</button>
+            </div>
+            ${noaExtra.length ? `
+              <div style="display:flex;flex-direction:column;gap:4px;max-height:150px;overflow-y:auto;">
+                ${noaExtra.map(nb => `
+                  <button type="button" class="bull-pick-pill"
+                    onclick="selectDraftBull('${esc(c.cow_number)}','${esc(nb.bull_id)}','${esc(nb.bull_name || nb.bull_id)}',true,${isDone ? 'false' : 'true'})">
+                    <span>🥩 ${esc(nb.bull_name || nb.bull_id)} (#${esc(nb.bull_id)})</span>
+                    <span style="font-size:11px;opacity:0.8;">${esc(nb.breed || 'בשר')}</span>
+                  </button>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      })() : '';
+
       const expandHtml = isExpanded ? `
         <div class="work-subdrawer">
-          <div style="font-size:12px;font-weight:800;color:var(--primary-dark);">${isDone ? 'עדכון הזרעה או הוספת מנה נוספת:' : 'החלפת פר (3 המלצות ראשונות או הזנת מספר פר):'}</div>
+          <div style="font-size:12px;font-weight:800;color:var(--primary-dark);">${isDone ? 'עדכון הזרעה או הוספת מנה נוספת:' : 'בחירה / החלפת פר:'}</div>
           <div style="display:flex;flex-direction:column;gap:5px;">
             ${top3.map((b, i) => `
-              <button type="button" class="bull-pick-pill ${draft.bull_id===b.bull_id?'active':''}"
+              <button type="button" class="bull-pick-pill ${!draft.is_beef && draft.bull_id===b.bull_id?'active':''}"
                 onclick="selectDraftBull('${esc(c.cow_number)}','${esc(b.bull_id)}','${esc(b.bull_name)}',false,${isDone ? 'false' : 'true'})">
                 <span>${i+1}. ${esc(b.bull_name)} (#${esc(b.bull_id)})</span>
                 <span style="font-size:11px;opacity:0.85;">חמ״מ ${Math.round(b.forecast_ecm||0)}</span>
               </button>
             `).join('')}
             <button type="button" class="bull-pick-pill ${draft.is_beef?'active':''}"
-              onclick="selectDraftBull('${esc(c.cow_number)}','66667','פר בשר',true,${isDone ? 'false' : 'true'})">
-              <span>🥩 פר בשר (66667)</span>
+              onclick="openBeefPickerForCow('${esc(c.cow_number)}')">
+              <span>🥩 ${mustChooseBeef ? 'בחר פר בשר (חובה לבחור לפני הזרעה)' : `פר בשר · ${esc(draft.bull_name)} (#${esc(draft.bull_id)})`}</span>
+              <span style="font-size:11px;">${isBeefMode ? '▲' : '▾ בחר'}</span>
             </button>
           </div>
-          <div style="display:flex;gap:6px;align-items:center;">
-            <input type="text" placeholder="הקלד מספר פר או שם..." value="${esc(BULL_QUERY)}" style="flex:1;font-size:13px;"
-              oninput="BULL_QUERY=this.value;" onkeydown="if(event.key==='Enter') lookupAndSetBull('${esc(c.cow_number)}', this.value, ${isDone ? 'false' : 'true'})" />
-            <button class="btn btn-soft btn-sm" onclick="lookupAndSetBull('${esc(c.cow_number)}', BULL_QUERY, ${isDone ? 'false' : 'true'})">בחר פר</button>
-            <button class="btn btn-sm ${draft.is_sexed?'btn-primary':''}" onclick="toggleDraftSexed('${esc(c.cow_number)}')">
-              ${draft.is_sexed ? '✓ ממוינת' : 'זרמה רגילה'}
-            </button>
-          </div>
-          ${isDone ? `
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="executeCow('${esc(c.cow_number)}', false)">✓ עדכן הזרעה (${esc(draft.bull_name)})</button>
-              <button type="button" class="btn btn-soft btn-sm" onclick="executeCow('${esc(c.cow_number)}', true)">+ הוסף מנה נוספת</button>
+          ${beefPickerHtml}
+          ${!isBeefMode ? `
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input type="text" placeholder="הקלד מספר פר או שם..." value="${esc(BULL_QUERY)}" style="flex:1;font-size:13px;"
+                oninput="BULL_QUERY=this.value;" onkeydown="if(event.key==='Enter') lookupAndSetBull('${esc(c.cow_number)}', this.value, ${isDone ? 'false' : 'true'})" />
+              <button class="btn btn-soft btn-sm" onclick="lookupAndSetBull('${esc(c.cow_number)}', BULL_QUERY, ${isDone ? 'false' : 'true'})">בחר פר</button>
+              <button class="btn btn-sm ${draft.is_sexed?'btn-primary':''}" onclick="toggleDraftSexed('${esc(c.cow_number)}')">
+                ${draft.is_sexed ? '✓ ממוינת' : 'זרמה רגילה'}
+              </button>
             </div>
           ` : ''}
+          ${isDone ? `
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" style="flex:1;" ${mustChooseBeef ? 'disabled title="יש לבחור פר בשר לפני סימון הוזרעה"' : ''} onclick="executeCow('${esc(c.cow_number)}', false)">✓ עדכן הזרעה</button>
+              <button type="button" class="btn btn-soft btn-sm" ${mustChooseBeef ? 'disabled title="יש לבחור פר בשר לפני הוספת מנה"' : ''} onclick="executeCow('${esc(c.cow_number)}', true)">+ הוסף מנה נוספת</button>
+            </div>
+          ` : ''}
+        </div>
+      ` : '';
+
+      const bullDisplayBox = (!isDone && !isSkip && !isClosed) ? `
+        <div class="work-bull-box ${mustChooseBeef ? 'needs-beef' : (draft.is_beef ? 'beef-chosen' : '')}">
+          <div class="work-bull-name">
+            ${mustChooseBeef
+              ? `<span>🥩 פר בשר — נדרשת בחירת פר לפני הזרעה</span>`
+              : `<span>${draft.is_beef ? '🥩' : '🧬'} פר: ${esc(draft.bull_name)}</span>
+                 ${draft.bull_id && draft.bull_id !== '66667' ? `<span dir="ltr" style="font-size:12px;color:var(--muted);">#${esc(draft.bull_id)}</span>` : ''}
+                 ${draft.is_sexed ? `<span class="badge b-blue">ממוינת</span>` : ''}`}
+          </div>
+          <button type="button" class="btn btn-sm ${mustChooseBeef ? 'btn-primary' : 'btn-soft'}"
+            onclick="toggleWorkBullDrawer('${esc(c.cow_number)}', ${mustChooseBeef ? 'true' : 'null'})">
+            ${mustChooseBeef ? '🥩 בחר פר בשר' : (isExpanded ? '▲ סגור' : '▾ החלף פר')}
+          </button>
         </div>
       ` : '';
 
@@ -1173,18 +1334,16 @@
             </div>
             ${(isDone || isSkip) && !isClosed
               ? `<div style="display:flex;gap:5px;">
-                  ${isDone ? `<button class="btn btn-soft btn-sm" onclick="EXPANDED_WORK_COW=(EXPANDED_WORK_COW==='${esc(c.cow_number)}'?null:'${esc(c.cow_number)}');BULL_QUERY='';renderVisit();">✎ ערוך</button>` : ''}
+                  ${isDone ? `<button class="btn btn-soft btn-sm" onclick="toggleWorkBullDrawer('${esc(c.cow_number)}')">✎ ערוך</button>` : ''}
                   <button class="btn btn-sm" onclick="undoCow('${esc(c.cow_number)}')">↩ בטל</button>
                 </div>`
               : ''}
           </div>
+          ${bullDisplayBox}
           ${(!isDone && !isSkip && !isClosed) ? `
             <div class="work-actions">
-              <button type="button" class="btn-exec-main" onclick="executeCow('${esc(c.cow_number)}')">
-                ✓ הוזרעה · ${esc(draft.bull_name)}${draft.is_sexed ? ' (ממוינת)' : ''}
-              </button>
-              <button type="button" class="btn btn-soft btn-sm" onclick="EXPANDED_WORK_COW = (EXPANDED_WORK_COW==='${esc(c.cow_number)}'?null:'${esc(c.cow_number)}');BULL_QUERY='';renderVisit();">
-                ▾ החלף פר
+              <button type="button" class="btn-exec-main" ${mustChooseBeef ? 'disabled title="כאשר הפר הוא פר בשר, יש לבחור פר ספציפי לפני לחיצה על הוזרעה"' : ''} onclick="executeCow('${esc(c.cow_number)}')">
+                ${mustChooseBeef ? '🔒 בחר פר בשר לפני הזרעה' : '✓ הוזרעה'}
               </button>
               <button type="button" class="btn btn-danger btn-sm" onclick="openSkipModal('${esc(c.cow_number)}')">
                 ✗ לא הוזרעה
@@ -1196,9 +1355,56 @@
       `;
     }
 
+    function openBeefPickerForCow(cowNum) {
+      EXPANDED_WORK_COW = cowNum;
+      BEEF_PICKER_COW = (BEEF_PICKER_COW === cowNum) ? null : cowNum;
+      BULL_QUERY = '';
+      renderVisit();
+    }
+
+    function confirmBeefSelect(cowNum, closeDrawer = true) {
+      const sel = document.getElementById('beefSelect_' + cowNum);
+      if (!sel || !sel.value) {
+        showToast('נא לבחור פר בשר מהרשימה');
+        return;
+      }
+      const opt = sel.options[sel.selectedIndex];
+      const bid = String(sel.value).trim();
+      const bname = String((opt && opt.dataset && opt.dataset.name) || bid).trim();
+      selectDraftBull(cowNum, bid, bname, true, closeDrawer);
+      showToast(`נבחר פר בשר: ${bname} (#${bid})`);
+    }
+
+    function searchBeefNoaLive(cowNum, rawQ, immediate = false) {
+      clearTimeout(BEEF_NOA_SEARCH_TIMER);
+      const q = String(rawQ || '').trim();
+      const run = async () => {
+        try {
+          const url = `/api/farms/${encodeURIComponent(FARM_ID)}/insem/bulls/noa-search?q=${encodeURIComponent(q)}&company=${encodeURIComponent('בשר')}&limit=25`;
+          const d = await api(url);
+          BEEF_NOA_SEARCH_RESULTS[cowNum] = (d.rows || []).filter(r => String(r.bull_id) !== '66667');
+          if (EXPANDED_WORK_COW === cowNum && BEEF_PICKER_COW === cowNum) renderVisit();
+        } catch {}
+      };
+      if (immediate) run();
+      else BEEF_NOA_SEARCH_TIMER = setTimeout(run, 220);
+    }
+
     function selectDraftBull(cowNum, bullId, bullName, isBeef, closeDrawer = true) {
-      COW_DRAFTS[cowNum] = { ...(COW_DRAFTS[cowNum] || {}), bull_id: bullId, bull_name: bullName, is_beef: !!isBeef };
-      if (closeDrawer) EXPANDED_WORK_COW = null;
+      const cleanId = String(bullId || '').trim();
+      const needsChoice = Boolean(isBeef && (!cleanId || cleanId === '66667'));
+      COW_DRAFTS[cowNum] = {
+        ...(COW_DRAFTS[cowNum] || {}),
+        bull_id: cleanId,
+        bull_name: bullName,
+        is_beef: !!isBeef,
+        is_sexed: isBeef ? false : Boolean((COW_DRAFTS[cowNum] || {}).is_sexed),
+        needs_beef_choice: needsChoice,
+      };
+      if (closeDrawer) {
+        EXPANDED_WORK_COW = null;
+        BEEF_PICKER_COW = null;
+      }
       renderVisit();
     }
     function toggleDraftSexed(cowNum) {
@@ -1207,30 +1413,46 @@
       COW_DRAFTS[cowNum] = { ...cur, is_sexed: !cur.is_sexed };
       renderVisit();
     }
-    async function lookupAndSetBull(cowNum, rawQ, closeDrawer = true) {
+    async function lookupAndSetBull(cowNum, rawQ, closeDrawer = true, forceBeef = false) {
       const q = String(rawQ || '').trim();
       if (!q) return;
       const fromCatalog = (OVERVIEW.catalog_bulls || []).find(b =>
         (!COMPANY || !b.company || b.company === COMPANY || b.is_beef || b.company === 'בשר') &&
+        String(b.bull_id) !== '66667' &&
         (String(b.bull_id) === q || String(b.bull_name || '').includes(q))
       );
       if (fromCatalog) {
-        selectDraftBull(cowNum, fromCatalog.bull_id, fromCatalog.bull_name, !!fromCatalog.is_beef, closeDrawer);
+        selectDraftBull(cowNum, fromCatalog.bull_id, fromCatalog.bull_name, !!(forceBeef || fromCatalog.is_beef), closeDrawer);
         return;
       }
       try {
-        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/bulls/lookup?bull_id=${encodeURIComponent(q)}&cow=${encodeURIComponent(cowNum)}&company=${encodeURIComponent(COMPANY || '')}`);
-        selectDraftBull(cowNum, res.bull_id || q, res.bull_name || q, !!res.is_beef, closeDrawer);
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/insem/bulls/lookup?bull_id=${encodeURIComponent(q)}&cow=${encodeURIComponent(cowNum)}&company=${encodeURIComponent(forceBeef ? '' : (COMPANY || ''))}`);
+        if (String(res.bull_id || q) === '66667') {
+          showToast('יש לבחור פר בשר ספציפי (לא קוד 66667)', 2800);
+          return;
+        }
+        selectDraftBull(cowNum, res.bull_id || q, res.bull_name || q, !!(forceBeef || res.is_beef), closeDrawer);
       } catch {
-        selectDraftBull(cowNum, q, q, q === '66667', closeDrawer);
+        if (q === '66667') {
+          showToast('יש לבחור פר בשר ספציפי (לא קוד 66667)', 2800);
+          return;
+        }
+        selectDraftBull(cowNum, q, q, !!forceBeef, closeDrawer);
       }
     }
 
     function executeCow(cowNum, addExtra = false) {
       const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
       if (!c) return;
-      const insName = getActiveInseminator() || 'מזריע';
       const draft = getCowDraft(c);
+      if (needsBeefSelection(draft)) {
+        EXPANDED_WORK_COW = cowNum;
+        BEEF_PICKER_COW = cowNum;
+        renderVisit();
+        showToast('כאשר הפר הוא פר בשר, יש לבחור פר בשר לפני סימון הוזרעה', 3000);
+        return;
+      }
+      const insName = getActiveInseminator() || 'מזריע';
       c.status = 'completed';
       c.chosen_bull_id = draft.bull_id;
       c.chosen_bull_name = draft.bull_name;
