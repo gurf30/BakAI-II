@@ -5471,6 +5471,7 @@ def serve_bakai_version_js():
       '.bakai-user-logout-btn{{width:100%;display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid #FCA5A5;background:#FEF2F2;color:#B91C1C;border-radius:10px;padding:9px 12px;font-weight:800;font-size:13px;cursor:pointer;font-family:inherit;}}' +
       '.bakai-user-logout-btn:hover{{background:#FEE2E2;}}' +
       '.bakai-user-logout-btn:disabled{{opacity:0.6;cursor:wait;}}' +
+      '@media (max-width:720px){{.topbar .brand-row,.topbar .topbar-left{{flex-wrap:wrap!important;max-width:100%!important;min-width:0!important;row-gap:6px!important;}}.topbar .brand-row>div,.topbar .topbar-left>div{{flex:1 1 200px!important;min-width:0!important;}}}}' +
       '@media (max-width:520px){{.bakai-user-pill{{max-width:135px;font-size:10.5px;padding:2px 7px;}}}}' +
       '@media print{{.bakai-ver-pill.bakai-ver-fixed,.bakai-user-pill.bakai-user-fixed,.bakai-user-menu{{display:none!important;}}}}';
     document.head.appendChild(st);
