@@ -144,6 +144,7 @@ foreach ($c in $Cows) {
 }
 
 $sourceMode = "manual"
+$alertFeedKeys = New-Object System.Collections.Generic.List[string]
 $effectiveCowList = $CowList
 if ($normalized.Count -eq 0 -and [string]::IsNullOrWhiteSpace($effectiveCowList)) {
     if (-not $FromAlerts) {
@@ -158,7 +159,13 @@ if ($normalized.Count -eq 0 -and [string]::IsNullOrWhiteSpace($effectiveCowList)
     $headers = @{}
     if ($apiKey) { $headers["X-API-Key"] = $apiKey }
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $alertResp = Invoke-RestMethod -Uri "$apiBase/api/farms/$farmId/afimilk-rumination/alert-cows" -Headers $headers -Method Get -TimeoutSec 30
+    $alertResp = Invoke-RestMethod -Uri "$apiBase/api/farms/$farmId/afimilk-rumination/alert-cows?scheduled=1" -Headers $headers -Method Get -TimeoutSec 30
+    foreach ($fk in @($alertResp.due_feeds)) {
+        $fks = ([string]$fk).Trim().ToUpper()
+        if ($fks -and -not $alertFeedKeys.Contains($fks)) {
+            [void]$alertFeedKeys.Add($fks)
+        }
+    }
     foreach ($ac in @($alertResp.cows)) {
         $t = ([string]$ac).Trim()
         if ($t -match '^\d+$' -and -not $normalized.Contains($t)) {
@@ -166,10 +173,10 @@ if ($normalized.Count -eq 0 -and [string]::IsNullOrWhiteSpace($effectiveCowList)
         }
     }
     if ($normalized.Count -eq 0) {
-        Write-Host "[SKIP] No active DISTRESS or READY_INSEM alert cows for farm=$farmId; skipping robot run."
+        Write-Host "[SKIP] No active cows in due feeds ($($alertFeedKeys -join ',')) for farm=$farmId; skipping robot run."
         exit 0
     }
-    Write-Host "[ALERTS] Fetched $($normalized.Count) active alert cow(s): $($normalized -join ',')"
+    Write-Host "[ALERTS] Fetched $($normalized.Count) active cow(s) from due feeds [$($alertFeedKeys -join ',')]: $($normalized -join ',')"
 } elseif (-not [string]::IsNullOrWhiteSpace($effectiveCowList) -and (Test-Path -LiteralPath $effectiveCowList)) {
     foreach ($ln in (Get-Content -LiteralPath $effectiveCowList -Encoding UTF8)) {
         foreach ($tok in ([string]$ln -split "[,;\s]+")) {
@@ -345,6 +352,7 @@ if (-not $NoUpload -or -not [string]::IsNullOrWhiteSpace($RunId)) {
         run_id         = [string]$RunId
         mode           = if ($FromAlerts) { "hourly_task" } else { "agent_report" }
         source_mode    = $sourceMode
+        feed_keys      = @($alertFeedKeys.ToArray())
         requested_cows = @($normalized.ToArray())
         exit_code      = [int]$robotExit
         cow_list_file  = [string]$effectiveCowList

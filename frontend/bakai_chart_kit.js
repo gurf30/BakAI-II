@@ -496,9 +496,10 @@
 
     const cowData = opts.cowData;
     const c = cowData.cow || {};
-    const farmTag = c.farm_tag || '';
+    const farmId = String(opts.farmId || cowData.farm_id || c.farm_id || '').trim();
+    const farmTag = String(c.farm_tag || '').trim();
     const allRows = buildRuminationRows(cowData);
-    const hourlyRows = Array.isArray(cowData.heat_graph_hourly) ? cowData.heat_graph_hourly : [];
+    let hourlyRows = Array.isArray(cowData.heat_graph_hourly) ? cowData.heat_graph_hourly : [];
     const chartEvents = cowData.chart_events || [];
 
     host.innerHTML = `<div data-bck-daily-rum="1"></div><div data-bck-hourly-rum="1"></div>`;
@@ -685,11 +686,28 @@
     };
 
     const renderHourlySection = () => {
-      if (!hourlyHost || !hourlyRows.length) return;
+      const canTriggerLive = Boolean(farmId && /^\d+$/.test(farmTag));
+      if (!hourlyHost || (!hourlyRows.length && !canTriggerLive)) return;
       let hView = 'chart';
+      let hBusy = false;
+      let hStatusHtml = '';
+
+      const setHourlyStatus = (msg, tone) => {
+        const bg = tone === 'ok' ? '#ecfdf5' : tone === 'err' ? '#fef2f2' : '#eff6ff';
+        const fg = tone === 'ok' ? '#166534' : tone === 'err' ? '#b91c1c' : '#1e40af';
+        const bd = tone === 'ok' ? '#86efac' : tone === 'err' ? '#fecaca' : '#bfdbfe';
+        hStatusHtml = msg
+          ? `<div style="margin-bottom:8px;padding:7px 10px;border-radius:8px;font-size:12px;font-weight:700;background:${bg};color:${fg};border:1px solid ${bd};">${msg}</div>`
+          : '';
+        const slot = hourlyHost.querySelector('#bckHourlyStatusHost');
+        if (slot) slot.innerHTML = hStatusHtml;
+      };
+
       const drawHourly = () => {
         const pts = hourlyRows.slice(-75);
-        const latestH = [...pts].reverse().find((r) => r.heat_index != null || r.rumination_dev != null || r.eating_dev != null) || pts[pts.length - 1];
+        const latestH = pts.length
+          ? ([...pts].reverse().find((r) => r.heat_index != null || r.rumination_dev != null || r.eating_dev != null) || pts[pts.length - 1])
+          : null;
         const fmtHour = (ts) => {
           const m = String(ts || '').match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2})/);
           return m ? `${m[3]}/${m[2]} ${m[4]}` : String(ts || '—');
@@ -698,7 +716,9 @@
         let innerHtml = '';
         let hMeta = null;
 
-        if (hView === 'table') {
+        if (!pts.length) {
+          innerHtml = '<div style="text-align:center;padding:12px;color:#52627A;font-size:12.5px;">טרם נמשך גרף שעתי מאפימילק לפרה זו. לחץ על <strong>🔄 הפק גרף שעתי עדכני</strong> להפעלת הרובוט לפי דרישה.</div>';
+        } else if (hView === 'table') {
           const revH = [...pts].reverse();
           innerHtml = `
             <div style="max-height:220px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;">
@@ -768,12 +788,16 @@
         hourlyHost.innerHTML = `
           <div class="bck-rum-card">
             <div class="bck-toolbar">
-              <strong style="font-size:14px;color:#1B365D;">⏱️ גרף ייחום, גרה ואכילה שעתי (אפיפארם) <span style="font-size:12px;font-weight:600;color:#52627A;">(${pts.length} ש׳)</span></strong>
-              <div style="display:flex;gap:4px;align-items:center;">
-                <button type="button" class="bck-btn ${hView === 'chart' ? 'active' : ''}" data-bck-hv="chart">גרף</button>
-                <button type="button" class="bck-btn ${hView === 'table' ? 'active' : ''}" data-bck-hv="table">טבלה</button>
+              <strong style="font-size:14px;color:#1B365D;">⏱️ גרף ייחום, גרה ואכילה שעתי (אפיפארם) ${pts.length ? `<span style="font-size:12px;font-weight:600;color:#52627A;">(${pts.length} ש׳)</span>` : ''}</strong>
+              <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+                ${canTriggerLive ? `<button type="button" class="bck-btn" id="bckHourlyRefreshBtn" ${hBusy ? 'disabled' : ''} style="background:#eef4ff;border-color:#93c5fd;color:#1d4ed8;font-weight:800;">${hBusy ? '⏳ מפיק מאפימילק...' : '🔄 הפק גרף שעתי עדכני'}</button>` : ''}
+                ${pts.length ? `
+                  <button type="button" class="bck-btn ${hView === 'chart' ? 'active' : ''}" data-bck-hv="chart">גרף</button>
+                  <button type="button" class="bck-btn ${hView === 'table' ? 'active' : ''}" data-bck-hv="table">טבלה</button>
+                ` : ''}
               </div>
             </div>
+            <div id="bckHourlyStatusHost">${hStatusHtml}</div>
             ${latestH ? `
               <div class="bck-kpis">
                 <div class="bck-kpi">
@@ -797,6 +821,81 @@
           hView = b.getAttribute('data-bck-hv');
           drawHourly();
         }));
+        const trigBtn = hourlyHost.querySelector('#bckHourlyRefreshBtn');
+        if (trigBtn) {
+          trigBtn.addEventListener('click', async () => {
+            if (hBusy || !canTriggerLive) return;
+            hBusy = true;
+            drawHourly();
+            setHourlyStatus(`⏳ שולח בקשה מיידית לרובוט אפיפארם עבור פרה #${esc(farmTag)}...`, 'info');
+            try {
+              const r = await fetch(`/api/farms/${encodeURIComponent(farmId)}/afimilk-rumination/run`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ cows: [farmTag], skip_existing: false, settle_ms: 4000, graph_timeout_sec: 22 }),
+              });
+              const jr = await r.json().catch(() => ({}));
+              if (!r.ok || !jr.run_id) {
+                throw new Error(jr.detail || (r.status === 403 ? 'אין הרשאה להפעלת הרובוט (נדרש קוד עובד או מנהל).' : `שגיאה ${r.status}`));
+              }
+              const runId = jr.run_id;
+              setHourlyStatus(`🤖 המשימה נשלחה לתחנת הרפת — מריץ שאיבה עבור פרה #${esc(farmTag)} (נא לא להזיז עכבר בתחנה)...`, 'info');
+              let finalRun = null;
+              for (let poll = 0; poll < 36; poll++) {
+                await new Promise((res) => setTimeout(res, 2500));
+                const pr = await fetch(`/api/farms/${encodeURIComponent(farmId)}/afimilk-rumination/runs/${encodeURIComponent(runId)}`, {
+                  credentials: 'same-origin',
+                });
+                const pd = await pr.json().catch(() => ({}));
+                if (!pr.ok) continue;
+                const st = String(pd.status || '');
+                const jst = String(pd.job_status || '');
+                if ((st === 'completed' || st === 'partial') && (pd.db_synced || poll >= 33)) {
+                  finalRun = pd;
+                  break;
+                }
+                if (st === 'failed' || st === 'no_graph_data' || st === 'stopped_by_user' || st === 'skipped_busy') {
+                  finalRun = pd;
+                  break;
+                }
+                if (!pd.completed_at && (jst === 'failed' || jst === 'human_aborted')) {
+                  finalRun = { ...pd, status: jst === 'human_aborted' ? 'stopped_by_user' : 'failed' };
+                  break;
+                }
+              }
+              if (!finalRun) {
+                setHourlyStatus('⏳ הרובוט עדיין פועל בתחנה — בדוק שוב בעוד חצי דקה או פתח מחדש את הכרטיס.', 'info');
+              } else if (finalRun.status === 'completed' || finalRun.status === 'partial') {
+                const ar = await fetch(`/api/farms/${encodeURIComponent(farmId)}/animals/${encodeURIComponent(farmTag)}?fresh=1`, {
+                  credentials: 'same-origin',
+                });
+                if (ar.ok) {
+                  const freshCow = await ar.json().catch(() => null);
+                  if (freshCow && Array.isArray(freshCow.heat_graph_hourly)) {
+                    hourlyRows = freshCow.heat_graph_hourly;
+                    cowData.heat_graph_hourly = hourlyRows;
+                  }
+                }
+                hBusy = false;
+                hStatusHtml = '<div style="margin-bottom:8px;padding:7px 10px;border-radius:8px;font-size:12px;font-weight:700;background:#ecfdf5;color:#166534;border:1px solid #86efac;">✅ הגרף השעתי עודכן כעת מאפימילק!</div>';
+                drawHourly();
+                return;
+              } else if (finalRun.status === 'stopped_by_user') {
+                setHourlyStatus('⛔ הרובוט נעצר בגלל תזוזת עכבר/מקלדת בתחנה. נסה שוב כשהתחנה פנויה.', 'err');
+              } else if (finalRun.status === 'skipped_busy') {
+                setHourlyStatus('⏸️ רובוט אחר פעיל כרגע בתחנת הרפת — נסה שוב בעוד כדקה.', 'err');
+              } else {
+                setHourlyStatus('⚠️ לא התקבל גרף שעתי עדכני מאפימילק עבור פרה זו.', 'err');
+              }
+            } catch (err) {
+              setHourlyStatus(`⚠️ ${esc(err && err.message ? err.message : 'שגיאה בהפעלת הרובוט')}`, 'err');
+            } finally {
+              hBusy = false;
+              drawHourly();
+            }
+          });
+        }
         if (hMeta) {
           const wrapH = hourlyHost.querySelector('[data-bck-hourly-wrap]');
           if (wrapH) {

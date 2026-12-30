@@ -1,12 +1,14 @@
 """BakAI-II API router for AfiFarm hourly heat-graph/rumination export, live alert cow lists, and run tracking."""
 from __future__ import annotations
 
+import datetime as dt
 import json
 import logging
 import os
 import uuid
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from psycopg2.extras import Json
@@ -76,9 +78,76 @@ def _ensure_runs_schema(conn) -> None:
                 ADD COLUMN IF NOT EXISTS no_graph_count INT NOT NULL DEFAULT 0;
             CREATE INDEX IF NOT EXISTS idx_afi_rum_runs_farm
                 ON afimilk_rumination_runs (farm_id, created_at DESC);
+            CREATE TABLE IF NOT EXISTS afimilk_rumination_feed_state (
+                farm_id VARCHAR(20) NOT NULL,
+                feed_key VARCHAR(40) NOT NULL,
+                last_exported_at TIMESTAMPTZ,
+                last_cows_count INT NOT NULL DEFAULT 0,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (farm_id, feed_key)
+            );
             """
         )
     conn.commit()
+
+
+_FEED_CADENCE_RULES: dict[str, dict[str, Any]] = {
+    "DISTRESS": {
+        "interval_hours": 1.0,
+        "preferred_hours": None,
+        "catchup_hours": 1.0,
+        "label": "כל שעה",
+    },
+    "READY_INSEM": {
+        "interval_hours": 6.0,
+        "preferred_hours": (0, 6, 12, 18),
+        "catchup_hours": 6.5,
+        "label": "כל 6 שעות (עדיפות מחוץ לשעות הפעילות: 00/06/12/18)",
+    },
+    "HEALTH_ANOMALIES": {
+        "interval_hours": 6.0,
+        "preferred_hours": (0, 6, 12, 18),
+        "catchup_hours": 6.5,
+        "label": "כל 6 שעות",
+    },
+}
+
+
+def _now_israel_and_utc(now_utc: dt.datetime | None = None) -> tuple[dt.datetime, dt.datetime]:
+    u = now_utc or dt.datetime.now(dt.timezone.utc)
+    if u.tzinfo is None:
+        u = u.replace(tzinfo=dt.timezone.utc)
+    try:
+        il_tz = ZoneInfo("Asia/Jerusalem")
+    except Exception:
+        il_tz = dt.timezone(dt.timedelta(hours=2))
+    return u, u.astimezone(il_tz)
+
+
+def is_alert_feed_due(
+    feed_key: str,
+    last_exported_at: dt.datetime | None,
+    *,
+    now_utc: dt.datetime | None = None,
+) -> bool:
+    """Return True if scheduled hourly run should export cows from this feed now."""
+    rule = _FEED_CADENCE_RULES.get(feed_key)
+    if not rule:
+        return False
+    interval_h = float(rule["interval_hours"])
+    if interval_h <= 1.0:
+        return True
+    if last_exported_at is None:
+        return True
+    u, il = _now_israel_and_utc(now_utc)
+    last_u = last_exported_at if last_exported_at.tzinfo else last_exported_at.replace(tzinfo=dt.timezone.utc)
+    age_h = (u - last_u).total_seconds() / 3600.0
+    if age_h >= float(rule.get("catchup_hours") or (interval_h + 0.5)):
+        return True
+    pref = rule.get("preferred_hours")
+    if pref and il.hour in pref and age_h >= (interval_h - 0.75):
+        return True
+    return False
 
 
 class RuminationRunRequest(BaseModel):
@@ -95,6 +164,7 @@ class RuminationReportPayload(BaseModel):
     run_id: str = ""
     mode: str = "agent_report"
     source_mode: str = "manual"
+    feed_keys: list[str] = []
     requested_cows: list[str] = []
     exit_code: int = 0
     cow_list_file: str = ""
@@ -129,17 +199,23 @@ def _clean_cows(cows: list[str]) -> list[str]:
     return out
 
 
-def get_active_distress_heat_cows(conn) -> dict[str, Any]:
-    """Build a deduplicated numeric cow-tag list from live AfiFarm DISTRESS + READY_INSEM feeds."""
-    distress_cows: list[str] = []
-    ready_cows: list[str] = []
+def get_active_distress_heat_cows(
+    conn,
+    *,
+    farm_id: str | None = None,
+    scheduled: bool = False,
+    now_utc: dt.datetime | None = None,
+) -> dict[str, Any]:
+    """Build deduplicated cow lists from DISTRESS (1h), READY_INSEM (6h off-hours), and HEALTH_ANOMALIES (6h)."""
+    by_feed: dict[str, list[str]] = {"DISTRESS": [], "READY_INSEM": [], "HEALTH_ANOMALIES": []}
     feed_meta: dict[str, Any] = {}
+    feed_last_exported: dict[str, dt.datetime | None] = {}
     with conn.cursor() as cur:
         cur.execute(
             """
             SELECT feed_key, last_report_at, last_file_name, active_count, active_cows
             FROM afimilk_live_feed_status
-            WHERE feed_key IN ('DISTRESS', 'READY_INSEM')
+            WHERE feed_key IN ('DISTRESS', 'READY_INSEM', 'HEALTH_ANOMALIES')
             """
         )
         for row in cur.fetchall():
@@ -152,17 +228,54 @@ def get_active_distress_heat_cows(conn) -> dict[str, Any]:
                 "active_count": int(row.get("active_count") or 0),
                 "tags": tags,
             }
-            if fk == "DISTRESS":
-                distress_cows = tags
-            elif fk == "READY_INSEM":
-                ready_cows = tags
+            if fk in by_feed:
+                by_feed[fk] = tags
 
-    combined = _clean_cows(distress_cows + ready_cows)
+        if farm_id:
+            try:
+                cur.execute(
+                    """
+                    SELECT feed_key, last_exported_at
+                    FROM afimilk_rumination_feed_state
+                    WHERE farm_id = %s
+                    """,
+                    (str(farm_id),),
+                )
+                for st_row in cur.fetchall():
+                    feed_last_exported[str(st_row["feed_key"])] = st_row.get("last_exported_at")
+            except Exception:
+                conn.rollback()
+
+    all_keys = ("DISTRESS", "READY_INSEM", "HEALTH_ANOMALIES")
+    if scheduled:
+        due_feeds = [
+            fk for fk in all_keys
+            if is_alert_feed_due(fk, feed_last_exported.get(fk), now_utc=now_utc)
+        ]
+    else:
+        due_feeds = list(all_keys)
+
+    for fk in all_keys:
+        if fk not in feed_meta:
+            feed_meta[fk] = {"last_report_at": None, "last_file_name": None, "active_count": 0, "tags": []}
+        le = feed_last_exported.get(fk)
+        feed_meta[fk]["last_exported_at"] = le.isoformat() if le else None
+        feed_meta[fk]["due_now"] = fk in due_feeds
+        feed_meta[fk]["cadence"] = _FEED_CADENCE_RULES[fk]["label"]
+
+    selected_tags: list[str] = []
+    for fk in due_feeds:
+        selected_tags.extend(by_feed[fk])
+    combined = _clean_cows(selected_tags)
+    all_combined = _clean_cows(by_feed["DISTRESS"] + by_feed["READY_INSEM"] + by_feed["HEALTH_ANOMALIES"])
     return {
         "cows": combined,
         "count": len(combined),
-        "distress_cows": distress_cows,
-        "ready_insem_cows": ready_cows,
+        "all_alert_cows": all_combined,
+        "due_feeds": due_feeds,
+        "distress_cows": by_feed["DISTRESS"],
+        "ready_insem_cows": by_feed["READY_INSEM"],
+        "health_anomalies_cows": by_feed["HEALTH_ANOMALIES"],
         "feeds": feed_meta,
     }
 
@@ -250,16 +363,18 @@ def _build_ps_wrapper_script(
 def get_rumination_alert_cows(
     farm_id: str,
     request: Request,
+    scheduled: bool = False,
     x_api_key: str | None = Header(default=None),
 ):
-    """Return deduplicated numeric farm_tags currently in live DISTRESS or READY_INSEM feeds."""
+    """Return active DISTRESS (1h), READY_INSEM (6h off-hours), and HEALTH_ANOMALIES (6h) alert cows."""
     if not is_trusted_local_or_agent_request(request, x_api_key, farm_id):
-        require_farm_access(request, farm_id, allow_viewer=True)
+        require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
 
     conn = resolve_farm_db_conn(farm_id)
     try:
-        res = get_active_distress_heat_cows(conn)
-        return {"farm_id": farm_id, **res}
+        _ensure_runs_schema(conn)
+        res = get_active_distress_heat_cows(conn, farm_id=farm_id, scheduled=scheduled)
+        return {"farm_id": farm_id, "scheduled": scheduled, **res}
     finally:
         conn.close()
 
@@ -273,7 +388,7 @@ def queue_rumination_export(
 ):
     """Queue an AfiFarm hourly heat-graph/rumination export job for Edge_JobRunner (explicit cow list required)."""
     if not is_trusted_local_or_agent_request(request, x_api_key, farm_id):
-        require_farm_access(request, farm_id, allow_viewer=False)
+        require_farm_access(request, farm_id, allow_viewer=False, allow_worker=True)
 
     cows = _clean_cows(req.cows)
     source_mode = "manual"
@@ -288,7 +403,7 @@ def queue_rumination_export(
                     detail="Explicit non-empty cows list is required (or pass from_alerts=true)",
                 )
             source_mode = "alerts"
-            alert_info = get_active_distress_heat_cows(conn)
+            alert_info = get_active_distress_heat_cows(conn, farm_id=farm_id, scheduled=False)
             cows = alert_info["cows"]
             if not cows:
                 return {
@@ -452,6 +567,26 @@ def report_rumination_run(
                 ),
             )
             row = dict(cur.fetchone())
+            if st in ("completed", "partial") and (saved_count > 0 or skipped_count > 0):
+                valid_fks = [
+                    str(fk).strip().upper()
+                    for fk in (payload.feed_keys or [])
+                    if str(fk).strip().upper() in _FEED_CADENCE_RULES
+                ]
+                for fk in valid_fks:
+                    cur.execute(
+                        """
+                        INSERT INTO afimilk_rumination_feed_state (
+                            farm_id, feed_key, last_exported_at, last_cows_count, updated_at
+                        )
+                        VALUES (%s, %s, NOW(), %s, NOW())
+                        ON CONFLICT (farm_id, feed_key) DO UPDATE SET
+                            last_exported_at = NOW(),
+                            last_cows_count = EXCLUDED.last_cows_count,
+                            updated_at = NOW();
+                        """,
+                        (str(farm_id), fk, len(req_cows)),
+                    )
         conn.commit()
         return {"ok": True, **row}
     finally:
@@ -520,12 +655,67 @@ def list_rumination_runs(
                 """
             )
             db_cov = dict(cur.fetchone() or {})
-        alerts = get_active_distress_heat_cows(conn)
+        alerts = get_active_distress_heat_cows(conn, farm_id=farm_id, scheduled=False)
         return {
             "farm_id": farm_id,
             "db_coverage": db_cov,
             "current_alert_cows": alerts,
             "runs": runs,
         }
+    finally:
+        conn.close()
+
+
+@router.get("/runs/{run_id}")
+def get_rumination_run_status(
+    farm_id: str,
+    run_id: str,
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+):
+    """Poll single rumination/heat-graph export run + underlying robot job + DB ingest completion."""
+    if not is_trusted_local_or_agent_request(request, x_api_key, farm_id):
+        require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
+
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        _ensure_runs_schema(conn)
+        ensure_afimilk_rumination_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT r.run_id::text, r.mode, r.source_mode, r.requested_cows, r.status, r.exit_code,
+                       r.saved_count, r.skipped_count, r.no_graph_count, r.failed_cows,
+                       r.uploaded_count, r.upload_errors, r.job_id, r.created_at, r.completed_at,
+                       j.status AS job_status, j.completed_at AS job_completed_at
+                FROM afimilk_rumination_runs r
+                LEFT JOIN robot_jobs j ON j.id = r.job_id
+                WHERE r.farm_id = %s AND r.run_id = %s::uuid;
+                """,
+                (farm_id, run_id),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail=f"Run {run_id} not found")
+            rec = dict(row)
+            req_cows = [str(c) for c in (rec.get("requested_cows") or []) if str(c).strip()]
+            db_synced = False
+            if rec.get("status") in ("completed", "partial") and (int(rec.get("saved_count") or 0) > 0) and req_cows:
+                cur.execute(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM afimilk_heat_graph_hourly
+                        WHERE farm_tag = ANY(%s)
+                          AND ingested_at >= %s - INTERVAL '2 seconds'
+                    ) AS synced;
+                    """,
+                    (req_cows, rec["created_at"]),
+                )
+                db_synced = bool((cur.fetchone() or {}).get("synced"))
+            elif rec.get("status") in ("completed", "partial") and int(rec.get("skipped_count") or 0) > 0:
+                db_synced = True
+            rec["db_synced"] = db_synced
+            return {"ok": True, **rec}
     finally:
         conn.close()

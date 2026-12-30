@@ -2791,21 +2791,22 @@ def get_animal_cards_batch(farm_id: str, body: BatchAnimalCardsBody, request: Re
 
 
 @app.get("/api/farms/{farm_id}/animals/{farm_tag}")
-def get_animal_card(farm_id: str, farm_tag: str, request: Request, light: int = 0):
+def get_animal_card(farm_id: str, farm_tag: str, request: Request, light: int = 0, fresh: bool = False):
     require_farm_access(request, farm_id, allow_viewer=True, allow_worker=True)
     tag = str(farm_tag).strip()
     is_light = bool(light)
     ck_full = (farm_id, tag)
     ck_light = (farm_id, f"{tag}:light")
     now_m = time.monotonic()
-    with _ANIMAL_CARD_LOCK:
-        hit = _ANIMAL_CARD_CACHE.get(ck_full)
-        if hit and (now_m - hit[0]) < 120.0:
-            return {**hit[1], "genetics_mating": None} if is_light else hit[1]
-        if is_light:
-            lhit = _ANIMAL_CARD_CACHE.get(ck_light)
-            if lhit and (now_m - lhit[0]) < 120.0:
-                return lhit[1]
+    if not fresh:
+        with _ANIMAL_CARD_LOCK:
+            hit = _ANIMAL_CARD_CACHE.get(ck_full)
+            if hit and (now_m - hit[0]) < 120.0:
+                return {**hit[1], "genetics_mating": None} if is_light else hit[1]
+            if is_light:
+                lhit = _ANIMAL_CARD_CACHE.get(ck_light)
+                if lhit and (now_m - lhit[0]) < 120.0:
+                    return lhit[1]
     conn = get_db_conn(farm_id)
     try:
         cur = conn.cursor()
@@ -6330,6 +6331,9 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                 ):
                     result = ingest_cowmilk_json_file(saved_path, farm_id=farm_id)
                     logger.info("[INGEST_BG] Completed ingest_afimilk_cowmilk file=%s result=%s", saved_path.name, result)
+                    with _ANIMAL_CARD_LOCK:
+                        for k in [k for k in _ANIMAL_CARD_CACHE if k[0] == farm_id]:
+                            _ANIMAL_CARD_CACHE.pop(k, None)
                 elif rtype == "afimilk_rumination" or (
                     saved_path.suffix.lower() == ".csv"
                     and saved_path.name.lower() != "manifest.csv"
@@ -6341,6 +6345,9 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                 ):
                     result = ingest_afimilk_rumination_csv(saved_path, farm_id=farm_id)
                     logger.info("[INGEST_BG] Completed ingest_afimilk_rumination file=%s result=%s", saved_path.name, result)
+                    with _ANIMAL_CARD_LOCK:
+                        for k in [k for k in _ANIMAL_CARD_CACHE if k[0] == farm_id]:
+                            _ANIMAL_CARD_CACHE.pop(k, None)
                 elif rtype in ("afimilk_feed_efficiency", "afimilk_feed") or (
                     saved_path.suffix.lower() == ".csv" and "יעילות הזנה" in saved_path.name
                 ):
