@@ -6246,7 +6246,7 @@ def _maybe_sync_vet_visit_detail(farm_id: str, rtype: str, filename: str) -> Non
     try:
         from ingestion.sync_vet_history_and_followups import sync_vet_history
         from backend.vet_api import _invalidate_vet_cache
-        sync_vet_history(farm_id, limit_dates=5, ensure_schema=False)
+        sync_vet_history(farm_id, limit_dates=10, ensure_schema=True)
         _invalidate_vet_cache(farm_id)
     except Exception:
         logger.exception("[INGEST_BG] Vet follow-up auto-sync failed for %s", filename)

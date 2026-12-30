@@ -14,6 +14,7 @@ import csv
 import datetime as dt
 import io
 import json
+import logging
 import os
 import re
 import threading
@@ -30,7 +31,9 @@ from psycopg2.extras import Json, RealDictCursor
 from pydantic import BaseModel
 
 from backend.auth import _get_farm_meta, create_vet_share_token, require_farm_access, resolve_farm_db_conn
-from ingestion.sync_vet_history_and_followups import sync_vet_history
+from ingestion.sync_vet_history_and_followups import ensure_vet_schema, sync_vet_history
+
+logger = logging.getLogger(__name__)
 
 try:
     IL_TZ = ZoneInfo("Asia/Jerusalem")
@@ -51,7 +54,6 @@ NOA_SYNC_TREATMENTS: list[dict[str, Any]] = [
 DEFAULT_SYNC_TREAT_NAME = "סינכרון אובסינק"
 _NOA_SYNC_TREAT_BY_CODE = {x["code"]: x["name"] for x in NOA_SYNC_TREATMENTS}
 _NOA_SYNC_TREAT_NAMES = {x["name"] for x in NOA_SYNC_TREATMENTS}
-_SYNC_COL_ENSURED_FARMS: set[str] = set()
 
 _SYNC_INTENT_NEG_RE = re.compile(
     r"(?:לא\s+מתאימ\S*\s+ל?ס[יי]?נכ|ללא\s+ס[יי]?נכ|אין\s+ס[יי]?נכ|אל\s+תסנכר)"
@@ -65,28 +67,7 @@ _SYNC_INTENT_POS_RE = re.compile(
 
 
 def _ensure_vet_sync_cols(cur, farm_id: str) -> None:
-    if farm_id in _SYNC_COL_ENSURED_FARMS:
-        return
-    cur.execute(
-        """
-        SELECT COUNT(*) AS cnt
-        FROM information_schema.columns
-        WHERE table_schema = 'public'
-          AND table_name = 'vet_visit_cows'
-          AND column_name IN ('sync_candidate', 'sync_approved', 'sync_treat_name', 'needs_followup', 'send_to_trim');
-        """
-    )
-    row = cur.fetchone()
-    if row and int(row.get("cnt") or 0) >= 5:
-        _SYNC_COL_ENSURED_FARMS.add(farm_id)
-        return
-    cur.execute("ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS sync_candidate BOOLEAN NOT NULL DEFAULT FALSE;")
-    cur.execute("ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS sync_approved BOOLEAN;")
-    cur.execute("ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS sync_treat_name TEXT;")
-    cur.execute("ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS needs_followup BOOLEAN NOT NULL DEFAULT FALSE;")
-    cur.execute("ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS send_to_trim BOOLEAN NOT NULL DEFAULT FALSE;")
-    cur.connection.commit()
-    _SYNC_COL_ENSURED_FARMS.add(farm_id)
+    ensure_vet_schema(cur, farm_id)
 
 
 def _has_sync_intent(text: str | None) -> bool:
@@ -644,14 +625,19 @@ def _trigger_bg_vet_sync(farm_id: str) -> None:
         try:
             c = resolve_farm_db_conn(farm_id)
             try:
-                res = sync_vet_history(farm_id, conn=c, limit_dates=3, ensure_schema=False)
+                with c.cursor() as cur_cnt:
+                    cur_cnt.execute("SELECT COUNT(*) AS cnt FROM vet_visits WHERE farm_id = %s;", (farm_id,))
+                    r_cnt = cur_cnt.fetchone()
+                    existing_cnt = int((r_cnt["cnt"] if isinstance(r_cnt, dict) else r_cnt[0]) or 0)
+                sync_limit = 12 if existing_cnt < 10 else 5
+                res = sync_vet_history(farm_id, conn=c, limit_dates=sync_limit, ensure_schema=True)
                 if res.get("past_visits_synced") or res.get("past_visit_cows"):
                     _invalidate_vet_cache(farm_id)
                     _cache_set(farm_id, "auto_sync_noa_vet", True)
             finally:
                 c.close()
         except Exception:
-            pass
+            logger.exception("[VET_SYNC] Background NOA vet sync failed farm_id=%s", farm_id)
 
     threading.Thread(target=_run, daemon=True).start()
 

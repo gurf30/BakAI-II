@@ -400,7 +400,7 @@ def _build_remote_action_script(action: str, params: dict[str, Any] | None = Non
             "Write-Output (\"=== QUEUE PENDING ({0}) ===\" -f $pendFiles.Count)\r\n"
             "$pendFiles | Select-Object -First 20 | ForEach-Object { Write-Output (\"{0} ({1}b)\" -f $_.Name, $_.Length) }\r\n"
             "$logDir = Join-Path $DataRoot 'logs'\r\n"
-            "foreach ($ln in @('edge_agent.log','daily_exports.log','job_runner.log','auto_history_backfill.log','autoupdate.log','historical_backfill.log','cattleeye_sync.log','milk_review_sync.log','vet_visit_sync.log')) {\r\n"
+            "foreach ($ln in @('edge_agent.log','daily_exports.log','job_runner.log','auto_history_backfill.log','autoupdate.log','historical_backfill.log','cattleeye_sync.log','milk_review_sync.log','vetvisit_sync.log','vet_visit_sync.log')) {\r\n"
             "    $lp = Join-Path $logDir $ln\r\n"
             "    if (Test-Path -LiteralPath $lp) {\r\n"
             f"        Write-Output \"=== LOG: $ln (tail {tail_lines}) ===\"\r\n"

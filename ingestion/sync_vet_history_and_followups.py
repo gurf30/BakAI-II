@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from datetime import date
 from pathlib import Path
 
@@ -13,28 +14,57 @@ ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env.local")
 load_dotenv(ROOT / ".env")
 
+_VET_SCHEMA_ENSURED_FARMS: set[str] = set()
+_VET_SCHEMA_LOCK = threading.Lock()
+_REQUIRED_VET_COW_COLS = (
+    "caught",
+    "caught_by",
+    "caught_at",
+    "catch_irrelevant",
+    "catch_irrelevant_reason",
+    "added_in_app",
+    "deleted_in_app",
+    "needs_followup",
+    "send_to_trim",
+    "sync_candidate",
+    "sync_approved",
+    "sync_treat_name",
+)
+
 
 def _txt(v) -> str:
     return " ".join(str(v or "").split()).strip()
 
 
-def sync_vet_history(
-    farm_id: str = "0320013",
-    conn=None,
-    limit_dates: int = 12,
-    ensure_schema: bool = True,
-) -> dict[str, int]:
-    """Sync NOA VET_VISIT_DETAIL visits/cows and VET_VISIT follow-up summons into vet tables."""
-    own_conn = conn is None
-    if own_conn:
-        from ingestion.db_conn import get_farm_ingestion_conn
+def ensure_vet_schema(cur, farm_id: str | None = None) -> None:
+    """Idempotently ensure all vet_visit_cows columns and vet_followup_summons exist for farm_id."""
+    fid = (farm_id or "").strip()
+    if fid:
+        with _VET_SCHEMA_LOCK:
+            if fid in _VET_SCHEMA_ENSURED_FARMS:
+                return
+    cur.execute(
+        """
+        SELECT
+            (SELECT COUNT(*)
+             FROM information_schema.columns
+             WHERE table_schema = 'public'
+               AND table_name = 'vet_visit_cows'
+               AND column_name = ANY(%s)) AS col_cnt,
+            to_regclass('public.vet_followup_summons') IS NOT NULL AS has_summons;
+        """,
+        (list(_REQUIRED_VET_COW_COLS),),
+    )
+    row = cur.fetchone()
+    col_cnt = int((row["col_cnt"] if isinstance(row, dict) else row[0]) or 0)
+    has_summons = bool((row["has_summons"] if isinstance(row, dict) else row[1]) if row else False)
+    if col_cnt >= len(_REQUIRED_VET_COW_COLS) and has_summons:
+        if fid:
+            with _VET_SCHEMA_LOCK:
+                _VET_SCHEMA_ENSURED_FARMS.add(fid)
+        return
 
-        conn = get_farm_ingestion_conn(farm_id, connect_timeout=30)
-    cur = conn.cursor(cursor_factory=psycopg2.extensions.cursor)
-
-    if ensure_schema:
-        # Apply additive columns/table idempotently
-        cur.execute("""
+    cur.execute("""
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS caught BOOLEAN NOT NULL DEFAULT FALSE;
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS caught_by TEXT;
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS caught_at TIMESTAMPTZ;
@@ -42,6 +72,9 @@ def sync_vet_history(
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS catch_irrelevant_reason TEXT;
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS added_in_app BOOLEAN NOT NULL DEFAULT FALSE;
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS deleted_in_app BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS needs_followup BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS send_to_trim BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS sync_candidate BOOLEAN NOT NULL DEFAULT FALSE;
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS sync_approved BOOLEAN;
         ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS sync_treat_name TEXT;
 
@@ -62,6 +95,28 @@ def sync_vet_history(
             UNIQUE (farm_id, cow_number, target_date)
         );
     """)
+    cur.connection.commit()
+    if fid:
+        with _VET_SCHEMA_LOCK:
+            _VET_SCHEMA_ENSURED_FARMS.add(fid)
+
+
+def sync_vet_history(
+    farm_id: str = "0320013",
+    conn=None,
+    limit_dates: int = 12,
+    ensure_schema: bool = True,
+) -> dict[str, int]:
+    """Sync NOA VET_VISIT_DETAIL visits/cows and VET_VISIT follow-up summons into vet tables."""
+    own_conn = conn is None
+    if own_conn:
+        from ingestion.db_conn import get_farm_ingestion_conn
+
+        conn = get_farm_ingestion_conn(farm_id, connect_timeout=30)
+    cur = conn.cursor(cursor_factory=psycopg2.extensions.cursor)
+
+    if ensure_schema:
+        ensure_vet_schema(cur, farm_id)
 
     # Clean old mis-classified follow-up-only synthetic active visit (2026-12-17 had only VET_VISIT חוזר rows, no VET_VISIT_DETAIL!)
     cur.execute("""

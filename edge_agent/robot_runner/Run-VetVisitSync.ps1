@@ -57,6 +57,7 @@ if ([string]::IsNullOrWhiteSpace($fid)) { throw "Missing farm_id in farm_identit
 $dataRoot = if ($script:BakaiDataRoot) { $script:BakaiDataRoot } else { "C:\BakAI2_Data" }
 $searchDirs = @(
     $ResolvedExportDir,
+    (Join-Path $dataRoot "queue\pending"),
     (Join-Path $dataRoot "queue\verified"),
     (Join-Path $RepoRoot "backend\received_files\$fid\noa_vetvisits_list")
 )
