@@ -117,6 +117,9 @@
     .work-bull-box.beef-chosen { background: #fff7ed; border-color: #fdba74; }
     .work-bull-box.needs-beef { background: #fef2f2; border: 1.5px solid #f87171; }
     .work-bull-name { font-weight: 900; font-size: 13.5px; color: var(--primary-dark); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .sexed-chk-wrap { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: var(--text); font-size: 12px; font-weight: 800; cursor: pointer; user-select: none; white-space: nowrap; }
+    .sexed-chk-wrap.checked { background: #dbeafe; border-color: #60a5fa; color: #1e40af; }
+    .sexed-chk { width: 16px; height: 16px; accent-color: #2563EB; cursor: pointer; margin: 0; }
     .work-actions { display: flex; gap: 6px; margin-top: 8px; align-items: stretch; }
     .btn-exec-main { flex: 1; background: #2563EB; color: #fff; border: none; border-radius: 11px; padding: 10px 12px; font-weight: 900; font-size: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; font-family: inherit; text-align: center; }
     .btn-exec-main:active:not(:disabled) { transform: scale(0.98); }
@@ -1273,8 +1276,8 @@
           <div style="display:flex;flex-direction:column;gap:5px;">
             ${top3.map((b, i) => `
               <button type="button" class="bull-pick-pill ${!draft.is_beef && draft.bull_id===b.bull_id?'active':''}"
-                onclick="selectDraftBull('${esc(c.cow_number)}','${esc(b.bull_id)}','${esc(b.bull_name)}',false,${isDone ? 'false' : 'true'})">
-                <span>${i+1}. ${esc(b.bull_name)} (#${esc(b.bull_id)})</span>
+                onclick="selectDraftBull('${esc(c.cow_number)}','${esc(b.bull_id)}','${esc(b.bull_name)}',false,${isDone ? 'false' : 'true'},${b.is_sexed ? 'true' : 'false'})">
+                <span>${i+1}. ${esc(b.bull_name)} (#${esc(b.bull_id)})${b.is_sexed ? ' · ממוינת' : ''}</span>
                 <span style="font-size:11px;opacity:0.85;">חמ״מ ${Math.round(b.forecast_ecm||0)}</span>
               </button>
             `).join('')}
@@ -1286,13 +1289,17 @@
           </div>
           ${beefPickerHtml}
           ${!isBeefMode ? `
-            <div style="display:flex;gap:6px;align-items:center;">
-              <input type="text" placeholder="הקלד מספר פר או שם..." value="${esc(BULL_QUERY)}" style="flex:1;font-size:13px;"
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <input type="text" placeholder="הקלד מספר פר או שם..." value="${esc(BULL_QUERY)}" style="flex:1;min-width:140px;font-size:13px;"
                 oninput="BULL_QUERY=this.value;" onkeydown="if(event.key==='Enter') lookupAndSetBull('${esc(c.cow_number)}', this.value, ${isDone ? 'false' : 'true'})" />
               <button class="btn btn-soft btn-sm" onclick="lookupAndSetBull('${esc(c.cow_number)}', BULL_QUERY, ${isDone ? 'false' : 'true'})">בחר פר</button>
-              <button class="btn btn-sm ${draft.is_sexed?'btn-primary':''}" onclick="toggleDraftSexed('${esc(c.cow_number)}')">
-                ${draft.is_sexed ? '✓ ממוינת' : 'זרמה רגילה'}
-              </button>
+              ${!draft.is_beef ? `
+                <label class="sexed-chk-wrap ${draft.is_sexed ? 'checked' : ''}" title="זרמה ממוינת (ברירת מחדל משידוכים)">
+                  <input type="checkbox" class="sexed-chk" ${draft.is_sexed ? 'checked' : ''}
+                    onchange="setDraftSexed('${esc(c.cow_number)}', this.checked)" />
+                  <span>זרמה ממוינת</span>
+                </label>
+              ` : ''}
             </div>
           ` : ''}
           ${isDone ? `
@@ -1310,13 +1317,21 @@
             ${mustChooseBeef
               ? `<span>🥩 פר בשר — נדרשת בחירת פר לפני הזרעה</span>`
               : `<span>${draft.is_beef ? '🥩' : '🧬'} פר: ${esc(draft.bull_name)}</span>
-                 ${draft.bull_id && draft.bull_id !== '66667' ? `<span dir="ltr" style="font-size:12px;color:var(--muted);">#${esc(draft.bull_id)}</span>` : ''}
-                 ${draft.is_sexed ? `<span class="badge b-blue">ממוינת</span>` : ''}`}
+                 ${draft.bull_id && draft.bull_id !== '66667' ? `<span dir="ltr" style="font-size:12px;color:var(--muted);">#${esc(draft.bull_id)}</span>` : ''}`}
           </div>
-          <button type="button" class="btn btn-sm ${mustChooseBeef ? 'btn-primary' : 'btn-soft'}"
-            onclick="toggleWorkBullDrawer('${esc(c.cow_number)}', ${mustChooseBeef ? 'true' : 'null'})">
-            ${mustChooseBeef ? '🥩 בחר פר בשר' : (isExpanded ? '▲ סגור' : '▾ החלף פר')}
-          </button>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${!draft.is_beef ? `
+              <label class="sexed-chk-wrap ${draft.is_sexed ? 'checked' : ''}" title="זרמה ממוינת (ברירת מחדל משידוכים)">
+                <input type="checkbox" class="sexed-chk" ${draft.is_sexed ? 'checked' : ''}
+                  onchange="setDraftSexed('${esc(c.cow_number)}', this.checked)" />
+                <span>זרמה ממוינת</span>
+              </label>
+            ` : ''}
+            <button type="button" class="btn btn-sm ${mustChooseBeef ? 'btn-primary' : 'btn-soft'}"
+              onclick="toggleWorkBullDrawer('${esc(c.cow_number)}', ${mustChooseBeef ? 'true' : 'null'})">
+              ${mustChooseBeef ? '🥩 בחר פר בשר' : (isExpanded ? '▲ סגור' : '▾ החלף פר')}
+            </button>
+          </div>
         </div>
       ` : '';
 
@@ -1390,15 +1405,24 @@
       else BEEF_NOA_SEARCH_TIMER = setTimeout(run, 220);
     }
 
-    function selectDraftBull(cowNum, bullId, bullName, isBeef, closeDrawer = true) {
+    function selectDraftBull(cowNum, bullId, bullName, isBeef, closeDrawer = true, defaultSexed = null) {
       const cleanId = String(bullId || '').trim();
       const needsChoice = Boolean(isBeef && (!cleanId || cleanId === '66667'));
+      let resolvedSexed = false;
+      if (!isBeef) {
+        if (defaultSexed !== null && defaultSexed !== undefined) {
+          resolvedSexed = !!defaultSexed;
+        } else {
+          const catMatch = (OVERVIEW.catalog_bulls || []).find(b => String(b.bull_id) === cleanId);
+          resolvedSexed = catMatch ? !!catMatch.is_sexed : Boolean((COW_DRAFTS[cowNum] || {}).is_sexed);
+        }
+      }
       COW_DRAFTS[cowNum] = {
         ...(COW_DRAFTS[cowNum] || {}),
         bull_id: cleanId,
         bull_name: bullName,
         is_beef: !!isBeef,
-        is_sexed: isBeef ? false : Boolean((COW_DRAFTS[cowNum] || {}).is_sexed),
+        is_sexed: resolvedSexed,
         needs_beef_choice: needsChoice,
       };
       if (closeDrawer) {
@@ -1407,11 +1431,16 @@
       }
       renderVisit();
     }
+    function setDraftSexed(cowNum, checked) {
+      const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
+      const cur = getCowDraft(c || { cow_number: cowNum });
+      COW_DRAFTS[cowNum] = { ...cur, is_sexed: cur.is_beef ? false : !!checked };
+      renderVisit();
+    }
     function toggleDraftSexed(cowNum) {
       const c = (OVERVIEW.candidates || []).find(x => x.cow_number === cowNum);
       const cur = getCowDraft(c || { cow_number: cowNum });
-      COW_DRAFTS[cowNum] = { ...cur, is_sexed: !cur.is_sexed };
-      renderVisit();
+      setDraftSexed(cowNum, !cur.is_sexed);
     }
     async function lookupAndSetBull(cowNum, rawQ, closeDrawer = true, forceBeef = false) {
       const q = String(rawQ || '').trim();
@@ -1422,7 +1451,7 @@
         (String(b.bull_id) === q || String(b.bull_name || '').includes(q))
       );
       if (fromCatalog) {
-        selectDraftBull(cowNum, fromCatalog.bull_id, fromCatalog.bull_name, !!(forceBeef || fromCatalog.is_beef), closeDrawer);
+        selectDraftBull(cowNum, fromCatalog.bull_id, fromCatalog.bull_name, !!(forceBeef || fromCatalog.is_beef), closeDrawer, !!fromCatalog.is_sexed);
         return;
       }
       try {
@@ -1431,13 +1460,13 @@
           showToast('יש לבחור פר בשר ספציפי (לא קוד 66667)', 2800);
           return;
         }
-        selectDraftBull(cowNum, res.bull_id || q, res.bull_name || q, !!(forceBeef || res.is_beef), closeDrawer);
+        selectDraftBull(cowNum, res.bull_id || q, res.bull_name || q, !!(forceBeef || res.is_beef), closeDrawer, !!res.is_sexed);
       } catch {
         if (q === '66667') {
           showToast('יש לבחור פר בשר ספציפי (לא קוד 66667)', 2800);
           return;
         }
-        selectDraftBull(cowNum, q, q, !!forceBeef, closeDrawer);
+        selectDraftBull(cowNum, q, q, !!forceBeef, closeDrawer, false);
       }
     }
 

@@ -763,9 +763,11 @@ def _enrich_candidates(
     """, (farm_id,))
     all_bulls = [dict(b) for b in cur.fetchall()]
     bulls_by_comp: dict[str, dict[str, dict[str, Any]]] = {"שיאון": {}, "פריון": {}}
+    all_bulls_by_id: dict[str, dict[str, Any]] = {}
     company_bulls: list[dict[str, Any]] = []
     catalog_bulls: list[dict[str, Any]] = []
     for b in all_bulls:
+        all_bulls_by_id[str(b["bull_id"])] = b
         c_name = b.get("company")
         if b.get("is_active") and c_name in bulls_by_comp and b.get("on_board") and b.get("in_stock"):
             bulls_by_comp[c_name][str(b["bull_id"])] = b
@@ -820,7 +822,14 @@ def _enrich_candidates(
         man_name = _clean(r.get("manual_bull_name"))
         effective_primary = None
         if man_id or man_name:
-            effective_primary = {"bull_id": man_id, "bull_name": man_name, "manual": True}
+            live_man = all_bulls_by_id.get(man_id) or next((b for b in valid_bulls if str(b.get("bull_id")) == man_id), None)
+            effective_primary = {
+                "bull_id": man_id,
+                "bull_name": man_name,
+                "manual": True,
+                "is_beef": bool(live_man and live_man.get("is_beef")) or man_id == "66667",
+                "is_sexed": False if (man_id == "66667" or (live_man and live_man.get("is_beef"))) else bool(live_man and live_man.get("is_sexed")),
+            }
         elif valid_bulls:
             effective_primary = valid_bulls[0]
         else:
@@ -2286,6 +2295,7 @@ def lookup_insem_bull(farm_id: str, bull_id: str, request: Request, cow: str | N
             "bull_name": (bull.get("bull_name") if bull else None) or ref_name or bid,
             "company": bull.get("company") if bull else None,
             "is_beef": bool(bull and bull.get("is_beef")) or bid == "66667",
+            "is_sexed": bool(bull and bull.get("is_sexed")) and not (bool(bull and bull.get("is_beef")) or bid == "66667"),
             "on_board": bool(bull.get("on_board")) if bull else False,
             "inbreeding_pct": inb_pct,
         }
