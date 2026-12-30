@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import datetime as dt
+import gc
 import io
 import json
 import os
@@ -810,6 +811,7 @@ def import_noa_excel_bytes(conn, farm_id: str, kind: str, content: bytes) -> dic
     with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tf:
         tf.write(content)
         tmp_path = tf.name
+    df = None
     try:
         df = fastexcel.read_excel(tmp_path).load_sheet(0).to_polars()
     finally:
@@ -886,11 +888,17 @@ def import_noa_excel_bytes(conn, farm_id: str, kind: str, content: bytes) -> dic
         updated = len(rows)
 
     conn.commit()
+    try:
+        del df
+    except Exception:
+        pass
+    gc.collect()
     return {"kind": kind, "rows_imported": updated}
 
 
-_MATING_CATALOG_CACHE: dict[str, tuple[float, dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], "PedigreeEngine"]] = {}
+_MATING_CATALOG_CACHE: dict[str, tuple[float, dict[str, Any], list[dict[str, Any]], "PedigreeEngine"]] = {}
 _MATING_CATALOG_LOCK = threading.Lock()
+_PEDIGREE_ONLY_CACHE: dict[str, tuple[float, "PedigreeEngine"]] = {}
 
 
 def invalidate_mating_catalog_cache(farm_id: str | None = None) -> None:
@@ -898,8 +906,47 @@ def invalidate_mating_catalog_cache(farm_id: str | None = None) -> None:
     with _MATING_CATALOG_LOCK:
         if farm_id:
             _MATING_CATALOG_CACHE.pop(str(farm_id), None)
+            _PEDIGREE_ONLY_CACHE.pop(str(farm_id), None)
         else:
             _MATING_CATALOG_CACHE.clear()
+            _PEDIGREE_ONLY_CACHE.clear()
+
+
+def _prune_mating_cache(cache_dict: dict[str, Any], now_m: float, max_entries: int = 6, ttl_sec: float = 120.0) -> None:
+    expired = [k for k, v in cache_dict.items() if (now_m - v[0]) >= ttl_sec]
+    for k in expired:
+        cache_dict.pop(k, None)
+    while len(cache_dict) >= max_entries:
+        oldest_k = min(cache_dict.items(), key=lambda kv: kv[1][0])[0]
+        cache_dict.pop(oldest_k, None)
+
+
+def _build_pedigree_engine_slim(cur, farm_id: str) -> "PedigreeEngine":
+    cur.execute("SELECT bull_id, bull_name, sire_id, sire_name, mgs_id, mgs_name FROM bull_catalog WHERE farm_id=%s;", (farm_id,))
+    ped_bulls = [dict(r) for r in cur.fetchall()]
+    cur.execute("SELECT farm_tag, gov_id, dam_gov_id, sire_id, sire_name, mgs_id, mgs_name FROM cow_pedigree_merits WHERE farm_id=%s;", (farm_id,))
+    ped_cows = [dict(r) for r in cur.fetchall()]
+    ped = PedigreeEngine(ped_bulls, ped_cows)
+    del ped_bulls, ped_cows
+    return ped
+
+
+def get_pedigree_engine_cached(cur, farm_id: str) -> "PedigreeEngine":
+    """Return shared, memory-slim PedigreeEngine for a farm (used by both mating & insem APIs)."""
+    now_m = time.monotonic()
+    with _MATING_CATALOG_LOCK:
+        cat_hit = _MATING_CATALOG_CACHE.get(farm_id)
+        if cat_hit and (now_m - cat_hit[0]) < 120.0:
+            return cat_hit[3]
+        ped_hit = _PEDIGREE_ONLY_CACHE.get(farm_id)
+        if ped_hit and (now_m - ped_hit[0]) < 120.0:
+            return ped_hit[1]
+    ped = _build_pedigree_engine_slim(cur, farm_id)
+    now_store = time.monotonic()
+    with _MATING_CATALOG_LOCK:
+        _prune_mating_cache(_PEDIGREE_ONLY_CACHE, now_store)
+        _PEDIGREE_ONLY_CACHE[farm_id] = (now_store, ped)
+    return ped
 
 
 def _get_mating_catalog_cached(cur, farm_id: str) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], "PedigreeEngine"]:
@@ -907,18 +954,39 @@ def _get_mating_catalog_cached(cur, farm_id: str) -> tuple[dict[str, Any], list[
     with _MATING_CATALOG_LOCK:
         hit = _MATING_CATALOG_CACHE.get(farm_id)
         if hit and (now_m - hit[0]) < 120.0:
-            return hit[1], hit[2], hit[3], hit[4]
+            return hit[1], hit[2], [], hit[3]
+        ped_hit = _PEDIGREE_ONLY_CACHE.get(farm_id)
+        ped = ped_hit[1] if (ped_hit and (now_m - ped_hit[0]) < 120.0) else None
     criteria, _, _ = load_farm_criteria(cur, farm_id)
-    cur.execute("SELECT bull_id, bull_name, company, is_dairy, is_beef, is_active, on_board, is_sexed, sire_id, sire_name, mgs_id, mgs_name, milk_bv, fat_bv, fat_pct_bv, protein_bv, protein_pct_bv, ecm_bv, pi_score, fertility_index, scs_score, calving_ease, in_stock, raw_payload FROM bull_catalog WHERE farm_id=%s;", (farm_id,))
-    all_bulls = [dict(r) for r in cur.fetchall()]
-    cur.execute("SELECT farm_tag, gov_id, dam_gov_id, sire_id, sire_name, mgs_id, mgs_name FROM cow_pedigree_merits WHERE farm_id=%s;", (farm_id,))
-    all_cows = [dict(r) for r in cur.fetchall()]
-    ped = PedigreeEngine(all_bulls, all_cows)
+    # Only cache active/board/beef bulls with slim raw_payload fields (avoids pinning 8,100 full JSONB payloads in RAM)
+    cur.execute("""
+        SELECT bull_id, bull_name, company, is_dairy, is_beef, is_active, on_board, is_sexed,
+               sire_id, sire_name, mgs_id, mgs_name, milk_bv, fat_bv, fat_pct_bv,
+               protein_bv, protein_pct_bv, ecm_bv, pi_score, fertility_index, scs_score,
+               calving_ease, in_stock,
+               jsonb_build_object(
+                   'naab', raw_payload->>'naab',
+                   'tpi', raw_payload->'tpi',
+                   'nm_usd', raw_payload->'nm_usd',
+                   'sion_pool', raw_payload->>'sion_pool',
+                   'pool', raw_payload->>'pool',
+                   'price', raw_payload->'price',
+                   'noa_status', raw_payload->>'noa_status'
+               ) AS raw_payload
+        FROM bull_catalog
+        WHERE farm_id=%s
+          AND is_active=TRUE
+          AND (on_board=TRUE OR is_beef=TRUE OR bull_id='66667');
+    """, (farm_id,))
+    active_bulls = [dict(r) for r in cur.fetchall()]
+    if ped is None:
+        ped = _build_pedigree_engine_slim(cur, farm_id)
+    now_store = time.monotonic()
     with _MATING_CATALOG_LOCK:
-        if len(_MATING_CATALOG_CACHE) > 20:
-            _MATING_CATALOG_CACHE.clear()
-        _MATING_CATALOG_CACHE[farm_id] = (time.monotonic(), criteria, all_bulls, all_cows, ped)
-    return criteria, all_bulls, all_cows, ped
+        _prune_mating_cache(_MATING_CATALOG_CACHE, now_store)
+        _MATING_CATALOG_CACHE[farm_id] = (now_store, criteria, active_bulls, ped)
+        _PEDIGREE_ONLY_CACHE.pop(farm_id, None)
+    return criteria, active_bulls, [], ped
 
 
 def build_cow_genetics_mating(cur, farm_id: str, farm_tag: str, insem_count: int | None = None) -> dict[str, Any]:

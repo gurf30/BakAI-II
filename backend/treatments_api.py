@@ -85,6 +85,17 @@ _TREAT_CACHE: dict[tuple[str, str], tuple[float, Any]] = {}
 _TREAT_LOCK = threading.Lock()
 
 
+def _treat_cache_set_locked(key: tuple[str, str], val: Any, now_m: float | None = None) -> None:
+    ts = now_m if now_m is not None else time.monotonic()
+    expired = [k for k, v in _TREAT_CACHE.items() if (ts - v[0]) >= 300.0]
+    for k in expired:
+        _TREAT_CACHE.pop(k, None)
+    while len(_TREAT_CACHE) >= 32:
+        oldest_k = min(_TREAT_CACHE.items(), key=lambda kv: kv[1][0])[0]
+        _TREAT_CACHE.pop(oldest_k, None)
+    _TREAT_CACHE[key] = (ts, val)
+
+
 def _invalidate_treat_cache(farm_id: str, include_catalogs: bool = False) -> None:
     with _TREAT_LOCK:
         for k in [k for k in _TREAT_CACHE if k[0] == farm_id]:
@@ -845,7 +856,7 @@ def get_home_bootstrap(farm_id: str, request: Request, date: str | None = None):
             cur.execute("SELECT * FROM drug_catalog WHERE farm_id = %s AND is_active = TRUE ORDER BY name", (farm_id,))
             drugs = _finalize_drug_catalog([_serialize_drug(r) for r in cur.fetchall()])
             with _TREAT_LOCK:
-                _TREAT_CACHE[(farm_id, "cat:DrugCatalog")] = (now_m, drugs)
+                _treat_cache_set_locked((farm_id, "cat:DrugCatalog"), drugs, now_m)
 
         if cat_methods and (now_m - cat_methods[0]) < 300.0:
             methods = cat_methods[1]
@@ -853,7 +864,7 @@ def get_home_bootstrap(farm_id: str, request: Request, date: str | None = None):
             cur.execute("SELECT * FROM method_catalog WHERE farm_id = %s AND is_active = TRUE ORDER BY name", (farm_id,))
             methods = [_serialize_method(r) for r in cur.fetchall()]
             with _TREAT_LOCK:
-                _TREAT_CACHE[(farm_id, "cat:MethodCatalog")] = (now_m, methods)
+                _treat_cache_set_locked((farm_id, "cat:MethodCatalog"), methods, now_m)
 
         if cat_cows and (now_m - cat_cows[0]) < 120.0:
             cows_list = cat_cows[1]
@@ -902,7 +913,7 @@ def get_home_bootstrap(farm_id: str, request: Request, date: str | None = None):
                     "days_pregnant": int(r["days_pregnant"] or 0),
                 })
             with _TREAT_LOCK:
-                _TREAT_CACHE[(farm_id, "cat:AllowedCow")] = (now_m, cows_list)
+                _treat_cache_set_locked((farm_id, "cat:AllowedCow"), cows_list, now_m)
 
         milking_map = {}
         for row in cows_list:
@@ -927,7 +938,7 @@ def get_home_bootstrap(farm_id: str, request: Request, date: str | None = None):
             "milking_map": milking_map,
         }
         with _TREAT_LOCK:
-            _TREAT_CACHE[(farm_id, f"boot:{target_date}")] = (time.monotonic(), payload)
+            _treat_cache_set_locked((farm_id, f"boot:{target_date}"), payload)
         return payload
     finally:
         conn.close()
@@ -1012,7 +1023,7 @@ def handle_farm_data(farm_id: str, body: FarmDataReq, request: Request):
             if action == "count":
                 return {"count": len(items)}
             with _TREAT_LOCK:
-                _TREAT_CACHE[(farm_id, "cat:AllowedCow")] = (time.monotonic(), items)
+                _treat_cache_set_locked((farm_id, "cat:AllowedCow"), items)
             return items
 
         if entity == "NoaDiagnosis" and is_read:
@@ -1043,21 +1054,21 @@ def handle_farm_data(farm_id: str, body: FarmDataReq, request: Request):
                     "search_key": f"{code_str} {name} {topic}",
                 })
             with _TREAT_LOCK:
-                _TREAT_CACHE[(farm_id, "cat:NoaDiagnosis")] = (time.monotonic(), items)
+                _treat_cache_set_locked((farm_id, "cat:NoaDiagnosis"), items)
             return items
 
         if entity == "DrugCatalog" and is_read:
             cur.execute("SELECT * FROM drug_catalog WHERE farm_id = %s AND is_active = TRUE ORDER BY name", (farm_id,))
             drugs_res = _finalize_drug_catalog([_serialize_drug(r) for r in cur.fetchall()])
             with _TREAT_LOCK:
-                _TREAT_CACHE[(farm_id, "cat:DrugCatalog")] = (time.monotonic(), drugs_res)
+                _treat_cache_set_locked((farm_id, "cat:DrugCatalog"), drugs_res)
             return drugs_res
 
         if entity == "MethodCatalog" and is_read:
             cur.execute("SELECT * FROM method_catalog WHERE farm_id = %s AND is_active = TRUE ORDER BY name", (farm_id,))
             methods_res = [_serialize_method(r) for r in cur.fetchall()]
             with _TREAT_LOCK:
-                _TREAT_CACHE[(farm_id, "cat:MethodCatalog")] = (time.monotonic(), methods_res)
+                _treat_cache_set_locked((farm_id, "cat:MethodCatalog"), methods_res)
             return methods_res
 
         if entity == "SyncMeta" and is_read:

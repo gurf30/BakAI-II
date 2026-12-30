@@ -69,25 +69,22 @@ _HIST_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _HIST_LOCK = threading.Lock()
 _INSEM_CACHE: dict[tuple[str, str], tuple[float, Any]] = {}
 _INSEM_CACHE_LOCK = threading.Lock()
-_PED_CACHE: dict[str, tuple[float, PedigreeEngine]] = {}
-_PED_LOCK = threading.Lock()
 _SYNC_TS: dict[tuple[str, str], float] = {}
 
 
+def _prune_cache(cache_dict: dict[Any, tuple[float, Any]], now_m: float, max_entries: int, ttl_sec: float) -> None:
+    expired = [k for k, v in cache_dict.items() if (now_m - v[0]) >= ttl_sec]
+    for k in expired:
+        cache_dict.pop(k, None)
+    while len(cache_dict) >= max_entries:
+        oldest_k = min(cache_dict.items(), key=lambda kv: kv[1][0])[0]
+        cache_dict.pop(oldest_k, None)
+
+
 def _get_pedigree_engine(cur, farm_id: str) -> PedigreeEngine:
-    now = time.monotonic()
-    with _PED_LOCK:
-        hit = _PED_CACHE.get(farm_id)
-        if hit and (now - hit[0]) < 120.0:
-            return hit[1]
-    cur.execute("SELECT bull_id, bull_name, sire_id, sire_name, mgs_id, mgs_name FROM bull_catalog WHERE farm_id=%s;", (farm_id,))
-    all_b = [dict(x) for x in cur.fetchall()]
-    cur.execute("SELECT farm_tag, gov_id, dam_gov_id, sire_id, sire_name, mgs_id, mgs_name FROM cow_pedigree_merits WHERE farm_id=%s;", (farm_id,))
-    all_c = [dict(x) for x in cur.fetchall()]
-    ped = PedigreeEngine(all_b, all_c)
-    with _PED_LOCK:
-        _PED_CACHE[farm_id] = (now, ped)
-    return ped
+    from backend.mating_engine import get_pedigree_engine_cached
+
+    return get_pedigree_engine_cached(cur, farm_id)
 
 
 def _ensure_insem_schema(conn, farm_id: str | None = None) -> None:
@@ -179,6 +176,11 @@ def invalidate_insem_cache(farm_id: str) -> None:
     with _INSEM_CACHE_LOCK:
         for k in [k for k in _INSEM_CACHE if k[0] == farm_id]:
             _INSEM_CACHE.pop(k, None)
+    try:
+        from backend.mating_engine import invalidate_mating_catalog_cache
+        invalidate_mating_catalog_cache(farm_id)
+    except Exception:
+        pass
 
 
 def _bump(cur, farm_id: str) -> int:
@@ -723,6 +725,7 @@ def _historical_insem_visits(cur, farm_id: str) -> list[dict[str, Any]]:
         })
 
     with _HIST_LOCK:
+        _prune_cache(_HIST_CACHE, now, max_entries=8, ttl_sec=30.0)
         _HIST_CACHE[farm_id] = (now, hist_list)
     return hist_list
 
@@ -849,7 +852,9 @@ def insem_context(farm_id: str, request: Request):
             "not_insem_reasons": NOT_INSEM_REASONS,
         }
         with _INSEM_CACHE_LOCK:
-            _INSEM_CACHE[(farm_id, "ctx")] = (time.monotonic(), base_ctx)
+            now_s = time.monotonic()
+            _prune_cache(_INSEM_CACHE, now_s, max_entries=24, ttl_sec=60.0)
+            _INSEM_CACHE[(farm_id, "ctx")] = (now_s, base_ctx)
         res = dict(base_ctx)
         res["locked_company"] = locked_company
         res["share_mode"] = sess.get("role") == "insem_share"
@@ -1014,7 +1019,9 @@ def insem_overview(
             "catch_extras": catch_extras,
         }
         with _INSEM_CACHE_LOCK:
-            _INSEM_CACHE[(farm_id, ov_key)] = (time.monotonic(), res_obj)
+            now_s = time.monotonic()
+            _prune_cache(_INSEM_CACHE, now_s, max_entries=24, ttl_sec=60.0)
+            _INSEM_CACHE[(farm_id, ov_key)] = (now_s, res_obj)
         return res_obj
     finally:
         conn.close()

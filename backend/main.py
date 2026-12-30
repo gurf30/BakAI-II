@@ -1,3 +1,4 @@
+import gc
 import hashlib
 import json
 import logging
@@ -175,6 +176,16 @@ _MASTITIS_TRAFFIC_CACHE_LOCK = threading.Lock()
 _LAMENESS_TRAFFIC_CACHE: dict[str, tuple[float, dict]] = {}
 _LAMENESS_TRAFFIC_CACHE_LOCK = threading.Lock()
 _LACT_SCHEMA_READY_FARMS: set[str] = set()
+_MAX_ANIMAL_CARD_CACHE = 48
+
+
+def _prune_cache_dict(cache: dict, now_m: float, max_entries: int, ttl_sec: float) -> None:
+    expired = [k for k, v in cache.items() if (now_m - v[0]) >= ttl_sec]
+    for k in expired:
+        cache.pop(k, None)
+    while len(cache) >= max_entries:
+        oldest_k = min(cache.items(), key=lambda kv: kv[1][0])[0]
+        cache.pop(oldest_k, None)
 
 
 @app.on_event("startup")
@@ -1729,7 +1740,9 @@ def get_daily_tasks(farm_id: str, request: Request, days: int = 7):
             "recent_treatments": recent_treatments,
         }
         with _DAILY_TASKS_CACHE_LOCK:
-            _DAILY_TASKS_CACHE[cache_key] = (time.monotonic(), res_obj)
+            now_s = time.monotonic()
+            _prune_cache_dict(_DAILY_TASKS_CACHE, now_s, max_entries=12, ttl_sec=45.0)
+            _DAILY_TASKS_CACHE[cache_key] = (now_s, res_obj)
         return res_obj
     finally:
         conn.close()
@@ -2735,9 +2748,9 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str, light: bool = Fals
             },
         }
     with _ANIMAL_CARD_LOCK:
-        if len(_ANIMAL_CARD_CACHE) > 400:
-            _ANIMAL_CARD_CACHE.clear()
-        _ANIMAL_CARD_CACHE[ck] = (time.monotonic(), card_resp)
+        now_s = time.monotonic()
+        _prune_cache_dict(_ANIMAL_CARD_CACHE, now_s, max_entries=_MAX_ANIMAL_CARD_CACHE, ttl_sec=120.0)
+        _ANIMAL_CARD_CACHE[ck] = (now_s, card_resp)
     return card_resp
 
 
@@ -3892,7 +3905,9 @@ def get_mastitis_traffic_light(farm_id: str, request: Request):
             "tiers": tiers_out,
         }
         with _MASTITIS_TRAFFIC_CACHE_LOCK:
-            _MASTITIS_TRAFFIC_CACHE[farm_id] = (time.monotonic(), payload)
+            now_s = time.monotonic()
+            _prune_cache_dict(_MASTITIS_TRAFFIC_CACHE, now_s, max_entries=8, ttl_sec=45.0)
+            _MASTITIS_TRAFFIC_CACHE[farm_id] = (now_s, payload)
         return payload
     finally:
         conn.close()
@@ -3948,7 +3963,9 @@ def get_lameness_traffic_light(farm_id: str, request: Request):
                 "tiers": {k: _empty_tier() for k in ("red_worsening", "red_stable", "red", "yellow", "green")},
             }
             with _LAMENESS_TRAFFIC_CACHE_LOCK:
-                _LAMENESS_TRAFFIC_CACHE[farm_id] = (time.monotonic(), payload)
+                now_s = time.monotonic()
+                _prune_cache_dict(_LAMENESS_TRAFFIC_CACHE, now_s, max_entries=8, ttl_sec=45.0)
+                _LAMENESS_TRAFFIC_CACHE[farm_id] = (now_s, payload)
             return payload
 
         as_of_dt = date.fromisoformat(as_of_str[:10])
@@ -6453,6 +6470,8 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
             report_type,
             saved_path.name,
         )
+    finally:
+        gc.collect()
 
 
 @app.post("/api/farms/{farm_id}/ingest")

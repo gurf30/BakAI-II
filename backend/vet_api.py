@@ -73,16 +73,18 @@ def _ensure_vet_sync_cols(cur, farm_id: str) -> None:
         FROM information_schema.columns
         WHERE table_schema = 'public'
           AND table_name = 'vet_visit_cows'
-          AND column_name IN ('sync_candidate', 'sync_approved', 'sync_treat_name');
+          AND column_name IN ('sync_candidate', 'sync_approved', 'sync_treat_name', 'needs_followup', 'send_to_trim');
         """
     )
     row = cur.fetchone()
-    if row and int(row.get("cnt") or 0) >= 3:
+    if row and int(row.get("cnt") or 0) >= 5:
         _SYNC_COL_ENSURED_FARMS.add(farm_id)
         return
     cur.execute("ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS sync_candidate BOOLEAN NOT NULL DEFAULT FALSE;")
     cur.execute("ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS sync_approved BOOLEAN;")
     cur.execute("ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS sync_treat_name TEXT;")
+    cur.execute("ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS needs_followup BOOLEAN NOT NULL DEFAULT FALSE;")
+    cur.execute("ALTER TABLE vet_visit_cows ADD COLUMN IF NOT EXISTS send_to_trim BOOLEAN NOT NULL DEFAULT FALSE;")
     cur.connection.commit()
     _SYNC_COL_ENSURED_FARMS.add(farm_id)
 
@@ -182,8 +184,15 @@ def _cache_get(farm_id: str, key: str, ttl_sec: float = 25.0) -> Any | None:
 
 
 def _cache_set(farm_id: str, key: str, val: Any) -> None:
+    now_m = time.monotonic()
     with _VET_CACHE_LOCK:
-        _VET_CACHE[(farm_id, key)] = (time.monotonic(), val)
+        expired = [k for k, v in _VET_CACHE.items() if (now_m - v[0]) >= 300.0]
+        for k in expired:
+            _VET_CACHE.pop(k, None)
+        while len(_VET_CACHE) >= 32:
+            oldest_k = min(_VET_CACHE.items(), key=lambda kv: kv[1][0])[0]
+            _VET_CACHE.pop(oldest_k, None)
+        _VET_CACHE[(farm_id, key)] = (now_m, val)
 
 
 def _invalidate_vet_cache(farm_id: str) -> None:
