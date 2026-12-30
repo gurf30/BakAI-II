@@ -119,6 +119,7 @@ _V2_TOOL_LABELS: dict[str, str] = {
     "get_herd_yield_and_pregnancy": "שולף ימי הריון ותנובות מהעדר...",
     "check_farm_data_freshness": "בודק טריות מקורות הנתונים של הרפת...",
     "analyze_cow_health_and_fpr": "מנתח מדדי FPR, חליבות אחרונות וחשדות בריאות...",
+    "analyze_reproduction_and_calving_stats": "מנתח הזרעות, אחוזי התעברות, שמירת היריון והתפלגות מין ולדות...",
     "search_chat_memory": "מחפש בהיסטוריית השיחות והממצאים מהעבר...",
     "save_farm_knowledge": "שומר ידע קבוע בזיכרון הרפת...",
     "recall_farm_knowledge": "שולף כללים ותובנות שנלמדו ברפת...",
@@ -139,6 +140,7 @@ _V2_TOOL_NAMES = (
     "get_herd_yield_and_pregnancy",
     "check_farm_data_freshness",
     "analyze_cow_health_and_fpr",
+    "analyze_reproduction_and_calving_stats",
     "search_chat_memory",
     "save_farm_knowledge",
     "recall_farm_knowledge",
@@ -164,6 +166,11 @@ _SCHEMA_CHEATSHEET = """=== מבנה מסד הנתונים של הרפת (Postgr
 3. `events_ledger` (e): `animal_uuid`, `event_category` ('HERD_SNAPSHOT', 'DIAG_TREAT', 'CALVING', 'INSEM', 'PREG_CHECK', 'ABORTION', 'DRY_OFF', 'EXIT', 'VET_VISIT_DETAIL', 'AFIMILK_DISTRESS'), `event_date`, `payload` (jsonb).
    • **ימי הריון, תחלובה וימ"ח** בתוך `HERD_SNAPSHOT`: `NULLIF(e.payload->>'days_pregnant','')::int`, `NULLIF(e.payload->>'lactation','')::int`, `NULLIF(e.payload->>'days_in_milk','')::int`.
    • **סיבת יציאה / אבחנה / תרופה**: ב־`EXIT` -> `e.payload->'fields'->>'סיבת יציאה'` או `e.payload->>'exit_reason'`; ב־`DIAG_TREAT` -> `e.payload->'fields'->>'אבחנה'`, `e.payload->'fields'->>'טיפול'`, `e.payload->'fields'->>'תרופה'`.
+   • **הזרעות, המלטות והפלות (`INSEM` / `CALVING` / `ABORTION`) — חובה לסנן כפילויות `NOA_ALLEVENTS`!**:
+     - סנן תמיד `source_system = 'NOA_EVENTS' AND payload->>'event_type' = 'INSEM'` (או `'CALVING'` / `'ABORTION'`), כי `NOA_ALLEVENTS` מכניס שורות תקציר כפולות (`'הזרעות'`/`'המלטות'`) ללא שדות פוריות! בנוסף, הזרעה שהתעדכן בה `בד הריון` עלולה להופיע פעמיים — בצע דה-דופליקציה לפי `(animal_uuid, event_date::date, payload->'fields'->>'מס הזר')` עם עדיפות ל־`בד הריון` לא ריק.
+     - ב־`INSEM`: `'תח'` (`'0'` = עגלה, `'1'+` = פרה), `'זרמה ממוינת'` (`'כן'` / `'לא'`), `'בד הריון'` (`'+'` = הרה, `'-'` = ריקה בבדיקה, `''` = ריק — כולל עגלות/פרות שחזרו לדרישה לפני בדיקה!), `'מספר פר'`, `'שם פר'`, `'תאריך הזרעה'`.
+     - ב־`CALVING`: `'מס המל.'` (`'1'` = מבכירה/המלטה ראשונה), `'מין 1'` ו־`'מין 2'` (`'נ'` = נקבה, `'ז'` = זכר — **אות בודדת!**), `'גורל 1'`/`'גורל 2'` (`'חי'`/`'מת...'`), `'אורך הריון'`, `'תאריך המלטה'`.
+     - **עדיפות ראשונה:** לכל שאלה על אחוזי התעברות, זרמה ממוינת מול רגילה, שמירת היריון עד המלטה, הפלות או התפלגות נקבות/זכרים — הפעל ישירות את הכלי הדטרמיניסטי `analyze_reproduction_and_calving_stats` במקום לנחש SQL!
 4. `afimilk_daily_metrics`: `animal_uuid`, `farm_tag`, `report_date`, `report_slot`, `report_at`, `lactation`, `days_in_milk`, `insem_count`, `days_after_insem`, `gynecological_status`, `daily_yield` (**חליבה בודדת לפי סלוט, לא סכום יומי! לחלב 24ש' מלא השתמש ב-`cattle_master_state.last_daily_yield` או סכום יומי**), `ecm_today` (**חמ"מ יומי מלא בק"ג**), `rumination_minutes`, `eating_minutes`.
 5. `afimilk_lactation_daily`: `animal_uuid`, `farm_tag`, `report_date`, `days_in_milk`, `milk_kg`, `ecm_kg`, `fat_pct`, `protein_pct`, `lactose_pct`, `conductivity`, `activity_index`, `fpr`, `rumination_minutes`, `eating_minutes`, `bcs`.
 6. `noa_milk_reviews` & `noa_daily_milk`: `animal_uuid`, `review_date`/`milk_date`, `milk_kg`, `scc`, `fat_pct`, `protein_pct`, `lactose_pct`.
@@ -209,6 +216,7 @@ _V2_FARM_PROMPT = """אתה בקאי (BakAI), יועץ רפת חלב בכיר, �
 - **הפרדת רפתות מלאה (אפס זליגה):** כל שאילתה ופעולה פועלת אך ורק בהקשר `farm_id` המפורש. שום סף, כלל או קישור של גורפינקל (`0320013`) לא מועתק לאבידן (`155100`) — לדוגמה באבידן סרום נוגדנים תקין `>= 5.7` ובריקס קולוסטרום `>= 23%`.
 - **יועץ יוזם לשיפורים:** כשמתגלה דפוס חריג או ממצא חשוב מתוך הנתונים המאומתים — הצע לרפתן בקצרה מה כדאי לבדוק או לשפר (כולל יצירת דוח ב־`create_report_document` או התאמת דוח ב־`update_farm_app_settings` / `save_farm_custom_app`).
 - **בקר ורפואת עדר:** הפרד בין חלב 24 שעות (`last_daily_yield` / `weekly_ecm`) לבין `afimilk_daily_metrics.daily_yield` (שהיא חליבה בודדת!); לרשימות עדר עם ימי הריון/חלב/חמ"מ/יחס חמ"מ-חלב הפעל `get_herd_yield_and_pregnancy` (עם `milking_only=True` וללא `min_days_pregnant` כשיש גם תנאי תנובה כללי).
+- **סטטיסטיקות פוריות, זרמה ממוינת, שמירת היריון ומין ולדות:** הפעל תמיד את `analyze_reproduction_and_calving_stats` (שמנכה כפילויות `NOA_ALLEVENTS`, מחשב אחוז התעברות אמיתי ולא `pos/(pos+neg)`, ומפריד בין קוהורט היריון בשל ≥290 יום לבין הריונות פעילים שטרם המליטו).
 - זהה אצירת שליה/דלקת רחם/קטוזיס (`FPR > 1.4` + צניחת העלאת גרה/אכילה), הבדל בין דלקת עטין קלינית לתכשיר יובש, הצלב ביקורות חלב (`SCC > 200K/400K`, לקטוז יורד, מוליכות), ציוני `CattleEye` (`0–100` תוך סינון טילוף ב־10 ימים סמוכים), ומצבים גניקולוגיים מנעה.
 - בשאלות על *"פרות"* (כגון תמותה או יציאות), הבחן בין פרות (`lactation >= 1` או גיל > 18 חודש) ליונקים/עגלות.
 
@@ -824,6 +832,27 @@ _V2_EXTRA_TOOL_DECLS: list[dict[str, Any]] = [
                 "mode": {"type": "string", "enum": ["all", "ketosis", "acidosis", "mastitis"]},
                 "limit": {"type": "integer"},
                 "farm_id": {"type": "string"},
+            },
+            "required": ["farm_id"],
+        },
+    },
+    {
+        "name": "analyze_reproduction_and_calving_stats",
+        "description": (
+            "מנתח דטרמיניסטית ובדיוק מלא נתוני פוריות מנעה לכל רפת: השוואת זרמה ממוינת מול זרמה רגילה בעגלות (`תח=0`) או פרות (`תח>=1`), "
+            "אחוז התעברות אמיתי (כולל ניכוי כפילויות והזרעות חוזרות), שמירת היריון עד המלטה בקוהורט בשל (≥290 יום) בנפרד מהריונות פעילים, "
+            "שיעור הפלות, והתפלגות מין ולדות (נקבות 'נ' מול זכרים 'ז', כולל תאומים וולדות חיים), בסה\"כ ולפי שנה."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "farm_id": {"type": "string", "description": "מזהה הרפת."},
+                "years": {"type": "integer", "description": "מספר שנים קלנדריות אחרונות לניתוח (למשל 3 עבור 2024–2026)."},
+                "start_date": {"type": "string", "description": "תאריך התחלה מפורש YYYY-MM-DD (אופציונלי, דורס years)."},
+                "end_date": {"type": "string", "description": "תאריך סיום מפורש YYYY-MM-DD (אופציונלי, ברירת מחדל היום)."},
+                "animal_group": {"type": "string", "enum": ["all", "heifers", "cows", "first_lact"], "description": "heifers=עגלות (תח 0), cows=פרות (תח 1+), first_lact=מבכירות (תח 1), all=פילוח מלא."},
+                "breakdown_by_year": {"type": "boolean", "description": "האם לכלול פירוט לפי שנה (ברירת מחדל true)."},
+                "include_abortion_list": {"type": "boolean", "description": "האם לכלול רשימת פרות/עגלות שהפילו (ברירת מחדל true)."},
             },
             "required": ["farm_id"],
         },
@@ -1661,6 +1690,7 @@ EXTERNAL_READONLY_TOOL_ALLOWLIST: frozenset[str] = frozenset({
     "get_cattleeye_lameness_and_bcs",
     "check_farm_data_freshness",
     "analyze_cow_health_and_fpr",
+    "analyze_reproduction_and_calving_stats",
     "get_cow_mating_explanation",
     "lookup_reference_table",
     "list_reference_tables",
@@ -1901,6 +1931,7 @@ def ask_bakai_chat_v2(
     openai_tools = _convert_tools_to_openai(raw_decls)
 
     from backend.chat_vet_tools import analyze_cow_health_and_fpr, check_farm_data_freshness
+    from backend.repro_analytics import analyze_reproduction_and_calving_stats
     from backend.research_engine import fetch_web_page, web_search
 
     local_tools = dict(TOOLS_MAP)
@@ -1908,6 +1939,7 @@ def ask_bakai_chat_v2(
     local_tools["get_herd_yield_and_pregnancy"] = get_herd_yield_and_pregnancy
     local_tools["check_farm_data_freshness"] = check_farm_data_freshness
     local_tools["analyze_cow_health_and_fpr"] = analyze_cow_health_and_fpr
+    local_tools["analyze_reproduction_and_calving_stats"] = analyze_reproduction_and_calving_stats
     local_tools["search_chat_memory"] = search_chat_memory
     local_tools["save_farm_knowledge"] = save_farm_knowledge
     local_tools["recall_farm_knowledge"] = recall_farm_knowledge
@@ -1925,6 +1957,7 @@ def ask_bakai_chat_v2(
         "get_herd_yield_and_pregnancy",
         "check_farm_data_freshness",
         "analyze_cow_health_and_fpr",
+        "analyze_reproduction_and_calving_stats",
         "search_chat_memory",
         "recall_farm_knowledge",
         "get_cow_mating_explanation",
