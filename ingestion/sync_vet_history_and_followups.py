@@ -171,6 +171,8 @@ def sync_vet_history(
             FROM events_ledger e
             JOIN animals a ON a.animal_uuid = e.animal_uuid
             WHERE e.event_category = 'DIAG_TREAT'
+              AND COALESCE(e.source_system, '') = 'NOA_EVENTS'
+              AND COALESCE(e.payload->>'source_app', '') <> 'BakAI-II Vet'
               AND (e.event_date AT TIME ZONE 'Asia/Jerusalem')::date BETWEEN %s - 1 AND %s + 1;
         """, (min_d, max_d))
         for ftag, evd, f in cur.fetchall():
@@ -300,8 +302,8 @@ def sync_vet_history(
                     group_num = COALESCE(NULLIF(EXCLUDED.group_num, ''), vet_visit_cows.group_num),
                     reason = CASE WHEN vet_visit_cows.added_in_app THEN vet_visit_cows.reason ELSE EXCLUDED.reason END,
                     visit_type = CASE WHEN vet_visit_cows.added_in_app THEN vet_visit_cows.visit_type ELSE EXCLUDED.visit_type END,
-                    diagnoses_json = CASE WHEN jsonb_array_length(EXCLUDED.diagnoses_json) > 0 THEN EXCLUDED.diagnoses_json ELSE vet_visit_cows.diagnoses_json END,
-                    treatments_json = CASE WHEN jsonb_array_length(EXCLUDED.treatments_json) > 0 THEN EXCLUDED.treatments_json ELSE vet_visit_cows.treatments_json END,
+                    diagnoses_json = CASE WHEN vet_visit_cows.examined_at IS NULL AND jsonb_array_length(EXCLUDED.diagnoses_json) > 0 THEN EXCLUDED.diagnoses_json ELSE vet_visit_cows.diagnoses_json END,
+                    treatments_json = CASE WHEN vet_visit_cows.examined_at IS NULL AND jsonb_array_length(EXCLUDED.treatments_json) > 0 THEN EXCLUDED.treatments_json ELSE vet_visit_cows.treatments_json END,
                     status = CASE WHEN vet_visit_cows.status = 'completed' THEN 'completed' ELSE EXCLUDED.status END,
                     caught = vet_visit_cows.caught OR EXCLUDED.caught,
                     is_deleted = CASE WHEN COALESCE(vet_visit_cows.deleted_in_app, FALSE) THEN TRUE ELSE FALSE END,

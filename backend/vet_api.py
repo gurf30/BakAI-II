@@ -2271,7 +2271,67 @@ def _canonicalize_noa_diagnoses(
     return out
 
 
-def _resolve_drug_defaults(cur, farm_id: str, treats: list[dict[str, Any]]) -> list[dict[str, Any]]:
+_HE_WEEKDAY_MAP = {
+    "ראשון": 6, "א": 6, "א'": 6, "א׳": 6,
+    "שני": 0, "ב": 0, "ב'": 0, "ב׳": 0,
+    "שלישי": 1, "ג": 1, "ג'": 1, "ג׳": 1,
+    "רביעי": 2, "ד": 2, "ד'": 2, "ד׳": 2,
+    "חמישי": 3, "ה": 3, "ה'": 3, "ה׳": 3,
+    "שישי": 4, "ו": 4, "ו'": 4, "ו׳": 4,
+    "שבת": 5,
+}
+
+
+def _infer_days_from_hebrew_notes(notes_text: str | None, ref_date: dt.date | None = None) -> int | None:
+    """Infer inclusive treatment days from Hebrew phrases like 'עד יום ראשון' or 'ל-4 ימים'."""
+    s = _clean_text(notes_text or "")
+    if not s:
+        return None
+    m_wd = re.search(r"עד\s+(?:ליום\s+|יום\s+)(ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת|[אבגדהו]['׳]?)(?![\u0590-\u05ff])", s)
+    if m_wd:
+        tok = m_wd.group(1)
+        target_wd = _HE_WEEKDAY_MAP.get(tok)
+        if target_wd is not None:
+            base = ref_date or _today_il()
+            delta = (target_wd - base.weekday()) % 7
+            return max(1, min(30, delta + 1))
+    m_cnt = re.search(r"(?:ל[־\-]?\s*|משך\s+)?(\d{1,2})\s+ימים", s)
+    if m_cnt:
+        n = int(m_cnt.group(1))
+        if 1 <= n <= 30:
+            return n
+    return None
+
+
+def _match_drug_catalog_row(catalog: list[dict[str, Any]], raw_name: str) -> dict[str, Any] | None:
+    q = _clean_text(raw_name).lower()
+    if not q:
+        return None
+    q_base = re.sub(r"[-\s]*\d+(?:\.\d+)?\s*(?:cc|ml|מ\"ל|סמ\"ק|מיל|גר)?$", "", q).strip()
+    mapped = next((v for k, v in _DRUG_HEB_ALIASES.items() if k in q), None)
+    cands = [c for c in ([mapped] if mapped else []) + [q, q_base] if c]
+    for cand in cands:
+        for row in catalog:
+            nm = (row.get("name") or "").strip().lower()
+            noa_nm = (row.get("noa_name") or "").strip().lower()
+            if cand == nm or (noa_nm and cand == noa_nm):
+                return row
+    for cand in cands:
+        for row in catalog:
+            nm = (row.get("name") or "").strip().lower()
+            noa_nm = (row.get("noa_name") or "").strip().lower()
+            if (nm and (cand in nm or nm in cand)) or (noa_nm and (cand in noa_nm or noa_nm in cand)):
+                return row
+    return None
+
+
+def _resolve_drug_defaults(
+    cur,
+    farm_id: str,
+    treats: list[dict[str, Any]],
+    notes_text: str | None = None,
+    ref_date: dt.date | None = None,
+) -> list[dict[str, Any]]:
     """Fill recommended dose, days, times_per_day, and method from drug_catalog when omitted."""
     cur.execute("""
         SELECT name, noa_name, dose, default_injections, per_day, method
@@ -2280,25 +2340,7 @@ def _resolve_drug_defaults(cur, farm_id: str, treats: list[dict[str, Any]]) -> l
         ORDER BY (dose IS NOT NULL) DESC, name;
     """, (farm_id,))
     catalog = [dict(r) for r in cur.fetchall()]
-
-    def _find_drug(raw_name: str) -> dict[str, Any] | None:
-        q = _clean_text(raw_name).lower()
-        if not q:
-            return None
-        mapped = next((v for k, v in _DRUG_HEB_ALIASES.items() if k in q), None)
-        for cand in ([mapped] if mapped else []) + [q]:
-            for row in catalog:
-                nm = (row.get("name") or "").strip().lower()
-                noa_nm = (row.get("noa_name") or "").strip().lower()
-                if cand == nm or (noa_nm and cand == noa_nm):
-                    return row
-        for cand in ([mapped] if mapped else []) + [q]:
-            for row in catalog:
-                nm = (row.get("name") or "").strip().lower()
-                noa_nm = (row.get("noa_name") or "").strip().lower()
-                if (nm and (cand in nm or nm in cand)) or (noa_nm and (cand in noa_nm or noa_nm in cand)):
-                    return row
-        return None
+    inferred_days = _infer_days_from_hebrew_notes(notes_text, ref_date)
 
     resolved: list[dict[str, Any]] = []
     for t in treats:
@@ -2307,7 +2349,7 @@ def _resolve_drug_defaults(cur, farm_id: str, treats: list[dict[str, Any]]) -> l
         dose_raw = _clean_text(t.get("dose") or "")
         if dose_raw in ("לא צוין", "ללא", "-", "—", "None", "null"):
             dose_raw = ""
-        dc = _find_drug(d_raw) if d_raw else None
+        dc = _match_drug_catalog_row(catalog, d_raw) if d_raw else None
         if dc:
             orig_drug = d_raw
             d_raw = dc["name"]
@@ -2324,7 +2366,9 @@ def _resolve_drug_defaults(cur, farm_id: str, treats: list[dict[str, Any]]) -> l
                 t_name = str(dc["method"]).strip()
         raw_days = t.get("days")
         days_num = int(raw_days) if isinstance(raw_days, int) and raw_days > 0 else 1
-        if dc and (raw_days is None or raw_days == "" or int(raw_days or 1) <= 1) and dc.get("default_injections"):
+        if inferred_days and days_num <= 1:
+            days_num = inferred_days
+        elif dc and (raw_days is None or raw_days == "" or int(raw_days or 1) <= 1) and dc.get("default_injections"):
             m_d = re.search(r"(\d+)", str(dc["default_injections"]))
             if m_d:
                 days_num = max(1, min(30, int(m_d.group(1))))
@@ -2603,7 +2647,7 @@ def voice_analyze_vet(farm_id: str, body: VoiceAnalyzeBody, request: Request):
                 t for t in (parsed.get("treatments") or [])
                 if isinstance(t, dict) and (t.get("treatment") or t.get("drug")) and not _is_sync_treat_label(t.get("treatment"))
             ]
-            treats = _resolve_drug_defaults(cur, farm_id, raw_treats)
+            treats = _resolve_drug_defaults(cur, farm_id, raw_treats, notes_text=raw_notes_for_norm, ref_date=vdate)
             sync_cand = bool(parsed.get("sync_candidate")) or _has_sync_intent(raw_notes_for_norm) or _has_sync_intent(clean_notes)
 
             if recording_id:
@@ -2847,18 +2891,22 @@ def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Re
             # Write-through treatments with drugs straight to treatment_tasks (Treatments app!)
             queued_tasks = 0
             if body.mark_completed and body.queue_injections:
+                cur.execute(
+                    "SELECT name, noa_name, dose, per_day, source_flags->>'image_url' AS image_url FROM drug_catalog WHERE farm_id=%s AND COALESCE(is_active, TRUE)=TRUE;",
+                    (farm_id,),
+                )
+                cat_rows = [dict(r) for r in cur.fetchall()]
+                inferred_days = _infer_days_from_hebrew_notes(clean_notes, vdate)
                 for idx, t in enumerate(treats):
                     drug = t.get("drug") or ""
                     if not drug:
                         continue
-                    cur.execute(
-                        "SELECT dose AS default_dose, per_day AS times_per_day, source_flags->>'image_url' AS image_url FROM drug_catalog WHERE farm_id=%s AND UPPER(name)=UPPER(%s) LIMIT 1;",
-                        (farm_id, drug),
-                    )
-                    dc = cur.fetchone() or {}
-                    dose = t.get("dose") or dc.get("default_dose") or ""
-                    tpd = t.get("times_per_day") or dc.get("times_per_day") or "1"
+                    dc = _match_drug_catalog_row(cat_rows, drug) or {}
+                    dose = t.get("dose") or dc.get("dose") or ""
+                    tpd = t.get("times_per_day") or dc.get("per_day") or "1"
                     days = int(t.get("days") or 1)
+                    if inferred_days and days <= 1:
+                        days = inferred_days
                     for d_off in range(days):
                         inj_date = vdate + dt.timedelta(days=d_off)
                         ext_key = f"vet:{farm_id}:{vrow['id']}:{idx}:{d_off}"
@@ -2977,8 +3025,11 @@ def _sync_cow_ledger_and_outbox(
         if tr and str(tr.get("item_code") or "").isdigit():
             noa_treat_code = int(tr["item_code"])
     if primary_drug:
-        cur.execute("SELECT noa_code FROM drug_catalog WHERE farm_id=%s AND UPPER(name)=UPPER(%s) LIMIT 1;", (farm_id, primary_drug))
-        dcr = cur.fetchone()
+        cur.execute(
+            "SELECT name, noa_name, noa_code FROM drug_catalog WHERE farm_id=%s AND COALESCE(is_active, TRUE)=TRUE;",
+            (farm_id,),
+        )
+        dcr = _match_drug_catalog_row([dict(r) for r in cur.fetchall()], primary_drug)
         if dcr and dcr.get("noa_code") is not None:
             noa_drug_code = str(dcr["noa_code"]).strip()
 
