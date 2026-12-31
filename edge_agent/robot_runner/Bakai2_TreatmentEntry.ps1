@@ -139,7 +139,31 @@ function Get-TreatTopDialog($procObj) {
 }
 
 function Close-TreatFormDiscard($procObj) {
-  $mainH = Get-NoaMainHandle $procObj
+  # Clear any blocking modal dialog (e.g., GBL0508 validation popup) BEFORE trying to close 10252
+  for ($r = 0; $r -lt 4; $r++) {
+    Test-Human
+    $topDlg = Get-TreatTopDialog $procObj
+    if ($topDlg -eq [IntPtr]::Zero) { break }
+    $dt = Get-NoaTitle $topDlg
+    if ($dt -match 'GBL0005') {
+      $btnYes = [BkTreatUi]::FindButton($topDlg, $T_KEN)
+      if ($btnYes -ne [IntPtr]::Zero) {
+        Mark-OwnInput 1200
+        [BkTreatUi]::Click($btnYes)
+        Wait-Pump 400
+        continue
+      }
+    }
+    $btnOk = [BkTreatUi]::FindButton($topDlg, $T_ISHUR)
+    if ($btnOk -ne [IntPtr]::Zero) {
+      Mark-OwnInput 1200
+      [BkTreatUi]::Click($btnOk)
+      Wait-Pump 350
+      continue
+    }
+    Front-Win $topDlg
+    Send "{ENTER}" 350
+  }
   $diagWin = $null
   foreach ($w in @(Get-NoaInnerList $procObj)) {
     $wt = ""
@@ -148,7 +172,7 @@ function Close-TreatFormDiscard($procObj) {
   }
   if ($diagWin) {
     [void][BkTreatUi]::PostMessage([IntPtr]$diagWin, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-    Start-Sleep -Milliseconds 800
+    Wait-Pump 700
     $dlg = Get-TreatTopDialog $procObj
     if ($dlg -ne [IntPtr]::Zero) {
       $dt = Get-NoaTitle $dlg
@@ -350,25 +374,31 @@ try {
       break
     }
 
-    # Step 4: Drug code (id=14, Edit)
-    $drugInfo = Get-TreatFocusInfo
-    if (-not $drugInfo -or $drugInfo.Id -ne 14) { $drugInfo = Step-ToTreatCtrlId 14 6 }
-    if (-not $drugInfo) {
-      Close-TreatFormDiscard $p
-      Send-TreatReport $row "failed" "drug field (id=14) not reached"
-      $current = $null
-      $exitCode = 15
-      break
-    }
-    Send ([string]$row.noa_drug_code) 380
-    Send "{TAB}" 320
-    if ((Get-TreatTopDialog $p) -ne [IntPtr]::Zero) {
-      Save-Diag ("treat_drugdlg_" + $cow)
-      Close-TreatFormDiscard $p
-      Send-TreatReport $row "failed" ("drug code rejected by NOA: " + $row.noa_drug_code)
-      $current = $null
-      $exitCode = 39
-      break
+    # Step 4: Drug code (id=14, Edit) -- skip typing 999 (NOA 10252 rejects 999 via GBL0508 when no drug is used)
+    $drugCodeStr = ([string]$row.noa_drug_code).Trim()
+    if ($drugCodeStr -and $drugCodeStr -ne "999") {
+      $drugInfo = Get-TreatFocusInfo
+      if (-not $drugInfo -or $drugInfo.Id -ne 14) { $drugInfo = Step-ToTreatCtrlId 14 6 }
+      if (-not $drugInfo) {
+        Close-TreatFormDiscard $p
+        Send-TreatReport $row "failed" "drug field (id=14) not reached"
+        $current = $null
+        $exitCode = 15
+        break
+      }
+      Send $drugCodeStr 380
+      Send "{TAB}" 320
+      if ((Get-TreatTopDialog $p) -ne [IntPtr]::Zero) {
+        Save-Diag ("treat_drugdlg_" + $cow)
+        Close-TreatFormDiscard $p
+        Send-TreatReport $row "failed" ("drug code rejected by NOA: " + $drugCodeStr)
+        $current = $null
+        $exitCode = 39
+        break
+      }
+    } else {
+      Log ("skipping drug field (code=" + $drugCodeStr + " - general / no drug)")
+      Wait-Pump 150
     }
 
     # Step 5: Remark (id=16, Edit) via Unicode WM_SETTEXT + Space/Backspace EN_CHANGE trigger + TAB commit

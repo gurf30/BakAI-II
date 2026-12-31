@@ -234,7 +234,7 @@ function Wait-Pump([int]$ms){
   $end = (Get-Date).AddMilliseconds($ms)
   while((Get-Date) -lt $end){
     try { [System.Windows.Forms.Application]::DoEvents() } catch {}
-    try { Test-Human } catch {}
+    Test-Human
     Start-Sleep -Milliseconds 50
   }
   [void](Set-BannerTopMost)
@@ -367,32 +367,25 @@ function Test-Human {
   if ($script:__bk_HandsOffWait) { return }
   # Arm human stop check the moment the warning banner or run is active.
   if (-not $script:__bk_HumanGuardArmed) { return }
-  # Low-level mouse hook: any non-injected move or button, outside the robot's own-input window, stops now.
+  # Low-level mouse hook: ANY real physical mouse move/click stops IMMEDIATELY (never masked by Mark-OwnInput).
   if(('BkMouse' -as [type]) -and [BkMouse]::Installed){
-    $ev = [BkMouse]::LastTicks
-    $mine = ([BkMouse]::LastInjected) -or ($ev -le [int64]$script:__bk_SelfUntilTicks)
-    if(($ev -gt $script:__bk_MouseMark.Ticks) -and -not $mine){
-      $btn = [BkMouse]::LastMsg
-      $dx = [math]::Abs([BkMouse]::LastX - $script:__bk_LastMouse.X)
-      $dy = [math]::Abs([BkMouse]::LastY - $script:__bk_LastMouse.Y)
-      $moved = [math]::Max($dx, $dy) -ge $script:__bk_MouseLimitPx
-      $clicked = ($btn -eq 0x0201 -or $btn -eq 0x0204 -or $btn -eq 0x0207)
-      if($moved -or $clicked){
-        Stop-Human ("mouse moved x=$([BkMouse]::LastX) y=$([BkMouse]::LastY)") 9
-      }
+    $btnTicks = [BkMouse]::HumanBtnTicks
+    if($btnTicks -gt $script:__bk_MouseMark.Ticks){
+      Stop-Human ("mouse clicked msg=0x" + ('{0:X}' -f [BkMouse]::HumanBtnMsg) + " x=$([BkMouse]::HumanBtnX) y=$([BkMouse]::HumanBtnY)") 9
     }
-    if($ev -gt $script:__bk_MouseMark.Ticks){ $script:__bk_MouseMark = Get-Date }
+    $moveTicks = [BkMouse]::HumanMoveTicks
+    if($moveTicks -gt $script:__bk_MouseMark.Ticks){
+      Stop-Human ("mouse moved x=$([BkMouse]::HumanMoveX) y=$([BkMouse]::HumanMoveY)") 9
+    }
   } else {
     $pos = [System.Windows.Forms.Cursor]::Position
     $dx = [math]::Abs($pos.X - $script:__bk_LastMouse.X)
     $dy = [math]::Abs($pos.Y - $script:__bk_LastMouse.Y)
     if([math]::Max($dx,$dy) -gt $script:__bk_MouseLimitPx){
-      if((Get-Date).Ticks -gt [int64]$script:__bk_SelfUntilTicks){
-        Stop-Human "mouse moved dx=$dx dy=$dy px" 9
-      }
+      Stop-Human "mouse moved dx=$dx dy=$dy px" 9
     }
+    $script:__bk_LastMouse = $pos
   }
-  $script:__bk_LastMouse = [System.Windows.Forms.Cursor]::Position
   Test-Keyboard
 }
 function Check-Human { Test-Human }
@@ -440,6 +433,8 @@ public class BkHook {
   static long _lastTicks = 0;
   static int _lastVk = 0;
   static bool _lastInjected = false;
+  static long _humanTicks = 0;
+  static int _humanVk = 0;
   public static void Start(){
     if(_thread != null) return;
     _proc = HookProc;
@@ -452,14 +447,23 @@ public class BkHook {
     _thread.Start();
     Thread.Sleep(150);
   }
+  public static void ResetHuman(){
+    Interlocked.Exchange(ref _humanTicks, 0);
+    _humanVk = 0;
+  }
   static IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam){
     try {
       if(nCode >= 0){
         int msg = wParam.ToInt32();
         if(msg == 0x0100 || msg == 0x0104){
           KBDLLHOOKSTRUCT k = (KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(KBDLLHOOKSTRUCT));
-          bool injected = (k.flags & 0x10) != 0;
-          _lastTicks = DateTime.Now.Ticks; _lastVk = k.vkCode; _lastInjected = injected;
+          long now = DateTime.Now.Ticks;
+          bool injected = (k.flags & 0x10) != 0 || (k.flags & 0x02) != 0;
+          _lastTicks = now; _lastVk = k.vkCode; _lastInjected = injected;
+          if(!injected){
+            _humanVk = k.vkCode;
+            Interlocked.Exchange(ref _humanTicks, now);
+          }
         }
       }
     } catch {}
@@ -469,6 +473,8 @@ public class BkHook {
   public static int LastVk { get { return _lastVk; } }
   public static long LastTicks { get { return _lastTicks; } }
   public static bool LastInjected { get { return _lastInjected; } }
+  public static long HumanTicks { get { return Interlocked.Read(ref _humanTicks); } }
+  public static int HumanVk { get { return _humanVk; } }
   public static double SecondsSince(){
     long t = _lastTicks;
     if(t == 0) return 99999.0;
@@ -525,6 +531,16 @@ public class BkMouse {
   static int _lastX = 0;
   static int _lastY = 0;
   static int _lastMsg = 0;
+  static long _humanBtnTicks = 0;
+  static int _humanBtnMsg = 0;
+  static int _humanBtnX = 0;
+  static int _humanBtnY = 0;
+  static long _humanMoveTicks = 0;
+  static int _humanMoveX = 0;
+  static int _humanMoveY = 0;
+  static int _anchorX = 0;
+  static int _anchorY = 0;
+  static int _moveThreshold = 16;
   public static void Start(){
     if(_thread != null) return;
     _proc = HookProc;
@@ -537,14 +553,34 @@ public class BkMouse {
     _thread.Start();
     Thread.Sleep(150);
   }
+  public static void ResetHuman(int curX, int curY, int thresholdPx){
+    _anchorX = curX; _anchorY = curY;
+    _moveThreshold = thresholdPx > 4 ? thresholdPx : 16;
+    Interlocked.Exchange(ref _humanBtnTicks, 0);
+    Interlocked.Exchange(ref _humanMoveTicks, 0);
+  }
   static IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam){
     try {
       if(nCode >= 0){
         int msg = wParam.ToInt32();
-        if(msg == 0x0200 || msg == 0x0201 || msg == 0x0204 || msg == 0x0207 || msg == 0x020A){
+        if(msg == 0x0200 || msg == 0x0201 || msg == 0x0204 || msg == 0x0207 || msg == 0x020A || msg == 0x020B){
           MSLLHOOKSTRUCT m = (MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(MSLLHOOKSTRUCT));
-          bool injected = (m.flags & 0x01) != 0;
-          _lastTicks = DateTime.Now.Ticks; _lastInjected = injected; _lastX = m.x; _lastY = m.y; _lastMsg = msg;
+          long now = DateTime.Now.Ticks;
+          bool injected = (m.flags & 0x01) != 0 || (m.flags & 0x02) != 0;
+          _lastTicks = now; _lastInjected = injected; _lastX = m.x; _lastY = m.y; _lastMsg = msg;
+          if(!injected){
+            if(msg == 0x0201 || msg == 0x0204 || msg == 0x0207 || msg == 0x020A || msg == 0x020B){
+              _humanBtnMsg = msg; _humanBtnX = m.x; _humanBtnY = m.y;
+              Interlocked.Exchange(ref _humanBtnTicks, now);
+            } else if(msg == 0x0200){
+              int dx = Math.Abs(m.x - _anchorX);
+              int dy = Math.Abs(m.y - _anchorY);
+              if(Math.Max(dx, dy) >= _moveThreshold){
+                _humanMoveX = m.x; _humanMoveY = m.y;
+                Interlocked.Exchange(ref _humanMoveTicks, now);
+              }
+            }
+          }
         }
       }
     } catch {}
@@ -556,6 +592,13 @@ public class BkMouse {
   public static int LastX { get { return _lastX; } }
   public static int LastY { get { return _lastY; } }
   public static int LastMsg { get { return _lastMsg; } }
+  public static long HumanBtnTicks { get { return Interlocked.Read(ref _humanBtnTicks); } }
+  public static int HumanBtnMsg { get { return _humanBtnMsg; } }
+  public static int HumanBtnX { get { return _humanBtnX; } }
+  public static int HumanBtnY { get { return _humanBtnY; } }
+  public static long HumanMoveTicks { get { return Interlocked.Read(ref _humanMoveTicks); } }
+  public static int HumanMoveX { get { return _humanMoveX; } }
+  public static int HumanMoveY { get { return _humanMoveY; } }
 }
 "@
 }
@@ -568,9 +611,12 @@ if (-not $script:__bk_HumanGuardInit) {
 function Enable-HumanGuard {
   if ($script:__bk_HumanGuardArmed) { return }
   # Drop every key and mouse event that happened during the warning. Only input from this moment counts.
+  $pos = [System.Windows.Forms.Cursor]::Position
   $script:__bk_KbMark = Get-Date
   $script:__bk_MouseMark = Get-Date
-  $script:__bk_LastMouse = [System.Windows.Forms.Cursor]::Position
+  $script:__bk_LastMouse = $pos
+  try { if ('BkHook' -as [type]) { [BkHook]::ResetHuman() } } catch {}
+  try { if ('BkMouse' -as [type]) { [BkMouse]::ResetHuman($pos.X, $pos.Y, $script:__bk_MouseLimitPx) } } catch {}
   $script:__bk_HumanGuardArmed = $true
   Log 'human guard armed - keyboard or mouse now stops the run'
 }
@@ -579,24 +625,11 @@ function Test-Keyboard {
   if($script:__bk_NoKeyboard){ return }
   if (-not $script:__bk_HumanGuardArmed) { return }
   if([BkHook]::Installed){
-    $ev = [BkHook]::LastTicks
-    $mine = ($ev -le $script:__bk_SelfUntilTicks)
-    if(($ev -gt $script:__bk_KbMark.Ticks) -and -not $mine){
-      $vk = [BkHook]::LastVk
-      # v1.13.0 (owner 25/11/2026, entry robot stopped at stage 1 on its own key, vk=0x4B):
-      # a key event that carries LLKHF_INJECTED was produced by software - SendKeys, keybd_event,
-      # any remote tool - and never by the person at the keyboard. The robot's own keys are always
-      # injected, so they must never stop the run. The timing window above is a guess that one slow
-      # helper loses; this flag is the fact.
-      if([BkHook]::LastInjected){ $script:__bk_KbMark = Get-Date; return }
-      $t = $script:__bk_SelfKeys[$vk]
-      if(-not ($t -and (((Get-Date) - $t).TotalSeconds -lt 2))){
-        # v1.9.7 (owner 24/11/2026): typing stops the robot, exactly like moving the mouse - no
-        # exception for keys typed into another window. The robot own keys are excluded above.
-        Stop-Human ("keyboard key pressed vk=0x" + ('{0:X2}' -f $vk)) 9
-      }
+    $ht = [BkHook]::HumanTicks
+    if($ht -gt $script:__bk_KbMark.Ticks){
+      $vk = [BkHook]::HumanVk
+      Stop-Human ("keyboard key pressed vk=0x" + ('{0:X2}' -f $vk)) 9
     }
-    $script:__bk_KbMark = Get-Date
     return
   }
   # v1.13.0: when the hook is not installed the polling path had no self-input window at all, so
@@ -783,21 +816,16 @@ function Send($keys, $ms = 400){
   Register-SelfKeys $keys
   $script:__bk_SelfUntilTicks = (Get-Date).AddMilliseconds($ms + 800).Ticks
   [System.Windows.Forms.SendKeys]::SendWait($keys)
-  Start-Sleep -Milliseconds $ms
+  Wait-Pump $ms
 }
-# v1.8.13 (owner rule 24/11/2026): step one of EVERY robot is reaching NOA open with zero inner
-# windows. A menu chord is two keystrokes - ALT+letter opens a menu popup, and the second letter
-# lands in that popup, whose window is not the one the focus assert knows. Checking focus between
-# the two keystrokes is what made the close loop fire 12 times and leave the window open, so the
-# assert runs once, before the chord, and the whole chord is declared as robot input.
 function Send-AltMenu($letter, $letter2, [int]$ms = 900){
   Test-Human
   if(-not (Assert-NoaForeground 'menu')){ exit 13 }
   $script:__bk_SelfUntilTicks = (Get-Date).AddMilliseconds($ms + 1500).Ticks
   [System.Windows.Forms.SendKeys]::SendWait('%' + $letter)
-  Start-Sleep -Milliseconds 400
+  Wait-Pump 350
   [System.Windows.Forms.SendKeys]::SendWait($letter2)
-  Start-Sleep -Milliseconds $ms
+  Wait-Pump $ms
 }
 function Wait-Safe($sec){
   $end = (Get-Date).AddSeconds($sec)
@@ -1532,16 +1560,18 @@ function Sweep-NoaDialogs($procObj){
   # answers them with the agreed method - select that dialog, TAB, kaf, its visible yes button.
   $answered = 0
   for($k=0; $k -lt 4; $k++){
+    Test-Human
     $dlgs = @(Get-NoaDialogs $procObj)
     if($dlgs.Count -le 0){ break }
     $did = $false
     foreach($h in $dlgs){
+      Test-Human
       if(Test-NoaWindowAlive $h $procObj){
         Log 'close-sweep: GBL0005 appeared after closing a window - answering it'
         [void](Answer-NoaDialog $h (Get-NoaTitle $h))
         $answered++
         $did = $true
-        Start-Sleep -Milliseconds 400
+        Wait-Pump 400
       }
     }
     if(-not $did){ break }
@@ -1833,7 +1863,7 @@ function Answer-NoaDialog($h, $title){
     Log ('dialog "' + $title + '": could not be activated - nothing is pressed'); return $false
   }
   $key = Get-NoaExitMnemonic $title
-  Start-Sleep -Milliseconds 300
+  Wait-Pump 250
   try { Send '{TAB}' 450 } catch { Log ('dialog "' + $title + '": TAB failed') }
   try { Send ('%' + $key) 700 } catch { Log ('dialog "' + $title + '": mnemonic failed') }
   if(-not (Test-NoaWindowAlive $h $procObj)){ Log ('dialog "' + $title + '": closed with TAB + mnemonic'); }
@@ -1843,16 +1873,16 @@ function Answer-NoaDialog($h, $title){
     if($yes -ne [IntPtr]::Zero){
       Log ('dialog "' + $title + '": pressing its visible button')
       try { [BkBtn]::Click($yes) } catch {}
-      Start-Sleep -Milliseconds 800
+      Wait-Pump 700
     }
     if((Test-NoaWindowAlive $h $procObj)){
       try { Send '{ENTER}' 900 } catch {}
-      Start-Sleep -Milliseconds 500
+      Wait-Pump 450
     }
   }
   # the exit message is followed by a second dialog - the owner closes that one with ESC
   if($title -match 'BKR'){
-    Start-Sleep -Milliseconds 1200
+    Wait-Pump 1000
     $after = @(Get-NoaDialogs $procObj)
     foreach($d in $after){
       if($d -ne $h -and (Test-NoaWindowAlive $d $procObj)){
