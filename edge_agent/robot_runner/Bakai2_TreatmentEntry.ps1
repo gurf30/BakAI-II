@@ -331,7 +331,11 @@ try {
         }
       }
       if ($try -eq 1) {
-        Send $targetCow 360
+        # Prime focus inside PowerBuilder Edit mask before typing so the first digit is never swallowed
+        Phys-Key 0x23
+        Wait-Pump 40
+        foreach ($ch in $targetCow.ToCharArray()) { Send ([string]$ch) 55 }
+        Wait-Pump 100
       } else {
         foreach ($ch in $targetCow.ToCharArray()) { Send ([string]$ch) 90 }
         Wait-Pump 120

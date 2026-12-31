@@ -222,9 +222,9 @@ def _parse_bcs_token(raw: str | None) -> float | None:
     s = _clean_text(raw or "")
     if not s:
         return None
-    m_dec = re.match(r"^([1-5](?:[.,]\d{1,2})?)\s*\.?$", s)
+    m_dec = re.match(r"^([1-5](?:[.,:]\d{1,2})?)\s*\.?$", s)
     if m_dec:
-        val = float(m_dec.group(1).replace(",", "."))
+        val = float(m_dec.group(1).replace(",", ".").replace(":", "."))
         return round(val * 4) / 4 if 1.0 <= val <= 5.0 else None
     clean = re.sub(r"\s+", " ", re.sub(r"[.,!?]", " ", s)).strip()
     base_map = {
@@ -3404,7 +3404,7 @@ def _build_visit_noa_feed(cur, farm_id: str, vdate: dt.date) -> dict[str, Any]:
                 "sync_treat_name": _normalize_sync_treat_name(sync_t_name),
             })
         treats_raw = _apply_sync_treatment_gate(vc.get("treatments_json") or [], sync_app, sync_t_name)
-        bcs_val = float(vc["vet_bcs"]) if vc.get("vet_bcs") is not None else None
+        bcs_val = float(vc["vet_bcs"]) if vc.get("vet_bcs") is not None else _extract_vet_bcs(raw_notes, vc.get("reason"))
         is_documented = (
             bool(diags_raw)
             or bool(treats_raw)
