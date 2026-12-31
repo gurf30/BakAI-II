@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import psycopg2
 from dotenv import load_dotenv
-from psycopg2.extras import Json
+from psycopg2.extras import Json, execute_values
 
 try:
     IL_TZ = ZoneInfo("Asia/Jerusalem")
@@ -240,6 +240,7 @@ def sync_vet_history(
         for ftag, f in cur.fetchall():
             by_cow.setdefault(ftag, []).append(f or {})
 
+        cow_upsert_rows: list[tuple] = []
         for ftag, recs in by_cow.items():
             reasons_seen: list[str] = []
             vtypes_seen: list[str] = []
@@ -279,11 +280,22 @@ def sync_vet_history(
                     except ValueError:
                         pass
 
-            cur.execute("""
+            cow_upsert_rows.append((
+                vid, farm_id, vd, ftag, grp or None, reason, vtype,
+                Json(diags), Json(treats), bcs_val, vet_nm,
+                "completed" if done_yn else "pending",
+                f"VET_VISIT_DETAIL:{vd}:{ftag}",
+                done_yn,
+            ))
+
+        if cow_upsert_rows:
+            execute_values(
+                cur,
+                """
                 INSERT INTO vet_visit_cows (
                     visit_id, farm_id, visit_date, cow_number, group_num, reason, visit_type,
                     diagnoses_json, treatments_json, vet_bcs, examined_by, status, external_key, caught
-                ) VALUES (%s, %s, %s, %s, NULLIF(%s,''), %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ) VALUES %s
                 ON CONFLICT (farm_id, visit_date, cow_number) DO UPDATE SET
                     group_num = COALESCE(NULLIF(EXCLUDED.group_num, ''), vet_visit_cows.group_num),
                     reason = CASE WHEN vet_visit_cows.added_in_app THEN vet_visit_cows.reason ELSE EXCLUDED.reason END,
@@ -294,14 +306,10 @@ def sync_vet_history(
                     caught = vet_visit_cows.caught OR EXCLUDED.caught,
                     is_deleted = CASE WHEN COALESCE(vet_visit_cows.deleted_in_app, FALSE) THEN TRUE ELSE FALSE END,
                     external_key = EXCLUDED.external_key;
-            """, (
-                vid, farm_id, vd, ftag, grp, reason, vtype,
-                Json(diags), Json(treats), bcs_val, vet_nm,
-                "completed" if done_yn else "pending",
-                f"VET_VISIT_DETAIL:{vd}:{ftag}",
-                done_yn,
-            ))
-            cows_done += 1
+                """,
+                cow_upsert_rows,
+            )
+            cows_done += len(cow_upsert_rows)
 
         # Remove cows that were deleted from the visit in NOA (never touching cows manually added in the app)
         latest_noa_tags = list(by_cow.keys())
@@ -376,20 +384,27 @@ def sync_vet_history(
           AND e.event_date >= NOW() - INTERVAL '30 days'
         ORDER BY a.farm_tag, tdate DESC, e.event_date DESC;
     """)
-    summons_cnt = 0
-    for ftag, tdate, ddate, reason, kind in cur.fetchall():
-        if not tdate:
-            continue
-        cur.execute("""
+    summon_rows = [
+        (farm_id, ftag, tdate, ddate, _txt(reason) or "אחר", _txt(kind) or "חוזר", f"VET_VISIT:{tdate}:{ftag}")
+        for ftag, tdate, ddate, reason, kind in cur.fetchall()
+        if tdate
+    ]
+    summons_cnt = len(summon_rows)
+    if summon_rows:
+        execute_values(
+            cur,
+            """
             INSERT INTO vet_followup_summons (
                 farm_id, cow_number, target_date, source_diag_date, reason, summon_kind, status, external_key
-            ) VALUES (%s, %s, %s, %s, %s, %s, 'pending', %s)
+            ) VALUES %s
             ON CONFLICT (farm_id, cow_number, target_date) DO UPDATE SET
                 reason = EXCLUDED.reason,
                 summon_kind = EXCLUDED.summon_kind,
                 updated_at = NOW();
-        """, (farm_id, ftag, tdate, ddate, _txt(reason) or "אחר", _txt(kind) or "חוזר", f"VET_VISIT:{tdate}:{ftag}"))
-        summons_cnt += 1
+            """,
+            summon_rows,
+            template="(%s, %s, %s, %s, %s, %s, 'pending', %s)",
+        )
 
     conn.commit()
     cur.close()

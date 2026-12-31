@@ -582,11 +582,130 @@ def _ensure_job_runner_alive():
         print(f"[Watchdog] BakAI2-JobRunner check error: {exc}")
 
 
+_CRITICAL_WATCHDOG_TASKS = (
+    "BakAI2-VetVisitWatch",
+    "BakAI2-DailyExports",
+    "BakAI2-AutoUpdate",
+    "BakAI2-HerdAllWeekly",
+    "BakAI2-MilkReviewSync",
+    "BakAI2-CattleEyeSync",
+    "BakAI2-EstimatesWeekly",
+    "BakAI2-AfimilkRuminationHourly",
+)
+
+
+def _active_maintenance_paused_tasks() -> set[str]:
+    """Read optional C:\\BakAI2_Data\\config\\maintenance_pause.json; ignore if expired (> now)."""
+    pause_path = ROOT_DIR / "config" / "maintenance_pause.json"
+    if not pause_path.exists():
+        return set()
+    try:
+        raw = json.loads(pause_path.read_text(encoding="utf-8-sig"))
+        until_s = str(raw.get("until") or "").strip()
+        if not until_s:
+            return set()
+        until_dt = datetime.fromisoformat(until_s.replace("Z", "+00:00"))
+        if until_dt.tzinfo is None:
+            until_dt = until_dt.replace(tzinfo=datetime.now().astimezone().tzinfo)
+        if datetime.now(until_dt.tzinfo) >= until_dt:
+            try:
+                pause_path.unlink()
+            except Exception:
+                pass
+            return set()
+        tasks = raw.get("tasks")
+        if isinstance(tasks, list) and tasks:
+            return {str(t) for t in tasks if str(t).strip()}
+        return set(_CRITICAL_WATCHDOG_TASKS)
+    except Exception:
+        return set()
+
+
+def _heal_critical_tasks(state: dict, grace_seconds: float = 3600.0):
+    """Auto-heal critical BakAI2 scheduled tasks left Disabled >= 1h and catch up missed VetVisitWatch."""
+    if os.name != "nt":
+        return
+    paused = _active_maintenance_paused_tasks()
+    tasks_now = _get_bakai_tasks_snapshot()
+    if not tasks_now:
+        return
+    task_map = {
+        str(t.get("TaskName") or ""): str(t.get("State") or "")
+        for t in tasks_now
+        if isinstance(t, dict) and t.get("TaskName")
+    }
+
+    now_ts = time.time()
+    first_seen = state.setdefault("disabled_first_seen", {})
+    to_enable: list[str] = []
+    state_dirty = False
+
+    for name in _CRITICAL_WATCHDOG_TASKS:
+        st = task_map.get(name)
+        if st != "Disabled":
+            if name in first_seen:
+                first_seen.pop(name, None)
+                state_dirty = True
+            continue
+        if name in paused:
+            continue
+        if name not in first_seen:
+            first_seen[name] = now_ts
+            state_dirty = True
+            print(f"[Watchdog] Detected Disabled task '{name}'; will auto-enable after {int(grace_seconds/60)}m if not paused.")
+        elif (now_ts - float(first_seen[name])) >= grace_seconds:
+            to_enable.append(name)
+
+    if to_enable:
+        try:
+            import subprocess
+            names_ps = ",".join(f"'{n}'" for n in to_enable)
+            ps = (
+                f"foreach ($n in @({names_ps})) {{ "
+                "Enable-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue | Out-Null; "
+                "$st = (Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue).State; "
+                "Write-Output \"$n=$st\" }"
+            )
+            res = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-Command", ps],
+                capture_output=True, text=True, timeout=12.0, creationflags=0x08000000,
+            )
+            print(f"[Watchdog] Auto-enabled disabled tasks (>=1h): {(res.stdout or '').strip()}")
+            for n in to_enable:
+                first_seen.pop(n, None)
+            state_dirty = True
+        except Exception as exc:
+            print(f"[Watchdog] Failed auto-enabling tasks {to_enable}: {exc}")
+
+    # Missed VetVisitWatch catch-up: if vetvisit_sync.log hasn't updated in > 3.5h while task is Ready, trigger it
+    vv_state = task_map.get("BakAI2-VetVisitWatch")
+    if vv_state == "Ready" and "BakAI2-VetVisitWatch" not in paused:
+        vv_log = ROOT_DIR / "logs" / "vetvisit_sync.log"
+        last_catchup = float(state.get("last_vetvisit_catchup_ts") or 0.0)
+        stale = (not vv_log.exists()) or ((now_ts - vv_log.stat().st_mtime) >= 3.5 * 3600.0)
+        if stale and (now_ts - last_catchup) >= 3600.0:
+            try:
+                import subprocess
+                subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-Command", "Start-ScheduledTask -TaskName 'BakAI2-VetVisitWatch'"],
+                    capture_output=True, text=True, timeout=8.0, creationflags=0x08000000,
+                )
+                state["last_vetvisit_catchup_ts"] = now_ts
+                state_dirty = True
+                print("[Watchdog] BakAI2-VetVisitWatch was >3.5h stale; triggered catch-up run.")
+            except Exception as exc:
+                print(f"[Watchdog] VetVisitWatch catch-up trigger failed: {exc}")
+
+    if state_dirty:
+        save_state(state)
+
+
 def run_cycle():
     cfg = load_config()
     state = load_state()
     print(f"=== BakAI-2 Edge Agent Cycle | Farm: {cfg['farm_id']} ({cfg['farm_name']}) ===")
     _ensure_job_runner_alive()
+    _heal_critical_tasks(state)
     icba_age, icba_status = check_icba_freshness(_pick_latest_icba_source(cfg))
     stage_exports(cfg, state)
     flush_pending_queue(cfg, state)
