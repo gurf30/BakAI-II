@@ -331,6 +331,8 @@
     let NOA_FEED_CACHE = {}; // visit_date -> expanded NOA feed rows & summary
     let NOA_FEED_LOADING = false;
     let NOA_FEED_FILTER = 'all'; // all | pending | done | review
+    let VET_ROBOT_JOB = {}; // visit_date -> { job, runner_online, runner_last_seen_il, launching, error }
+    let VET_JOB_POLL_TIMERS = {};
     let EXPANDED_PAST = {}; // visit_date -> array of cows
     let PREFETCH_STATUS = ''; // live indicator badge while warming cache
     let SYNC_STATUS = ''; // background write status
@@ -352,7 +354,7 @@
         '/app/treatments/': `/app/treatments/?farm=${f}`,
         '/app/insem/': `/app/insem/?farm=${f}`,
         '/app/mating/': `/app/mating/?farm=${f}`,
-        '/app/noa-outbox/': `/app/noa-outbox/?farm=${f}`,
+        '/app/noa-outbox/': `/app/noa-outbox/?farm=${f}&queue=vet`,
       };
       document.querySelectorAll('#vetAppsGrid a[href]').forEach(a => {
         const raw = a.getAttribute('href') || '';
@@ -1010,7 +1012,7 @@
     }
 
     function switchHomeTab(k) {
-      if (k === 'noa') { window.location.href = '/app/noa-outbox/?farm=' + encodeURIComponent(FARM_ID); return; }
+      if (k === 'noa') { window.location.href = '/app/noa-outbox/?farm=' + encodeURIComponent(FARM_ID) + '&queue=vet'; return; }
       ROUTE = { view: k, visitDate: null, visitTab: 'roster' };
       saveVetRoute();
       render();
@@ -1118,6 +1120,95 @@
       }
     }
 
+    async function launchVetNoaRobot(vd, testOne = false) {
+      if (!vd) return;
+      if (VET_JOB_POLL_TIMERS[vd]) { clearTimeout(VET_JOB_POLL_TIMERS[vd]); delete VET_JOB_POLL_TIMERS[vd]; }
+      VET_ROBOT_JOB[vd] = { ...(VET_ROBOT_JOB[vd] || {}), launching: true, error: '' };
+      if (ROUTE.view === 'visit' && ROUTE.visitDate === vd && ROUTE.visitTab === 'noa') render();
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/run-vet-robot`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ visit_date: vd, test_one: Boolean(testOne) }),
+        });
+        VET_ROBOT_JOB[vd] = { launching: false, job: res.job, ready_count: res.ready_count, already_running: res.already_running, error: '' };
+        if (ROUTE.view === 'visit' && ROUTE.visitDate === vd && ROUTE.visitTab === 'noa') render();
+        if (res.job && res.job.id) startVetRobotJobPolling(vd, res.job.id);
+      } catch (e) {
+        VET_ROBOT_JOB[vd] = { launching: false, error: e.message || 'שגיאה בהפעלת רובוט נעה' };
+        if (ROUTE.view === 'visit' && ROUTE.visitDate === vd && ROUTE.visitTab === 'noa') render();
+      }
+    }
+
+    function startVetRobotJobPolling(vd, jobId) {
+      if (VET_JOB_POLL_TIMERS[vd]) { clearTimeout(VET_JOB_POLL_TIMERS[vd]); delete VET_JOB_POLL_TIMERS[vd]; }
+      let tick = 0;
+      async function pollOnce() {
+        try {
+          const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/robot-job/${encodeURIComponent(jobId)}`);
+          VET_ROBOT_JOB[vd] = {
+            ...(VET_ROBOT_JOB[vd] || {}),
+            launching: false,
+            job: res.job,
+            runner_online: res.runner_online,
+            runner_last_seen_il: res.runner_last_seen_il,
+            error: '',
+          };
+          const st = res.job && res.job.status;
+          tick++;
+          if (ROUTE.view === 'visit' && ROUTE.visitDate === vd && ROUTE.visitTab === 'noa') render();
+          if (st === 'running' && tick % 4 === 0) loadVisitNoaFeed(vd, false);
+          if (st === 'pending' || st === 'running') {
+            VET_JOB_POLL_TIMERS[vd] = setTimeout(pollOnce, 2500);
+          } else {
+            await loadVisitNoaFeed(vd, false);
+          }
+        } catch (e) {
+          VET_JOB_POLL_TIMERS[vd] = setTimeout(pollOnce, 4000);
+        }
+      }
+      pollOnce();
+    }
+
+    function renderVetRobotJobBanner(vd) {
+      const state = VET_ROBOT_JOB[vd];
+      if (!state) return '';
+      if (state.launching) {
+        return `<div class="card no-print" style="margin-bottom:10px;padding:10px 12px;border:1px solid #93c5fd;background:#eff6ff;color:#1e40af;font-weight:800;font-size:13px;">⏳ משגר רובוט הזנה לנעה עבור ביקור ${fmtD(vd)}...</div>`;
+      }
+      if (state.error) {
+        return `<div class="card no-print" style="margin-bottom:10px;padding:10px 12px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;font-weight:800;font-size:13px;">⚠️ ${esc(state.error)}</div>`;
+      }
+      const job = state.job;
+      if (!job) return '';
+      const st = job.status || 'pending';
+      let pill = '<span class="pill-status open">⏳ ממתין לתחנת הרפת (מתחיל תוך כ-10 שניות)...</span>';
+      if (st === 'running') {
+        pill = '<span class="pill-status open" style="background:#dbeafe;color:#1e40af;">🔄 הרובוט מזין כעת את הנתונים בתוכנת נעה (10252)...</span>';
+      } else if (st === 'completed') {
+        pill = '<span class="pill-status done">✅ הרובוט סיים הזנת ביקור וטרינר לנעה!</span>';
+      } else if (st === 'completed_partial') {
+        pill = '<span class="pill-status open" style="background:#fef3c7;color:#92400e;">⚠ הרובוט סיים חלקית — בדוק שורות וביומן</span>';
+      } else if (st === 'human_aborted') {
+        pill = '<span class="pill-status open" style="background:#fef3c7;color:#92400e;">⏸️ נעצר עקב תזוזת עכבר/מקלדת בתחנה</span>';
+      } else if (st === 'failed') {
+        pill = '<span class="pill-status open" style="background:#fee2e2;color:#b91c1c;">❌ הרצת הרובוט נכשלה</span>';
+      }
+      const offlineWarn = (st === 'pending' && state.runner_online === false)
+        ? `<div style="margin-top:4px;font-size:12px;color:#b91c1c;font-weight:800;">שים לב: BakAI2-JobRunner לא שלח דופק לאחרונה בתחנה</div>`
+        : '';
+      const tail = (job.log_tail || '').trim();
+      return `
+        <div class="card no-print" style="margin-bottom:10px;padding:10px 12px;border:1px solid #93B4D8;background:#f8fafc;font-size:12.5px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+            <div><strong>רובוט נעה · משימה #${esc(job.id)}</strong> · ${pill}</div>
+            ${st !== 'pending' && st !== 'running' ? `<button type="button" class="btn" style="padding:3px 8px;font-size:11px;" onclick="delete VET_ROBOT_JOB['${esc(vd)}'];render();">הסתר</button>` : ''}
+          </div>
+          ${offlineWarn}
+          ${tail ? `<details style="margin-top:6px;"><summary style="cursor:pointer;font-weight:800;color:#1B365D;">יומן ביצוע רובוט</summary><pre dir="ltr" style="margin:6px 0 0;background:#0f172a;color:#e2e8f0;padding:8px;border-radius:8px;max-height:180px;overflow:auto;font-size:11px;white-space:pre-wrap;">${esc(tail)}</pre></details>` : ''}
+        </div>`;
+    }
+
     function renderVisitNoaFeed(vd, examHtml) {
       const feed = NOA_FEED_CACHE[vd];
       if (!feed && !NOA_FEED_LOADING) {
@@ -1190,12 +1281,15 @@
         </div>
 
         <div class="action-row no-print">
+          ${(sm.pending_rows || 0) > 0 ? `<button type="button" class="btn btn-mint" onclick="launchVetNoaRobot('${esc(vd)}', false)">🤖 הזן לנעה עכשיו (${sm.pending_rows})</button>` : ''}
+          ${(sm.pending_rows || 0) > 0 ? `<button type="button" class="btn btn-outline-mint" onclick="launchVetNoaRobot('${esc(vd)}', true)">🧪 בדיקת 1 פרה (ללא שמירה)</button>` : ''}
           <button type="button" class="btn btn-primary" onclick="loadVisitNoaFeed('${esc(vd)}', true)">🔄 רענן מיפוי</button>
           <button type="button" class="btn btn-outline-mint" onclick="exportVisitNoaCsv('${esc(vd)}')">📥 ייצא לאקסל / CSV</button>
           <button type="button" class="btn btn-outline-mint" onclick="window.print()">🖨️ הדפסה</button>
-          ${(sm.pending_rows || 0) > 0 ? `<button type="button" class="btn btn-mint" onclick="if(confirm('לסמן את כל הפרות המתועדות בביקור כהוזנו בנעה?')) markVisitNoaStatus('${esc(vd)}', null, 'sent')">✓ סמן את כל הביקור כהוזן</button>` : ''}
-          <a class="btn btn-outline-mint" href="/app/noa-outbox/">🌐 תור נעה הכללי</a>
+          ${(sm.pending_rows || 0) > 0 ? `<button type="button" class="btn btn-outline-mint" onclick="if(confirm('לסמן ידנית את כל הפרות המתועדות בביקור כהוזנו בנעה (בלי להריץ רובוט)?')) markVisitNoaStatus('${esc(vd)}', null, 'sent')">✓ סמן ידנית כהוזן</button>` : ''}
+          <a class="btn btn-outline-mint" href="/app/noa-outbox/?farm=${encodeURIComponent(FARM_ID)}&queue=vet">🌐 תור נעה הכללי</a>
         </div>
+        ${renderVetRobotJobBanner(vd)}
 
         <div class="filter-chips no-print">
           <button type="button" class="chip-btn ${NOA_FEED_FILTER==='all'?'active':''}" onclick="NOA_FEED_FILTER='all';render()">הכל (${allRows.length})</button>

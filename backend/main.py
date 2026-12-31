@@ -26,7 +26,7 @@ from backend.mating_api import router as mating_router
 from backend.insem_api import router as insem_router
 from backend.noa_outbox_api import router as noa_outbox_router
 from backend.robot_insem_api import router as robot_insem_router
-from backend.robot_treatments_api import router as robot_treatments_router
+from backend.robot_treatments_api import router as robot_treatments_router, vet_robot_router as robot_vet_router
 from backend.milk_tests_api import router as milk_tests_router
 from backend.afimilk_lactation_api import router as afimilk_lactation_router
 from backend.afimilk_rumination_api import router as afimilk_rumination_router
@@ -206,6 +206,7 @@ app.include_router(insem_router)
 app.include_router(noa_outbox_router)
 app.include_router(robot_insem_router)
 app.include_router(robot_treatments_router)
+app.include_router(robot_vet_router)
 app.include_router(milk_tests_router)
 app.include_router(history_backfill_router)
 app.include_router(afimilk_lactation_router)

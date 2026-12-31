@@ -134,6 +134,7 @@
           <button id="insemMapBtn" class="btn" style="display:none;" onclick="openInsemMapModal()">⚙️ מיפוי מזריעים לנעה</button>
           <button id="runInsemBtn" class="btn btn-mint" style="display:none;" onclick="openInsemConfirmModal()">🤖 אשר והפעל רובוט לנעה</button>
           <button id="runTreatBtn" class="btn btn-mint" style="display:none;" onclick="openTreatConfirmModal()">🤖 אשר והפעל רובוט טיפולים</button>
+          <button id="runVetBtn" class="btn btn-mint" style="display:none;" onclick="launchVetOutboxRobot(false)">🤖 הזן ביקור וטרינר לנעה</button>
           <button type="button" class="btn" onclick="printOutboxTable()">🖨️ הדפס תור</button>
           <button class="btn" onclick="exportCsv()">📥 ייצא לאקסל / CSV</button>
         </div>
@@ -165,6 +166,20 @@
           </div>
         </div>
         <div id="treatRobotJobStatus" style="display:none;margin-top:10px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;font-size:12.5px;"></div>
+      </div>
+
+      <div id="vetRobotBar" style="display:none;background:linear-gradient(135deg,#EFF4FA,#ecfdf5);border:1px solid #86efac;border-radius:14px;padding:11px 14px;margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div>
+            <div style="font-weight:900;color:#1B365D;font-size:14.5px;">🩺 הזנת ביקורי וטרינר לנעה — הזנה ישירה (10252)</div>
+            <div id="vetRobotSummary" style="font-size:12.5px;color:#334155;margin-top:3px;font-weight:700;">ממתינות להזנה...</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button type="button" class="btn" style="background:#fef3c7;border-color:#f59e0b;color:#92400e;" onclick="launchVetOutboxRobot(true)">🧪 בדיקת 1 פרה (ללא שמירה)</button>
+            <button id="vetBarRunBtn" type="button" class="btn btn-mint" style="padding:8px 14px;font-size:13.5px;" onclick="launchVetOutboxRobot(false)">▶ הזן ביקור וטרינר לנעה עכשיו</button>
+          </div>
+        </div>
+        <div id="vetRobotJobStatus" style="display:none;margin-top:10px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;font-size:12.5px;"></div>
       </div>
 
       <div class="card">
@@ -226,7 +241,7 @@
       return f === '320013' ? '0320013' : f;
     })();
     let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013';
-    const INIT_Q = (QS.get('queue') || '').trim().toLowerCase();
+    const INIT_Q = (QS.get('queue') || QS.get('q') || '').trim().toLowerCase();
     let DATE_FILTER = (QS.get('date') || '').trim().slice(0, 10);
     let DATA = { counts: {}, treatments: [], vet: [], insem: [] };
     let BACKFILL_ITEMS = [];
@@ -237,6 +252,8 @@
     const UNCHECKED_TREAT_IDS = new Set();
     let ACTIVE_TREAT_JOB = null;
     let TREAT_POLL_TIMER = null;
+    let ACTIVE_VET_JOB = null;
+    let VET_POLL_TIMER = null;
     let LAST_RUNNER_HB = null;
     let TREAT_ONLY_INCOMPLETE = false;
     const TREAT_CATALOGS = {};
@@ -303,19 +320,24 @@
       const wrap = document.getElementById('dateFilterWrap');
       const inp = document.getElementById('dateFilterInput');
       if (inp) inp.value = DATE_FILTER || '';
-      if (wrap) wrap.style.display = (DATE_FILTER || ACTIVE_Q === 'insem' || ACTIVE_Q === 'treatments') ? 'inline-flex' : 'none';
+      if (wrap) wrap.style.display = (DATE_FILTER || ACTIVE_Q === 'insem' || ACTIVE_Q === 'treatments' || ACTIVE_Q === 'vet') ? 'inline-flex' : 'none';
       const mb = document.getElementById('insemMapBtn');
       if (mb) mb.style.display = (ACTIVE_Q === 'insem') ? 'inline-flex' : 'none';
       const rb = document.getElementById('runInsemBtn');
       if (rb) rb.style.display = (ACTIVE_Q === 'insem') ? 'inline-flex' : 'none';
       const trb = document.getElementById('runTreatBtn');
       if (trb) trb.style.display = (ACTIVE_Q === 'treatments') ? 'inline-flex' : 'none';
+      const vrb = document.getElementById('runVetBtn');
+      if (vrb) vrb.style.display = (ACTIVE_Q === 'vet') ? 'inline-flex' : 'none';
       const bar = document.getElementById('insemRobotBar');
       if (bar) bar.style.display = (ACTIVE_Q === 'insem') ? 'block' : 'none';
       const tbar = document.getElementById('treatPrepBar');
       if (tbar) tbar.style.display = (ACTIVE_Q === 'treatments') ? 'block' : 'none';
+      const vbar = document.getElementById('vetRobotBar');
+      if (vbar) vbar.style.display = (ACTIVE_Q === 'vet') ? 'block' : 'none';
       if (ACTIVE_Q === 'insem') updateInsemRobotBar();
       if (ACTIVE_Q === 'treatments') updateTreatPrepBar();
+      if (ACTIVE_Q === 'vet') updateVetRobotBar();
     }
 
     function isValidNoaCode(val) {
@@ -508,6 +530,66 @@
 
     function renderInsemJobBox() {
       renderRobotJobBox('insemRobotJobStatus', ACTIVE_INSEM_JOB, () => { ACTIVE_INSEM_JOB = null; renderInsemJobBox(); }, 'הזנת ההזרעות');
+    }
+
+    function updateVetRobotBar() {
+      const pend = (DATA.vet || []).filter(r => r.status === 'pending' && (!DATE_FILTER || String(r.visit_date || '').slice(0, 10) === DATE_FILTER));
+      const sumEl = document.getElementById('vetRobotSummary');
+      if (sumEl) sumEl.innerHTML = `ממתינות להזנה${DATE_FILTER ? ` (${esc(DATE_FILTER)})` : ''}: <strong>${pend.length}</strong> שורות ביקור וטרינר`;
+      const btn = document.getElementById('vetBarRunBtn');
+      const topBtn = document.getElementById('runVetBtn');
+      const jobActive = ACTIVE_VET_JOB && (ACTIVE_VET_JOB.status === 'pending' || ACTIVE_VET_JOB.status === 'running');
+      if (btn) {
+        btn.disabled = jobActive || !pend.length;
+        btn.textContent = jobActive ? `🔄 רובוט וטרינר רץ (#${ACTIVE_VET_JOB.id})` : `▶ הזן ביקור וטרינר לנעה עכשיו (${pend.length})`;
+      }
+      if (topBtn) {
+        topBtn.disabled = jobActive || !pend.length;
+        topBtn.textContent = jobActive ? `🔄 משימה #${ACTIVE_VET_JOB.id}` : `🤖 הזן ביקור וטרינר לנעה (${pend.length})`;
+      }
+      renderRobotJobBox('vetRobotJobStatus', ACTIVE_VET_JOB, () => { ACTIVE_VET_JOB = null; updateVetRobotBar(); }, 'הזנת ביקור וטרינר');
+    }
+
+    async function launchVetOutboxRobot(testOne = false) {
+      const btn = document.getElementById('vetBarRunBtn');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ משגר רובוט...'; }
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/run-vet-robot`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ visit_date: DATE_FILTER || null, test_one: Boolean(testOne) }),
+        });
+        ACTIVE_VET_JOB = res.job;
+        updateVetRobotBar();
+        startVetOutboxJobPolling(res.job.id);
+      } catch (e) {
+        alert(e.message);
+        updateVetRobotBar();
+      }
+    }
+
+    function startVetOutboxJobPolling(jobId) {
+      if (VET_POLL_TIMER) { clearTimeout(VET_POLL_TIMER); VET_POLL_TIMER = null; }
+      let tick = 0;
+      async function pollOnce() {
+        try {
+          const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/robot-job/${encodeURIComponent(jobId)}`);
+          ACTIVE_VET_JOB = res.job;
+          LAST_RUNNER_HB = { runner_online: res.runner_online, runner_last_seen_il: res.runner_last_seen_il };
+          updateVetRobotBar();
+          const st = res.job && res.job.status;
+          tick++;
+          if (st === 'running' && tick % 4 === 0) loadQueues(true);
+          if (st === 'pending' || st === 'running') {
+            VET_POLL_TIMER = setTimeout(pollOnce, 2500);
+          } else {
+            loadQueues(true);
+          }
+        } catch (e) {
+          VET_POLL_TIMER = setTimeout(pollOnce, 4000);
+        }
+      }
+      pollOnce();
     }
 
     function closeTreatConfirmModal() {

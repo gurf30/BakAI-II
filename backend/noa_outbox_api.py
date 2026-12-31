@@ -960,7 +960,8 @@ def export_outbox_csv(farm_id: str, queue: str, request: Request, status_filter:
         conn.close()
 
 
-def _find_active_robot_job(farm_id: str, script_name: str, action_name: str) -> dict[str, Any] | None:
+def _find_active_robot_job(farm_id: str, script_names: str | list[str] | tuple[str, ...], action_name: str) -> dict[str, Any] | None:
+    names = [script_names] if isinstance(script_names, str) else list(script_names)
     core = get_core_conn()
     try:
         with core.cursor(cursor_factory=RealDictCursor) as cur:
@@ -969,13 +970,13 @@ def _find_active_robot_job(farm_id: str, script_name: str, action_name: str) -> 
                 SELECT id, farm_id, script_name, status, created_at
                 FROM robot_jobs
                 WHERE farm_id = %s
-                  AND script_name = %s
+                  AND script_name = ANY(%s)
                   AND status IN ('pending', 'running')
                   AND created_at > NOW() - INTERVAL '2 hours'
                 ORDER BY id DESC
                 LIMIT 1
                 """,
-                (farm_id, script_name),
+                (farm_id, names),
             )
             active_row = cur.fetchone()
         if not active_row:
@@ -1121,7 +1122,7 @@ def run_treatments_robot_endpoint(farm_id: str, body: RunTreatmentsRobotBody, re
             )
         raise HTTPException(status_code=400, detail="אין טיפולים ממתינים ומוכנים להזנה עבור הסינון שנבחר.")
 
-    active_job = _find_active_robot_job(farm_id, "cloud_treatment_entry.ps1", "treatment_entry")
+    active_job = _find_active_robot_job(farm_id, ["cloud_treatment_entry.ps1", "cloud_vet_entry.ps1"], "treatment_entry")
     if active_job:
         return {
             "ok": True,
@@ -1149,6 +1150,150 @@ def run_treatments_robot_endpoint(farm_id: str, body: RunTreatmentsRobotBody, re
         "ready_count": len(ready_rows),
         "skipped_unmapped": len(unmapped_rows),
         "cows": [r.get("cow_number") for r in ready_rows],
+    }
+
+
+def _sync_visit_noa_feed_to_outbox(cur, farm_id: str, vdate: dt.date) -> int:
+    """Expand visit NOA feed rows (with 875/910/877 codes) into pending `noa_vet_outbox` rows."""
+    from backend.vet_api import _build_visit_noa_feed
+
+    feed = _build_visit_noa_feed(cur, farm_id, vdate)
+    cur.execute(
+        """
+        SELECT cow_number, id::text AS id
+        FROM vet_visit_cows
+        WHERE farm_id = %s AND visit_date = %s AND COALESCE(is_deleted, FALSE) = FALSE;
+        """,
+        (farm_id, vdate),
+    )
+    vc_map = {str(r["cow_number"]).strip(): r["id"] for r in cur.fetchall()}
+
+    by_cow_pending: dict[str, list[dict[str, Any]]] = {}
+    for row in feed.get("rows") or []:
+        if row.get("noa_status") in ("verified", "sent", "skipped"):
+            continue
+        cow = str(row.get("cow_number") or "").strip()
+        if cow:
+            by_cow_pending.setdefault(cow, []).append(row)
+
+    inserted = 0
+    for cow, expanded in by_cow_pending.items():
+        cur.execute(
+            """
+            DELETE FROM noa_vet_outbox
+            WHERE farm_id = %s AND visit_date = %s AND cow_number = %s
+              AND status IN ('pending', 'needs_review');
+            """,
+            (farm_id, vdate, cow),
+        )
+        vc_id = vc_map.get(cow)
+        for r in expanded:
+            dc_raw = str(r.get("diag_code") or "").strip()
+            tc_raw = str(r.get("treat_code") or "999").strip()
+            drc_raw = str(r.get("drug_code") or "999").strip()
+            note_val = str(r.get("noa_note") or "").strip()
+            bcs_val = r.get("bcs")
+            if not note_val and bcs_val is not None:
+                btype = str(r.get("bcs_type") or "").strip()
+                note_val = f"צ.ג. {bcs_val}" + (f" ({btype})" if btype else "")
+            cur.execute(
+                """
+                INSERT INTO noa_vet_outbox (
+                    farm_id, cow_visit_id, cow_number, visit_date, event_kind,
+                    diag_name, noa_diag_code, treat_name, noa_treat_code,
+                    drug_name, noa_drug_code, vet_bcs, notes, status
+                ) VALUES (%s, %s::uuid, %s, %s, 'vet_exam', %s, %s, %s, %s, %s, %s, %s, %s, 'pending');
+                """,
+                (
+                    farm_id,
+                    vc_id,
+                    cow,
+                    vdate,
+                    r.get("diag_name") or None,
+                    int(dc_raw) if dc_raw.isdigit() else 999,
+                    r.get("treat_name") or "כללי",
+                    int(tc_raw) if tc_raw.isdigit() else 999,
+                    r.get("drug_name") or "כללי",
+                    drc_raw or "999",
+                    bcs_val,
+                    note_val or None,
+                ),
+            )
+            inserted += 1
+    return inserted
+
+
+class RunVetRobotBody(BaseModel):
+    visit_date: str | None = None
+    outbox_ids: list[str] = []
+    cow_numbers: list[str] = []
+    test_one: bool = False
+    dump_form: bool = False
+
+
+@router.post("/run-vet-robot")
+def run_vet_robot_endpoint(farm_id: str, body: RunVetRobotBody, request: Request):
+    """Expand & queue vet visit findings for immediate NOA 10252 robot entry."""
+    require_farm_access(request, farm_id, allow_viewer=False, allow_worker=True)
+
+    clean_vd = (body.visit_date or "").strip()[:10] or None
+    if clean_vd and not re.match(r"^\d{4}-\d{2}-\d{2}$", clean_vd):
+        raise HTTPException(status_code=400, detail="תאריך ביקור לא תקין (נדרש YYYY-MM-DD)")
+
+    selected_ids = {str(x).strip() for x in (body.outbox_ids or []) if str(x).strip()}
+    for oid in selected_ids:
+        if not re.match(r"^[0-9a-fA-F-]{16,40}$", oid):
+            raise HTTPException(status_code=400, detail=f"מזהה שורה לא תקין: {oid}")
+    selected_cows = {str(x).strip().lstrip("#") for x in (body.cow_numbers or []) if str(x).strip()}
+
+    conn = resolve_farm_db_conn(farm_id)
+    try:
+        cur = conn.cursor()
+        _ensure_outbox_columns(cur, farm_id)
+        if clean_vd:
+            _sync_visit_noa_feed_to_outbox(cur, farm_id, dt.date.fromisoformat(clean_vd))
+            conn.commit()
+        vet_rows = _fetch_all_queues(cur, farm_id).get("vet", [])
+    finally:
+        conn.close()
+
+    candidates = [r for r in vet_rows if r.get("status") == "pending"]
+    if clean_vd:
+        candidates = [r for r in candidates if str(r.get("visit_date") or "")[:10] == clean_vd]
+    if selected_ids:
+        candidates = [r for r in candidates if str(r.get("outbox_id") or "") in selected_ids]
+    if selected_cows:
+        candidates = [r for r in candidates if str(r.get("cow_number") or "").strip() in selected_cows]
+
+    if not candidates:
+        raise HTTPException(status_code=400, detail="אין שורות ביקור וטרינר ממתינות להזנה עבור הסינון שנבחר.")
+
+    active_job = _find_active_robot_job(farm_id, ["cloud_vet_entry.ps1", "cloud_treatment_entry.ps1"], "vet_entry")
+    if active_job:
+        return {
+            "ok": True,
+            "already_running": True,
+            "job": active_job,
+            "ready_count": len(candidates),
+            "cows": list(dict.fromkeys(r.get("cow_number") for r in candidates)),
+        }
+
+    dispatch_res = dispatch_farm_remote_action(
+        farm_id,
+        "vet_entry",
+        params={
+            "visit_date": clean_vd,
+            "outbox_ids": [str(r["outbox_id"]) for r in candidates],
+            "test_one": bool(body.test_one),
+            "dump_form": bool(body.dump_form),
+        },
+    )
+    return {
+        "ok": True,
+        "already_running": False,
+        "job": dispatch_res["job"],
+        "ready_count": len(candidates),
+        "cows": list(dict.fromkeys(r.get("cow_number") for r in candidates)),
     }
 
 

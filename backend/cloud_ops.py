@@ -34,6 +34,7 @@ ALLOWED_REMOTE_ACTIONS = (
     "cattleeye_sync",
     "insem_entry",
     "treatment_entry",
+    "vet_entry",
 )
 
 _FORBIDDEN_SQL_RE = re.compile(
@@ -485,8 +486,8 @@ def _build_remote_action_script(action: str, params: dict[str, Any] | None = Non
         )
         return "cloud_insem_entry.ps1", script
 
-    if act == "treatment_entry":
-        td = str(p.get("treatment_date") or "").strip()
+    if act in ("treatment_entry", "vet_entry"):
+        td = str(p.get("treatment_date") or p.get("visit_date") or "").strip()
         if td and not re.match(r"^\d{4}-\d{2}-\d{2}$", td):
             raise ValueError("treatment_date must be YYYY-MM-DD")
         raw_ids = p.get("outbox_ids") or []
@@ -499,6 +500,8 @@ def _build_remote_action_script(action: str, params: dict[str, Any] | None = Non
                 raise ValueError(f"Invalid outbox_id: {s_oid}")
             clean_ids.append(s_oid)
         args_list = ["-ConfigPath $CfgPath"]
+        if act == "vet_entry":
+            args_list.append("-ApiPrefix '/robot/vet'")
         if td:
             args_list.append(f"-TreatmentDate '{td}'")
         if clean_ids:
@@ -514,7 +517,8 @@ def _build_remote_action_script(action: str, params: dict[str, Any] | None = Non
             f"& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $s {args_str}\r\n"
             "exit $LASTEXITCODE\r\n"
         )
-        return "cloud_treatment_entry.ps1", script
+        script_file = "cloud_vet_entry.ps1" if act == "vet_entry" else "cloud_treatment_entry.ps1"
+        return script_file, script
 
     runner_map = {
         "daily_exports": ("cloud_daily_exports.ps1", "edge_agent\\robot_runner\\Run-DailyExports.ps1"),

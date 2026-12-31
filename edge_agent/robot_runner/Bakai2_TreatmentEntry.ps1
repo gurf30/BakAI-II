@@ -8,10 +8,15 @@ param(
   [switch]$TestOne,
   [string]$TreatmentDate = "",
   [string]$OutboxIds = "",
+  [string]$ApiPrefix = "/robot/treatments",
   [string]$ConfigPath = "",
   [int]$Limit = 30,
   [int]$OpenCmdId = 10252
 )
+
+if (-not $ApiPrefix -or -not $ApiPrefix.StartsWith("/robot/")) {
+  throw "Invalid ApiPrefix: $ApiPrefix"
+}
 
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
@@ -97,7 +102,7 @@ function Invoke-BakaiApi([string]$Path, $Body) {
 function Send-TreatReport($row, [string]$outcome, [string]$message) {
   if (-not $row -or -not $row.claim_token) { return }
   try {
-    $null = Invoke-BakaiApi ("/api/farms/" + $script:BakaiFarmId + "/robot/treatments/report") @{
+    $null = Invoke-BakaiApi ("/api/farms/" + $script:BakaiFarmId + $ApiPrefix + "/report") @{
       outbox_id = $row.outbox_id
       claim_token = $row.claim_token
       outcome = $outcome
@@ -165,7 +170,7 @@ if ($TreatmentDate) { $claimBody.treatment_date = $TreatmentDate }
 if ($OutboxIds) { $claimBody.outbox_ids = @($OutboxIds.Split(",") | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 if ($TestOne -or $DumpForm) { $claimBody.limit = 1 }
 
-$claim = Invoke-BakaiApi ("/api/farms/" + $script:BakaiFarmId + "/robot/treatments/claim") $claimBody
+$claim = Invoke-BakaiApi ("/api/farms/" + $script:BakaiFarmId + $ApiPrefix + "/claim") $claimBody
 $rows = @($claim.rows)
 Write-BkLog ("claim farm=" + $script:BakaiFarmId + " rows=" + $rows.Count + " review=" + @($claim.needs_review).Count)
 if ($DryRun) {

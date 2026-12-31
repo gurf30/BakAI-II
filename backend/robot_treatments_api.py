@@ -25,8 +25,10 @@ except Exception:
     IL_TZ = dt.timezone(dt.timedelta(hours=2))
 
 router = APIRouter(prefix="/api/farms/{farm_id}/robot/treatments", tags=["robot-treatments"])
+vet_robot_router = APIRouter(prefix="/api/farms/{farm_id}/robot/vet", tags=["robot-vet"])
 
 _SCHEMA_READY: set[str] = set()
+_VET_SCHEMA_READY: set[str] = set()
 OUTCOMES = (
     "prepared_no_save",
     "save_attempted",
@@ -59,21 +61,22 @@ def _digits(value: Any) -> str:
     return re.sub(r"\D", "", str(value or ""))
 
 
-def _ensure_schema(conn, farm_id: str) -> None:
-    if farm_id in _SCHEMA_READY:
+def _ensure_schema(conn, farm_id: str, table_name: str = "noa_treatment_outbox") -> None:
+    ready_set = _VET_SCHEMA_READY if table_name == "noa_vet_outbox" else _SCHEMA_READY
+    if farm_id in ready_set:
         return
     with conn.cursor() as cur:
         ensure_treatment_outbox_schema(cur, farm_id)
         cur.execute(
-            """
-            ALTER TABLE noa_treatment_outbox ADD COLUMN IF NOT EXISTS claim_token TEXT;
-            ALTER TABLE noa_treatment_outbox ADD COLUMN IF NOT EXISTS lease_until TIMESTAMPTZ;
-            ALTER TABLE noa_treatment_outbox ADD COLUMN IF NOT EXISTS attempt_count INTEGER NOT NULL DEFAULT 0;
-            ALTER TABLE noa_treatment_outbox ADD COLUMN IF NOT EXISTS write_stage TEXT;
+            f"""
+            ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS claim_token TEXT;
+            ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS lease_until TIMESTAMPTZ;
+            ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS attempt_count INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS write_stage TEXT;
             """
         )
     conn.commit()
-    _SCHEMA_READY.add(farm_id)
+    ready_set.add(farm_id)
 
 
 def _require_agent(request: Request, farm_id: str, x_api_key: str | None) -> None:
@@ -95,10 +98,10 @@ def _ref_exists(cur, table_key: str, code: str) -> bool:
     return cur.fetchone() is not None
 
 
-def _review(cur, outbox_id: str, reason: str) -> None:
+def _review(cur, outbox_id: str, reason: str, table_name: str = "noa_treatment_outbox") -> None:
     cur.execute(
-        """
-        UPDATE noa_treatment_outbox
+        f"""
+        UPDATE {table_name}
         SET status = 'needs_review', error_message = %s, write_stage = 'needs_review',
             claim_token = NULL, lease_until = NULL, updated_at = NOW()
         WHERE outbox_id = %s::uuid
@@ -107,24 +110,20 @@ def _review(cur, outbox_id: str, reason: str) -> None:
     )
 
 
-@router.post("/claim")
-def claim_treatment_rows(
-    farm_id: str,
-    body: ClaimTreatmentsBody,
-    request: Request,
-    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
-):
-    _require_agent(request, farm_id, x_api_key)
+def _claim_entry_rows(farm_id: str, table_name: str, body: ClaimTreatmentsBody) -> dict[str, Any]:
+    """Atomically claim ready treatment or vet outbox rows for NOA 10252 entry."""
+    is_vet = table_name == "noa_vet_outbox"
+    date_col = "visit_date" if is_vet else "treatment_date"
     conn = resolve_farm_db_conn(farm_id)
     try:
-        _ensure_schema(conn, farm_id)
+        _ensure_schema(conn, farm_id, table_name)
         now = _now()
         claimed: list[dict[str, Any]] = []
         rejected: list[dict[str, str]] = []
         with conn.cursor() as cur:
             cur.execute(
-                """
-                UPDATE noa_treatment_outbox
+                f"""
+                UPDATE {table_name}
                 SET status = 'pending', claim_token = NULL, lease_until = NULL,
                     write_stage = 'lease_expired', updated_at = NOW()
                 WHERE farm_id = %s AND status = 'pending'
@@ -134,8 +133,8 @@ def claim_treatment_rows(
                 (farm_id,),
             )
             cur.execute(
-                """
-                UPDATE noa_treatment_outbox
+                f"""
+                UPDATE {table_name}
                 SET status = 'needs_review',
                     error_message = 'save was attempted and the lease expired before a confirmed close',
                     write_stage = 'save_attempted', claim_token = NULL, lease_until = NULL, updated_at = NOW()
@@ -152,59 +151,72 @@ def claim_treatment_rows(
                 "(o.lease_until IS NULL OR o.lease_until < NOW())",
             ]
             if body.treatment_date:
-                where.append("o.treatment_date = %s")
+                where.append(f"o.{date_col} = %s")
                 params.append(body.treatment_date[:10])
             if body.outbox_ids:
                 where.append("o.outbox_id = ANY(%s::uuid[])")
                 params.append(body.outbox_ids)
             params.append(body.limit)
-            cur.execute(
-                f"""
-                SELECT o.outbox_id::text AS outbox_id, o.cow_number, o.treatment_date,
-                       o.app_drug, o.noa_drug_code, o.noa_drug_name,
-                       o.noa_diag_code, o.noa_diag_name, o.noa_treat_code, o.verb,
-                       o.dose, o.times_per_day, o.repeat_days, o.notes, o.queue_line
-                FROM noa_treatment_outbox o
-                WHERE {' AND '.join(where)}
-                ORDER BY o.treatment_date, o.cow_number, o.created_at
-                LIMIT %s
-                FOR UPDATE OF o SKIP LOCKED
-                """,
-                tuple(params),
-            )
+            if is_vet:
+                select_sql = f"""
+                    SELECT o.outbox_id::text AS outbox_id, o.cow_number, o.visit_date AS entry_date,
+                           o.noa_diag_code, o.diag_name AS noa_diag_name,
+                           o.noa_treat_code, o.treat_name,
+                           o.noa_drug_code, o.drug_name AS noa_drug_name,
+                           o.vet_bcs, o.notes
+                    FROM noa_vet_outbox o
+                    WHERE {' AND '.join(where)}
+                    ORDER BY o.visit_date, o.cow_number, o.created_at
+                    LIMIT %s
+                    FOR UPDATE OF o SKIP LOCKED
+                """
+            else:
+                select_sql = f"""
+                    SELECT o.outbox_id::text AS outbox_id, o.cow_number, o.treatment_date AS entry_date,
+                           o.app_drug, o.noa_drug_code, o.noa_drug_name,
+                           o.noa_diag_code, o.noa_diag_name, o.noa_treat_code, o.verb,
+                           o.dose, o.times_per_day, o.repeat_days, o.notes, o.queue_line
+                    FROM noa_treatment_outbox o
+                    WHERE {' AND '.join(where)}
+                    ORDER BY o.treatment_date, o.cow_number, o.created_at
+                    LIMIT %s
+                    FOR UPDATE OF o SKIP LOCKED
+                """
+            cur.execute(select_sql, tuple(params))
             rows = [dict(r) for r in cur.fetchall()]
             for row in rows:
                 outbox_id = row["outbox_id"]
                 cow = _digits(row.get("cow_number"))
-                diag_code = _digits(row.get("noa_diag_code") or "999")
-                treat_code = _digits(row.get("noa_treat_code"))
-                drug_code = _digits(row.get("noa_drug_code"))
-                tdate = row["treatment_date"]
+                default_diag = "499" if (is_vet and str(row.get("noa_diag_name") or "").strip() in ("בסדר", "נבדקה")) else "999"
+                diag_code = _digits(row.get("noa_diag_code")) or default_diag
+                treat_code = _digits(row.get("noa_treat_code")) or ("999" if is_vet else "")
+                drug_code = _digits(row.get("noa_drug_code")) or ("999" if is_vet else "")
+                tdate = row["entry_date"]
                 tday = tdate if isinstance(tdate, dt.date) else dt.date.fromisoformat(str(tdate)[:10])
 
                 problem = None
                 if not cow:
                     problem = "cow_number is missing or not numeric"
                 elif tday > now.date():
-                    problem = "treatment_date is in the future"
-                elif not diag_code or not _ref_exists(cur, "diagnoses", diag_code):
+                    problem = "entry_date is in the future"
+                elif not diag_code or (diag_code != "999" and not _ref_exists(cur, "diagnoses", diag_code)):
                     problem = f"noa_diag_code {diag_code or '(empty)'} is not in NOA diagnoses (875)"
-                elif not treat_code or not _ref_exists(cur, "medical_treatments", treat_code):
+                elif not treat_code or (treat_code != "999" and not _ref_exists(cur, "medical_treatments", treat_code)):
                     problem = f"noa_treat_code {treat_code or '(empty)'} is not in NOA treatments (910)"
-                elif not drug_code or not _ref_exists(cur, "medicines", drug_code):
+                elif not drug_code or (drug_code != "999" and not _ref_exists(cur, "medicines", drug_code)):
                     problem = f"noa_drug_code {drug_code or '(empty)'} is not in NOA medicines (877)"
 
                 if problem:
                     if not body.dry_run:
-                        _review(cur, outbox_id, problem)
+                        _review(cur, outbox_id, problem, table_name)
                     rejected.append({"outbox_id": outbox_id, "reason": problem})
                     continue
 
                 token = uuid.uuid4().hex
                 if not body.dry_run:
                     cur.execute(
-                        """
-                        UPDATE noa_treatment_outbox
+                        f"""
+                        UPDATE {table_name}
                         SET claim_token = %s,
                             lease_until = NOW() + (%s || ' seconds')::interval,
                             attempt_count = COALESCE(attempt_count, 0) + 1,
@@ -214,13 +226,18 @@ def claim_treatment_rows(
                         """,
                         (token, str(body.lease_seconds), outbox_id),
                     )
-                rep_days = max(1, int(row.get("repeat_days") or 1))
-                dose_txt = str(row.get("dose") or "").strip()
-                verb_txt = str(row.get("verb") or "").strip() or "הזרקה"
-                tail = "חזרה אחת" if rep_days == 1 else f"{rep_days} חזרות"
-                body_txt = f"{verb_txt} {dose_txt}" if dose_txt and verb_txt not in dose_txt else (dose_txt or verb_txt)
                 note_txt = " ".join(str(row.get("notes") or "").split())[:120]
-                remark = f"{body_txt}, {tail}" + (f" | {note_txt}" if note_txt else "")
+                if is_vet:
+                    bcs_v = row.get("vet_bcs")
+                    bcs_tag = f"צ.ג. {bcs_v}" if (bcs_v is not None and "צ.ג" not in note_txt) else ""
+                    remark = " | ".join(x for x in (bcs_tag, note_txt) if x)[:120]
+                else:
+                    rep_days = max(1, int(row.get("repeat_days") or 1))
+                    dose_txt = str(row.get("dose") or "").strip()
+                    verb_txt = str(row.get("verb") or "").strip() or "הזרקה"
+                    tail = "חזרה אחת" if rep_days == 1 else f"{rep_days} חזרות"
+                    body_txt = f"{verb_txt} {dose_txt}" if dose_txt and verb_txt not in dose_txt else (dose_txt or verb_txt)
+                    remark = f"{body_txt}, {tail}" + (f" | {note_txt}" if note_txt else "")
                 claimed.append(
                     {
                         "outbox_id": outbox_id,
@@ -228,16 +245,16 @@ def claim_treatment_rows(
                         "cow_number": cow,
                         "treatment_date": tday.isoformat(),
                         "noa_date": tday.strftime("%d%m%y"),
-                        "app_drug": row.get("app_drug"),
+                        "app_drug": row.get("app_drug") or row.get("noa_drug_name"),
                         "noa_diag_code": diag_code,
                         "noa_diag_name": row.get("noa_diag_name"),
                         "noa_treat_code": treat_code,
-                        "verb": row.get("verb"),
+                        "verb": row.get("verb") or row.get("treat_name"),
                         "noa_drug_code": drug_code,
                         "noa_drug_name": row.get("noa_drug_name"),
                         "dose": row.get("dose"),
                         "times_per_day": row.get("times_per_day") or "1",
-                        "repeat_days": rep_days,
+                        "repeat_days": max(1, int(row.get("repeat_days") or 1)),
                         "notes": row.get("notes"),
                         "remark": remark,
                     }
@@ -254,24 +271,18 @@ def claim_treatment_rows(
         conn.close()
 
 
-@router.post("/report")
-def report_treatment_row(
-    farm_id: str,
-    body: ReportTreatmentBody,
-    request: Request,
-    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
-):
-    _require_agent(request, farm_id, x_api_key)
+def _report_entry_row(farm_id: str, table_name: str, body: ReportTreatmentBody) -> dict[str, Any]:
+    """Record NOA 10252 robot outcome for a claimed treatment or vet outbox row."""
     if body.outcome not in OUTCOMES:
         raise HTTPException(status_code=400, detail="unknown outcome")
     conn = resolve_farm_db_conn(farm_id)
     try:
-        _ensure_schema(conn, farm_id)
+        _ensure_schema(conn, farm_id, table_name)
         with conn.cursor() as cur:
             cur.execute(
-                """
+                f"""
                 SELECT outbox_id::text AS outbox_id, status, claim_token, write_stage
-                FROM noa_treatment_outbox
+                FROM {table_name}
                 WHERE farm_id = %s AND outbox_id = %s::uuid
                 FOR UPDATE
                 """,
@@ -301,8 +312,8 @@ def report_treatment_row(
                 status = "needs_review"
 
             cur.execute(
-                """
-                UPDATE noa_treatment_outbox
+                f"""
+                UPDATE {table_name}
                 SET status = %s, write_stage = %s, error_message = %s,
                     claim_token = NULL, lease_until = NULL, updated_at = NOW()
                 WHERE outbox_id = %s::uuid
@@ -320,3 +331,47 @@ def report_treatment_row(
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     finally:
         conn.close()
+
+
+@router.post("/claim")
+def claim_treatment_rows(
+    farm_id: str,
+    body: ClaimTreatmentsBody,
+    request: Request,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+):
+    _require_agent(request, farm_id, x_api_key)
+    return _claim_entry_rows(farm_id, "noa_treatment_outbox", body)
+
+
+@router.post("/report")
+def report_treatment_row(
+    farm_id: str,
+    body: ReportTreatmentBody,
+    request: Request,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+):
+    _require_agent(request, farm_id, x_api_key)
+    return _report_entry_row(farm_id, "noa_treatment_outbox", body)
+
+
+@vet_robot_router.post("/claim")
+def claim_vet_rows(
+    farm_id: str,
+    body: ClaimTreatmentsBody,
+    request: Request,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+):
+    _require_agent(request, farm_id, x_api_key)
+    return _claim_entry_rows(farm_id, "noa_vet_outbox", body)
+
+
+@vet_robot_router.post("/report")
+def report_vet_row(
+    farm_id: str,
+    body: ReportTreatmentBody,
+    request: Request,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+):
+    _require_agent(request, farm_id, x_api_key)
+    return _report_entry_row(farm_id, "noa_vet_outbox", body)
