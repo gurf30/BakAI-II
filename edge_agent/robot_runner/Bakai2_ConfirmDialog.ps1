@@ -170,6 +170,8 @@ function Invoke-BakaiPreRunApproval {
         $form.Controls.Add($btnLater)
 
         $form.Show()
+        $form.Refresh()
+        $pnlTop.Refresh()
         [System.Windows.Forms.Application]::DoEvents()
 
         $deadline = (Get-Date).AddSeconds([Math]::Max(1, $WaitSeconds))
@@ -180,9 +182,10 @@ function Invoke-BakaiPreRunApproval {
             if ($rem -lt 0) { $rem = 0 }
             if ($rem -ne $lastShown) {
                 $lblCount.Text = "$tCountPfx $rem $tSecWord..."
+                $lblCount.Refresh()
                 $lastShown = $rem
             }
-            try { $form.TopMost = $true } catch {}
+            try { $form.TopMost = $true; $form.Update() } catch {}
             try { [System.Windows.Forms.Application]::DoEvents() } catch {}
             if ($PumpCallback) { try { & $PumpCallback } catch {} }
             Start-Sleep -Milliseconds 50

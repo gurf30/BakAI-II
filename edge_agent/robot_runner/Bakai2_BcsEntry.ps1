@@ -84,13 +84,21 @@ public class BkBcsUi {
 }
 
 function Invoke-BakaiApi([string]$Path, $Body) {
-  $wc = New-Object System.Net.WebClient
-  $wc.Encoding = [System.Text.Encoding]::UTF8
-  $wc.Headers.Add("Content-Type", "application/json; charset=utf-8")
-  if ($script:BakaiApiKey) { $wc.Headers.Add("X-API-Key", [string]$script:BakaiApiKey) }
+  if (-not $script:BakaiHttpClient) {
+    Add-Type -AssemblyName System.Net.Http
+    $script:BakaiHttpClient = New-Object System.Net.Http.HttpClient
+    $script:BakaiHttpClient.Timeout = [TimeSpan]::FromSeconds(30)
+  }
   $json = $Body | ConvertTo-Json -Depth 6 -Compress
   $uri = $script:BakaiApiUrl + $Path
-  $raw = $wc.UploadString($uri, "POST", $json)
+  $req = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, $uri)
+  if ($script:BakaiApiKey) { [void]$req.Headers.TryAddWithoutValidation("X-API-Key", [string]$script:BakaiApiKey) }
+  $req.Content = New-Object System.Net.Http.StringContent($json, [System.Text.Encoding]::UTF8, "application/json")
+  $resp = $script:BakaiHttpClient.SendAsync($req).GetAwaiter().GetResult()
+  $raw = $resp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+  if (-not $resp.IsSuccessStatusCode) {
+    throw ("HTTP " + [int]$resp.StatusCode + " from " + $Path + ": " + $raw)
+  }
   if ([string]::IsNullOrWhiteSpace($raw)) { return $null }
   return ($raw | ConvertFrom-Json)
 }
@@ -173,6 +181,73 @@ function Set-W1SessionFields($w1Grid, $w1H12, $w1H10, [int]$rowY, [string]$targe
   $gotE = ([NOACore]::Text($w1H10)).Trim()
   if ($gotE -ne $targetEval) { throw "10031 evaluator read-back mismatch: '$gotE' != '$targetEval'" }
   Send "{TAB}" 180
+}
+
+function Open-W2ForDate($procObj, [IntPtr]$w1, [IntPtr]$w1Grid, [IntPtr]$btn1016, [string]$targetCompact, [string]$targetSlash) {
+  for ($findTry = 0; $findTry -lt 4; $findTry++) {
+    if ($findTry -gt 0) {
+      $cyTry = 28 + ($findTry * 18)
+      [void][BkBcsUi]::PostClickClient($w1Grid, 90, $cyTry)
+      $null = Wait-Pump 150
+    }
+    Mark-OwnInput 1500
+    [void][BkBcsUi]::PostMessage($btn1016, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+    $w2Open = Wait-Until -TimeoutMs 8000 -Why "W2 BCS cows screen" -Condition { (Get-NoaInnerList $procObj).Count -ge 2 }
+    if (-not $w2Open) { throw "W2 (בחירת פרות להערכת מצב גופני) did not open" }
+    $w2Cand = [IntPtr](@(Get-NoaInnerList $procObj | Where-Object { $_ -ne $w1 })[0])
+    $null = Wait-Pump 350
+    $w2DateDw = [BkBcsUi]::FindChildById($w2Cand, 1013)
+    $w2DatePb = if (Test-Handle $w2DateDw) { [BkBcsUi]::FindChildById($w2DateDw, 10) } else { [IntPtr]::Zero }
+    $w2DateTxt = if (Test-Handle $w2DatePb) { ([NOACore]::Text($w2DatePb)) -replace '[^0-9]', '' } else { "" }
+    if ($w2DateTxt -eq $targetCompact) { return $w2Cand }
+    Mark-OwnInput 1500
+    [void][BkBcsUi]::PostMessage($w2Cand, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+    $null = Wait-Until -TimeoutMs 4000 -Why "close W2 mismatch ($w2DateTxt != $targetCompact)" -Condition { (Get-NoaInnerList $procObj).Count -le 1 }
+    $null = Wait-Pump 150
+  }
+  throw "Could not open W2 for date $targetSlash"
+}
+
+function Save-W2ChunkAndVerify($procObj, [IntPtr]$mainH, [IntPtr]$w2, $chunkRows, $processedSet) {
+  $null = Save-Diag "bcs_w2_before_save"
+  $btnSaveW2 = [BkBcsUi]::FindChildById($w2, 1004)
+  if (-not (Test-Handle $btnSaveW2)) { throw "W2 Save button (id=1004) not found" }
+  $null = Front-Win $mainH
+  $null = Mark-OwnInput 1500
+  [void][BkBcsUi]::PostMessage($btnSaveW2, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+  $null = Wait-Pump 800
+  $saveDlg = Get-TopDlg $procObj
+  if ($saveDlg -ne [IntPtr]::Zero) {
+    $null = Save-Diag "bcs_w2_savedlg"
+    $dt = Get-NoaTitle $saveDlg
+    foreach ($sr in $chunkRows) {
+      $null = Send-BcsReport $sr "save_attempted" ("dialog after W2 save(1004): " + $dt)
+      [void]$processedSet.Add($sr.outbox_id)
+    }
+    return 40
+  }
+  $null = Save-Diag "bcs_w2_after_save"
+  $null = Mark-OwnInput 1500
+  [void][BkBcsUi]::PostMessage($w2, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+  $null = Wait-Until -TimeoutMs 3500 -Why "verify W2 clean close after save" -Condition {
+    ((Get-NoaTopWindows $procObj).Count -ge 1) -or ((Get-NoaInnerList $procObj).Count -le 1)
+  }
+  $null = Wait-Pump 250
+  $dirtyDlg = Get-TopDlg $procObj
+  if ($dirtyDlg -ne [IntPtr]::Zero) {
+    $null = Save-Diag "bcs_w2_notsaved_dlg"
+    $ddt = Get-NoaTitle $dirtyDlg
+    foreach ($sr in $chunkRows) {
+      $null = Send-BcsReport $sr "save_attempted" ("W2 still dirty after save(1004): " + $ddt)
+      [void]$processedSet.Add($sr.outbox_id)
+    }
+    return 40
+  }
+  foreach ($sr in $chunkRows) {
+    $null = Send-BcsReport $sr "saved_form_closed" "saved via NOA 10031 (1004 verified)"
+    [void]$processedSet.Add($sr.outbox_id)
+  }
+  return 0
 }
 
 function Write-BkLog([string]$Message) {
@@ -463,6 +538,7 @@ try {
     }
 
     $btn1019 = [BkBcsUi]::FindChildById($w2, 1019)
+    $btn1030 = [BkBcsUi]::FindChildById($w2, 1030)
     $pbdw1006 = [BkBcsUi]::FindChildById($w2, 1006)
     if (-not (Test-Handle $btn1019) -or -not (Test-Handle $pbdw1006)) {
       throw "Missing W2 controls (1019 or 1006)"
@@ -470,156 +546,266 @@ try {
     $gridRect = [BkBcsUi]::RectOf($pbdw1006)
     $scoreColX = [Math]::Max(20, [int][Math]::Round(($gridRect.R - $gridRect.L) * 0.17))
 
+    $chunkSize = 25
     $rowPos = 0
-    foreach ($r in $grpRows) {
-      $rowPos++
-      $cow = [string]$r.cow_number
-      $scoreStr = [string]$r.bcs_score
-      Set-Stage $rowPos $grpRows.Count ("BCS " + $cow + " -> " + $scoreStr)
+    for ($offset = 0; $offset -lt $grpRows.Count; $offset += $chunkSize) {
+      $endIdx = [Math]::Min($offset + $chunkSize - 1, $grpRows.Count - 1)
+      $batch = @($grpRows[$offset..$endIdx])
+      $didBulk = $false
 
-      # Open single-cow picker (1019 הוסף -> "בחירת בן בקר")
-      Mark-OwnInput 1500
-      [BkBcsUi]::PostMessage($btn1019, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
-      $cowDlgOpen = Wait-Until -TimeoutMs 5000 -Why "single cow dialog" -Condition { (Get-TopDlg $p) -ne [IntPtr]::Zero }
-      if (-not $cowDlgOpen) { throw "Single-cow dialog (1019) did not open for cow $cow" }
-      $cDlg = Get-TopDlg $p
-      Wait-Pump 200
-      Send-BcsNumericKeys $cow
-      Wait-Pump 120
-      $btnPick = [BkBcsUi]::FindChildById($cDlg, 1014)
-      if (-not (Test-Handle $btnPick)) { $btnPick = [BkBcsUi]::FindButton($cDlg, $T_BAHAR) }
-      if (-not (Test-Handle $btnPick)) { throw "Pick button (1014/בחר) not found in cow dialog" }
-      Front-Win $cDlg
-      Mark-OwnInput 1500
-      [BkBcsUi]::PostMessage($btnPick, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
-
-      $pickerDone = Wait-Until -TimeoutMs 4000 -Why "cow picker result" -Condition {
-        $dlgs = @(Get-NoaTopWindows $p)
-        ($dlgs.Count -eq 0) -or ($dlgs.Count -ge 2) -or ($dlgs[0] -ne $cDlg)
-      }
-      Wait-Pump 250
-
-      $dlgsNow = @(Get-NoaTopWindows $p)
-      if ($dlgsNow.Count -gt 0) {
-        $errDlg = @($dlgsNow | Where-Object { $_ -ne $cDlg }) | Select-Object -First 1
-        if (-not $errDlg) { $errDlg = $dlgsNow[0] }
-        $etitle = Get-NoaTitle $errDlg
-        $hasPickerStill = ($dlgsNow -contains $cDlg)
-        $isCriteriaWarn = (-not $hasPickerStill) -and ($dlgsNow.Count -eq 1) -and ($etitle -match 'BKR1923')
-
-        if ($isCriteriaWarn) {
-          Log ("Cow $cow criteria warning ($etitle) - confirming OK and continuing to enter BCS score $scoreStr")
-          $bOk = [BkBcsUi]::FindChildById($errDlg, 1018)
-          if (-not (Test-Handle $bOk)) { $bOk = [BkBcsUi]::FindButton($errDlg, $T_ISHUR) }
-          if (Test-Handle $bOk) { [BkBcsUi]::PostMessage($bOk, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
-          else { [BkBcsUi]::PostMessage($errDlg, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
-          $null = Wait-Until -TimeoutMs 3000 -Why "close BKR1923 warning" -Condition { (Get-NoaTopWindows $p).Count -eq 0 }
-          Wait-Pump 180
-        } else {
-          Save-Diag ("bcs_cow_err_" + $cow)
-          Log ("Cow $cow picker dialog: $etitle")
-          foreach ($d in $dlgsNow) {
-            $bOk = [BkBcsUi]::FindChildById($d, 1018)
-            if (-not (Test-Handle $bOk)) { $bOk = [BkBcsUi]::FindButton($d, $T_ISHUR) }
-            if (-not (Test-Handle $bOk)) { $bOk = [BkBcsUi]::FindButton($d, $T_LO) }
-            if (Test-Handle $bOk) { [BkBcsUi]::PostMessage($bOk, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); Wait-Pump 200 }
-            else { [BkBcsUi]::PostMessage($d, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero); Wait-Pump 200 }
+      if ((Test-Handle $btn1030) -and (-not $TestOne) -and ($batch.Count -ge 2)) {
+        Set-Stage ($offset + 1) $grpRows.Count ("Bulk 1030 x$($batch.Count): $($batch[0].cow_number)..$($batch[-1].cow_number)")
+        Log ("Bulk 1030 adding $($batch.Count) cows ($($batch[0].cow_number)..$($batch[-1].cow_number))")
+        $null = Front-Win $mainH
+        $null = Mark-OwnInput 1500
+        [void][BkBcsUi]::PostMessage($btn1030, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        $d30Open = Wait-Until -TimeoutMs 5000 -Why "1030 bulk cow picker" -Condition { (Get-TopDlg $p) -ne [IntPtr]::Zero }
+        if ($d30Open) {
+          $d30 = Get-TopDlg $p
+          Wait-Pump 250
+          $f30 = Get-FocusInfo
+          if ($f30 -and $f30.Id -eq 10 -and $f30.ParentId -eq 1001) {
+            foreach ($br in $batch) {
+              Send-BcsNumericKeys ([string]$br.cow_number)
+              Send "{TAB}" 90
+            }
+            $bPick30 = [BkBcsUi]::FindChildById($d30, 1002)
+            if (-not (Test-Handle $bPick30)) { $bPick30 = [BkBcsUi]::FindButton($d30, $T_BAHAR) }
+            if (Test-Handle $bPick30) {
+              $null = Front-Win $d30
+              $null = Mark-OwnInput 1500
+              [void][BkBcsUi]::PostMessage($bPick30, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+              $bulkSw = [Diagnostics.Stopwatch]::StartNew()
+              $zeroDlgStreak = 0
+              $bulkSettled = $false
+              $bulkFallback = $false
+              while ($bulkSw.ElapsedMilliseconds -lt 25000) {
+                Wait-Pump 150
+                $dlgs30 = @(Get-NoaTopWindows $p)
+                if ($dlgs30.Count -eq 0) {
+                  $fSettled = Get-FocusInfo
+                  if ($fSettled -and $fSettled.Id -eq 11 -and $fSettled.ParentId -eq 1006) {
+                    $zeroDlgStreak++
+                    if ($zeroDlgStreak -ge 2) { $bulkSettled = $true; break }
+                  } else {
+                    $zeroDlgStreak = 0
+                  }
+                  continue
+                }
+                $zeroDlgStreak = 0
+                $hasD30 = ($dlgs30 -contains $d30)
+                $otherDlgs = @($dlgs30 | Where-Object { $_ -ne $d30 })
+                if ($otherDlgs.Count -gt 0) {
+                  $od = $otherDlgs[0]
+                  $ot = Get-NoaTitle $od
+                  if ($ot -match 'BKR1923') {
+                    Log ("Bulk 1030 criteria warning ($ot) - confirming OK")
+                    $bOk30 = [BkBcsUi]::FindChildById($od, 1018)
+                    if (-not (Test-Handle $bOk30)) { $bOk30 = [BkBcsUi]::FindButton($od, $T_ISHUR) }
+                    if (Test-Handle $bOk30) { [void][BkBcsUi]::PostMessage($bOk30, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+                    else { [void][BkBcsUi]::PostMessage($od, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+                    Wait-Pump 180
+                    continue
+                  }
+                  Log ("Bulk 1030 dialog (hasD30=$hasD30 title=$ot) - closing and falling back to 1019")
+                  $null = Save-Diag ("bcs_1030_fallback_" + $batch[0].cow_number)
+                  foreach ($dd in $otherDlgs) {
+                    $bOkF = [BkBcsUi]::FindChildById($dd, 1018)
+                    if (-not (Test-Handle $bOkF)) { $bOkF = [BkBcsUi]::FindButton($dd, $T_ISHUR) }
+                    if (-not (Test-Handle $bOkF)) { $bOkF = [BkBcsUi]::FindButton($dd, $T_LO) }
+                    if (Test-Handle $bOkF) { [void][BkBcsUi]::PostMessage($bOkF, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); Wait-Pump 200 }
+                    else { [void][BkBcsUi]::PostMessage($dd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero); Wait-Pump 200 }
+                  }
+                  $bulkFallback = $true
+                } elseif ($bulkSw.ElapsedMilliseconds -gt 4000) {
+                  Log "Bulk 1030 dialog stayed open >4s - closing and falling back to 1019"
+                  $null = Save-Diag ("bcs_1030_stuck_" + $batch[0].cow_number)
+                  $bulkFallback = $true
+                }
+                if ($bulkFallback) {
+                  if ($dlgs30 -contains $d30) {
+                    $bClose30 = [BkBcsUi]::FindChildById($d30, 1003)
+                    if (Test-Handle $bClose30) { [void][BkBcsUi]::PostMessage($bClose30, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+                    else { [void][BkBcsUi]::PostMessage($d30, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+                    $null = Wait-Until -TimeoutMs 3000 -Why "close 1030 dialog" -Condition { (Get-NoaTopWindows $p).Count -eq 0 }
+                  }
+                  break
+                }
+              }
+              if (-not $bulkSettled -and -not $bulkFallback) {
+                $null = Save-Diag ("bcs_1030_nosettle_" + $batch[0].cow_number)
+                throw "Bulk 1030 did not settle onto W2 דרוג (id=11) within 25s"
+              }
+              if ($bulkSettled) {
+                for ($idx = $batch.Count - 1; $idx -ge 0; $idx--) {
+                  $br = $batch[$idx]
+                  $bcow = [string]$br.cow_number
+                  $bscore = [string]$br.bcs_score
+                  $rowPos = $offset + ($batch.Count - $idx)
+                  Set-Stage $rowPos $grpRows.Count ("BCS " + $bcow + " -> " + $bscore)
+                  Wait-Pump 50
+                  $focB = Get-FocusInfo
+                  $cellTxt = if ($focB -and (Test-Handle $focB.Handle)) { ([BkField]::WmText($focB.Handle)).Trim() } else { "" }
+                  if (-not $focB -or $focB.Id -ne 11 -or $focB.ParentId -ne 1006 -or $cellTxt -ne '0') {
+                    $null = Save-Diag ("bcs_1030_badcell_" + $bcow)
+                    throw ("Bulk 1030 reverse cell mismatch cow=$bcow idx=$idx (id=$($focB.Id) par=$($focB.ParentId) txt='$cellTxt' want id=11 txt='0')")
+                  }
+                  Send-BcsNumericKeys $bscore
+                  Wait-Pump 80
+                  if ($idx -gt 0) { Send "+{TAB}" 130 }
+                  else { Send "{TAB}" 130 }
+                  $scoreErrB = Get-TopDlg $p
+                  if ($scoreErrB -ne [IntPtr]::Zero) {
+                    $sebTitle = Get-NoaTitle $scoreErrB
+                    $null = Save-Diag ("bcs_score_err_" + $bcow)
+                    throw ("Bulk 1030 score dialog on cow=$bcow score=${bscore}: $sebTitle")
+                  }
+                }
+                $saveSentRows += $batch
+                $didBulk = $true
+              }
+            }
+          } else {
+            Log ("Bulk 1030 initial focus unexpected (id=$($f30.Id) par=$($f30.ParentId)) - closing for 1019 fallback")
+            $bClose30 = [BkBcsUi]::FindChildById($d30, 1003)
+            if (Test-Handle $bClose30) { [void][BkBcsUi]::PostMessage($bClose30, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+            else { [void][BkBcsUi]::PostMessage($d30, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+            $null = Wait-Until -TimeoutMs 3000 -Why "close 1030 bad focus" -Condition { (Get-NoaTopWindows $p).Count -eq 0 }
           }
-          Send-BcsReport $r "failed" ("cow picker dialog: " + $etitle)
-          [void]$processed.Add($r.outbox_id)
-          continue
         }
       }
 
-      # Ensure focus is on W2's דרוג column (Edit id=11 inside pbdw 1006)
-      $focScore = Get-FocusInfo
-      if (-not $focScore -or $focScore.Id -ne 11 -or $focScore.ParentId -ne 1006) {
-        $rowY = [Math]::Min([Math]::Max(24, 28 + ($rowPos - 1) * 18), ($gridRect.B - $gridRect.T) - 18)
-        [BkBcsUi]::PostClickClient($pbdw1006, $scoreColX, $rowY)
-        Wait-Pump 180
-        $focScore = Get-FocusInfo
-        if (-not $focScore -or $focScore.Id -ne 11 -or $focScore.ParentId -ne 1006) {
-          Send "{TAB}" 180
+      if (-not $didBulk) {
+        foreach ($r in $batch) {
+          $rowPos++
+          $cow = [string]$r.cow_number
+          $scoreStr = [string]$r.bcs_score
+          Set-Stage $rowPos $grpRows.Count ("BCS " + $cow + " -> " + $scoreStr)
+
+          # Open single-cow picker (1019 הוסף -> "בחירת בן בקר")
+          $null = Mark-OwnInput 1500
+          [void][BkBcsUi]::PostMessage($btn1019, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+          $cowDlgOpen = Wait-Until -TimeoutMs 5000 -Why "single cow dialog" -Condition { (Get-TopDlg $p) -ne [IntPtr]::Zero }
+          if (-not $cowDlgOpen) { throw "Single-cow dialog (1019) did not open for cow $cow" }
+          $cDlg = Get-TopDlg $p
+          Wait-Pump 200
+          Send-BcsNumericKeys $cow
+          Wait-Pump 120
+          $btnPick = [BkBcsUi]::FindChildById($cDlg, 1014)
+          if (-not (Test-Handle $btnPick)) { $btnPick = [BkBcsUi]::FindButton($cDlg, $T_BAHAR) }
+          if (-not (Test-Handle $btnPick)) { throw "Pick button (1014/בחר) not found in cow dialog" }
+          $null = Front-Win $cDlg
+          $null = Mark-OwnInput 1500
+          [void][BkBcsUi]::PostMessage($btnPick, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+
+          $pickerDone = Wait-Until -TimeoutMs 4000 -Why "cow picker result" -Condition {
+            $dlgs = @(Get-NoaTopWindows $p)
+            ($dlgs.Count -eq 0) -or ($dlgs.Count -ge 2) -or ($dlgs[0] -ne $cDlg)
+          }
+          Wait-Pump 250
+
+          $dlgsNow = @(Get-NoaTopWindows $p)
+          if ($dlgsNow.Count -gt 0) {
+            $errDlg = @($dlgsNow | Where-Object { $_ -ne $cDlg }) | Select-Object -First 1
+            if (-not $errDlg) { $errDlg = $dlgsNow[0] }
+            $etitle = Get-NoaTitle $errDlg
+            $hasPickerStill = ($dlgsNow -contains $cDlg)
+            $isCriteriaWarn = (-not $hasPickerStill) -and ($dlgsNow.Count -eq 1) -and ($etitle -match 'BKR1923')
+
+            if ($isCriteriaWarn) {
+              Log ("Cow $cow criteria warning ($etitle) - confirming OK and continuing to enter BCS score $scoreStr")
+              $bOk = [BkBcsUi]::FindChildById($errDlg, 1018)
+              if (-not (Test-Handle $bOk)) { $bOk = [BkBcsUi]::FindButton($errDlg, $T_ISHUR) }
+              if (Test-Handle $bOk) { [void][BkBcsUi]::PostMessage($bOk, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+              else { [void][BkBcsUi]::PostMessage($errDlg, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+              $null = Wait-Until -TimeoutMs 3000 -Why "close BKR1923 warning" -Condition { (Get-NoaTopWindows $p).Count -eq 0 }
+              Wait-Pump 180
+            } else {
+              $null = Save-Diag ("bcs_cow_err_" + $cow)
+              Log ("Cow $cow picker dialog: $etitle")
+              foreach ($d in $dlgsNow) {
+                $bOk = [BkBcsUi]::FindChildById($d, 1018)
+                if (-not (Test-Handle $bOk)) { $bOk = [BkBcsUi]::FindButton($d, $T_ISHUR) }
+                if (-not (Test-Handle $bOk)) { $bOk = [BkBcsUi]::FindButton($d, $T_LO) }
+                if (Test-Handle $bOk) { [void][BkBcsUi]::PostMessage($bOk, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); Wait-Pump 200 }
+                else { [void][BkBcsUi]::PostMessage($d, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero); Wait-Pump 200 }
+              }
+              $null = Send-BcsReport $r "failed" ("cow picker dialog: " + $etitle)
+              [void]$processed.Add($r.outbox_id)
+              continue
+            }
+          }
+
+          # Ensure focus is on W2's דרוג column (Edit id=11 inside pbdw 1006)
           $focScore = Get-FocusInfo
+          if (-not $focScore -or $focScore.Id -ne 11 -or $focScore.ParentId -ne 1006) {
+            Send "{TAB}" 180
+            $focScore = Get-FocusInfo
+            if (-not $focScore -or $focScore.Id -ne 11 -or $focScore.ParentId -ne 1006) {
+              $rowY = [Math]::Min([Math]::Max(24, 28 + ($rowPos - 1) * 18), ($gridRect.B - $gridRect.T) - 18)
+              [void][BkBcsUi]::PostClickClient($pbdw1006, $scoreColX, $rowY)
+              Wait-Pump 180
+              $focScore = Get-FocusInfo
+            }
+          }
+          if (-not $focScore -or $focScore.Id -ne 11) {
+            $null = Save-Diag ("bcs_nofocus_" + $cow)
+            throw ("Could not focus דרוג (id=11) for cow $cow (got id=$($focScore.Id) par=$($focScore.ParentId))")
+          }
+          Send-BcsNumericKeys $scoreStr
+          Wait-Pump 120
+          Send "{TAB}" 200
+
+          $scoreErrDlg = Get-TopDlg $p
+          if ($scoreErrDlg -ne [IntPtr]::Zero) {
+            $setitle = Get-NoaTitle $scoreErrDlg
+            $null = Save-Diag ("bcs_score_err_" + $cow)
+            $bOk2 = [BkBcsUi]::FindChildById($scoreErrDlg, 1018)
+            if (-not (Test-Handle $bOk2)) { $bOk2 = [BkBcsUi]::FindButton($scoreErrDlg, $T_ISHUR) }
+            if (Test-Handle $bOk2) { [void][BkBcsUi]::PostMessage($bOk2, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); Wait-Pump 200 }
+            $null = Send-BcsReport $r "failed" ("score dialog: " + $setitle)
+            [void]$processed.Add($r.outbox_id)
+            if ($TestOne) { $null = Close-NoaWindows $p; break }
+            continue
+          }
+
+          if ($TestOne) {
+            $null = Save-Diag ("bcs_testone_" + $cow)
+            Log "TestOne: entered cow=$cow score=$scoreStr cleanly, stopping before Ctrl+S"
+            $null = Close-NoaWindows $p
+            $null = Send-BcsReport $r "prepared_no_save" "TestOne verified without save"
+            [void]$processed.Add($r.outbox_id)
+            break
+          }
+          $saveSentRows += $r
         }
       }
-      if (-not $focScore -or $focScore.Id -ne 11) {
-        Save-Diag ("bcs_nofocus_" + $cow)
-        throw ("Could not focus דרוג (id=11) for cow $cow (got id=$($focScore.Id) par=$($focScore.ParentId))")
-      }
-      Send-BcsNumericKeys $scoreStr
-      Wait-Pump 120
-      Send "{TAB}" 200
 
-      $scoreErrDlg = Get-TopDlg $p
-      if ($scoreErrDlg -ne [IntPtr]::Zero) {
-        $setitle = Get-NoaTitle $scoreErrDlg
-        Save-Diag ("bcs_score_err_" + $cow)
-        $bOk2 = [BkBcsUi]::FindChildById($scoreErrDlg, 1018)
-        if (-not (Test-Handle $bOk2)) { $bOk2 = [BkBcsUi]::FindButton($scoreErrDlg, $T_ISHUR) }
-        if (Test-Handle $bOk2) { [BkBcsUi]::PostMessage($bOk2, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); Wait-Pump 200 }
-        Send-BcsReport $r "failed" ("score dialog: " + $setitle)
-        [void]$processed.Add($r.outbox_id)
-        if ($TestOne) { $null = Close-NoaWindows $p; break }
-        continue
-      }
+      if ($TestOne -or $exitCode -ne 0) { break }
 
-      if ($TestOne) {
-        Save-Diag ("bcs_testone_" + $cow)
-        Log "TestOne: entered cow=$cow score=$scoreStr cleanly, stopping before Ctrl+S"
-        $null = Close-NoaWindows $p
-        Send-BcsReport $r "prepared_no_save" "TestOne verified without save"
-        [void]$processed.Add($r.outbox_id)
-        break
+      # Flush checkpoint every batch (up to 25 rows) so large CattleEye batches persist safely
+      if ($saveSentRows.Count -ge 25 -and ($offset + $batch.Count) -lt $grpRows.Count) {
+        Log ("Checkpoint flush: saving " + $saveSentRows.Count + " rows at $($offset + $batch.Count)/$($grpRows.Count)")
+        $saveRc = Save-W2ChunkAndVerify $p $mainH $w2 $saveSentRows $processed
+        $saveSentRows = @()
+        if ($saveRc -ne 0) { $exitCode = $saveRc; break }
+        $w2 = Open-W2ForDate $p $w1 $w1Grid $btn1016 $targetCompact $targetSlash
+        $btn1019 = [BkBcsUi]::FindChildById($w2, 1019)
+        $btn1030 = [BkBcsUi]::FindChildById($w2, 1030)
+        $pbdw1006 = [BkBcsUi]::FindChildById($w2, 1006)
+        if (-not (Test-Handle $btn1019) -or -not (Test-Handle $pbdw1006)) { throw "Missing W2 controls after checkpoint reopen" }
+        $gridRect = [BkBcsUi]::RectOf($pbdw1006)
+        $scoreColX = [Math]::Max(20, [int][Math]::Round(($gridRect.R - $gridRect.L) * 0.17))
       }
-      $saveSentRows += $r
     }
 
     if ($TestOne) { break }
+    if ($exitCode -ne 0) { break }
 
     if ($saveSentRows.Count -gt 0) {
-      Save-Diag "bcs_w2_before_save"
-      $btnSaveW2 = [BkBcsUi]::FindChildById($w2, 1004)
-      if (-not (Test-Handle $btnSaveW2)) { throw "W2 Save button (id=1004) not found" }
-      Front-Win $mainH
-      Mark-OwnInput 1500
-      [void][BkBcsUi]::PostMessage($btnSaveW2, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
-      Wait-Pump 800
-      $saveDlg = Get-TopDlg $p
-      if ($saveDlg -ne [IntPtr]::Zero) {
-        Save-Diag "bcs_w2_savedlg"
-        $dt = Get-NoaTitle $saveDlg
-        foreach ($sr in $saveSentRows) {
-          Send-BcsReport $sr "save_attempted" ("dialog after W2 save(1004): " + $dt)
-          [void]$processed.Add($sr.outbox_id)
-        }
-        $exitCode = 40
-        break
-      }
-      Save-Diag "bcs_w2_after_save"
-      # Hard proof of persistence: close W2 and verify NO unsaved-changes dialog (GBL0005) appears!
-      Mark-OwnInput 1500
-      [void][BkBcsUi]::PostMessage($w2, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-      $w2ClosedClean = Wait-Until -TimeoutMs 3500 -Why "verify W2 clean close after save" -Condition {
-        ((Get-NoaTopWindows $p).Count -ge 1) -or ((Get-NoaInnerList $p).Count -le 1)
-      }
-      Wait-Pump 250
-      $dirtyDlg = Get-TopDlg $p
-      if ($dirtyDlg -ne [IntPtr]::Zero) {
-        Save-Diag "bcs_w2_notsaved_dlg"
-        $ddt = Get-NoaTitle $dirtyDlg
-        foreach ($sr in $saveSentRows) {
-          Send-BcsReport $sr "save_attempted" ("W2 still dirty after save(1004): " + $ddt)
-          [void]$processed.Add($sr.outbox_id)
-        }
-        $exitCode = 40
-        break
-      }
-      foreach ($sr in $saveSentRows) {
-        Send-BcsReport $sr "saved_form_closed" "saved via NOA 10031 (1004 verified)"
-        [void]$processed.Add($sr.outbox_id)
-      }
+      $saveRcFinal = Save-W2ChunkAndVerify $p $mainH $w2 $saveSentRows $processed
       $saveSentRows = @()
+      if ($saveRcFinal -ne 0) { $exitCode = $saveRcFinal; break }
     }
     $null = Close-NoaWindows $p
   }
