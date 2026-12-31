@@ -2,6 +2,7 @@ import React from "react";
 import moment from "moment";
 import { CalendarClock } from "lucide-react";
 import { T, isRtlLang } from "@/lib/injectionTranslations";
+import { translateDiagnosis } from "@/lib/diagnosisTranslations";
 import { useLang } from "@/lib/LanguageContext";
 
 // The coming days' planned injections, shown when the selected day is empty.
@@ -71,7 +72,7 @@ export default function UpcomingList({ tasks = [], onPick }) {
                       className="shrink-0 rounded-md border px-1.5 py-0.5 text-[0.625rem] font-bold"
                       style={{ backgroundColor: "#eef2ff", borderColor: "#c7d2fe", color: "#3730a3" }}
                     >
-                      {task.reason_noa_name || task.reason}
+                      {translateDiagnosis(task.reason_noa_name || task.reason, lang)}
                     </span>
                   )}
                 </li>

@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/components/ui/use-toast";
 import { AT, T, ET, inDeviceLang, isRtlLang } from "@/lib/injectionTranslations";
+import { translateLeg } from "@/lib/diagnosisTranslations";
 import { useLang } from "@/lib/LanguageContext";
 import { useAccessGate } from "@/lib/AccessGateContext";
 import { farmData } from "@/lib/farmData";
@@ -493,7 +494,7 @@ export default function EditTreatmentDialog({ task, open, onOpenChange, onSaved 
                           fontFamily: "var(--font-body)",
                         }}
                       >
-                        {l.label}
+                        {translateLeg(l.label, lang)}
                       </button>
                     );
                   })}

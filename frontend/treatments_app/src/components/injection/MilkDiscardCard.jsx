@@ -6,6 +6,7 @@ import TreatmentDetailsDialog from "./TreatmentDetailsDialog";
 import CowInfoDialog from "./CowInfoDialog";
 import { Dialog, DialogContent, DialogClose, DialogTitle } from "@/components/ui/dialog";
 import { T, translateTreatmentType, isRtlLang } from "@/lib/injectionTranslations";
+import { translateDiagnosis } from "@/lib/diagnosisTranslations";
 import { useLang } from "@/lib/LanguageContext";
 
 const fmtDate = (d) => {
@@ -125,7 +126,7 @@ export default function MilkDiscardCard({ task, onDeleted }) {
           </DialogTitle>
           <div className="space-y-1.5 mt-1">
             {sources.map((src) => {
-              const reasonTxt = src.reason_noa_name || src.reason || "";
+              const reasonTxt = translateDiagnosis(src.reason_noa_name || src.reason || "", lang);
               return (
                 <button
                   key={src.id || `${src.drug}-${src.injection_date}`}

@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/components/ui/use-toast";
 import { AT, T, inDeviceLang, isRtlLang } from "@/lib/injectionTranslations";
+import { translateLeg } from "@/lib/diagnosisTranslations";
 import { useLang } from "@/lib/LanguageContext";
 import { farmData } from "@/lib/farmData";
 import TrilingualText from "@/components/injection/TrilingualText";
@@ -369,7 +370,7 @@ export default function AddTreatmentDialog({ open, onOpenChange, onSaved }) {
                           fontFamily: "var(--font-body)",
                         }}
                       >
-                        {l.label}
+                        {translateLeg(l.label, lang)}
                       </button>
                     );
                   })}

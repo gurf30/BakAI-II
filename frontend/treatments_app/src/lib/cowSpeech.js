@@ -1,5 +1,6 @@
 import { CS } from "@/lib/cowSummaryTranslations";
 import { T } from "@/lib/injectionTranslations";
+import { translateDiagnosis } from "@/lib/diagnosisTranslations";
 import { fmtDate } from "@/lib/cowTreatments";
 
 // Builds the sentence list that is read aloud for a cow summary.
@@ -15,10 +16,12 @@ export function buildCowSpeech(cowNumber, data, lang) {
 
   const d = diagnoses[0];
   if (d) {
-    const detail = [d.treatment && `${l(CS.treatment)} ${d.treatment}`, d.drug && `${l(T.drug)} ${d.drug}`]
+    const diagText = translateDiagnosis(d.diagnosis, lang);
+    const treatText = d.treatment ? translateDiagnosis(d.treatment, lang) : "";
+    const detail = [treatText && `${l(CS.treatment)} ${treatText}`, d.drug && `${l(T.drug)} ${d.drug}`]
       .filter(Boolean)
       .join(", ");
-    parts.push(`${l(CS.lastDiagnosis)}: ${d.diagnosis}, ${fmtDate(d.date)}${detail ? `, ${detail}` : ""}`);
+    parts.push(`${l(CS.lastDiagnosis)}: ${diagText}, ${fmtDate(d.date)}${detail ? `, ${detail}` : ""}`);
   } else {
     parts.push(l(CS.noDiagnosis));
   }

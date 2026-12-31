@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Search, X } from "lucide-react";
+import { useLang } from "@/lib/LanguageContext";
+import { diagnosisSearchTerms, translateDiagnosis, translateTopic } from "@/lib/diagnosisTranslations";
 import {
   Dialog,
   DialogContent,
@@ -17,6 +19,7 @@ export default function NoaDiagnosisPicker({
   searchPlaceholder,
   emptyText,
 }) {
+  const { lang } = useLang();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const inputRef = useRef(null);
@@ -27,6 +30,7 @@ export default function NoaDiagnosisPicker({
       (d) =>
         !q ||
         String(d.search_key || "").toLowerCase().includes(q) ||
+        diagnosisSearchTerms(d.name, d.topic).toLowerCase().includes(q) ||
         String(d.code || "").includes(q) ||
         String(d.name || "").toLowerCase().includes(q) ||
         String(d.topic || "").toLowerCase().includes(q)
@@ -38,12 +42,12 @@ export default function NoaDiagnosisPicker({
       map.get(topic).push(d);
     });
     return Array.from(map.entries())
-      .sort((a, b) => a[0].localeCompare(b[0], "he"))
+      .sort((a, b) => translateTopic(a[0], lang).localeCompare(translateTopic(b[0], lang), lang === "he" ? "he" : "en"))
       .map(([topic, list]) => ({
-        topic,
+        topic: translateTopic(topic, lang),
         list: [...list].sort((a, b) => (a.code || 0) - (b.code || 0)),
       }));
-  }, [diagnoses, query]);
+  }, [diagnoses, query, lang]);
 
   useEffect(() => {
     if (!open) return;
@@ -70,7 +74,7 @@ export default function NoaDiagnosisPicker({
         }}
       >
         <span className="min-w-0 truncate">
-          {value ? `${value.name} · ${value.code}` : placeholder}
+          {value ? `${translateDiagnosis(value.name, lang)} · ${value.code}` : placeholder}
         </span>
         <ChevronDown className="w-4 h-4 shrink-0" style={{ color: "#64748b" }} />
       </button>
@@ -149,7 +153,7 @@ export default function NoaDiagnosisPicker({
                         className="w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-semibold text-start active:bg-slate-100"
                         style={selected ? { backgroundColor: "#EFF4FA", color: "#2B4C7E" } : { backgroundColor: "#ffffff", color: "#0f172a" }}
                       >
-                        <span className="flex-1 min-w-0 truncate">{d.name}</span>
+                        <span className="flex-1 min-w-0 truncate">{translateDiagnosis(d.name, lang)}</span>
                         <span className="shrink-0 flex items-center gap-1 text-[0.6875rem] font-bold" style={{ color: "#64748b" }}>
                           {d.code}
                           {selected && <Check className="w-4 h-4" style={{ color: "#2563EB" }} strokeWidth={3} />}

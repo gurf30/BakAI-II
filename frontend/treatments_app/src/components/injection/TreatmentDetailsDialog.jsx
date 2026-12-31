@@ -7,6 +7,7 @@ import TrilingualText from "./TrilingualText";
 import ReasonChip from "./ReasonChip";
 import useTreatmentCourse from "@/hooks/useTreatmentCourse";
 import { T, AT, translateTreatmentType, inDeviceLang, isRtlLang } from "@/lib/injectionTranslations";
+import { translateDiagnosis, translateLeg } from "@/lib/diagnosisTranslations";
 import { useLang } from "@/lib/LanguageContext";
 import { resolveDrugImage } from "@/lib/drugImage";
 import { resolveMethodIcon } from "@/lib/methodIcon";
@@ -46,9 +47,10 @@ function Row({ label, value }) {
 function ReasonRow({ task }) {
   const { lang } = useLang();
   const rtl = isRtlLang(lang);
-  const name = task?.reason_noa_name || task?.reason;
-  if (!name) return null;
-  const leg = task.reason_leg && task.reason_leg !== "כללי" ? task.reason_leg : "";
+  const rawName = task?.reason_noa_name || task?.reason;
+  if (!rawName) return null;
+  const name = translateDiagnosis(rawName, lang);
+  const leg = task.reason_leg && task.reason_leg !== "כללי" ? translateLeg(task.reason_leg, lang) : "";
   return (
     <div
       className="grid grid-cols-[1fr_auto] items-center gap-3 py-2 border-b last:border-b-0"

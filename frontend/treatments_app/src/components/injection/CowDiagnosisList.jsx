@@ -2,7 +2,8 @@ import React from "react";
 import { Stethoscope } from "lucide-react";
 import { CS } from "@/lib/cowSummaryTranslations";
 import { fmtDate } from "@/lib/cowTreatments";
-import { T } from "@/lib/injectionTranslations";
+import { T, translateTreatmentType } from "@/lib/injectionTranslations";
+import { translateDiagnosis } from "@/lib/diagnosisTranslations";
 import { useLang } from "@/lib/LanguageContext";
 
 function Line({ label, value }) {
@@ -44,10 +45,10 @@ export default function CowDiagnosisList({ diagnoses }) {
           </span>
         </div>
         <p className="text-[1.0625rem] font-bold leading-tight mt-1" style={{ color: "#0f172a", fontFamily: "var(--font-heading)" }}>
-          {latest.diagnosis}
+          {translateDiagnosis(latest.diagnosis, lang)}
         </p>
         <div className="mt-1 space-y-0.5">
-          <Line label={CS.treatment[lang] || CS.treatment.he} value={latest.treatment} />
+          <Line label={CS.treatment[lang] || CS.treatment.he} value={translateDiagnosis(latest.treatment, lang)} />
           <Line label={T.drug[lang] || T.drug.he} value={latest.drug} />
           <Line label={CS.notes[lang] || CS.notes.he} value={latest.notes} />
         </div>
@@ -66,7 +67,7 @@ export default function CowDiagnosisList({ diagnoses }) {
                 style={{ borderColor: "#e2e8f0", backgroundColor: "#f8fafc" }}
               >
                 <span className="text-[0.75rem] font-bold truncate" style={{ color: "#0f172a" }}>
-                  {d.diagnosis}
+                  {translateDiagnosis(d.diagnosis, lang)}
                 </span>
                 <span className="shrink-0 text-[0.625rem] font-semibold" style={{ color: "#475569" }} dir="ltr">
                   {fmtDate(d.date)}

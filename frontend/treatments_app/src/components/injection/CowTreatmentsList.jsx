@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { Check, Milk, MilkOff, Stethoscope } from "lucide-react";
 import TrilingualText from "./TrilingualText";
 import { T, translateTreatmentType, isRtlLang } from "@/lib/injectionTranslations";
+import { translateDiagnosis, translateLeg } from "@/lib/diagnosisTranslations";
 import { useLang } from "@/lib/LanguageContext";
 import { groupCowTreatments, fmtDate, fmtRange } from "@/lib/cowTreatments";
 
@@ -82,7 +83,7 @@ export default function CowTreatmentsList({ tasks, currentTaskId }) {
                     style={{ backgroundColor: "#eef2ff", borderColor: "#c7d2fe", color: "#3730a3" }}
                   >
                     <Stethoscope className="w-2.5 h-2.5 shrink-0" strokeWidth={2.5} />
-                    {g.reason}{g.reason_leg ? ` · ${g.reason_leg}` : ""}{g.reason_note ? ` (${g.reason_note})` : ""}
+                    {translateDiagnosis(g.reason, lang)}{g.reason_leg ? ` · ${translateLeg(g.reason_leg, lang)}` : ""}{g.reason_note ? ` (${g.reason_note})` : ""}
                   </span>
                 )}
                 {g.start_date && (

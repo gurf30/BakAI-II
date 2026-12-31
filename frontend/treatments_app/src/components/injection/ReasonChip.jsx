@@ -1,13 +1,18 @@
 import React from "react";
 import { Stethoscope } from "lucide-react";
+import { useLang } from "@/lib/LanguageContext";
+import { translateDiagnosis, translateLeg } from "@/lib/diagnosisTranslations";
 
 // Small chip with the treatment reason in words ("צליעה א\"י") — the Noa
 // diagnosis code is not shown. Imported (excel) treatments carry no reason,
 // so nothing is rendered for them.
 export default function ReasonChip({ task, dark = false }) {
-  const name = task?.reason_noa_name || task?.reason;
-  if (!name) return null;
-  const leg = task?.reason_leg && task.reason_leg !== "כללי" ? ` · ${task.reason_leg}` : "";
+  const { lang } = useLang();
+  const rawName = task?.reason_noa_name || task?.reason;
+  if (!rawName) return null;
+  const name = translateDiagnosis(rawName, lang);
+  const legTxt = task?.reason_leg && task.reason_leg !== "כללי" ? translateLeg(task.reason_leg, lang) : "";
+  const leg = legTxt ? ` · ${legTxt}` : "";
   const note = task?.reason_note ? ` (${task.reason_note})` : "";
   return (
     <span
