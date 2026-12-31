@@ -114,10 +114,10 @@ export const T = {
     en: "Day {x} of {y}",
   },
   milkUntil: {
-    he: "חלב כשר עד",
-    th: "นมใช้ได้ถึง",
-    ml: "പാൽ അനുവദനീയം വരെ",
-    en: "Milk OK until",
+    he: "חלב פסול עד",
+    th: "ห้ามส่งนมถึง",
+    ml: "പാൽ അയോഗ്യം വരെ",
+    en: "Milk disqualified until",
   },
   details: {
     he: "פרטים",
