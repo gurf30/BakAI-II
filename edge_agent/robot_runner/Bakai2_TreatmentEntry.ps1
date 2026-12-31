@@ -53,8 +53,39 @@ public class BkTreatUi {
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern IntPtr PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, int dx, int dy, uint dwData, UIntPtr dwExtraInfo);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  public static RECT RectOf(IntPtr h){ RECT r; GetWindowRect(h, out r); return r; }
+  public static POINT ToClient(IntPtr h, int sx, int sy){ POINT p = new POINT{ X=sx, Y=sy }; ScreenToClient(h, ref p); return p; }
+  public static POINT ToScreen(IntPtr h, int cx, int cy){ POINT p = new POINT{ X=cx, Y=cy }; ClientToScreen(h, ref p); return p; }
+  public static void PostClickClient(IntPtr h, int cx, int cy){
+    IntPtr lp = (IntPtr)(((cy & 0xFFFF) << 16) | (cx & 0xFFFF));
+    SendMessage(h, 0x0201, (IntPtr)1, lp);
+    SendMessage(h, 0x0202, IntPtr.Zero, lp);
+  }
+  public static void InjectedClick(int sx, int sy, int vsX, int vsY, int vsW, int vsH){
+    int nx = (int)Math.Round((double)(sx - vsX) * 65535.0 / Math.Max(1, vsW - 1));
+    int ny = (int)Math.Round((double)(sy - vsY) * 65535.0 / Math.Max(1, vsH - 1));
+    mouse_event(0x8000u | 0x4000u | 0x0001u, nx, ny, 0, UIntPtr.Zero);
+    System.Threading.Thread.Sleep(35);
+    mouse_event(0x0002u, 0, 0, 0, UIntPtr.Zero);
+    mouse_event(0x0004u, 0, 0, 0, UIntPtr.Zero);
+  }
+  public static IntPtr FindChildById(IntPtr root, int targetId){
+    IntPtr found = IntPtr.Zero;
+    EnumChildWindows(root, delegate(IntPtr h, IntPtr l){
+      if(GetDlgCtrlID(h) == targetId){ found = h; return false; }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
   public static int ChildCount(IntPtr root){
     int n = 0;
     EnumChildWindows(root, delegate(IntPtr h, IntPtr l){ if(IsWindowVisible(h)) n++; return true; }, IntPtr.Zero);
@@ -228,6 +259,78 @@ try {
   }
 
   $mainH = Get-NoaMainHandle $p
+  $herdWin = [IntPtr]::Zero
+  $herdTitle = ""
+  $cowSearchPbdw = [IntPtr]::Zero
+  $cowSearchCx = 0
+  $cowSearchCy = 0
+
+  function Open-HerdAndFocus([string]$targetCow) {
+    $null = Close-NoaWindows $p
+    if (-not (Assert-NoaZeroWindows $p)) { throw "inner window left open before cow $targetCow" }
+    if (-not (Assert-NoaForeground "herd list cow $targetCow")) { throw "NOA lost foreground" }
+
+    Front-Win $mainH
+    Mark-OwnInput 2000
+    [void][BkTreatUi]::PostMessage($mainH, 0x0111, [IntPtr]10012, [IntPtr]::Zero)
+    $herdOpen = Wait-Until -TimeoutMs 10000 -Why "10012 herd list" -Condition { (Get-NoaInnerList $p).Count -ge 1 }
+    if (-not $herdOpen) { return $null }
+    Start-Sleep -Milliseconds 120
+    Send $targetCow 380
+    $null = Wait-Until -TimeoutMs 1200 -Why ("cow digits " + $targetCow) -Condition {
+      $f = Get-TreatFocusInfo
+      ($f -and $f.Digits -eq $targetCow)
+    }
+    return (Get-TreatFocusInfo)
+  }
+
+  function Focus-ExistingHerdSearch([IntPtr]$hWin, [IntPtr]$pbdw, [int]$cx, [int]$cy, [string]$targetCow) {
+    if (-not (Test-Handle $hWin)) { return $null }
+    $targetPbdw = $pbdw
+    if (-not (Test-Handle $targetPbdw)) { $targetPbdw = [BkTreatUi]::FindChildById($hWin, 1016) }
+    if (-not (Test-Handle $targetPbdw)) { return $null }
+    $pr = [BkTreatUi]::RectOf($targetPbdw)
+    $useX = if ($cx -gt 0) { $cx } else { [int][Math]::Round(($pr.R - $pr.L) * 0.72) }
+    $useY = if ($cy -gt 0) { $cy } else { [int][Math]::Round(($pr.B - $pr.T) * 0.5) }
+
+    Front-Win $mainH
+    [void][BkTreatUi]::PostClickClient($targetPbdw, $useX, $useY)
+    Wait-Pump 90
+    $foc = Get-TreatFocusInfo
+    $inSearch = ($foc -and $foc.Class -match '^(PBEDIT|Edit)$' -and ([BkTreatUi]::GetParent($foc.Handle) -eq $targetPbdw))
+    if (-not $inSearch) {
+      $sp = [BkTreatUi]::ToScreen($targetPbdw, $useX, $useY)
+      $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+      Mark-OwnInput 1200
+      [BkTreatUi]::InjectedClick($sp.X, $sp.Y, $vs.X, $vs.Y, $vs.Width, $vs.Height)
+      $script:__bk_LastMouse = [System.Windows.Forms.Cursor]::Position
+      Wait-Pump 90
+      $foc = Get-TreatFocusInfo
+      $inSearch = ($foc -and $foc.Class -match '^(PBEDIT|Edit)$' -and ([BkTreatUi]::GetParent($foc.Handle) -eq $targetPbdw))
+    }
+    if (-not $inSearch) { return $null }
+
+    $curTxt = [NOACore]::Text($foc.Handle)
+    if ($curTxt) {
+      [void][BkTreatUi]::SendMessage($foc.Handle, 0x00B1, [IntPtr]0, [IntPtr](-1))
+      Wait-Pump 35
+      Phys-Key 0x08
+      Wait-Pump 45
+      $remTxt = [NOACore]::Text($foc.Handle)
+      if ($remTxt) {
+        Send "^a" 50
+        Phys-Key 0x08
+        Wait-Pump 45
+      }
+    }
+    Send $targetCow 360
+    $null = Wait-Until -TimeoutMs 1000 -Why ("fast cow digits " + $targetCow) -Condition {
+      $f = Get-TreatFocusInfo
+      ($f -and $f.Digits -eq $targetCow)
+    }
+    return (Get-TreatFocusInfo)
+  }
+
   $index = 0
   foreach ($row in $rows) {
     $index++
@@ -238,23 +341,35 @@ try {
     Set-Stage $index $rows.Count ($cow + " " + $row.noa_date + " " + $row.noa_drug_code)
     Log ("row " + $index + "/" + $rows.Count + " cow=" + $cow + " date=" + $row.noa_date + " diag=" + $row.noa_diag_code + " treat=" + $row.noa_treat_code + " drug=" + $row.noa_drug_code)
 
-    $null = Close-NoaWindows $p
-    if (-not (Assert-NoaZeroWindows $p)) { throw "inner window left open before cow $cow" }
-    if (-not (Assert-NoaForeground "herd list cow $cow")) { throw "NOA lost foreground" }
-
-    Front-Win $mainH
-    Mark-OwnInput 2000
-    [void][BkTreatUi]::PostMessage($mainH, 0x0111, [IntPtr]10012, [IntPtr]::Zero)
-    $herdOpen = Wait-Until -TimeoutMs 10000 -Why "10012 herd list" -Condition { (Get-NoaInnerList $p).Count -ge 1 }
-    if (-not $herdOpen) {
-      Send-TreatReport $row "failed" "herd list (10012) did not open"
-      $current = $null
-      $exitCode = 5
-      break
+    $cowFoc = $null
+    $innersNow = @(Get-NoaInnerList $p)
+    $topDlgNow = Get-TreatTopDialog $p
+    $canReuseHerd = (
+      $index -gt 1 -and
+      $topDlgNow -eq [IntPtr]::Zero -and
+      $innersNow.Count -eq 1 -and
+      (Test-Handle $herdWin) -and
+      ($innersNow[0] -eq $herdWin -or ($herdTitle -and (Get-NoaTitle $innersNow[0]) -eq $herdTitle))
+    )
+    if ($canReuseHerd) {
+      if (-not (Assert-NoaForeground "herd list cow $cow")) { throw "NOA lost foreground" }
+      $cowFoc = Focus-ExistingHerdSearch -hWin $herdWin -pbdw $cowSearchPbdw -cx $cowSearchCx -cy $cowSearchCy -targetCow $cow
+      if (-not $cowFoc -or $cowFoc.Digits -ne $cow) {
+        Log ("fast cow search fallback to 10012 reopen (got=" + $(if ($cowFoc) { $cowFoc.Digits } else { "null" }) + ")")
+        $cowFoc = $null
+      }
     }
 
-    Send $cow 550
-    $cowFoc = Get-TreatFocusInfo
+    if (-not $cowFoc) {
+      $cowFoc = Open-HerdAndFocus -targetCow $cow
+      if (-not $cowFoc -and (Get-NoaInnerList $p).Count -eq 0) {
+        Send-TreatReport $row "failed" "herd list (10012) did not open"
+        $current = $null
+        $exitCode = 5
+        break
+      }
+    }
+
     if (-not $cowFoc -or $cowFoc.Digits -ne $cow) {
       $gotCow = if ($cowFoc) { $cowFoc.Digits } else { "" }
       Log ("cow search box mismatch wanted=$cow got=$gotCow")
@@ -264,8 +379,27 @@ try {
       $exitCode = 15
       continue
     }
+
+    # Capture herd window (10012) & cow-search control geometry once so rows 2..N reuse it without closing/reloading
+    $curInners = @(Get-NoaInnerList $p)
+    if ($curInners.Count -eq 1) {
+      $herdWin = $curInners[0]
+      if (-not $herdTitle) { $herdTitle = Get-NoaTitle $herdWin }
+      if (-not (Test-Handle $cowSearchPbdw) -or $cowSearchCx -le 0) {
+        $parentPbdw = [BkTreatUi]::GetParent($cowFoc.Handle)
+        if (Test-Handle $parentPbdw) {
+          $er = [BkTreatUi]::RectOf($cowFoc.Handle)
+          $pt = [BkTreatUi]::ToClient($parentPbdw, [int][Math]::Round(($er.L + $er.R) / 2.0), [int][Math]::Round(($er.T + $er.B) / 2.0))
+          $cowSearchPbdw = $parentPbdw
+          $cowSearchCx = $pt.X
+          $cowSearchCy = $pt.Y
+          Log ("captured herd search box pbdw_id=" + ([BkTreatUi]::GetDlgCtrlID($parentPbdw)) + " pt=(" + $cowSearchCx + "," + $cowSearchCy + ")")
+        }
+      }
+    }
+
     Phys-Key 0x1B
-    Start-Sleep -Milliseconds 250
+    Start-Sleep -Milliseconds 140
 
     $baseInners = (Get-NoaInnerList $p).Count
     Front-Win $mainH
@@ -292,7 +426,7 @@ try {
       $exitCode = 5
       break
     }
-    Start-Sleep -Milliseconds 400
+    Start-Sleep -Milliseconds 220
 
     if ($DumpForm) {
       Dump-FormControls $mainH ("treat_cmd_" + $OpenCmdId)
@@ -321,7 +455,7 @@ try {
       $exitCode = 15
       break
     }
-    Send ([string]$row.noa_date) 380
+    Send ([string]$row.noa_date) 280
     $gotDate = ([NOACore]::Text($dateInfo.Handle)) -replace '[^0-9]', ''
     if ($gotDate -ne [string]$row.noa_date) {
       Log ("date read-back mismatch wanted=" + $row.noa_date + " got=" + $gotDate)
@@ -342,8 +476,8 @@ try {
       $exitCode = 15
       break
     }
-    Send ([string]$row.noa_diag_code) 380
-    Send "{TAB}" 320
+    Send ([string]$row.noa_diag_code) 280
+    Send "{TAB}" 220
     if ((Get-TreatTopDialog $p) -ne [IntPtr]::Zero) {
       Save-Diag ("treat_diagdlg_" + $cow)
       Close-TreatFormDiscard $p
@@ -365,8 +499,8 @@ try {
         $exitCode = 15
         break
       }
-      Send $treatCodeStr 380
-      Send "{TAB}" 320
+      Send $treatCodeStr 280
+      Send "{TAB}" 220
       if ((Get-TreatTopDialog $p) -ne [IntPtr]::Zero) {
         Save-Diag ("treat_treatdlg_" + $cow)
         Close-TreatFormDiscard $p
@@ -392,8 +526,8 @@ try {
         $exitCode = 15
         break
       }
-      Send $drugCodeStr 380
-      Send "{TAB}" 320
+      Send $drugCodeStr 280
+      Send "{TAB}" 220
       if ((Get-TreatTopDialog $p) -ne [IntPtr]::Zero) {
         Save-Diag ("treat_drugdlg_" + $cow)
         Close-TreatFormDiscard $p
@@ -437,7 +571,7 @@ try {
         break
       }
     }
-    Send "{TAB}" 250
+    Send "{TAB}" 180
 
     if ($TestOne) {
       Save-Diag ("treat_testone_" + $cow)
