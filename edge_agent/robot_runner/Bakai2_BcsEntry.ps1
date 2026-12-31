@@ -112,12 +112,21 @@ function Send-BcsReport($row, [string]$outcome, [string]$message) {
 function Get-FocusInfo {
   $h = [NOACore]::FocusedHandle()
   if (-not (Test-Handle $h)) { return $null }
-  $id = 0; $cls = ""; $txt = ""; $pId = 0
+  $id = 0; $cls = ""; $txt = ""; $parId = 0
   try { $id = [BkBcsUi]::GetDlgCtrlID($h) } catch {}
   try { $cls = [BkBcsUi]::ClsOf($h) } catch {}
   try { $txt = [NOACore]::Text($h) } catch {}
-  try { $pId = [BkBcsUi]::GetDlgCtrlID([BkBcsUi]::GetParent($h)) } catch {}
-  return [pscustomobject]@{ Handle = $h; Id = $id; ParentId = $pId; Class = $cls; Text = $txt; Digits = ($txt -replace '[^0-9]', '') }
+  try { $parId = [BkBcsUi]::GetDlgCtrlID([BkBcsUi]::GetParent($h)) } catch {}
+  return [pscustomobject]@{ Handle = $h; Id = $id; ParentId = $parId; Class = $cls; Text = $txt; Digits = ($txt -replace '[^0-9]', '') }
+}
+
+function Send-BcsNumericKeys([string]$text) {
+  # Send ASCII digits + numpad decimal (VK_DECIMAL 0x6E) via physical keystrokes so
+  # Hebrew keyboard layout (where '.' sends 'ץ') never corrupts decimal BCS scores.
+  foreach ($ch in $text.ToCharArray()) {
+    if ($ch -eq '.') { Phys-Key 0x6E }
+    elseif ($ch -ge '0' -and $ch -le '9') { Phys-Key ([byte]([int][char]$ch)) }
+  }
 }
 
 function Write-BkLog([string]$Message) {
@@ -248,72 +257,127 @@ try {
     }
 
     # Check top rows in W1 (10031) for existing (date, evaluator) session; create if absent
-    $sessionFound = $false
-    for ($scanRow = 0; $scanRow -lt 6; $scanRow++) {
-      if ($scanRow -gt 0) {
-        Send "{DOWN}" 200
-      }
-      $fDate = Step-ToCtrlId 13 5
-      $gotDate = if ($fDate) { ([NOACore]::Text($fDate.Handle)) -replace '[^0-9]', '' } else { "" }
-      $fEval = Step-ToCtrlId 10 5
-      $gotEval = if ($fEval) { ([NOACore]::Text($fEval.Handle)).Trim() } else { "" }
-      Log ("W1 scan row=$scanRow date=$gotDate eval='$gotEval' wantDate=$targetCompact wantEval='$targetEval'")
-      if ($gotDate -eq $targetCompact -and $gotEval -eq $targetEval) {
-        $sessionFound = $true
-        break
-      }
-      if (-not $gotDate) { break }
+    $w1Grid = [BkBcsUi]::FindChildById($w1, 1006)
+    $w1H10  = if (Test-Handle $w1Grid) { [BkBcsUi]::FindChildById($w1Grid, 10) } else { [IntPtr]::Zero }
+    $w1H12  = if (Test-Handle $w1Grid) { [BkBcsUi]::FindChildById($w1Grid, 12) } else { [IntPtr]::Zero }
+    $w1H13  = if (Test-Handle $w1Grid) { [BkBcsUi]::FindChildById($w1Grid, 13) } else { [IntPtr]::Zero }
+    $btn1016 = [BkBcsUi]::FindChildById($w1, 1016)
+    if (-not (Test-Handle $w1Grid) -or -not (Test-Handle $w1H10) -or -not (Test-Handle $w1H12) -or -not (Test-Handle $btn1016)) {
+      throw "Missing W1 controls (1006/10/12/1016)"
     }
 
-    if (-not $sessionFound) {
-      Log ("Creating new 10031 BCS session: date=$targetCompact mode='$targetMode' eval='$targetEval'")
-      Front-Win $mainH
-      Mark-OwnInput 1500
-      [void][BkBcsUi]::PostMessage($mainH, 0x0111, [IntPtr]10231, [IntPtr]::Zero)
-      Start-Sleep -Milliseconds 400
-      $dBox = Step-ToCtrlId 13 5
-      if (-not $dBox) { throw "10031 date field (id=13) not focused on new session" }
-      Send $targetCompact 320
-      Send "{TAB}" 240
-      # Select judgment type (id=12): ע = עצמאי | מ = מקצועי
-      if ($targetMode -eq $T_MIKTZOI) { Phys-Key 0x4E } # Hebrew מ key = VK_N (0x4E) on IL layout
-      else { Phys-Key 0x47 }                           # Hebrew ע key = VK_G (0x47) on IL layout
-      Start-Sleep -Milliseconds 200
-      Send "{TAB}" 200
-      # Focus evaluator name (id=10)
-      $eBox = Step-ToCtrlId 10 5
-      if (-not $eBox) { throw "10031 evaluator field (id=10) not reached" }
-      [void][NOACore]::SetText($eBox.Handle, $targetEval)
-      Start-Sleep -Milliseconds 100
-      Phys-Key 0x20
-      Start-Sleep -Milliseconds 50
-      Phys-Key 0x08
-      Start-Sleep -Milliseconds 100
-      $gotE = ([NOACore]::Text($eBox.Handle)).Trim()
-      if ($gotE -ne $targetEval) { throw "10031 evaluator read-back mismatch: '$gotE' != '$targetEval'" }
-      Send "{TAB}" 200
-      if ($TestOne) {
-        Save-Diag "bcs_testone_new_session"
-      } else {
-        Ctrl-Phys-Key 0x53
-        Start-Sleep -Milliseconds 500
-        $dlgErr = Get-TopDlg $p
-        if ($dlgErr -ne [IntPtr]::Zero) {
-          Save-Diag "bcs_session_savedlg"
-          throw ("Dialog after saving 10031 session: " + (Get-NoaTitle $dlgErr))
+    # Check top rows in W1 (10031) for an existing session matching evaluator + W2 header date
+    $sessionFound = $false
+    $w2 = [IntPtr]::Zero
+    for ($scanRow = 0; $scanRow -lt 4; $scanRow++) {
+      $cy = 28 + ($scanRow * 18)
+      [BkBcsUi]::PostClickClient($w1Grid, 90, $cy)
+      Start-Sleep -Milliseconds 150
+      $gotEval = ([NOACore]::Text($w1H10)).Trim()
+      Log ("W1 scan row=$scanRow eval='$gotEval' wantEval='$targetEval' wantDate='$targetSlash'")
+      if ($gotEval -eq $targetEval) {
+        Mark-OwnInput 1500
+        [BkBcsUi]::PostMessage($btn1016, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        $w2Try = Wait-Until -TimeoutMs 6000 -Why "W2 check row $scanRow" -Condition { (Get-NoaInnerList $p).Count -ge 2 }
+        if ($w2Try) {
+          $w2Cand = @(Get-NoaInnerList $p | Where-Object { $_ -ne $w1 })[0]
+          Start-Sleep -Milliseconds 300
+          $w2DateDw = [BkBcsUi]::FindChildById($w2Cand, 1013)
+          $w2DatePb = if (Test-Handle $w2DateDw) { [BkBcsUi]::FindChildById($w2DateDw, 10) } else { [IntPtr]::Zero }
+          $w2DateTxt = if (Test-Handle $w2DatePb) { ([NOACore]::Text($w2DatePb)) -replace '[^0-9]', '' } else { "" }
+          Log ("W2 date check row=$scanRow gotDate='$w2DateTxt' wantDate='$targetCompact'")
+          if ($w2DateTxt -eq $targetCompact) {
+            $sessionFound = $true
+            $w2 = $w2Cand
+            break
+          }
+          Mark-OwnInput 1500
+          [void][BkBcsUi]::PostMessage($w2Cand, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+          $null = Wait-Until -TimeoutMs 4000 -Why "close mismatched W2" -Condition { (Get-NoaInnerList $p).Count -le 1 }
+          Start-Sleep -Milliseconds 150
         }
       }
     }
 
-    # Open W2 (בחירת פרות להערכת מצב גופני) via id=1016
-    $btn1016 = [BkBcsUi]::FindChildById($w1, 1016)
-    if (-not (Test-Handle $btn1016)) { throw "Button 1016 (&בני בקר למצב גופני) not found in 10031" }
-    Mark-OwnInput 1500
-    [BkBcsUi]::Click($btn1016)
-    $w2Open = Wait-Until -TimeoutMs 8000 -Why "W2 BCS cows screen" -Condition { (Get-NoaInnerList $p).Count -ge 2 }
-    if (-not $w2Open) { throw "W2 (בחירת פרות להערכת מצב גופני) did not open" }
-    $w2 = @(Get-NoaInnerList $p | Where-Object { $_ -ne $w1 })[0]
-    Start-Sleep -Milliseconds 400
+    if (-not $sessionFound) {
+      Log ("Creating new 10031 BCS session: date=$targetCompact mode='$targetMode' eval='$targetEval'")
+      $btnAdd = [BkBcsUi]::FindChildById($w1, 1012)
+      if (-not (Test-Handle $btnAdd)) { throw "W1 Add button (id=1012) not found" }
+      # Click row 0 first so Add inserts near the top, then compute exact Y from the focused new cell
+      [BkBcsUi]::PostClickClient($w1Grid, 90, 28)
+      Start-Sleep -Milliseconds 120
+      Mark-OwnInput 1500
+      [void][BkBcsUi]::PostMessage($btnAdd, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+      Start-Sleep -Milliseconds 400
+
+      $w1GridRect = [BkBcsUi]::RectOf($w1Grid)
+      $fNew = [NOACore]::FocusedHandle()
+      $fNewRc = [BkBcsUi]::RectOf($fNew)
+      $newRowY = [int][Math]::Round((($fNewRc.T + $fNewRc.B) / 2.0) - $w1GridRect.T)
+      if ($newRowY -lt 18 -or $newRowY -gt ($w1GridRect.B - $w1GridRect.T - 12)) { $newRowY = 28 }
+      Log ("New 10031 row centered at client cy=$newRowY (gridTop=$($w1GridRect.T))")
+
+      $todayCompact = (Get-Date).ToString("ddMMyy")
+      if ($targetCompact -ne $todayCompact) {
+        Send-BcsNumericKeys $targetCompact
+        Start-Sleep -Milliseconds 150
+      }
+
+      # Unconditionally select judgment type (id=12 pbdwst: index 0=עצמאי, 1=מקצועי) via physical Alt+Down
+      [BkBcsUi]::PostClickClient($w1Grid, 327, $newRowY)
+      Start-Sleep -Milliseconds 180
+      Alt-Phys-Key 0x28
+      Start-Sleep -Milliseconds 220
+      if ($targetMode -eq $T_MIKTZOI) {
+        Phys-Key 0x26; Start-Sleep -Milliseconds 100
+        Phys-Key 0x28; Start-Sleep -Milliseconds 120
+      } else {
+        Phys-Key 0x28; Start-Sleep -Milliseconds 100
+        Phys-Key 0x26; Start-Sleep -Milliseconds 120
+      }
+      Phys-Key 0x0D
+      Start-Sleep -Milliseconds 180
+      $curMode = ([NOACore]::Text($w1H12)).Trim()
+      if ($curMode -ne $targetMode) { throw "10031 mode read-back mismatch: '$curMode' != '$targetMode'" }
+      Send "{TAB}" 180
+
+      # Set evaluator name (id=10 Edit)
+      [BkBcsUi]::PostClickClient($w1Grid, 90, $newRowY)
+      Start-Sleep -Milliseconds 180
+      [void][NOACore]::SetText($w1H10, $targetEval)
+      Start-Sleep -Milliseconds 100
+      Phys-Key 0x20
+      Start-Sleep -Milliseconds 50
+      Phys-Key 0x08
+      Start-Sleep -Milliseconds 120
+      $gotE = ([NOACore]::Text($w1H10)).Trim()
+      if ($gotE -ne $targetEval) { throw "10031 evaluator read-back mismatch: '$gotE' != '$targetEval'" }
+
+      if ($TestOne) {
+        Save-Diag "bcs_testone_new_session"
+        Log "TestOne: prepared new 10031 session cleanly without saving (NOA blocks opening W2 before W1 save)"
+        $null = Close-NoaWindows $p
+        Send-BcsReport $first "prepared_no_save" "TestOne verified new 10031 session without save"
+        [void]$processed.Add($first.outbox_id)
+        break
+      }
+
+      Ctrl-Phys-Key 0x53
+      Start-Sleep -Milliseconds 600
+      $dlgErr = Get-TopDlg $p
+      if ($dlgErr -ne [IntPtr]::Zero) {
+        Save-Diag "bcs_session_savedlg"
+        throw ("Dialog after saving 10031 session: " + (Get-NoaTitle $dlgErr))
+      }
+
+      # Open W2 for newly saved session row
+      Mark-OwnInput 1500
+      [BkBcsUi]::PostMessage($btn1016, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+      $w2Open = Wait-Until -TimeoutMs 8000 -Why "W2 BCS cows screen" -Condition { (Get-NoaInnerList $p).Count -ge 2 }
+      if (-not $w2Open) { throw "W2 (בחירת פרות להערכת מצב גופני) did not open" }
+      $w2 = @(Get-NoaInnerList $p | Where-Object { $_ -ne $w1 })[0]
+      Start-Sleep -Milliseconds 400
+    }
 
     $btn1019 = [BkBcsUi]::FindChildById($w2, 1019)
     $pbdw1006 = [BkBcsUi]::FindChildById($w2, 1006)
@@ -336,36 +400,64 @@ try {
       $cowDlgOpen = Wait-Until -TimeoutMs 5000 -Why "single cow dialog" -Condition { (Get-TopDlg $p) -ne [IntPtr]::Zero }
       if (-not $cowDlgOpen) { throw "Single-cow dialog (1019) did not open for cow $cow" }
       $cDlg = Get-TopDlg $p
-      Start-Sleep -Milliseconds 180
-      Send $cow 280
-      Send "{TAB}" 200
-      $btnPick = [BkBcsUi]::FindButton($cDlg, $T_BAHAR)
-      if (-not (Test-Handle $btnPick)) { throw "Pick button (בחר) not found in cow dialog" }
+      Start-Sleep -Milliseconds 200
+      Send-BcsNumericKeys $cow
+      Start-Sleep -Milliseconds 120
+      $btnPick = [BkBcsUi]::FindChildById($cDlg, 1014)
+      if (-not (Test-Handle $btnPick)) { $btnPick = [BkBcsUi]::FindButton($cDlg, $T_BAHAR) }
+      if (-not (Test-Handle $btnPick)) { throw "Pick button (1014/בחר) not found in cow dialog" }
       Front-Win $cDlg
       Mark-OwnInput 1500
-      [BkBcsUi]::Click($btnPick)
-      Start-Sleep -Milliseconds 350
+      [BkBcsUi]::PostMessage($btnPick, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
 
-      $errDlg = Get-TopDlg $p
-      if ($errDlg -ne [IntPtr]::Zero) {
+      $pickerDone = Wait-Until -TimeoutMs 4000 -Why "cow picker result" -Condition {
+        $dlgs = @(Get-NoaTopWindows $p)
+        ($dlgs.Count -eq 0) -or ($dlgs.Count -ge 2) -or ($dlgs[0] -ne $cDlg)
+      }
+      Start-Sleep -Milliseconds 250
+
+      $dlgsNow = @(Get-NoaTopWindows $p)
+      if ($dlgsNow.Count -gt 0) {
+        $errDlg = @($dlgsNow | Where-Object { $_ -ne $cDlg }) | Select-Object -First 1
+        if (-not $errDlg) { $errDlg = $dlgsNow[0] }
         $etitle = Get-NoaTitle $errDlg
         Save-Diag ("bcs_cow_err_" + $cow)
         Log ("Cow $cow picker dialog: $etitle")
-        $btnOk = [BkBcsUi]::FindButton($errDlg, $T_ISHUR)
-        if (-not (Test-Handle $btnOk)) { $btnOk = [BkBcsUi]::FindButton($errDlg, $T_LO) }
-        if (Test-Handle $btnOk) { [BkBcsUi]::Click($btnOk); Start-Sleep -Milliseconds 250 }
+        foreach ($d in $dlgsNow) {
+          $bOk = [BkBcsUi]::FindChildById($d, 1018)
+          if (-not (Test-Handle $bOk)) { $bOk = [BkBcsUi]::FindButton($d, $T_ISHUR) }
+          if (-not (Test-Handle $bOk)) { $bOk = [BkBcsUi]::FindButton($d, $T_LO) }
+          if (Test-Handle $bOk) { [BkBcsUi]::PostMessage($bOk, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep -Milliseconds 200 }
+          else { [BkBcsUi]::PostMessage($d, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep -Milliseconds 200 }
+        }
         Send-BcsReport $r "failed" ("cow picker dialog: " + $etitle)
         [void]$processed.Add($r.outbox_id)
         continue
       }
 
-      # Focus דרוג column on the grid (pbdw 1006): click active/last row's דרוג cell
-      # When TestOne or first few rows, row Y is near top + 28 + 20*(row-1)
-      $rowY = [Math]::Min([Math]::Max(24, 28 + ($rowPos - 1) * 20), ($gridRect.B - $gridRect.T) - 18)
-      [BkBcsUi]::PostClickClient($pbdw1006, $scoreColX, $rowY)
-      Start-Sleep -Milliseconds 150
-      Send $scoreStr 280
+      # Ensure focus is on W2's דרוג column (Edit id=11 inside pbdw 1006)
+      $focScore = Get-FocusInfo
+      if (-not $focScore -or $focScore.Id -ne 11 -or $focScore.ParentId -ne 1006) {
+        $rowY = [Math]::Min([Math]::Max(24, 28 + ($rowPos - 1) * 20), ($gridRect.B - $gridRect.T) - 18)
+        [BkBcsUi]::PostClickClient($pbdw1006, $scoreColX, $rowY)
+        Start-Sleep -Milliseconds 150
+      }
+      Send-BcsNumericKeys $scoreStr
+      Start-Sleep -Milliseconds 120
       Send "{TAB}" 200
+
+      $scoreErrDlg = Get-TopDlg $p
+      if ($scoreErrDlg -ne [IntPtr]::Zero) {
+        $setitle = Get-NoaTitle $scoreErrDlg
+        Save-Diag ("bcs_score_err_" + $cow)
+        $bOk2 = [BkBcsUi]::FindChildById($scoreErrDlg, 1018)
+        if (-not (Test-Handle $bOk2)) { $bOk2 = [BkBcsUi]::FindButton($scoreErrDlg, $T_ISHUR) }
+        if (Test-Handle $bOk2) { [BkBcsUi]::PostMessage($bOk2, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep -Milliseconds 200 }
+        Send-BcsReport $r "failed" ("score dialog: " + $setitle)
+        [void]$processed.Add($r.outbox_id)
+        if ($TestOne) { $null = Close-NoaWindows $p; break }
+        continue
+      }
 
       if ($TestOne) {
         Save-Diag ("bcs_testone_" + $cow)
