@@ -120,6 +120,7 @@ _V2_TOOL_LABELS: dict[str, str] = {
     "check_farm_data_freshness": "בודק טריות מקורות הנתונים של הרפת...",
     "analyze_cow_health_and_fpr": "מנתח מדדי FPR, חליבות אחרונות וחשדות בריאות...",
     "analyze_reproduction_and_calving_stats": "מנתח הזרעות, אחוזי התעברות, שמירת היריון והתפלגות מין ולדות...",
+    "generate_avidan_move_batch": "מחשב ויוצר אצוות העברות קבוצות/יבשות עדכנית לאבידן...",
     "search_chat_memory": "מחפש בהיסטוריית השיחות והממצאים מהעבר...",
     "save_farm_knowledge": "שומר ידע קבוע בזיכרון הרפת...",
     "recall_farm_knowledge": "שולף כללים ותובנות שנלמדו ברפת...",
@@ -141,6 +142,7 @@ _V2_TOOL_NAMES = (
     "check_farm_data_freshness",
     "analyze_cow_health_and_fpr",
     "analyze_reproduction_and_calving_stats",
+    "generate_avidan_move_batch",
     "search_chat_memory",
     "save_farm_knowledge",
     "recall_farm_knowledge",
@@ -194,6 +196,7 @@ _V2_FARM_PROMPT = """אתה בקאי (BakAI), יועץ רפת חלב בכיר, �
 - **אימות דפים מותאמים (חובה — אפס הזיות):** בבניית/עדכון דף (`save_farm_custom_app`), אסור להמציא כתובות URL או פרמטרים שלא קיימים (כמו `minimal=true`). להסתרת כפתור 'פורטל' וקישורי יציאה — העבר במפורש `hide_portal=True` ו־`app_kind="report"`. לאחר השמירה ודא שהדף אכן שמר `hide_portal: true` ואת הלשוניות התקינות (`verified_tab_urls`); אם המשתמש מדווח שקישור שבור או ש"עדיין יש קישור לפורטל", הפעל מיד `get_farm_custom_app` לבדוק מה שמור בפועל לפני שתטען שתוקן, ובמידת הצורך ציין בכנות מה בדיוק שמור בשרת.
 - **תקינות לשונית בתאית:** בעבודה עם כותרות דו-לשוניות (כגון באבידן), העתק מילות תאית בצורה תקנית לחלוטין (לדוגמה `ศูนย์งานลูกวัว`) — אסור לערבב אות עברית בתוך מילה בתאית.
 - **ללא ניחושי קוד:** אינך רואה את קוד הדפדפן (HTML/JS/React) או מריץ רובוט נעה שולחני מהצ'אט. כשנשאל *"למה קרתה תקלה בתוכנה"* — דווח רק את העובדות שראית במסד ואמור בכנות שאינך רואה את קוד האפליקציה ואינך מתקן קוד מתוך הצ'אט. תיעוד תקלה נרשם רק כהתראה ביומן של שגיא (אסור להבטיח ש"צוות הפיתוח יתקן").
+- **גבולות כתיבה לתוכנת נעה (אסור להבטיח יכולות שלא קיימות!):** אין כיום בבקאי-2 ערוץ או רובוט לכתיבת **העברות קבוצות** לתוכנת נעה. לעולם אל תבטיח ואל תציע *"לשדר את העברות הקבוצות לנעה"* — הבהר בכנות שהמערכת מפיקה את טופס הביצוע לפועלים ושולחת סיכום ביצוע לוואטסאפ, והעדכון בתוכנת נעה מתבצע ידנית לאחר אישור.
 - **כתיבה נקייה:** כתוב `#1234` בטקסט רגיל בלבד — **אסור בהחלט** לעטוף בקישור `[#1234](https://...)` (הממשק מקשר את `#1234` אוטומטית). אסור לכתוב תגיות HTML גולמיות, תחביר LaTeX עם `$`, או שמות פונקציות באנגלית. לקישורי מערכת ואפליקציות של בקאי הדומיין היחיד המותר הוא `https://bakai-ii-cloud.onrender.com`; קישורים חיצוניים אמיתיים שחזרו בפועל מתוצאות `web_search` / `fetch_web_page` / `search_veterinary_literature` מותרים ואף מומלצים כציטוט מקור.
 
 === 2. זיכרון אינסופי, דוחות מהעבר ולמידה משותפת בין סוכני הרפתות ===
@@ -935,6 +938,28 @@ _V2_EXTRA_TOOL_DECLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "generate_avidan_move_batch",
+        "description": (
+            "מנוע חוקי העברות הקבוצות והיבשות של רפת אבידן (155100): מחשב מועמדות עדכניות ממצבת נעה של היום לפי כללי אבידן "
+            "(5->6, 5ב->5, 7->6, 7->5, 8->7, 9->8, 10->9, 12->10, 14->12, 15->14), אוכף תקרת 25 בקבוצות יבשות לפי ימי ההיריון "
+            "הגבוהים ביותר, תומך בהחרגת פרות אד-הוק ובקיזוזי מצבה זמניים (למשל המלטות הבוקר), וכש-publish=true יוצר אצווה חדשה "
+            "ואמיתית ומחזיר קישור ישיר לטופס הפועלים הדו-לשוני (עברית+תאית עם סימון ✓ ושליחה בוואטסאפ)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["dry", "calf"], "description": "'dry' להעברות יבשות בלבד (5ב/5/7->6), או 'calf' למאוחד עגלות+יבשות."},
+                "publish": {"type": "boolean", "description": "true לפרסום אצווה אמיתית ויצירת קישור פעיל לפועלים; false לתצוגה מקדימה בלבד (ברירת מחדל true)."},
+                "sections": {"type": "array", "items": {"type": "string"}, "description": "אופציונלי: סינון מעברים ספציפיים בלבד, למשל ['5->6'] או ['5->6','7->6','5ב->5']."},
+                "exclude_cows": {"type": "array", "items": {"type": "string"}, "description": "אופציונלי: מספרי פרות/עגלות להחרגה מהרשימה ומהמצבה הזמנית (למשל ['1534'] שהפילה/המליטה)."},
+                "group_adjustments": {"type": "object", "description": "אופציונלי: קיזוזי מצבה זמניים לפני עדכון נעה, למשל {'6': -3} כש-3 פרות המליטו מקבוצה 6 הבוקר."},
+                "respect_dry_cap": {"type": "boolean", "description": "האם לאכוף תקרת 25 בקבוצות יבשות 6 ו-5 (ברירת מחדל true)."},
+                "batch_id": {"type": "string", "description": "אופציונלי: מזהה אצווה מותאם (ברירת מחדל dry-YYYY-MM-DD / calf-YYYY-MM-DD)."},
+                "farm_id": {"type": "string"},
+            },
+        },
+    },
+    {
         "name": "web_search",
         "description": (
             "חיפוש אינטרנט חי וכללי לכל נושא רפתי/מקצועי/עסקי: לוחות פרים חדשים (כגון שיאון/פריון), מחירונים, "
@@ -1299,8 +1324,10 @@ def _filter_v2_tool_declarations(
     omit: set[str] = set()
     if str(farm_id) != "155100" and not is_main_global and user_role != "super_admin":
         omit.add("get_avidan_reports_data")
+        omit.add("generate_avidan_move_batch")
     if user_role not in ("farm_admin", "super_admin"):
         omit.update(_FARM_BUILDER_ADMIN_TOOLS)
+        omit.add("generate_avidan_move_batch")
     if user_role == "farm_viewer_ai":
         omit.update(_INSEM_MUTATION_TOOLS)
     return [d for d in raw_decls if d.get("name") not in omit]
@@ -1691,6 +1718,7 @@ EXTERNAL_READONLY_TOOL_ALLOWLIST: frozenset[str] = frozenset({
     "check_farm_data_freshness",
     "analyze_cow_health_and_fpr",
     "analyze_reproduction_and_calving_stats",
+    "generate_avidan_move_batch",
     "get_cow_mating_explanation",
     "lookup_reference_table",
     "list_reference_tables",
@@ -1871,6 +1899,8 @@ def ask_bakai_chat_v2(
     if str(farm_id) == "155100":
         sys_parts.append(
             "רפת אבידן (155100): דוחות שקילות, ADG, קולוסטרום והעברות קיימים במסד (טבלאות `avidan_*`). השתמש בכלי נתוני אבידן או SQL לפני תשובה.\n"
+            "• **העברות קבוצות ויבשות באבידן (חובה!):** כללי ההעברה של יובל כבר מוטמעים במנוע (`5->6` מ־250 ימי הריון, `5ב->5` מ־220 י', `7->6` מ־253 י', `7->5` ב־249–255 י' עד 4, `8->7` הרות, `9->8` מ־11.5 ח', `10->9` מ־8 ח', `12->10` מ־4 ח', `14->12` מ־65 י', `15->14` מ־14 י', תקרת 25 ביבשות 6/5/5ב). **לעולם אל תבקש מיובל להקליד אותם מחדש אלא אם ביקש לשנות כלל!**\n"
+            "• כשיובל מבקש להכין דוח/משימת העברת יבשות או עגלות — **הפעל ישירות את `generate_avidan_move_batch`** (עם `publish=True`, `sections`, `exclude_cows`, `group_adjustments` לפי דבריו) והחזר את `worker_url` שחזר מהכלי (`/app/avidan/dry-move-form?b=...` או `/app/avidan/move-forms?kind=calf&b=...`). **אסור בהחלט** לעטוף את `/app/avidan/move-forms` ב־`save_farm_custom_app` (זה מציג אצוות ישנות מימים קודמים!), ואסור להבטיח שידור העברות קבוצות לנעה.\n"
             "לשינוי הגדרות מיידי באפליקציות אבידן (`update_farm_app_settings`), השתמש במפתחות המדויקים:\n"
             "• `avidan_calf_view`: `title`, `subtitle`, `visible_columns`, `extra_columns`, `hidden_columns`, `column_labels`, `thresholds.serum_brix_min`, `thresholds.colostrum_delay_max_min`\n"
             "• `avidan_adg`: `title`, `thresholds.target_adg_lo`, `thresholds.target_adg_hi`, `thresholds.heavy_birth_kg`\n"
@@ -1930,9 +1960,33 @@ def ask_bakai_chat_v2(
         raw_decls = [d for d in raw_decls if d.get("name") in allowed_tools]
     openai_tools = _convert_tools_to_openai(raw_decls)
 
+    from backend.avidan_apps_api import run_avidan_generate_move_batch
     from backend.chat_vet_tools import analyze_cow_health_and_fpr, check_farm_data_freshness
     from backend.repro_analytics import analyze_reproduction_and_calving_stats
     from backend.research_engine import fetch_web_page, web_search
+
+    def _tool_generate_avidan_move_batch(
+        kind: str = "dry",
+        publish: bool = True,
+        sections: list[str] | None = None,
+        exclude_cows: list[str] | None = None,
+        group_adjustments: dict[str, int] | None = None,
+        respect_dry_cap: bool = True,
+        batch_id: str | None = None,
+        farm_id: str = "155100",
+    ) -> dict[str, Any]:
+        if str(farm_id).strip() != "155100":
+            return {"error": "כלי יצירת אצוות ההעברות זמין לרפת אבידן (155100) בלבד."}
+        return run_avidan_generate_move_batch(
+            kind=kind,
+            dry_run=(not bool(publish)),
+            batch_id=batch_id,
+            replace_existing=True,
+            sections=sections,
+            exclude_cows=exclude_cows,
+            group_adjustments=group_adjustments,
+            respect_dry_cap=bool(respect_dry_cap),
+        )
 
     local_tools = dict(TOOLS_MAP)
     local_tools["get_farm_schema"] = get_farm_schema
@@ -1940,6 +1994,7 @@ def ask_bakai_chat_v2(
     local_tools["check_farm_data_freshness"] = check_farm_data_freshness
     local_tools["analyze_cow_health_and_fpr"] = analyze_cow_health_and_fpr
     local_tools["analyze_reproduction_and_calving_stats"] = analyze_reproduction_and_calving_stats
+    local_tools["generate_avidan_move_batch"] = _tool_generate_avidan_move_batch
     local_tools["search_chat_memory"] = search_chat_memory
     local_tools["save_farm_knowledge"] = save_farm_knowledge
     local_tools["recall_farm_knowledge"] = recall_farm_knowledge
@@ -1958,6 +2013,7 @@ def ask_bakai_chat_v2(
         "check_farm_data_freshness",
         "analyze_cow_health_and_fpr",
         "analyze_reproduction_and_calving_stats",
+    "generate_avidan_move_batch",
         "search_chat_memory",
         "recall_farm_knowledge",
         "get_cow_mating_explanation",
@@ -1982,6 +2038,7 @@ def ask_bakai_chat_v2(
         "manage_noa_research_preset",
         "ui_navigate_cow",
         "create_farm_login_link",
+        "generate_avidan_move_batch",
     }
 
     messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
@@ -2258,6 +2315,8 @@ def ask_bakai_chat_v2(
                     )}
                 elif fn_name in _INSEM_MUTATION_TOOLS and user_role == "farm_viewer_ai":
                     result = {"error": "משתמש צפייה בלבד אינו מורשה לשנות את תור המזריע."}
+                elif fn_name == "generate_avidan_move_batch" and user_role not in ("farm_admin", "super_admin"):
+                    result = {"error": "יצירת אצוות העברות מותרת למנהל הרפת בלבד."}
                 elif _missing_main_farm:
                     result = {"error": "במצב MAIN יש לציין farm_id (למשל '0320013' או '155100')."}
                 else:

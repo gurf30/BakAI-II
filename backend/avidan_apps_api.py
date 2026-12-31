@@ -2324,10 +2324,11 @@ async def avidan_move_forms(request: Request):
         table = cfg["table"]
         acc = _access_state(conn, request)
         who = acc["worker"] or _cookie_val(request, "bkW")
-        batch = _resolve_latest_batch(conn, table, cfg["prefix"], request.query_params.get("b"))
+        batch_param = request.query_params.get("b") or request.query_params.get("batch")
+        batch = _resolve_latest_batch(conn, table, cfg["prefix"], batch_param)
         self_url = "/app/avidan/dry-move-form" if is_dry_route else f"/app/avidan/move-forms?kind={kind_q}"
-        b_amp = f"&b={quote(batch)}" if request.query_params.get("b") else ""
-        if is_dry_route and request.query_params.get("b"):
+        b_amp = f"&b={quote(batch)}" if batch_param else ""
+        if is_dry_route and batch_param:
             self_url = f"/app/avidan/dry-move-form?b={quote(batch)}"
         elif not is_dry_route:
             self_url = f"/app/avidan/move-forms?kind={kind_q}{b_amp}"
@@ -2467,7 +2468,10 @@ async def avidan_move_forms(request: Request):
         html_out = f"""<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{_esc(cfg["title"])}</title>
 <style>{MOVE_CSS}</style></head><body><div class="wrap">
-<a class="back" href="/app/avidan/">→ חזרה לתפריט אבידן · กลับหน้าแรก</a>
+<div class="top-nav" style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+<a class="back" style="margin:0" href="/app/avidan/">→ חזרה לתפריט אבידן · กลับหน้าแรก</a>
+<a class="back" style="margin:0;color:#12362c;background:#e6f0ec;padding:5px 11px;border-radius:8px;font-size:13px;font-weight:800" href="/?farm=155100">🏠 חזרה לפורטל בקאי-2</a>
+</div>
 <div class="top">
 <h1>{_esc(cfg["title"])}{f" · {bdate}" if bdate else ""}</h1>
 <div class="hth">{_esc(cfg["title_th"])}</div>
@@ -2891,18 +2895,34 @@ async def avidan_bulk_import(entity_name: str, request: Request, x_api_key: str 
         conn.close()
 
 
-@router.post("/api/farms/155100/avidan-apps/generate-moves")
-async def avidan_generate_move_batch(request: Request, x_api_key: str | None = Header(default=None)):
-    """Rule engine for Avidan (155100) group & dry-cow move batches (per RULES_HE.md)."""
-    _require_avidan_admin(request, x_api_key)
-    try:
-        body = await request.json()
-    except Exception:
-        body = {}
-    kind = "dry" if str(body.get("kind") or "calf").strip().lower() == "dry" else "calf"
-    dry_run = bool(body.get("dry_run", True))
+def _normalize_section_pair(raw: str) -> tuple[str, str] | None:
+    s = str(raw or "").strip()
+    if not s:
+        return None
+    s = s.replace("→", "->").replace("=>", "->").replace("ל-", "->").replace("ל", "->")
+    m = re.match(r"^(?:מ-?)?([0-9א-ת]+)\s*(?:->|-)\s*([0-9א-ת]+)$", s)
+    if not m:
+        return None
+    fr = _map_avidan_group(m.group(1)) or m.group(1).strip()
+    to = _map_avidan_group(m.group(2)) or m.group(2).strip()
+    return (fr, to)
+
+
+def run_avidan_generate_move_batch(
+    kind: str = "dry",
+    *,
+    dry_run: bool = True,
+    batch_id: str | None = None,
+    replace_existing: bool = True,
+    sections: list[str] | None = None,
+    exclude_cows: list[str] | None = None,
+    group_adjustments: dict[str, int] | None = None,
+    respect_dry_cap: bool = True,
+) -> dict[str, Any]:
+    """Deterministic rule engine for Avidan (155100) dry-cow & calf group move batches (per RULES_HE.md)."""
+    kind_norm = "dry" if str(kind or "dry").strip().lower() in ("dry", "dry_move", "יבשות") else "calf"
     today_dt = datetime.now(IL_TZ).date()
-    batch_id = _clean_str(body.get("batch_id"), 64) or f"{'dry' if kind == 'dry' else 'calf'}-{today_dt.isoformat()}"
+    bid = _clean_str(batch_id, 64) or f"{'dry' if kind_norm == 'dry' else 'calf'}-{today_dt.isoformat()}"
 
     dry_cfg = _get_avidan_app_settings("avidan_dry_move")
     dry_cap = _setting_int(dry_cfg, "dry_group_cap", DRY_GROUP_CAP)
@@ -2923,6 +2943,21 @@ async def avidan_generate_move_batch(request: Request, x_api_key: str | None = H
     g9_8_m, g10_9_m, g12_10_m = _rf("g9_to_8_months", 11.5), _rf("g10_to_9_months", 8.0), _rf("g12_to_10_months", 4.0)
     g14_12_d, g15_14_d = _ri("g14_to_12_days", 65), _ri("g15_to_14_days", 14)
 
+    allowed_sections: set[tuple[str, str]] | None = None
+    if sections:
+        parsed_secs = {_normalize_section_pair(s) for s in sections}
+        parsed_secs.discard(None)
+        if parsed_secs:
+            allowed_sections = parsed_secs  # type: ignore[assignment]
+
+    excluded_set = {str(c).strip().lstrip("#") for c in (exclude_cows or []) if str(c).strip()}
+    adj_map: dict[str, int] = {}
+    for gk, delta in (group_adjustments or {}).items():
+        mg = _map_avidan_group(gk) or str(gk).strip()
+        dv = _int_or_none(delta)
+        if mg and dv is not None:
+            adj_map[mg] = adj_map.get(mg, 0) + dv
+
     conn = _avidan_conn()
     try:
         with conn.cursor() as cur:
@@ -2931,6 +2966,7 @@ async def avidan_generate_move_batch(request: Request, x_api_key: str | None = H
                 WITH latest_snap AS (
                     SELECT DISTINCT ON (animal_uuid)
                         animal_uuid,
+                        event_date::date AS snap_date,
                         NULLIF(payload->>'lactation', '')::int AS lactation,
                         NULLIF(payload->>'days_pregnant', '')::int AS days_pregnant,
                         NULLIF(payload->>'days_since_insemination', '')::int AS days_since_insemination
@@ -2944,6 +2980,7 @@ async def avidan_generate_move_batch(request: Request, x_api_key: str | None = H
                         event_date::date AS last_insem_date
                     FROM events_ledger
                     WHERE event_category = 'INSEM'
+                      AND (source_system = 'NOA_EVENTS' AND COALESCE(payload->>'event_type','') = 'INSEM')
                     ORDER BY animal_uuid, event_date DESC
                 )
                 SELECT
@@ -2951,6 +2988,7 @@ async def avidan_generate_move_batch(request: Request, x_api_key: str | None = H
                     a.birth_date,
                     a.sex,
                     cms.current_group,
+                    ls.snap_date,
                     ls.lactation,
                     ls.days_pregnant,
                     ls.days_since_insemination,
@@ -2965,18 +3003,21 @@ async def avidan_generate_move_batch(request: Request, x_api_key: str | None = H
             )
             herd = [dict(r) for r in cur.fetchall()]
 
+        latest_snap_date = max((r.get("snap_date") for r in herd if isinstance(r.get("snap_date"), date)), default=None)
         group_counts: dict[str, int] = {}
+        excluded_found: list[dict[str, Any]] = []
         for r in herd:
+            tag = str(r.get("farm_tag") or "").strip()
             g = _map_avidan_group(r.get("current_group"))
             if g:
                 group_counts[g] = group_counts.get(g, 0) + 1
+            if tag in excluded_set and g:
+                excluded_found.append({"cow_number": tag, "noa_group": g})
 
-        candidates: list[dict[str, Any]] = []
-        cap_7_to_5 = 0
-
+        raw_candidates: list[dict[str, Any]] = []
         for r in herd:
             tag = str(r.get("farm_tag") or "").strip()
-            if not tag:
+            if not tag or tag in excluded_set:
                 continue
             grp = _map_avidan_group(r.get("current_group"))
             if not grp:
@@ -3002,21 +3043,23 @@ async def avidan_generate_move_batch(request: Request, x_api_key: str | None = H
             lac = _int_or_none(r.get("lactation")) or 0
 
             def add_cand(fr: str, to: str, rule: str, d1: str, d2: str = "") -> None:
-                candidates.append({
+                if allowed_sections is not None and (fr, to) not in allowed_sections:
+                    return
+                raw_candidates.append({
                     "cow_number": tag, "from_group": fr, "to_group": to, "rule": rule,
                     "detail": d1, "detail2": d2, "days_pregnant": days_preg,
-                    "lactation": lac, "due_date": due_str,
+                    "age_days": age_d, "lactation": lac, "due_date": due_str,
                 })
 
-            if grp == "5" and days_preg is not None and g5_6_lo <= days_preg <= g5_6_hi:
-                add_cand("5", "6", f"5->6 ({g5_6_lo}-{g5_6_hi}d)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
-            elif grp == "5ב" and days_preg is not None and g5b_5_lo <= days_preg <= g5b_5_hi:
-                add_cand("5ב", "5", f"5ב->5 ({g5b_5_lo}-{g5b_5_hi}d)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
-            elif grp == "7" and days_preg is not None and g7_6_lo <= days_preg <= g7_6_hi:
-                add_cand("7", "6", f"7->6 ({g7_6_lo}-{g7_6_hi}d)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
-            elif kind == "calf":
-                if grp == "7" and days_preg is not None and g7_5_lo <= days_preg <= g7_5_hi and cap_7_to_5 < g7_5_max:
-                    cap_7_to_5 += 1
+            # Allow overdue pregnant cows (>= min up to 295d) so urgent pre-calving cows are never skipped
+            if grp == "5" and days_preg is not None and g5_6_lo <= days_preg <= 295:
+                add_cand("5", "6", f"5->6 (>={g5_6_lo}d)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
+            elif grp == "5ב" and days_preg is not None and g5b_5_lo <= days_preg <= 295:
+                add_cand("5ב", "5", f"5ב->5 ({g5b_5_lo}-{g5b_5_hi}d+)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
+            elif grp == "7" and days_preg is not None and g7_6_lo <= days_preg <= 295:
+                add_cand("7", "6", f"7->6 (>={g7_6_lo}d)", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
+            elif kind_norm == "calf":
+                if grp == "7" and days_preg is not None and g7_5_lo <= days_preg <= g7_5_hi:
                     add_cand("7", "5", f"7->5 ({g7_5_lo}-{g7_5_hi}d, max {g7_5_max})", f"{days_preg} ימי הריון", f"המלטה צפויה {due_str}" if due_str else "")
                 elif grp == "8" and is_preg:
                     dp_txt = f"הרה {days_preg} יום" if days_preg is not None else "עגלה הרה"
@@ -3032,27 +3075,103 @@ async def avidan_generate_move_batch(request: Request, x_api_key: str | None = H
                 elif grp == "15" and age_d is not None and age_d >= g15_14_d:
                     add_cand("15", "14", f"15->14 (>={g15_14_d}d)", f"{age_d} ימים", f"נולדה {bdt.strftime('%d/%m/%Y')}" if bdt else "")
 
-        proj = dict(group_counts)
-        for c in candidates:
-            proj[c["from_group"]] = max(0, proj.get(c["from_group"], 0) - 1)
-            proj[c["to_group"]] = proj.get(c["to_group"], 0) + 1
+        # Compute effective starting counts (NOA counts + user ad-hoc adjustments - excluded cows removed from their group)
+        eff_before: dict[str, int] = dict(group_counts)
+        for ex_info in excluded_found:
+            eg = ex_info["noa_group"]
+            eff_before[eg] = max(0, eff_before.get(eg, 0) - 1)
+        for mg, delta in adj_map.items():
+            eff_before[mg] = max(0, eff_before.get(mg, 0) + delta)
+
+        # Prioritize most advanced pregnancies / oldest calves within each target group and enforce dry cap (25)
+        to_6 = sorted(
+            [c for c in raw_candidates if c["to_group"] == "6"],
+            key=lambda x: (-(x.get("days_pregnant") or 0), 0 if x["from_group"] == "5" else 1, x["cow_number"]),
+        )
+        to_5_from_5b = sorted(
+            [c for c in raw_candidates if c["from_group"] == "5ב" and c["to_group"] == "5"],
+            key=lambda x: (-(x.get("days_pregnant") or 0), x["cow_number"]),
+        )
+        to_5_from_7 = sorted(
+            [c for c in raw_candidates if c["from_group"] == "7" and c["to_group"] == "5"],
+            key=lambda x: (-(x.get("days_pregnant") or 0), x["cow_number"]),
+        )[:g7_5_max]
+        other_cands = sorted(
+            [c for c in raw_candidates if c["to_group"] not in ("6", "5")],
+            key=lambda x: (x["from_group"], -(x.get("days_pregnant") or 0), -(x.get("age_days") or 0), x["cow_number"]),
+        )
+
+        selected: list[dict[str, Any]] = []
+        deferred: list[dict[str, Any]] = []
+
+        if respect_dry_cap:
+            slots_6 = max(0, dry_cap - eff_before.get("6", 0))
+            sel_6 = to_6[:slots_6]
+            def_6 = to_6[slots_6:]
+            for c in def_6:
+                deferred.append({**c, "deferred_reason": f"תקרת {dry_cap} בקבוצה 6"})
+
+            leaving_5 = sum(1 for c in sel_6 if c["from_group"] == "5")
+            eff_5_after_out = max(0, eff_before.get("5", 0) - leaving_5)
+            slots_5 = max(0, dry_cap - eff_5_after_out)
+            to_5_all = to_5_from_5b + to_5_from_7
+            sel_5 = to_5_all[:slots_5]
+            def_5 = to_5_all[slots_5:]
+            for c in def_5:
+                deferred.append({**c, "deferred_reason": f"תקרת {dry_cap} בקבוצה 5"})
+            selected = sel_6 + sel_5 + other_cands
+        else:
+            selected = to_6 + to_5_from_5b + to_5_from_7 + other_cands
+
+        # Projected counts after selected moves
+        entering: dict[str, int] = {}
+        leaving: dict[str, int] = {}
+        proj = dict(eff_before)
+        for c in selected:
+            fr, to = c["from_group"], c["to_group"]
+            leaving[fr] = leaving.get(fr, 0) + 1
+            entering[to] = entering.get(to, 0) + 1
+            proj[fr] = max(0, proj.get(fr, 0) - 1)
+            proj[to] = proj.get(to, 0) + 1
+
         dry_caps = {
-            g: {"current": group_counts.get(g, 0), "projected": proj.get(g, 0), "cap": dry_cap, "over_cap": proj.get(g, 0) > dry_cap}
+            g: {
+                "noa_current": group_counts.get(g, 0),
+                "adjustment": adj_map.get(g, 0) - sum(1 for e in excluded_found if e["noa_group"] == g),
+                "effective_before": eff_before.get(g, 0),
+                "leaving": leaving.get(g, 0),
+                "entering": entering.get(g, 0),
+                "projected": proj.get(g, 0),
+                "cap": dry_cap,
+                "over_cap": proj.get(g, 0) > dry_cap,
+            }
             for g in ("5ב", "5", "6")
         }
 
         created = 0
-        if not dry_run and candidates:
+        replaced_rows = 0
+        if not dry_run and selected:
+            tbl = "avidan_dry_move_tasks" if kind_norm == "dry" else "avidan_group_move_tasks"
             with conn.cursor() as cur:
-                for idx, c in enumerate(candidates, 1):
-                    if kind == "dry":
+                if replace_existing:
+                    cur.execute(f"DELETE FROM {tbl} WHERE batch_id = %s AND done = FALSE", (bid,))
+                    replaced_rows = cur.rowcount or 0
+                    cur.execute(f"SELECT cow_number FROM {tbl} WHERE batch_id = %s", (bid,))
+                    already_done_cows = {str(r["cow_number"]) for r in cur.fetchall()}
+                else:
+                    already_done_cows = set()
+
+                for idx, c in enumerate(selected, 1):
+                    if c["cow_number"] in already_done_cows:
+                        continue
+                    if kind_norm == "dry":
                         cur.execute(
                             """
                             INSERT INTO avidan_dry_move_tasks
                                 (farm_id, batch_id, cow_number, from_group, to_group, days_pregnant, lactation, due_date, sort_order, done, section_closed)
                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, FALSE)
                             """,
-                            (AVIDAN_FARM_ID, batch_id, c["cow_number"], c["from_group"], c["to_group"], c["days_pregnant"], c["lactation"], c["due_date"], idx),
+                            (AVIDAN_FARM_ID, bid, c["cow_number"], c["from_group"], c["to_group"], c["days_pregnant"], c["lactation"], c["due_date"], idx),
                         )
                     else:
                         cur.execute(
@@ -3061,24 +3180,75 @@ async def avidan_generate_move_batch(request: Request, x_api_key: str | None = H
                                 (farm_id, batch_id, cow_number, from_group, to_group, detail, detail2, rule, sort_order, done, section_closed)
                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, FALSE)
                             """,
-                            (AVIDAN_FARM_ID, batch_id, c["cow_number"], c["from_group"], c["to_group"], c["detail"], c["detail2"], c["rule"], idx),
+                            (AVIDAN_FARM_ID, bid, c["cow_number"], c["from_group"], c["to_group"], c["detail"], c["detail2"], c["rule"], idx),
                         )
                     created += 1
             conn.commit()
 
+        base_url = "https://bakai-ii-cloud.onrender.com"
+        worker_url = (
+            f"{base_url}/app/avidan/dry-move-form?b={quote(bid)}"
+            if kind_norm == "dry"
+            else f"{base_url}/app/avidan/move-forms?kind=calf&b={quote(bid)}"
+        )
+
         return {
             "ok": True,
-            "kind": kind,
-            "batch_id": batch_id,
+            "kind": kind_norm,
+            "batch_id": bid,
             "dry_run": dry_run,
-            "candidates_count": len(candidates),
+            "published": (not dry_run) and (created > 0),
+            "worker_url": worker_url if not dry_run else None,
+            "noa_snapshot_date": latest_snap_date.isoformat() if latest_snap_date else None,
+            "candidates_count": len(selected),
+            "deferred_count": len(deferred),
             "created": created,
+            "replaced_open_rows": replaced_rows,
+            "excluded_cows": excluded_found,
             "dry_group_caps": dry_caps,
             "group_counts_current": group_counts,
-            "candidates": candidates,
+            "applied_rules": {
+                "dry_group_cap": dry_cap,
+                "5->6_min_days": g5_6_lo,
+                "5ב->5_min_days": g5b_5_lo,
+                "7->6_min_days": g7_6_lo,
+                "7->5_days": f"{g7_5_lo}-{g7_5_hi} (max {g7_5_max})",
+                "8->7": "עגלות הרות",
+                "9->8_months": g9_8_m,
+                "10->9_months": g10_9_m,
+                "12->10_months": g12_10_m,
+                "14->12_days": g14_12_d,
+                "15->14_days": g15_14_d,
+            },
+            "candidates": selected,
+            "deferred_due_to_cap": deferred,
+            "noa_write_note": (
+                "הטופס מאפשר לפועלים לסמן ✓ לכל בעל חיים ולשלוח סיכום בוואטסאפ ליובל. "
+                "אין כיום ערוץ כתיבה אוטומטי להעברות קבוצות לתוכנת נעה — העדכון בנעה מתבצע ידנית לאחר אישור."
+            ),
         }
     finally:
         conn.close()
+
+
+@router.post("/api/farms/155100/avidan-apps/generate-moves")
+async def avidan_generate_move_batch(request: Request, x_api_key: str | None = Header(default=None)):
+    """Rule engine endpoint for Avidan (155100) group & dry-cow move batches (per RULES_HE.md)."""
+    _require_avidan_admin(request, x_api_key)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    return run_avidan_generate_move_batch(
+        kind=str(body.get("kind") or "calf"),
+        dry_run=bool(body.get("dry_run", True)),
+        batch_id=body.get("batch_id"),
+        replace_existing=bool(body.get("replace_existing", True)),
+        sections=body.get("sections") if isinstance(body.get("sections"), list) else None,
+        exclude_cows=body.get("exclude_cows") if isinstance(body.get("exclude_cows"), list) else None,
+        group_adjustments=body.get("group_adjustments") if isinstance(body.get("group_adjustments"), dict) else None,
+        respect_dry_cap=bool(body.get("respect_dry_cap", True)),
+    )
 
 
 @router.get("/app/avidan/admin", response_class=HTMLResponse)
