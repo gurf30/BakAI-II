@@ -332,6 +332,32 @@ def verify_open_outboxes_against_noa(cur, farm_id: str) -> dict[str, int]:
     """, (farm_id,))
     res["insem"] += cur.rowcount
 
+    # --- D. Body Condition Score (10031): mark pending/needs_review/sent rows verified when NOA has matching BCS ---
+    from backend.robot_bcs_api import ensure_bcs_outbox_schema
+
+    ensure_bcs_outbox_schema(cur, farm_id)
+    cur.execute("""
+        UPDATE noa_bcs_outbox o
+        SET status = 'verified', error_message = NULL, updated_at = NOW()
+        WHERE o.farm_id = %s
+          AND o.status IN ('pending', 'needs_review', 'sent')
+          AND EXISTS (
+              SELECT 1 FROM events_ledger e
+              JOIN animals a ON a.animal_uuid = e.animal_uuid
+              WHERE a.farm_tag = o.cow_number
+                AND e.event_date::date = o.eval_date
+                AND COALESCE(e.source_system, '') = 'NOA_EVENTS'
+                AND (
+                    e.event_category = 'BCS'
+                    OR (e.event_category = 'NOA_EVENT'
+                        AND COALESCE(e.payload->>'event_type', e.payload->'fields'->>'סוג ארוע', '') = 'מצב גופני')
+                    OR (e.event_category = 'DIAG_TREAT'
+                        AND NULLIF(TRIM(COALESCE(e.payload->'fields'->>'מצב גופני', '')), '') IS NOT NULL)
+                )
+          );
+    """, (farm_id,))
+    res["bcs"] = res.get("bcs", 0) + cur.rowcount
+
     return res
 
 
@@ -648,14 +674,39 @@ def _fetch_all_queues(cur, farm_id: str) -> dict[str, Any]:
                 d[k] = float(d[k])
         insem.append(d)
 
+    from backend.robot_bcs_api import ensure_bcs_outbox_schema
+
+    ensure_bcs_outbox_schema(cur, farm_id)
+    cur.execute("""
+        SELECT outbox_id::text AS outbox_id, cow_number, eval_date, bcs_score,
+               eval_mode, evaluator_name, source_kind, notes,
+               status, error_message, created_at, updated_at
+        FROM noa_bcs_outbox
+        WHERE farm_id = %s
+        ORDER BY
+            CASE status WHEN 'pending' THEN 0 WHEN 'needs_review' THEN 1 ELSE 2 END,
+            eval_date DESC, created_at DESC
+        LIMIT 300;
+    """, (farm_id,))
+    bcs = []
+    for r in cur.fetchall():
+        d = dict(r)
+        d["eval_date"] = _d10(d.get("eval_date"))
+        d["created_at"] = _iso(d.get("created_at"))
+        d["updated_at"] = _iso(d.get("updated_at"))
+        if d.get("bcs_score") is not None:
+            d["bcs_score"] = float(d["bcs_score"])
+        bcs.append(d)
+
     counts = {
         "treatments_pending": sum(1 for x in treatments if x["status"] in ("pending", "needs_review")),
         "vet_pending": sum(1 for x in vet if x["status"] in ("pending", "needs_review")),
         "insem_pending": sum(1 for x in insem if x["status"] in ("pending", "needs_review")),
+        "bcs_pending": sum(1 for x in bcs if x["status"] in ("pending", "needs_review")),
     }
-    counts["total_pending"] = counts["treatments_pending"] + counts["vet_pending"] + counts["insem_pending"]
+    counts["total_pending"] = counts["treatments_pending"] + counts["vet_pending"] + counts["insem_pending"] + counts["bcs_pending"]
 
-    return {"farm_id": farm_id, "counts": counts, "treatments": treatments, "vet": vet, "insem": insem}
+    return {"farm_id": farm_id, "counts": counts, "treatments": treatments, "vet": vet, "insem": insem, "bcs": bcs}
 
 
 @router.get("/queues")
@@ -720,10 +771,11 @@ def update_outbox_status(farm_id: str, body: UpdateOutboxStatusBody, request: Re
         "treatment": "noa_treatment_outbox",
         "vet": "noa_vet_outbox",
         "insem": "noa_insem_outbox",
+        "bcs": "noa_bcs_outbox",
     }
     tbl = table_map.get(body.queue)
     if not tbl:
-        raise HTTPException(status_code=400, detail="queue חייב להיות treatment / vet / insem")
+        raise HTTPException(status_code=400, detail="queue חייב להיות treatment / vet / insem / bcs")
 
     ids = list(body.outbox_ids or [])
     if body.outbox_id:
@@ -1297,6 +1349,92 @@ def run_vet_robot_endpoint(farm_id: str, body: RunVetRobotBody, request: Request
         "already_running": False,
         "job": dispatch_res["job"],
         "ready_count": len(candidates),
+        "cows": list(dict.fromkeys(r.get("cow_number") for r in candidates)),
+    }
+
+
+class RunBcsRobotBody(BaseModel):
+    eval_date: str | None = None
+    source_kind: str | None = None  # vet | cattleeye
+    outbox_ids: list[str] = []
+    sync_first: bool = True
+    test_one: bool = False
+    dump_form: bool = False
+
+
+@router.post("/run-bcs-robot")
+def run_bcs_robot_endpoint(farm_id: str, body: RunBcsRobotBody, request: Request):
+    """Sync BCS scores (vet or CattleEye) and dispatch NOA 10031 robot entry immediately."""
+    require_farm_access(request, farm_id, allow_viewer=False, allow_worker=True)
+    from backend.robot_bcs_api import ensure_bcs_outbox_schema, sync_cattleeye_bcs_to_outbox, sync_vet_visit_bcs_to_outbox
+
+    clean_ed = (body.eval_date or "").strip()[:10] or None
+    if clean_ed and not re.match(r"^\d{4}-\d{2}-\d{2}$", clean_ed):
+        raise HTTPException(status_code=400, detail="תאריך לא תקין (נדרש YYYY-MM-DD)")
+    sk = (body.source_kind or "").strip() or None
+    if sk and sk not in ("vet", "cattleeye", "manual"):
+        raise HTTPException(status_code=400, detail="source_kind לא תקין")
+
+    conn = resolve_farm_db_conn(farm_id)
+    sync_info: dict[str, Any] = {}
+    try:
+        cur = conn.cursor()
+        ensure_bcs_outbox_schema(cur, farm_id)
+        if body.sync_first:
+            if sk == "cattleeye":
+                sync_info = sync_cattleeye_bcs_to_outbox(
+                    cur, farm_id, target_date=(dt.date.fromisoformat(clean_ed) if clean_ed else None)
+                )
+            elif clean_ed:
+                sync_info = sync_vet_visit_bcs_to_outbox(cur, farm_id, dt.date.fromisoformat(clean_ed))
+            conn.commit()
+        where = ["farm_id = %s", "status = 'pending'"]
+        params: list[Any] = [farm_id]
+        if clean_ed:
+            where.append("eval_date = %s")
+            params.append(clean_ed)
+        if sk:
+            where.append("source_kind = %s")
+            params.append(sk)
+        if body.outbox_ids:
+            where.append("outbox_id = ANY(%s::uuid[])")
+            params.append(body.outbox_ids)
+        cur.execute(f"SELECT outbox_id::text AS outbox_id, cow_number FROM noa_bcs_outbox WHERE {' AND '.join(where)} ORDER BY cow_number", tuple(params))
+        candidates = [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+
+    if not candidates:
+        raise HTTPException(status_code=400, detail="אין ציוני גוף ממתינים להזנה לנעה עבור הסינון שנבחר.")
+
+    active_job = _find_active_robot_job(farm_id, ["cloud_bcs_entry.ps1"], "bcs_entry")
+    if active_job:
+        return {
+            "ok": True,
+            "already_running": True,
+            "job": active_job,
+            "ready_count": len(candidates),
+            "sync_info": sync_info,
+            "cows": list(dict.fromkeys(r.get("cow_number") for r in candidates)),
+        }
+
+    dispatch_res = dispatch_farm_remote_action(
+        farm_id,
+        "bcs_entry",
+        params={
+            "eval_date": clean_ed,
+            "source_kind": sk,
+            "outbox_ids": [str(r["outbox_id"]) for r in candidates],
+            "test_one": bool(body.test_one),
+            "dump_form": bool(body.dump_form),
+        },
+    )
+    return {
+        "ok": True,
+        "already_running": False,
+        "job": dispatch_res["job"],
+        "ready_count": len(candidates),
+        "sync_info": sync_info,
         "cows": list(dict.fromkeys(r.get("cow_number") for r in candidates)),
     }
 

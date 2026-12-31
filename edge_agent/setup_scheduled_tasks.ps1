@@ -20,12 +20,13 @@ $BackendTaskName = "BakAI2-Backend"
 $VetWatchTaskName = "BakAI2-VetVisitWatch"
 $MilkReviewTaskName = "BakAI2-MilkReviewSync"
 $CattleEyeTaskName = "BakAI2-CattleEyeSync"
+$CattleEyeBcsWeeklyTaskName = "BakAI2-CattleEyeBcsWeekly"
 $RuminationHourlyTaskName = "BakAI2-AfimilkRuminationHourly"
 $JobRunnerTaskName = "BakAI2-JobRunner"
 $AutoUpdateTaskName = "BakAI2-AutoUpdate"
 
 if ($Unregister) {
-    foreach ($name in @($DailyTaskName, $HerdAllTaskName, $EstimatesTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName, $RuminationHourlyTaskName, $JobRunnerTaskName, $AutoUpdateTaskName)) {
+    foreach ($name in @($DailyTaskName, $HerdAllTaskName, $EstimatesTaskName, $EdgeTaskName, $BackendTaskName, $VetWatchTaskName, $MilkReviewTaskName, $CattleEyeTaskName, $CattleEyeBcsWeeklyTaskName, $RuminationHourlyTaskName, $JobRunnerTaskName, $AutoUpdateTaskName)) {
         $existing = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
         if ($existing) {
             Unregister-ScheduledTask -TaskName $name -Confirm:$false
@@ -50,6 +51,7 @@ $MilkReviewSyncScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-MilkRev
 $RuminationHourlyScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-AfimilkRumination.ps1"
 $EdgeScript = Join-Path $RepoRoot "edge_agent\bakai_edge_agent.py"
 $CattleEyeScript = Join-Path $RepoRoot "edge_agent\cattleeye_fetcher.py"
+$CattleEyeBcsWeeklyScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-CattleEyeBcsWeekly.ps1"
 $BackendScript = Join-Path $RepoRoot "backend\run_backend_silent.py"
 $JobRunnerScript = Join-Path $RepoRoot "edge_agent\Edge_JobRunner.ps1"
 $AutoUpdateScript = Join-Path $RepoRoot "edge_agent\AutoUpdate-BakAI2.ps1"
@@ -323,6 +325,33 @@ Register-ScheduledTask `
     -Settings $CattleEyeSettings `
     -Description "BakAI-II automated CattleEye mobility/BCS sync (08:15 & 19:15, skips cleanly if unconfigured)" `
     -Force | Out-Null
+
+# 7b. Weekly Off-Hours CattleEye BCS -> NOA 10031 Entry (Sundays at 04:15 when PC is idle)
+if (Test-Path -LiteralPath $CattleEyeBcsWeeklyScript) {
+    $CeBcsLog = Join-Path $LogDir "cattleeye_bcs_weekly.log"
+    $CeBcsCmd = "& { & '$CattleEyeBcsWeeklyScript' -ConfigPath '$ConfigPath' *>> '$CeBcsLog'; exit `$LASTEXITCODE }"
+    $CeBcsAction = New-ScheduledTaskAction `
+        -Execute "powershell.exe" `
+        -Argument "-NoProfile -STA -ExecutionPolicy Bypass -Command `"$CeBcsCmd`"" `
+        -WorkingDirectory (Split-Path -Parent $CattleEyeBcsWeeklyScript)
+
+    $CeBcsTrigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At "04:15"
+    $CeBcsSettings = New-ScheduledTaskSettingsSet `
+        -AllowStartIfOnBatteries `
+        -DontStopIfGoingOnBatteries `
+        -StartWhenAvailable `
+        -ExecutionTimeLimit (New-TimeSpan -Hours 1) `
+        -MultipleInstances IgnoreNew
+
+    Register-ScheduledTask `
+        -TaskName $CattleEyeBcsWeeklyTaskName `
+        -Action $CeBcsAction `
+        -Trigger $CeBcsTrigger `
+        -Principal $Principal `
+        -Settings $CeBcsSettings `
+        -Description "BakAI-II weekly off-hours CattleEye BCS entry into NOA 10031 (Sundays 04:15)" `
+        -Force | Out-Null
+}
 
 # 8. Interactive Remote JobRunner (hidden desktop session polling /api/robot/jobs/next every 10s)
 if (Test-Path -LiteralPath $JobRunnerScript) {

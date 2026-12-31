@@ -1486,14 +1486,59 @@ def finish_vet_visit(farm_id: str, visit_date: str, request: Request):
     require_farm_access(request, farm_id, allow_worker=True)
     vdate = _parse_date(visit_date)
     conn = resolve_farm_db_conn(farm_id)
+    bcs_sync: dict[str, Any] = {}
+    bcs_pending_count = 0
     try:
         cur = conn.cursor()
         cur.execute("UPDATE vet_visits SET status='completed', updated_at=NOW() WHERE farm_id=%s AND visit_date=%s;", (farm_id, vdate))
         ver = _bump_version(cur, farm_id, "vet")
+        try:
+            from backend.robot_bcs_api import sync_vet_visit_bcs_to_outbox
+
+            bcs_sync = sync_vet_visit_bcs_to_outbox(cur, farm_id, vdate)
+            cur.execute(
+                "SELECT COUNT(*) AS cnt FROM noa_bcs_outbox WHERE farm_id=%s AND eval_date=%s AND source_kind='vet' AND status='pending';",
+                (farm_id, vdate),
+            )
+            r_cnt = cur.fetchone()
+            bcs_pending_count = int((r_cnt or {}).get("cnt") or 0)
+        except Exception as exc:
+            logger.warning("finish_vet_visit BCS sync failed for %s %s: %s", farm_id, vdate, exc)
         conn.commit()
-        return {"ok": True, "visit_date": vdate.isoformat(), "status": "completed", "version": ver}
     finally:
         conn.close()
+
+    bcs_job = None
+    bcs_auto_dispatched = False
+    if bcs_pending_count > 0:
+        try:
+            from backend.cloud_ops import dispatch_farm_remote_action
+            from backend.noa_outbox_api import _find_active_robot_job
+
+            active = _find_active_robot_job(farm_id, ["cloud_bcs_entry.ps1"], "bcs_entry")
+            if active:
+                bcs_job = active
+            else:
+                dres = dispatch_farm_remote_action(
+                    farm_id,
+                    "bcs_entry",
+                    params={"eval_date": vdate.isoformat(), "source_kind": "vet"},
+                )
+                bcs_job = dres.get("job")
+                bcs_auto_dispatched = True
+        except Exception as exc:
+            logger.warning("finish_vet_visit BCS robot dispatch skipped for %s %s: %s", farm_id, vdate, exc)
+
+    return {
+        "ok": True,
+        "visit_date": vdate.isoformat(),
+        "status": "completed",
+        "version": ver,
+        "bcs_sync": bcs_sync,
+        "bcs_pending_count": bcs_pending_count,
+        "bcs_auto_dispatched": bcs_auto_dispatched,
+        "bcs_robot_job": bcs_job,
+    }
 
 
 class ToggleCatchBody(BaseModel):

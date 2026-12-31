@@ -35,6 +35,7 @@ ALLOWED_REMOTE_ACTIONS = (
     "insem_entry",
     "treatment_entry",
     "vet_entry",
+    "bcs_entry",
 )
 
 _FORBIDDEN_SQL_RE = re.compile(
@@ -519,6 +520,44 @@ def _build_remote_action_script(action: str, params: dict[str, Any] | None = Non
         )
         script_file = "cloud_vet_entry.ps1" if act == "vet_entry" else "cloud_treatment_entry.ps1"
         return script_file, script
+
+    if act == "bcs_entry":
+        ed = str(p.get("eval_date") or p.get("visit_date") or "").strip()
+        if ed and not re.match(r"^\d{4}-\d{2}-\d{2}$", ed):
+            raise ValueError("eval_date must be YYYY-MM-DD")
+        sk = str(p.get("source_kind") or "").strip()
+        if sk and sk not in ("vet", "cattleeye", "manual"):
+            raise ValueError("source_kind must be vet, cattleeye, or manual")
+        raw_ids = p.get("outbox_ids") or []
+        if isinstance(raw_ids, str):
+            raw_ids = [x.strip() for x in raw_ids.split(",") if x.strip()]
+        clean_ids = []
+        for oid in raw_ids:
+            s_oid = str(oid).strip()
+            if not re.match(r"^[0-9a-fA-F-]{16,40}$", s_oid):
+                raise ValueError(f"Invalid outbox_id: {s_oid}")
+            clean_ids.append(s_oid)
+        args_list = ["-ConfigPath $CfgPath"]
+        if ed:
+            args_list.append(f"-EvalDate '{ed}'")
+        if sk:
+            args_list.append(f"-SourceKind '{sk}'")
+        if clean_ids:
+            args_list.append(f"-OutboxIds '{','.join(clean_ids)}'")
+        if bool(p.get("auto_sync", False)):
+            args_list.append("-AutoSync")
+        if bool(p.get("test_one", False)):
+            args_list.append("-TestOne")
+        if bool(p.get("dump_form", False)):
+            args_list.append("-DumpForm")
+        args_str = " ".join(args_list)
+        script = hdr + (
+            "$s = Join-Path $RepoRoot 'edge_agent\\robot_runner\\Bakai2_BcsEntry.ps1'\r\n"
+            "if (-not (Test-Path -LiteralPath $s)) { Write-Error \"Missing $s\"; exit 1 }\r\n"
+            f"& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $s {args_str}\r\n"
+            "exit $LASTEXITCODE\r\n"
+        )
+        return "cloud_bcs_entry.ps1", script
 
     runner_map = {
         "daily_exports": ("cloud_daily_exports.ps1", "edge_agent\\robot_runner\\Run-DailyExports.ps1"),

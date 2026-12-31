@@ -333,6 +333,8 @@
     let NOA_FEED_FILTER = 'all'; // all | pending | done | review
     let VET_ROBOT_JOB = {}; // visit_date -> { job, runner_online, runner_last_seen_il, launching, error }
     let VET_JOB_POLL_TIMERS = {};
+    let BCS_ROBOT_JOB = {}; // visit_date -> { job, runner_online, runner_last_seen_il, launching, error }
+    let BCS_JOB_POLL_TIMERS = {};
     let EXPANDED_PAST = {}; // visit_date -> array of cows
     let PREFETCH_STATUS = ''; // live indicator badge while warming cache
     let SYNC_STATUS = ''; // background write status
@@ -1209,6 +1211,82 @@
         </div>`;
     }
 
+    async function launchVetBcsRobot(vd, testOne = false) {
+      if (!vd) return;
+      if (BCS_JOB_POLL_TIMERS[vd]) { clearTimeout(BCS_JOB_POLL_TIMERS[vd]); delete BCS_JOB_POLL_TIMERS[vd]; }
+      BCS_ROBOT_JOB[vd] = { ...(BCS_ROBOT_JOB[vd] || {}), launching: true, error: '' };
+      if (ROUTE.view === 'visit' && ROUTE.visitDate === vd) render();
+      try {
+        const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/run-bcs-robot`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ eval_date: vd, source_kind: 'vet', sync_first: true, test_one: Boolean(testOne) }),
+        });
+        BCS_ROBOT_JOB[vd] = { launching: false, job: res.job, ready_count: res.ready_count, already_running: res.already_running, error: '' };
+        if (ROUTE.view === 'visit' && ROUTE.visitDate === vd) render();
+        if (res.job && res.job.id) startBcsRobotJobPolling(vd, res.job.id);
+      } catch (e) {
+        BCS_ROBOT_JOB[vd] = { launching: false, error: e.message || 'שגיאה בהפעלת רובוט מצב גופני' };
+        if (ROUTE.view === 'visit' && ROUTE.visitDate === vd) render();
+      }
+    }
+
+    function startBcsRobotJobPolling(vd, jobId) {
+      if (BCS_JOB_POLL_TIMERS[vd]) { clearTimeout(BCS_JOB_POLL_TIMERS[vd]); delete BCS_JOB_POLL_TIMERS[vd]; }
+      async function pollOnce() {
+        try {
+          const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/noa-outbox/robot-job/${encodeURIComponent(jobId)}`);
+          BCS_ROBOT_JOB[vd] = {
+            ...(BCS_ROBOT_JOB[vd] || {}),
+            launching: false,
+            job: res.job,
+            runner_online: res.runner_online,
+            runner_last_seen_il: res.runner_last_seen_il,
+            error: '',
+          };
+          const st = res.job && res.job.status;
+          if (ROUTE.view === 'visit' && ROUTE.visitDate === vd) render();
+          if (st === 'pending' || st === 'running') {
+            BCS_JOB_POLL_TIMERS[vd] = setTimeout(pollOnce, 2500);
+          } else {
+            await loadVisitNoaFeed(vd, false);
+          }
+        } catch (e) {
+          BCS_JOB_POLL_TIMERS[vd] = setTimeout(pollOnce, 4000);
+        }
+      }
+      pollOnce();
+    }
+
+    function renderBcsRobotJobBanner(vd) {
+      const state = BCS_ROBOT_JOB[vd];
+      if (!state) return '';
+      if (state.launching) {
+        return `<div class="card no-print" style="margin-bottom:10px;padding:10px 12px;border:1px solid #93c5fd;background:#eff6ff;color:#1e40af;font-weight:800;font-size:13px;">⏳ משגר רובוט מצב גופני (10031) לנעה עבור ביקור ${fmtD(vd)}...</div>`;
+      }
+      if (state.error) {
+        return `<div class="card no-print" style="margin-bottom:10px;padding:10px 12px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;font-weight:800;font-size:13px;">⚠️ ${esc(state.error)}</div>`;
+      }
+      const job = state.job;
+      if (!job) return '';
+      const st = job.status || 'pending';
+      let pill = '<span class="pill-status open">⏳ ממתין לתחנת הרפת (10031)...</span>';
+      if (st === 'running') pill = '<span class="pill-status open" style="background:#dbeafe;color:#1e40af;">🔄 רובוט מצב גופני מזין כעת בנעה (10031)...</span>';
+      else if (st === 'completed') pill = '<span class="pill-status done">✅ רובוט מצב גופני (10031) סיים בהצלחה!</span>';
+      else if (st === 'completed_partial') pill = '<span class="pill-status open" style="background:#fef3c7;color:#92400e;">⚠ רובוט מצב גופני סיים חלקית</span>';
+      else if (st === 'human_aborted') pill = '<span class="pill-status open" style="background:#fef3c7;color:#92400e;">⏸️ נעצר עקב תזוזת עכבר/מקלדת</span>';
+      else if (st === 'failed') pill = '<span class="pill-status open" style="background:#fee2e2;color:#b91c1c;">❌ הרצת רובוט מצב גופני נכשלה</span>';
+      const tail = (job.log_tail || '').trim();
+      return `
+        <div class="card no-print" style="margin-bottom:10px;padding:10px 12px;border:1px solid #93B4D8;background:#f8fafc;font-size:12.5px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+            <div><strong>רובוט מצב גופני (10031) · משימה #${esc(job.id)}</strong> · ${pill}</div>
+            ${st !== 'pending' && st !== 'running' ? `<button type="button" class="btn" style="padding:3px 8px;font-size:11px;" onclick="delete BCS_ROBOT_JOB['${esc(vd)}'];render();">הסתר</button>` : ''}
+          </div>
+          ${tail ? `<details style="margin-top:6px;"><summary style="cursor:pointer;font-weight:800;color:#1B365D;">יומן ביצוע רובוט</summary><pre dir="ltr" style="margin:6px 0 0;background:#0f172a;color:#e2e8f0;padding:8px;border-radius:8px;max-height:180px;overflow:auto;font-size:11px;white-space:pre-wrap;">${esc(tail)}</pre></details>` : ''}
+        </div>`;
+    }
+
     function renderVisitNoaFeed(vd, examHtml) {
       const feed = NOA_FEED_CACHE[vd];
       if (!feed && !NOA_FEED_LOADING) {
@@ -1283,6 +1361,7 @@
         <div class="action-row no-print">
           ${(sm.pending_rows || 0) > 0 ? `<button type="button" class="btn btn-mint" onclick="launchVetNoaRobot('${esc(vd)}', false)">🤖 הזן לנעה עכשיו (${sm.pending_rows})</button>` : ''}
           ${(sm.pending_rows || 0) > 0 ? `<button type="button" class="btn btn-outline-mint" onclick="launchVetNoaRobot('${esc(vd)}', true)">🧪 בדיקת 1 פרה (ללא שמירה)</button>` : ''}
+          ${allRows.some(r => r.bcs != null) ? `<button type="button" class="btn btn-outline-mint" onclick="launchVetBcsRobot('${esc(vd)}', false)">📐 הזן ציוני גופני לנעה (10031)</button>` : ''}
           <button type="button" class="btn btn-primary" onclick="loadVisitNoaFeed('${esc(vd)}', true)">🔄 רענן מיפוי</button>
           <button type="button" class="btn btn-outline-mint" onclick="exportVisitNoaCsv('${esc(vd)}')">📥 ייצא לאקסל / CSV</button>
           <button type="button" class="btn btn-outline-mint" onclick="window.print()">🖨️ הדפסה</button>
@@ -1290,6 +1369,7 @@
           <a class="btn btn-outline-mint" href="/app/noa-outbox/?farm=${encodeURIComponent(FARM_ID)}&queue=vet">🌐 תור נעה הכללי</a>
         </div>
         ${renderVetRobotJobBanner(vd)}
+        ${renderBcsRobotJobBanner(vd)}
 
         <div class="filter-chips no-print">
           <button type="button" class="chip-btn ${NOA_FEED_FILTER==='all'?'active':''}" onclick="NOA_FEED_FILTER='all';render()">הכל (${allRows.length})</button>
@@ -3089,7 +3169,11 @@
     }
 
     async function finishVisit(vdate) {
-      await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/visits/${encodeURIComponent(vdate)}/finish`, { method: 'POST' });
+      const res = await api(`/api/farms/${encodeURIComponent(FARM_ID)}/vet/visits/${encodeURIComponent(vdate)}/finish`, { method: 'POST' });
+      if (res && res.bcs_robot_job && res.bcs_robot_job.id) {
+        BCS_ROBOT_JOB[vdate] = { launching: false, job: res.bcs_robot_job, ready_count: res.bcs_pending_count || 0, error: '' };
+        startBcsRobotJobPolling(vdate, res.bcs_robot_job.id);
+      }
       await Promise.all([loadVisitCows(vdate), loadOverview()]);
       render();
     }
@@ -3282,12 +3366,15 @@
 
       if (vt === 'summary') {
         const sorted = sortVisitCowsList(cows);
+        const hasBcs = cows.some(c => c.vet_bcs != null);
         return `${examHtml}
           <div class="action-row">
             <button class="btn btn-outline-mint" onclick="window.print()">🖨️ הדפסת דוח סיכום</button>
             <button type="button" class="btn btn-outline-mint" onclick="switchVisitTab('noa')">📋 הזנה לנעה</button>
+            ${hasBcs ? `<button type="button" class="btn btn-outline-mint" onclick="launchVetBcsRobot('${esc(vd)}', false)">📐 הזן ציוני גופני לנעה (10031)</button>` : ''}
             ${VISIT_DATA.visit_status === 'active' ? `<button class="btn btn-primary" onclick="finishVisit('${vd}')">✓ סיים וסגור ביקור</button>` : `<span class="pill-status done">הביקור הסתיים</span>`}
           </div>
+          ${renderBcsRobotJobBanner(vd)}
           <div class="table-wrap">
             <table>
               <thead><tr>
