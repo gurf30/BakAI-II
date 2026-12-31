@@ -266,8 +266,10 @@ try {
   $cowSearchCy = 0
 
   function Open-HerdAndFocus([string]$targetCow) {
-    $null = Close-NoaWindows $p
-    if (-not (Assert-NoaZeroWindows $p)) { throw "inner window left open before cow $targetCow" }
+    if ((Get-NoaInnerList $p).Count -gt 0 -or (Get-TreatTopDialog $p) -ne [IntPtr]::Zero) {
+      $null = Close-NoaWindows $p
+      if (-not (Assert-NoaZeroWindows $p)) { throw "inner window left open before cow $targetCow" }
+    }
     if (-not (Assert-NoaForeground "herd list cow $targetCow")) { throw "NOA lost foreground" }
 
     Front-Win $mainH
@@ -286,8 +288,8 @@ try {
 
   function Focus-ExistingHerdSearch([IntPtr]$hWin, [IntPtr]$pbdw, [int]$cx, [int]$cy, [string]$targetCow) {
     if (-not (Test-Handle $hWin)) { return $null }
-    $targetPbdw = $pbdw
-    if (-not (Test-Handle $targetPbdw)) { $targetPbdw = [BkTreatUi]::FindChildById($hWin, 1016) }
+    $targetPbdw = [BkTreatUi]::FindChildById($hWin, 1016)
+    if (-not (Test-Handle $targetPbdw)) { $targetPbdw = $pbdw }
     if (-not (Test-Handle $targetPbdw)) { return $null }
     $pr = [BkTreatUi]::RectOf($targetPbdw)
     $useX = if ($cx -gt 0) { $cx } else { [int][Math]::Round(($pr.R - $pr.L) * 0.72) }
@@ -295,7 +297,7 @@ try {
 
     Front-Win $mainH
     [void][BkTreatUi]::PostClickClient($targetPbdw, $useX, $useY)
-    Wait-Pump 90
+    Wait-Pump 150
     $foc = Get-TreatFocusInfo
     $inSearch = ($foc -and $foc.Class -match '^(PBEDIT|Edit)$' -and ([BkTreatUi]::GetParent($foc.Handle) -eq $targetPbdw))
     if (-not $inSearch) {
@@ -304,31 +306,45 @@ try {
       Mark-OwnInput 1200
       [BkTreatUi]::InjectedClick($sp.X, $sp.Y, $vs.X, $vs.Y, $vs.Width, $vs.Height)
       $script:__bk_LastMouse = [System.Windows.Forms.Cursor]::Position
-      Wait-Pump 90
+      Wait-Pump 150
       $foc = Get-TreatFocusInfo
       $inSearch = ($foc -and $foc.Class -match '^(PBEDIT|Edit)$' -and ([BkTreatUi]::GetParent($foc.Handle) -eq $targetPbdw))
     }
-    if (-not $inSearch) { return $null }
+    if (-not $inSearch) {
+      Log ("fast search could not focus id=1016 (foc=" + $(if ($foc) { $foc.Class + ":" + $foc.Id } else { "null" }) + ")")
+      return $null
+    }
 
-    $curTxt = [NOACore]::Text($foc.Handle)
-    if ($curTxt) {
-      [void][BkTreatUi]::SendMessage($foc.Handle, 0x00B1, [IntPtr]0, [IntPtr](-1))
-      Wait-Pump 35
-      Phys-Key 0x08
-      Wait-Pump 45
-      $remTxt = [NOACore]::Text($foc.Handle)
-      if ($remTxt) {
-        Send "^a" 50
+    for ($try = 1; $try -le 2; $try++) {
+      $curTxt = [NOACore]::Text($foc.Handle)
+      if ($curTxt) {
+        [void][BkTreatUi]::SendMessage($foc.Handle, 0x00B1, [IntPtr]0, [IntPtr](-1))
+        Wait-Pump 35
         Phys-Key 0x08
         Wait-Pump 45
+        if ([NOACore]::Text($foc.Handle)) {
+          Phys-Key 0x23
+          for ($b = 0; $b -lt 10 -and [NOACore]::Text($foc.Handle); $b++) {
+            Phys-Key 0x08
+            Wait-Pump 20
+          }
+        }
       }
+      if ($try -eq 1) {
+        Send $targetCow 360
+      } else {
+        foreach ($ch in $targetCow.ToCharArray()) { Send ([string]$ch) 90 }
+        Wait-Pump 120
+      }
+      $null = Wait-Until -TimeoutMs 750 -Why ("fast cow digits " + $targetCow + " try=" + $try) -Condition {
+        $f = Get-TreatFocusInfo
+        ($f -and $f.Digits -eq $targetCow)
+      }
+      $foc = Get-TreatFocusInfo
+      if ($foc -and $foc.Digits -eq $targetCow) { return $foc }
+      Log ("fast cow search try=" + $try + " wanted=" + $targetCow + " got=" + $(if ($foc) { $foc.Digits } else { "null" }))
     }
-    Send $targetCow 360
-    $null = Wait-Until -TimeoutMs 1000 -Why ("fast cow digits " + $targetCow) -Condition {
-      $f = Get-TreatFocusInfo
-      ($f -and $f.Digits -eq $targetCow)
-    }
-    return (Get-TreatFocusInfo)
+    return $foc
   }
 
   $index = 0
@@ -353,6 +369,7 @@ try {
     )
     if ($canReuseHerd) {
       if (-not (Assert-NoaForeground "herd list cow $cow")) { throw "NOA lost foreground" }
+      $herdWin = $innersNow[0]
       $cowFoc = Focus-ExistingHerdSearch -hWin $herdWin -pbdw $cowSearchPbdw -cx $cowSearchCx -cy $cowSearchCy -targetCow $cow
       if (-not $cowFoc -or $cowFoc.Digits -ne $cow) {
         Log ("fast cow search fallback to 10012 reopen (got=" + $(if ($cowFoc) { $cowFoc.Digits } else { "null" }) + ")")
@@ -380,21 +397,19 @@ try {
       continue
     }
 
-    # Capture herd window (10012) & cow-search control geometry once so rows 2..N reuse it without closing/reloading
+    # Capture herd window (10012) & cow-search control geometry whenever 10012 opens/changes
     $curInners = @(Get-NoaInnerList $p)
     if ($curInners.Count -eq 1) {
       $herdWin = $curInners[0]
       if (-not $herdTitle) { $herdTitle = Get-NoaTitle $herdWin }
-      if (-not (Test-Handle $cowSearchPbdw) -or $cowSearchCx -le 0) {
-        $parentPbdw = [BkTreatUi]::GetParent($cowFoc.Handle)
-        if (Test-Handle $parentPbdw) {
-          $er = [BkTreatUi]::RectOf($cowFoc.Handle)
-          $pt = [BkTreatUi]::ToClient($parentPbdw, [int][Math]::Round(($er.L + $er.R) / 2.0), [int][Math]::Round(($er.T + $er.B) / 2.0))
-          $cowSearchPbdw = $parentPbdw
-          $cowSearchCx = $pt.X
-          $cowSearchCy = $pt.Y
-          Log ("captured herd search box pbdw_id=" + ([BkTreatUi]::GetDlgCtrlID($parentPbdw)) + " pt=(" + $cowSearchCx + "," + $cowSearchCy + ")")
-        }
+      $parentPbdw = [BkTreatUi]::GetParent($cowFoc.Handle)
+      if (Test-Handle $parentPbdw -and ($parentPbdw -ne $cowSearchPbdw -or $cowSearchCx -le 0)) {
+        $er = [BkTreatUi]::RectOf($cowFoc.Handle)
+        $pt = [BkTreatUi]::ToClient($parentPbdw, [int][Math]::Round(($er.L + $er.R) / 2.0), [int][Math]::Round(($er.T + $er.B) / 2.0))
+        $cowSearchPbdw = $parentPbdw
+        $cowSearchCx = $pt.X
+        $cowSearchCy = $pt.Y
+        Log ("captured herd search box pbdw_id=" + ([BkTreatUi]::GetDlgCtrlID($parentPbdw)) + " pt=(" + $cowSearchCx + "," + $cowSearchCy + ")")
       }
     }
 
