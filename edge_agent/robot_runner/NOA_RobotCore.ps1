@@ -753,23 +753,26 @@ function Assert-NoaForeground($why){
 # hook, so every physical press declares its own window first. A robot must never call keybd_event
 # itself - the guard cannot tell it apart from the owner.
 function Phys-Key([byte]$vk){
+  Test-Human
   $script:__bk_SelfUntilTicks = (Get-Date).AddMilliseconds(900).Ticks
   [NOACore]::keybd_event($vk,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 70
-  [NOACore]::keybd_event($vk,0,2,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60
+  [NOACore]::keybd_event($vk,0,2,[UIntPtr]::Zero); Wait-Pump 60
 }
 function Alt-Phys-Key([byte]$vk){
+  Test-Human
   $script:__bk_SelfUntilTicks = (Get-Date).AddMilliseconds(1300).Ticks
   [NOACore]::keybd_event(0x12,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 90
   [NOACore]::keybd_event($vk,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 70
   [NOACore]::keybd_event($vk,0,2,[UIntPtr]::Zero); Start-Sleep -Milliseconds 70
-  [NOACore]::keybd_event(0x12,0,2,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60
+  [NOACore]::keybd_event(0x12,0,2,[UIntPtr]::Zero); Wait-Pump 60
 }
 function Ctrl-Phys-Key([byte]$vk){
+  Test-Human
   $script:__bk_SelfUntilTicks = (Get-Date).AddMilliseconds(1300).Ticks
   [NOACore]::keybd_event(0x11,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80
   [NOACore]::keybd_event($vk,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80
   [NOACore]::keybd_event($vk,0,2,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80
-  [NOACore]::keybd_event(0x11,0,2,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60
+  [NOACore]::keybd_event(0x11,0,2,[UIntPtr]::Zero); Wait-Pump 60
 }
 function Alt-Key(){
   $script:__bk_SelfUntilTicks = (Get-Date).AddMilliseconds(700).Ticks
@@ -2447,7 +2450,7 @@ function Enter-BakaiRobotLock {
   }
   $parentId = 0
   try { $parentId = [int](Get-CimInstance Win32_Process -Filter ("ProcessId=" + $PID)).ParentProcessId } catch {}
-  $robotFile = '-File\s+\S*(Bakai2_InsemEntry|Bakai2_TreatmentEntry|Bakai2_Export|Bakai2_MilkDaily|Bakai2_MilkReviewDetail|Bakai2_HerdData|Bakai2_AfimilkLactation|Bakai2_AfimilkRumination|Run-AfimilkLactation|Run-AfimilkRumination|NOA_Export|NOA_Import|Run-DailyExports|Run-MilkReviewSync|Run-VetVisitSync|Run-HerdData)\.ps1'
+  $robotFile = '-File\s+\S*(Bakai2_InsemEntry|Bakai2_TreatmentEntry|Bakai2_BcsEntry|Bakai2_Export|Bakai2_MilkDaily|Bakai2_MilkReviewDetail|Bakai2_HerdData|Bakai2_AfimilkLactation|Bakai2_AfimilkRumination|Run-AfimilkLactation|Run-AfimilkRumination|NOA_Export|NOA_Import|Run-DailyExports|Run-MilkReviewSync|Run-VetVisitSync|Run-HerdData)\.ps1'
   $others = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object {
     $_.ProcessId -ne $PID -and $_.ProcessId -ne $parentId -and $_.CommandLine -and ($_.CommandLine -match $robotFile)
   })
