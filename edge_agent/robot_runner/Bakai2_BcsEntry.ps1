@@ -129,6 +129,52 @@ function Send-BcsNumericKeys([string]$text) {
   }
 }
 
+function Set-W1SessionFields($w1Grid, $w1H12, $w1H10, [int]$rowY, [string]$targetMode, [string]$targetEval, [string]$tMiktzoi) {
+  # Focus mode cell (id=12 pbdwst) and wait for focus confirmation before reading/changing
+  for ($try = 0; $try -lt 3; $try++) {
+    [BkBcsUi]::PostClickClient($w1Grid, 327, $rowY)
+    Start-Sleep -Milliseconds 180
+    $f = Get-FocusInfo
+    if ($f -and $f.Id -eq 12) { break }
+  }
+  $curMode = ([NOACore]::Text($w1H12)).Trim()
+  if ($curMode -ne $targetMode) {
+    $moveVk = if ($targetMode -eq $tMiktzoi) { [byte]0x28 } else { [byte]0x26 }
+    Alt-Phys-Key 0x28
+    Start-Sleep -Milliseconds 220
+    Phys-Key $moveVk
+    Start-Sleep -Milliseconds 150
+    Phys-Key 0x0D
+    Start-Sleep -Milliseconds 180
+    $curMode = ([NOACore]::Text($w1H12)).Trim()
+    if ($curMode -ne $targetMode) {
+      # Fallback: click the dropdown arrow inside id=12 directly at (6, 8)
+      [BkBcsUi]::PostClickClient($w1H12, 6, 8)
+      Start-Sleep -Milliseconds 220
+      Phys-Key $moveVk
+      Start-Sleep -Milliseconds 150
+      Phys-Key 0x0D
+      Start-Sleep -Milliseconds 180
+      $curMode = ([NOACore]::Text($w1H12)).Trim()
+    }
+    if ($curMode -ne $targetMode) { throw "10031 mode read-back mismatch: '$curMode' != '$targetMode'" }
+  }
+  Send "{TAB}" 160
+
+  # Focus evaluator name (id=10 Edit)
+  [BkBcsUi]::PostClickClient($w1Grid, 90, $rowY)
+  Start-Sleep -Milliseconds 180
+  [void][NOACore]::SetText($w1H10, $targetEval)
+  Start-Sleep -Milliseconds 100
+  Phys-Key 0x20
+  Start-Sleep -Milliseconds 50
+  Phys-Key 0x08
+  Start-Sleep -Milliseconds 120
+  $gotE = ([NOACore]::Text($w1H10)).Trim()
+  if ($gotE -ne $targetEval) { throw "10031 evaluator read-back mismatch: '$gotE' != '$targetEval'" }
+  Send "{TAB}" 180
+}
+
 function Write-BkLog([string]$Message) {
   if (Get-Command Log -ErrorAction SilentlyContinue) { Log $Message } else { Write-Host $Message }
 }
@@ -266,36 +312,66 @@ try {
       throw "Missing W1 controls (1006/10/12/1016)"
     }
 
-    # Check top rows in W1 (10031) for an existing session matching evaluator + W2 header date
+    # Check top rows in W1 (10031) by date via W2 header (NOA 10031 allows only 1 session per date).
+    # Reuse existing date row (and update mode/evaluator if needed) instead of inserting duplicate PK (GBL0008).
     $sessionFound = $false
     $w2 = [IntPtr]::Zero
     for ($scanRow = 0; $scanRow -lt 4; $scanRow++) {
       $cy = 28 + ($scanRow * 18)
+      [BkBcsUi]::PostClickClient($w1Grid, 327, $cy)
+      Start-Sleep -Milliseconds 120
       [BkBcsUi]::PostClickClient($w1Grid, 90, $cy)
       Start-Sleep -Milliseconds 150
       $gotEval = ([NOACore]::Text($w1H10)).Trim()
       Log ("W1 scan row=$scanRow eval='$gotEval' wantEval='$targetEval' wantDate='$targetSlash'")
-      if ($gotEval -eq $targetEval) {
-        Mark-OwnInput 1500
-        [BkBcsUi]::PostMessage($btn1016, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
-        $w2Try = Wait-Until -TimeoutMs 6000 -Why "W2 check row $scanRow" -Condition { (Get-NoaInnerList $p).Count -ge 2 }
-        if ($w2Try) {
-          $w2Cand = @(Get-NoaInnerList $p | Where-Object { $_ -ne $w1 })[0]
-          Start-Sleep -Milliseconds 300
-          $w2DateDw = [BkBcsUi]::FindChildById($w2Cand, 1013)
-          $w2DatePb = if (Test-Handle $w2DateDw) { [BkBcsUi]::FindChildById($w2DateDw, 10) } else { [IntPtr]::Zero }
-          $w2DateTxt = if (Test-Handle $w2DatePb) { ([NOACore]::Text($w2DatePb)) -replace '[^0-9]', '' } else { "" }
-          Log ("W2 date check row=$scanRow gotDate='$w2DateTxt' wantDate='$targetCompact'")
-          if ($w2DateTxt -eq $targetCompact) {
-            $sessionFound = $true
+      Mark-OwnInput 1500
+      [BkBcsUi]::PostMessage($btn1016, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+      $w2Try = Wait-Until -TimeoutMs 6000 -Why "W2 check row $scanRow" -Condition { (Get-NoaInnerList $p).Count -ge 2 }
+      if ($w2Try) {
+        $w2Cand = @(Get-NoaInnerList $p | Where-Object { $_ -ne $w1 })[0]
+        Start-Sleep -Milliseconds 300
+        $w2DateDw = [BkBcsUi]::FindChildById($w2Cand, 1013)
+        $w2DatePb = if (Test-Handle $w2DateDw) { [BkBcsUi]::FindChildById($w2DateDw, 10) } else { [IntPtr]::Zero }
+        $w2DateTxt = if (Test-Handle $w2DatePb) { ([NOACore]::Text($w2DatePb)) -replace '[^0-9]', '' } else { "" }
+        Log ("W2 date check row=$scanRow gotDate='$w2DateTxt' wantDate='$targetCompact'")
+        if ($w2DateTxt -eq $targetCompact) {
+          $sessionFound = $true
+          if ($gotEval -eq $targetEval) {
             $w2 = $w2Cand
             break
           }
+          # Same date already exists with different evaluator/mode (e.g. setup row): update W1 header & save before entering cows
+          Log ("Existing $targetSlash session has eval='$gotEval'; updating to mode='$targetMode' eval='$targetEval'")
           Mark-OwnInput 1500
           [void][BkBcsUi]::PostMessage($w2Cand, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-          $null = Wait-Until -TimeoutMs 4000 -Why "close mismatched W2" -Condition { (Get-NoaInnerList $p).Count -le 1 }
-          Start-Sleep -Milliseconds 150
+          $null = Wait-Until -TimeoutMs 4000 -Why "close W2 before header update" -Condition { (Get-NoaInnerList $p).Count -le 1 }
+          Start-Sleep -Milliseconds 200
+          Front-Win $mainH
+          Set-W1SessionFields $w1Grid $w1H12 $w1H10 $cy $targetMode $targetEval $T_MIKTZOI
+          if (-not $TestOne) {
+            $btnSaveW1 = [BkBcsUi]::FindChildById($w1, 1004)
+            Front-Win $mainH
+            if (Test-Handle $btnSaveW1) { Mark-OwnInput 1500; [void][BkBcsUi]::PostMessage($btnSaveW1, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+            else { Ctrl-Phys-Key 0x53 }
+            Start-Sleep -Milliseconds 600
+            $dlgErrU = Get-TopDlg $p
+            if ($dlgErrU -ne [IntPtr]::Zero) {
+              Save-Diag "bcs_session_updatedlg"
+              throw ("Dialog after updating 10031 session: " + (Get-NoaTitle $dlgErrU))
+            }
+          }
+          Mark-OwnInput 1500
+          [BkBcsUi]::PostMessage($btn1016, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+          $w2Re = Wait-Until -TimeoutMs 8000 -Why "reopen W2 after header update" -Condition { (Get-NoaInnerList $p).Count -ge 2 }
+          if (-not $w2Re) { throw "W2 did not reopen after 10031 header update" }
+          $w2 = @(Get-NoaInnerList $p | Where-Object { $_ -ne $w1 })[0]
+          Start-Sleep -Milliseconds 350
+          break
         }
+        Mark-OwnInput 1500
+        [void][BkBcsUi]::PostMessage($w2Cand, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+        $null = Wait-Until -TimeoutMs 4000 -Why "close mismatched W2" -Condition { (Get-NoaInnerList $p).Count -le 1 }
+        Start-Sleep -Milliseconds 150
       }
     }
 
@@ -323,35 +399,7 @@ try {
         Start-Sleep -Milliseconds 150
       }
 
-      # Unconditionally select judgment type (id=12 pbdwst: index 0=עצמאי, 1=מקצועי) via physical Alt+Down
-      [BkBcsUi]::PostClickClient($w1Grid, 327, $newRowY)
-      Start-Sleep -Milliseconds 180
-      Alt-Phys-Key 0x28
-      Start-Sleep -Milliseconds 220
-      if ($targetMode -eq $T_MIKTZOI) {
-        Phys-Key 0x26; Start-Sleep -Milliseconds 100
-        Phys-Key 0x28; Start-Sleep -Milliseconds 120
-      } else {
-        Phys-Key 0x28; Start-Sleep -Milliseconds 100
-        Phys-Key 0x26; Start-Sleep -Milliseconds 120
-      }
-      Phys-Key 0x0D
-      Start-Sleep -Milliseconds 180
-      $curMode = ([NOACore]::Text($w1H12)).Trim()
-      if ($curMode -ne $targetMode) { throw "10031 mode read-back mismatch: '$curMode' != '$targetMode'" }
-      Send "{TAB}" 180
-
-      # Set evaluator name (id=10 Edit)
-      [BkBcsUi]::PostClickClient($w1Grid, 90, $newRowY)
-      Start-Sleep -Milliseconds 180
-      [void][NOACore]::SetText($w1H10, $targetEval)
-      Start-Sleep -Milliseconds 100
-      Phys-Key 0x20
-      Start-Sleep -Milliseconds 50
-      Phys-Key 0x08
-      Start-Sleep -Milliseconds 120
-      $gotE = ([NOACore]::Text($w1H10)).Trim()
-      if ($gotE -ne $targetEval) { throw "10031 evaluator read-back mismatch: '$gotE' != '$targetEval'" }
+      Set-W1SessionFields $w1Grid $w1H12 $w1H10 $newRowY $targetMode $targetEval $T_MIKTZOI
 
       if ($TestOne) {
         Save-Diag "bcs_testone_new_session"
@@ -362,7 +410,10 @@ try {
         break
       }
 
-      Ctrl-Phys-Key 0x53
+      $btnSaveW1b = [BkBcsUi]::FindChildById($w1, 1004)
+      Front-Win $mainH
+      if (Test-Handle $btnSaveW1b) { Mark-OwnInput 1500; [void][BkBcsUi]::PostMessage($btnSaveW1b, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+      else { Ctrl-Phys-Key 0x53 }
       Start-Sleep -Milliseconds 600
       $dlgErr = Get-TopDlg $p
       if ($dlgErr -ne [IntPtr]::Zero) {
@@ -473,22 +524,45 @@ try {
     if ($TestOne) { break }
 
     if ($saveSentRows.Count -gt 0) {
+      Save-Diag "bcs_w2_before_save"
+      $btnSaveW2 = [BkBcsUi]::FindChildById($w2, 1004)
+      if (-not (Test-Handle $btnSaveW2)) { throw "W2 Save button (id=1004) not found" }
       Front-Win $mainH
-      Ctrl-Phys-Key 0x53
+      Mark-OwnInput 1500
+      [void][BkBcsUi]::PostMessage($btnSaveW2, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
       Start-Sleep -Milliseconds 800
       $saveDlg = Get-TopDlg $p
       if ($saveDlg -ne [IntPtr]::Zero) {
         Save-Diag "bcs_w2_savedlg"
         $dt = Get-NoaTitle $saveDlg
         foreach ($sr in $saveSentRows) {
-          Send-BcsReport $sr "save_attempted" ("dialog after Ctrl+S: " + $dt)
+          Send-BcsReport $sr "save_attempted" ("dialog after W2 save(1004): " + $dt)
+          [void]$processed.Add($sr.outbox_id)
+        }
+        $exitCode = 40
+        break
+      }
+      Save-Diag "bcs_w2_after_save"
+      # Hard proof of persistence: close W2 and verify NO unsaved-changes dialog (GBL0005) appears!
+      Mark-OwnInput 1500
+      [void][BkBcsUi]::PostMessage($w2, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+      $w2ClosedClean = Wait-Until -TimeoutMs 3500 -Why "verify W2 clean close after save" -Condition {
+        ((Get-NoaTopWindows $p).Count -ge 1) -or ((Get-NoaInnerList $p).Count -le 1)
+      }
+      Start-Sleep -Milliseconds 250
+      $dirtyDlg = Get-TopDlg $p
+      if ($dirtyDlg -ne [IntPtr]::Zero) {
+        Save-Diag "bcs_w2_notsaved_dlg"
+        $ddt = Get-NoaTitle $dirtyDlg
+        foreach ($sr in $saveSentRows) {
+          Send-BcsReport $sr "save_attempted" ("W2 still dirty after save(1004): " + $ddt)
           [void]$processed.Add($sr.outbox_id)
         }
         $exitCode = 40
         break
       }
       foreach ($sr in $saveSentRows) {
-        Send-BcsReport $sr "saved_form_closed" "saved via NOA 10031"
+        Send-BcsReport $sr "saved_form_closed" "saved via NOA 10031 (1004 verified)"
         [void]$processed.Add($sr.outbox_id)
       }
       $saveSentRows = @()
