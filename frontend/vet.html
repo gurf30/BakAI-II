@@ -1246,7 +1246,7 @@
             : (r.noa_status === 'skipped'
               ? '<span class="pill-status" style="background:#e2e8f0;color:#475569;">⏭️ דולג</span>'
               : '<span class="pill-status open">⏳ להזנה</span>'));
-        const codeTag = (c, n) => c ? `<strong style="color:var(--primary-dark);">${esc(c)}</strong> · ${esc(n)}` : `<span style="color:#b45309;font-weight:800;">⚠ חסר קוד</span> · ${esc(n || '—')}`;
+        const codeTag = (c, n) => (!c && !n) ? '<span style="color:var(--muted);">—</span>' : (c ? `<strong style="color:var(--primary-dark);">${esc(c)}</strong> · ${esc(n)}` : `<span style="color:#b45309;font-weight:800;">⚠ חסר קוד</span> · ${esc(n || '—')}`);
         const rowBadge = r.cow_row_count > 1 ? `<div style="font-size:10px;color:#2B4C7E;font-weight:800;">שורה ${r.cow_row_index + 1}/${r.cow_row_count}</div>` : '';
         const actBtn = r.noa_status === 'verified'
           ? ''

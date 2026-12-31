@@ -353,25 +353,31 @@ try {
       break
     }
 
-    # Step 3: Treatment code (id=15, Edit)
-    $treatInfo = Get-TreatFocusInfo
-    if (-not $treatInfo -or $treatInfo.Id -ne 15) { $treatInfo = Step-ToTreatCtrlId 15 6 }
-    if (-not $treatInfo) {
-      Close-TreatFormDiscard $p
-      Send-TreatReport $row "failed" "treatment field (id=15) not reached"
-      $current = $null
-      $exitCode = 15
-      break
-    }
-    Send ([string]$row.noa_treat_code) 380
-    Send "{TAB}" 320
-    if ((Get-TreatTopDialog $p) -ne [IntPtr]::Zero) {
-      Save-Diag ("treat_treatdlg_" + $cow)
-      Close-TreatFormDiscard $p
-      Send-TreatReport $row "failed" ("treatment code rejected by NOA: " + $row.noa_treat_code)
-      $current = $null
-      $exitCode = 39
-      break
+    # Step 3: Treatment code (id=15, Edit) -- leave blank if no treatment (empty / 999)
+    $treatCodeStr = ([string]$row.noa_treat_code).Trim()
+    if ($treatCodeStr -and $treatCodeStr -ne "999") {
+      $treatInfo = Get-TreatFocusInfo
+      if (-not $treatInfo -or $treatInfo.Id -ne 15) { $treatInfo = Step-ToTreatCtrlId 15 6 }
+      if (-not $treatInfo) {
+        Close-TreatFormDiscard $p
+        Send-TreatReport $row "failed" "treatment field (id=15) not reached"
+        $current = $null
+        $exitCode = 15
+        break
+      }
+      Send $treatCodeStr 380
+      Send "{TAB}" 320
+      if ((Get-TreatTopDialog $p) -ne [IntPtr]::Zero) {
+        Save-Diag ("treat_treatdlg_" + $cow)
+        Close-TreatFormDiscard $p
+        Send-TreatReport $row "failed" ("treatment code rejected by NOA: " + $treatCodeStr)
+        $current = $null
+        $exitCode = 39
+        break
+      }
+    } else {
+      Log "skipping treatment field (empty / no treatment)"
+      Wait-Pump 100
     }
 
     # Step 4: Drug code (id=14, Edit) -- skip typing 999 (NOA 10252 rejects 999 via GBL0508 when no drug is used)

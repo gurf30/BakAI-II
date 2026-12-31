@@ -1189,8 +1189,12 @@ def _sync_visit_noa_feed_to_outbox(cur, farm_id: str, vdate: dt.date) -> int:
         vc_id = vc_map.get(cow)
         for r in expanded:
             dc_raw = str(r.get("diag_code") or "").strip()
-            tc_raw = str(r.get("treat_code") or "999").strip()
-            drc_raw = str(r.get("drug_code") or "999").strip()
+            tc_raw = str(r.get("treat_code") or "").strip()
+            drc_raw = str(r.get("drug_code") or "").strip()
+            if tc_raw == "999":
+                tc_raw = ""
+            if drc_raw == "999":
+                drc_raw = ""
             note_val = str(r.get("noa_note") or "").strip()
             bcs_val = r.get("bcs")
             if not note_val and bcs_val is not None:
@@ -1211,10 +1215,10 @@ def _sync_visit_noa_feed_to_outbox(cur, farm_id: str, vdate: dt.date) -> int:
                     vdate,
                     r.get("diag_name") or None,
                     int(dc_raw) if dc_raw.isdigit() else 999,
-                    r.get("treat_name") or "כללי",
-                    int(tc_raw) if tc_raw.isdigit() else 999,
-                    r.get("drug_name") or "כללי",
-                    drc_raw or "999",
+                    (r.get("treat_name") or None) if tc_raw else None,
+                    int(tc_raw) if tc_raw.isdigit() else None,
+                    (r.get("drug_name") or None) if drc_raw else None,
+                    drc_raw or None,
                     bcs_val,
                     note_val or None,
                 ),

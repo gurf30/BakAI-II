@@ -189,8 +189,12 @@ def _claim_entry_rows(farm_id: str, table_name: str, body: ClaimTreatmentsBody) 
                 cow = _digits(row.get("cow_number"))
                 default_diag = "499" if (is_vet and str(row.get("noa_diag_name") or "").strip() in ("בסדר", "נבדקה")) else "999"
                 diag_code = _digits(row.get("noa_diag_code")) or default_diag
-                treat_code = _digits(row.get("noa_treat_code")) or ("999" if is_vet else "")
-                drug_code = _digits(row.get("noa_drug_code")) or ("999" if is_vet else "")
+                treat_code = _digits(row.get("noa_treat_code"))
+                drug_code = _digits(row.get("noa_drug_code"))
+                if is_vet and treat_code == "999":
+                    treat_code = ""
+                if is_vet and drug_code == "999":
+                    drug_code = ""
                 tdate = row["entry_date"]
                 tday = tdate if isinstance(tdate, dt.date) else dt.date.fromisoformat(str(tdate)[:10])
 
@@ -201,10 +205,14 @@ def _claim_entry_rows(farm_id: str, table_name: str, body: ClaimTreatmentsBody) 
                     problem = "entry_date is in the future"
                 elif not diag_code or (diag_code != "999" and not _ref_exists(cur, "diagnoses", diag_code)):
                     problem = f"noa_diag_code {diag_code or '(empty)'} is not in NOA diagnoses (875)"
-                elif not treat_code or (treat_code != "999" and not _ref_exists(cur, "medical_treatments", treat_code)):
+                elif not is_vet and (not treat_code or not _ref_exists(cur, "medical_treatments", treat_code)):
                     problem = f"noa_treat_code {treat_code or '(empty)'} is not in NOA treatments (910)"
-                elif not drug_code or (drug_code != "999" and not _ref_exists(cur, "medicines", drug_code)):
+                elif is_vet and treat_code and not _ref_exists(cur, "medical_treatments", treat_code):
+                    problem = f"noa_treat_code {treat_code} is not in NOA treatments (910)"
+                elif not is_vet and (not drug_code or not _ref_exists(cur, "medicines", drug_code)):
                     problem = f"noa_drug_code {drug_code or '(empty)'} is not in NOA medicines (877)"
+                elif is_vet and drug_code and not _ref_exists(cur, "medicines", drug_code):
+                    problem = f"noa_drug_code {drug_code} is not in NOA medicines (877)"
 
                 if problem:
                     if not body.dry_run:

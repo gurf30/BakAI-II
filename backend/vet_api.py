@@ -3435,13 +3435,16 @@ def _build_visit_noa_feed(cur, farm_id: str, vdate: dt.date) -> dict[str, Any]:
         if has_single_embryo and not has_twins:
             note_tags.append("עובר 1")
 
-        # Keep valid non-placeholder diagnoses
+        # Keep valid non-placeholder diagnoses; drop 'אבחנה זהה' when a specific diagnosis is already present
         filtered_raw = [t for t in raw_diag_tokens if t not in ("עובר יחיד", "עובר אחד", "עובר 1", "נבדקה")]
         known_diag_names = [v[1] for v in ref_exact["diagnoses"].values()]
         canon_diags = _canonicalize_noa_diagnoses(filtered_raw, "", known_diag_names, reason=reason_name) if filtered_raw else []
         if "הריון תאומים" in canon_diags and "הריון חיובי" in canon_diags:
             canon_diags = [d for d in canon_diags if d != "הריון חיובי"]
         canon_diags = [d for d in canon_diags if d not in ("עובר יחיד", "נבדקה")]
+        specific_diags = [d for d in canon_diags if d != "אבחנה זהה"]
+        if specific_diags:
+            canon_diags = specific_diags
 
         # --- Expand treatments (splitting comma-joined drugs like "Excenel, Rimadyl") ---
         resolved_treats: list[dict[str, Any]] = []
@@ -3580,8 +3583,8 @@ def _build_visit_noa_feed(cur, farm_id: str, vdate: dt.date) -> dict[str, Any]:
                     f"{t_obj['days']} ימים" if (t_obj["days"] or 1) > 1 else "",
                 ] if x)
             else:
-                t_code, t_name = "999", "כללי"
-                dr_code, dr_name = "999", "כללי"
+                t_code, t_name = "", ""
+                dr_code, dr_name = "", ""
                 t_meta = ""
 
             row_notes = list(note_tags)
@@ -3594,9 +3597,9 @@ def _build_visit_noa_feed(cur, farm_id: str, vdate: dt.date) -> dict[str, Any]:
             missing_codes = []
             if not d_code:
                 missing_codes.append(f"אבחנה '{d_name}'")
-            if not t_code:
+            if t_name and not t_code:
                 missing_codes.append(f"טיפול '{t_name}'")
-            if not dr_code:
+            if dr_name and not dr_code:
                 missing_codes.append(f"תרופה '{dr_name}'")
 
             feed_rows.append({
