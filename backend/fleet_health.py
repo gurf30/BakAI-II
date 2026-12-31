@@ -221,6 +221,13 @@ def _inspect_single_farm(
         else:
             out["alerts"].append({"level": "yellow", "text": "טרם נקלטה רשימת ביקורי רופא (NOA_VETVISITS_LIST)"})
 
+        ce_ing = out["ingestions"].get("CATTLEEYE")
+        if ce_ing and ce_ing.get("age_minutes") is not None:
+            if ce_ing["age_minutes"] > 72 * 60:
+                out["alerts"].append({"level": "red", "text": f"נתוני CattleEye לא עודכנו {round(ce_ing['age_minutes']/60)} שע׳ (חשד לבעיית התחברות/MFA)"})
+            elif ce_ing["age_minutes"] > 36 * 60:
+                out["alerts"].append({"level": "yellow", "text": f"עיכוב בסנכרון CattleEye ({round(ce_ing['age_minutes']/60)} שע׳)"})
+
         try:
             cur.execute("""
                 SELECT

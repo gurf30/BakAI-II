@@ -94,6 +94,7 @@ Write-Host ""
 
 $existingUser = Get-EnvValue $EnvPath "CATTLEEYE_USER"
 $existingPass = Get-EnvValue $EnvPath "CATTLEEYE_PASSWORD"
+$existingTotp = Get-EnvValue $EnvPath "CATTLEEYE_TOTP_SECRET"
 
 if ($existingUser) {
     $inUser = Read-Host "CattleEye Username / Email [Enter to keep '$existingUser']"
@@ -115,15 +116,38 @@ if ($existingPass) {
 
 Set-EnvKey $EnvPath "CATTLEEYE_USER" $ceUser
 Set-EnvKey $EnvPath "CATTLEEYE_PASSWORD" $cePass
+if ($existingTotp) {
+    $inTotp = Read-PlainSecret "CattleEye TOTP Secret / otpauth URI (auto MFA) [Enter to keep existing, '-' to clear]"
+    if ($inTotp -eq "-") {
+        Remove-EnvKey $EnvPath "CATTLEEYE_TOTP_SECRET"
+    } elseif (-not [string]::IsNullOrWhiteSpace($inTotp)) {
+        Set-EnvKey $EnvPath "CATTLEEYE_TOTP_SECRET" $inTotp.Trim()
+    }
+} else {
+    $inTotp = Read-PlainSecret "CattleEye TOTP Secret / otpauth URI (optional, for auto MFA) [Enter to skip]"
+    if (-not [string]::IsNullOrWhiteSpace($inTotp)) {
+        Set-EnvKey $EnvPath "CATTLEEYE_TOTP_SECRET" $inTotp.Trim()
+    }
+}
 Remove-EnvKey $EnvPath "CATTLEEYE_REFRESH_TOKEN"
-Write-Host "[SAVED] CATTLEEYE_USER and CATTLEEYE_PASSWORD saved to .env.local" -ForegroundColor Green
+Write-Host "[SAVED] CattleEye credentials saved to .env.local" -ForegroundColor Green
 
 Write-Host ""
 Write-Host "Verifying login and discovering active CattleEye farms..." -ForegroundColor Yellow
 $listOut = & $PythonExe $FetcherScript --list-farms --config $ConfigPath 2>&1
 if ($LASTEXITCODE -ne 0) {
+    $errText = ($listOut | Out-String)
+    if ($errText -match "MFA OTP|mfa-otp-challenge|--otp") {
+        Write-Host "CattleEye requires a one-time 6-digit MFA code (Authenticator app)." -ForegroundColor Yellow
+        $otpCode = (Read-Host "Enter 6-digit CattleEye OTP code").Trim()
+        if ($otpCode) {
+            $listOut = & $PythonExe $FetcherScript --list-farms --config $ConfigPath --otp $otpCode 2>&1
+        }
+    }
+}
+if ($LASTEXITCODE -ne 0) {
     $listOut | ForEach-Object { Write-Host $_ -ForegroundColor Red }
-    throw "CattleEye authentication failed. Verify your username/password and run Setup-CattleEye.ps1 again."
+    throw "CattleEye authentication failed. Verify your username/password/OTP and run Setup-CattleEye.ps1 again."
 }
 
 $farms = @()

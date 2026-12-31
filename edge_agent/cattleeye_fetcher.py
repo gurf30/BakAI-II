@@ -9,11 +9,9 @@ bakai_edge_agent.py to stage, verify, and upload to BakAI-II.
 from __future__ import annotations
 
 import argparse
-import base64
-import hashlib
 import json
 import os
-import re
+import sys
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -21,10 +19,6 @@ from pathlib import Path
 import httpx
 from dotenv import load_dotenv
 
-AUTH_BASE = "https://auth.cattleeye.com"
-DEFAULT_CLIENT_ID = "Psj02OFwjDDBo6lxJuV5GOjXAl2Ahb6e"
-APP_REDIRECT = "https://insights.cattleeye.app"
-AUDIENCE = "https://api.cattleeye.com"
 GQL_FARMS = "https://api.cattleeye.app/farms/graphql"
 GQL_INSIGHTS = "https://api.cattleeye.app/insights/graphql"
 VIDEO_ENDPOINT = "https://api.cattleeye.app/media/video"
@@ -33,6 +27,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 ENV_LOCAL = REPO_ROOT / ".env.local"
 DEFAULT_CONFIG_PATH = Path(r"C:\BakAI2_Data\config\farm_identity.json")
 DEFAULT_EXPORT_DIR = Path(r"C:\BakAI2_Data\exports\cattleeye")
+
+
+def _ensure_repo_on_path() -> None:
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
 
 
 def _load_farm_identity(config_path: Path = DEFAULT_CONFIG_PATH) -> dict:
@@ -68,28 +67,24 @@ def _load_env() -> None:
     load_dotenv(override=False)
 
 
-def _persist_refresh_token(new_token: str | None) -> None:
-    if not new_token or not ENV_LOCAL.exists():
-        return
-    txt = ENV_LOCAL.read_text(encoding="utf-8")
-    line = f"CATTLEEYE_REFRESH_TOKEN={new_token}"
-    if re.search(r"^CATTLEEYE_REFRESH_TOKEN=.*$", txt, flags=re.MULTILINE):
-        txt = re.sub(r"^CATTLEEYE_REFRESH_TOKEN=.*$", line, txt, flags=re.MULTILINE)
-    else:
-        txt = txt.rstrip("\r\n") + "\n" + line + "\n"
-    ENV_LOCAL.write_text(txt, encoding="utf-8")
-    os.environ["CATTLEEYE_REFRESH_TOKEN"] = new_token
-
-
-def get_access_token() -> str:
+def get_access_token(*, otp_code: str = "", totp_secret: str = "") -> str:
     """Authenticate to CattleEye Auth0 via shared backend.cattleeye_client (keeps Neon DB & .env.local synced)."""
     _load_env()
+    _ensure_repo_on_path()
+    from backend.cattleeye_client import (
+        AUTH_BASE,
+        DEFAULT_CLIENT_ID,
+        CattleEyeMfaRequiredError,
+        _persist_refresh_token_env,
+        _pkce_login,
+        get_token_and_ce_farm,
+    )
+
+    use_otp = (otp_code or os.getenv("CATTLEEYE_OTP_ONCE", "")).strip()
+    use_totp = (totp_secret or os.getenv("CATTLEEYE_TOTP_SECRET", "")).strip()
     try:
-        import sys
-        if str(REPO_ROOT) not in sys.path:
-            sys.path.insert(0, str(REPO_ROOT))
         from backend.auth import resolve_farm_db_conn
-        from backend.cattleeye_client import get_token_and_ce_farm
+
         ident = _load_farm_identity()
         fid = str(ident.get("farm_id") or os.getenv("FARM_ID") or "").strip()
         if not fid:
@@ -97,15 +92,26 @@ def get_access_token() -> str:
         conn = resolve_farm_db_conn(fid)
         try:
             with conn.cursor() as cur:
-                tok, _ = get_token_and_ce_farm(cur, conn, fid)
+                tok, _ = get_token_and_ce_farm(
+                    cur,
+                    conn,
+                    fid,
+                    force_refresh=bool(use_otp or use_totp),
+                    otp_code=use_otp,
+                    totp_secret=use_totp,
+                )
+                os.environ.pop("CATTLEEYE_OTP_ONCE", None)
                 return tok
         finally:
             conn.close()
+    except CattleEyeMfaRequiredError:
+        raise
     except Exception:
         pass
+
     client_id = os.getenv("CATTLEEYE_CLIENT_ID", DEFAULT_CLIENT_ID).strip() or DEFAULT_CLIENT_ID
     rt = os.getenv("CATTLEEYE_REFRESH_TOKEN", "").strip()
-    if rt:
+    if rt and not (use_otp or use_totp):
         with httpx.Client(timeout=30.0) as client:
             r = client.post(
                 f"{AUTH_BASE}/oauth/token",
@@ -114,7 +120,7 @@ def get_access_token() -> str:
             if r.is_success:
                 tk = r.json()
                 if "access_token" in tk:
-                    _persist_refresh_token(tk.get("refresh_token") or rt)
+                    _persist_refresh_token_env(tk.get("refresh_token") or rt)
                     return tk["access_token"]
 
     user = os.getenv("CATTLEEYE_USER", "").strip()
@@ -122,63 +128,10 @@ def get_access_token() -> str:
     if not user or not pw:
         raise RuntimeError("Missing CATTLEEYE_USER / CATTLEEYE_PASSWORD (or valid CATTLEEYE_REFRESH_TOKEN) in .env.local")
 
-    verifier = base64.urlsafe_b64encode(os.urandom(40)).decode().rstrip("=")
-    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
-
-    with httpx.Client(timeout=30.0, headers={"User-Agent": "Mozilla/5.0"}, follow_redirects=False) as s:
-        r = s.get(
-            f"{AUTH_BASE}/authorize",
-            params={
-                "client_id": client_id,
-                "response_type": "code",
-                "redirect_uri": APP_REDIRECT,
-                "scope": "openid profile email offline_access",
-                "audience": AUDIENCE,
-                "code_challenge": challenge,
-                "code_challenge_method": "S256",
-                "state": "bakai2",
-            },
-        )
-        loc = r.headers.get("location", "")
-        if not loc:
-            raise RuntimeError("Auth0 /authorize did not return redirect Location")
-        login_url = loc if loc.startswith("http") else AUTH_BASE + loc
-        r2 = s.get(login_url)
-        m = re.search(r'name="state" value="([^"]*)"', r2.text)
-        if not m:
-            raise RuntimeError("Auth0 login page missing state field")
-        r3 = s.post(login_url, data={"state": m.group(1), "username": user, "password": pw})
-        url = r3.headers.get("location", "")
-        code = None
-        for _ in range(8):
-            if not url:
-                break
-            if url.startswith(APP_REDIRECT):
-                q = re.search(r"[?&]code=([^&]+)", url)
-                if q:
-                    code = q.group(1)
-                break
-            rr = s.get(url if url.startswith("http") else AUTH_BASE + url)
-            url = rr.headers.get("location", "")
-        if not code:
-            raise RuntimeError("CattleEye PKCE login failed: no authorization code returned")
-
-        tk_resp = httpx.post(
-            f"{AUTH_BASE}/oauth/token",
-            json={
-                "grant_type": "authorization_code",
-                "client_id": client_id,
-                "code": code,
-                "redirect_uri": APP_REDIRECT,
-                "code_verifier": verifier,
-            },
-            timeout=30.0,
-        )
-        tk = tk_resp.json()
-        if "access_token" not in tk:
-            raise RuntimeError(f"Token exchange failed: {tk}")
-        _persist_refresh_token(tk.get("refresh_token"))
-        return tk["access_token"]
+    access_token, new_rt, _ = _pkce_login(user, pw, client_id, totp_secret=use_totp, otp_code=use_otp)
+    os.environ.pop("CATTLEEYE_OTP_ONCE", None)
+    _persist_refresh_token_env(new_rt)
+    return access_token
 
 
 def _gql(token: str, query: str, variables: dict | None = None, *, insights: bool = False) -> dict:
@@ -381,16 +334,29 @@ def main() -> None:
     parser.add_argument("--auto-sync", action="store_true", help="Use max history on first sync, then 14d rolling sync")
     parser.add_argument("--refresh-videos", action="store_true", help="Refresh 24h signed CattleEye video URLs into Neon cache")
     parser.add_argument("--mark-synced", action="store_true", help="Persist initial_backfill_done=true in cattleeye_sync_state.json")
+    parser.add_argument("--otp", default="", help="One-time 6-digit MFA OTP code for Auth0 login")
+    parser.add_argument("--totp-secret", dest="totp_secret", default="", help="Base32 TOTP secret or otpauth:// URI to persist into .env.local/DB")
     parser.add_argument("--log-file", type=Path, default=None)
     args = parser.parse_args()
 
     try:
+        _load_env()
+        _ensure_repo_on_path()
+        from backend.cattleeye_client import _persist_env_key, extract_totp_secret
+
+        if args.totp_secret.strip():
+            norm_totp = extract_totp_secret(args.totp_secret.strip())
+            _persist_env_key("CATTLEEYE_TOTP_SECRET", norm_totp)
+            os.environ["CATTLEEYE_TOTP_SECRET"] = norm_totp
+        if args.otp.strip():
+            os.environ["CATTLEEYE_OTP_ONCE"] = args.otp.strip()
+
         if args.if_configured and not _has_credentials():
             _write_log(args.log_file, "[SKIP] CattleEye credentials not configured in .env.local")
             return
 
         if args.list_farms:
-            token = get_access_token()
+            token = get_access_token(otp_code=args.otp, totp_secret=args.totp_secret)
             farms = list_active_farms(token)
             for f in farms:
                 _write_log(args.log_file, f"FARM id={f.get('id')} name={f.get('name')} orgId={f.get('orgId')} tz={f.get('timezone')}")

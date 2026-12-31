@@ -9,6 +9,7 @@ import hmac
 import json
 import os
 import re
+import struct
 import threading
 import time
 from pathlib import Path
@@ -86,6 +87,7 @@ def ensure_cattleeye_cloud_tables(cur, farm_id: str) -> None:
             access_expires_at TIMESTAMPTZ,
             ce_user_enc TEXT,
             ce_pass_enc TEXT,
+            totp_secret_enc TEXT,
             client_id TEXT,
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
@@ -93,6 +95,7 @@ def ensure_cattleeye_cloud_tables(cur, farm_id: str) -> None:
         ALTER TABLE cattleeye_farm_integrations ADD COLUMN IF NOT EXISTS access_expires_at TIMESTAMPTZ;
         ALTER TABLE cattleeye_farm_integrations ADD COLUMN IF NOT EXISTS ce_user_enc TEXT;
         ALTER TABLE cattleeye_farm_integrations ADD COLUMN IF NOT EXISTS ce_pass_enc TEXT;
+        ALTER TABLE cattleeye_farm_integrations ADD COLUMN IF NOT EXISTS totp_secret_enc TEXT;
         CREATE TABLE IF NOT EXISTS cattleeye_video_cache (
             farm_id TEXT NOT NULL,
             cow_number TEXT NOT NULL,
@@ -106,7 +109,7 @@ def ensure_cattleeye_cloud_tables(cur, farm_id: str) -> None:
     _SCHEMA_DONE.add(fid)
 
 
-def _load_local_env_defaults() -> tuple[str, str, str, str, str]:
+def _load_local_env_defaults() -> tuple[str, str, str, str, str, str]:
     if ENV_LOCAL.exists():
         load_dotenv(ENV_LOCAL, override=False)
     load_dotenv(override=False)
@@ -121,26 +124,81 @@ def _load_local_env_defaults() -> tuple[str, str, str, str, str]:
     ce_farm = (os.getenv("CATTLEEYE_FARM", "") or str(ident.get("cattleeye_farm_id") or "")).strip()
     user = os.getenv("CATTLEEYE_USER", "").strip()
     pw = os.getenv("CATTLEEYE_PASSWORD", "").strip()
-    return client_id, rt, ce_farm, user, pw
+    totp_secret = os.getenv("CATTLEEYE_TOTP_SECRET", "").strip()
+    return client_id, rt, ce_farm, user, pw, totp_secret
 
 
-def _persist_refresh_token_env(new_token: str | None) -> None:
-    if not new_token or not ENV_LOCAL.exists():
+class CattleEyeMfaRequiredError(RuntimeError):
+    """Raised when Auth0 requires OTP challenge/enrollment and no valid OTP/TOTP secret succeeded."""
+
+
+def extract_totp_secret(raw: str) -> str:
+    """Normalize a raw Base32 secret or otpauth:// URI into canonical uppercase Base32."""
+    s = str(raw or "").strip()
+    if not s:
+        raise ValueError("Empty TOTP secret")
+    if s.lower().startswith("otpauth://"):
+        qs = parse_qs(urlparse(s).query)
+        s = (qs.get("secret") or [""])[0].strip()
+        if not s:
+            raise ValueError("otpauth:// URI missing secret parameter")
+    cleaned = re.sub(r"[\s\-]+", "", s).upper().rstrip("=")
+    if not cleaned:
+        raise ValueError("Empty TOTP secret")
+    padded = cleaned + "=" * ((-len(cleaned)) % 8)
+    base64.b32decode(padded, casefold=True)
+    return cleaned
+
+
+def generate_totp_code(
+    secret_raw: str,
+    *,
+    for_time: float | None = None,
+    step: int = 30,
+    digits: int = 6,
+) -> str:
+    """Compute an RFC 6238 SHA-1 TOTP code using stdlib hmac."""
+    cleaned = extract_totp_secret(secret_raw)
+    padded = cleaned + "=" * ((-len(cleaned)) % 8)
+    key = base64.b32decode(padded, casefold=True)
+    now = time.time() if for_time is None else float(for_time)
+    counter = int(now // step)
+    msg = struct.pack(">Q", counter)
+    digest = hmac.new(key, msg, hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    code_int = (struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF) % (10 ** digits)
+    return f"{code_int:0{digits}d}"
+
+
+def _persist_env_key(key: str, val: str | None) -> None:
+    if not val or not ENV_LOCAL.exists():
         return
     try:
         txt = ENV_LOCAL.read_text(encoding="utf-8")
-        line = f"CATTLEEYE_REFRESH_TOKEN={new_token}"
-        if re.search(r"^CATTLEEYE_REFRESH_TOKEN=.*$", txt, flags=re.MULTILINE):
-            txt = re.sub(r"^CATTLEEYE_REFRESH_TOKEN=.*$", line, txt, flags=re.MULTILINE)
+        line = f"{key}={val}"
+        pattern = rf"^{re.escape(key)}=.*$"
+        if re.search(pattern, txt, flags=re.MULTILINE):
+            txt = re.sub(pattern, line, txt, flags=re.MULTILINE)
         else:
             txt = txt.rstrip("\r\n") + "\n" + line + "\n"
         ENV_LOCAL.write_text(txt, encoding="utf-8")
-        os.environ["CATTLEEYE_REFRESH_TOKEN"] = new_token
+        os.environ[key] = val
     except Exception:
         pass
 
 
-def _pkce_login(user: str, pw: str, client_id: str) -> tuple[str, str | None, int]:
+def _persist_refresh_token_env(new_token: str | None) -> None:
+    _persist_env_key("CATTLEEYE_REFRESH_TOKEN", new_token)
+
+
+def _pkce_login(
+    user: str,
+    pw: str,
+    client_id: str,
+    *,
+    totp_secret: str = "",
+    otp_code: str = "",
+) -> tuple[str, str | None, int]:
     verifier = base64.urlsafe_b64encode(os.urandom(40)).decode().rstrip("=")
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     with httpx.Client(timeout=30.0, headers={"User-Agent": "Mozilla/5.0"}, follow_redirects=False) as s:
@@ -168,7 +226,7 @@ def _pkce_login(user: str, pw: str, client_id: str) -> tuple[str, str | None, in
         r3 = s.post(login_url, data={"state": m.group(1), "username": user, "password": pw})
         url = r3.headers.get("location", "")
         code = None
-        for _ in range(8):
+        for _ in range(10):
             if not url:
                 break
             if url.startswith(APP_REDIRECT):
@@ -176,7 +234,45 @@ def _pkce_login(user: str, pw: str, client_id: str) -> tuple[str, str | None, in
                 if q:
                     code = q.group(1)
                 break
-            rr = s.get(url if url.startswith("http") else AUTH_BASE + url)
+            next_url = url if url.startswith("http") else AUTH_BASE + url
+            if "/u/mfa-otp-enrollment" in next_url:
+                raise CattleEyeMfaRequiredError(
+                    "CattleEye requires completing MFA OTP enrollment in browser first, "
+                    "then configuring CATTLEEYE_TOTP_SECRET or passing --otp."
+                )
+            rr = s.get(next_url)
+            cur_url = str(rr.url)
+            if "/u/mfa-otp-challenge" in cur_url or "/u/mfa-otp-challenge" in next_url or 'name="code"' in rr.text:
+                m_state = re.search(r'name="state"\s+value="([^"]*)"', rr.text) or re.search(
+                    r'value="([^"]*)"\s+name="state"', rr.text
+                )
+                if not m_state:
+                    raise CattleEyeMfaRequiredError("CattleEye MFA challenge page missing state field")
+                resolved_otp = otp_code.strip() or (
+                    generate_totp_code(totp_secret) if totp_secret.strip() else ""
+                )
+                if not resolved_otp:
+                    raise CattleEyeMfaRequiredError(
+                        "CattleEye requires an MFA OTP code (/u/mfa-otp-challenge). "
+                        "Configure CATTLEEYE_TOTP_SECRET in .env.local or pass --otp <code>."
+                    )
+                rr_post = s.post(
+                    cur_url,
+                    data={
+                        "state": m_state.group(1),
+                        "code": resolved_otp,
+                        "rememberBrowser": "on",
+                        "action": "default",
+                    },
+                )
+                post_loc = rr_post.headers.get("location", "")
+                if rr_post.status_code in (301, 302, 303, 307, 308) and post_loc:
+                    url = post_loc
+                    continue
+                raise CattleEyeMfaRequiredError(
+                    "CattleEye rejected the MFA OTP code (invalid or expired OTP). "
+                    "Verify CATTLEEYE_TOTP_SECRET or retry with a fresh 6-digit code."
+                )
             url = rr.headers.get("location", "")
         if not code:
             raise RuntimeError("CattleEye PKCE login failed")
@@ -217,9 +313,17 @@ def _resolve_active_ce_farm(token: str, desired: str) -> str:
     raise RuntimeError("Multiple CattleEye farms exist; configure cattleeye_farm in farm settings")
 
 
-def get_token_and_ce_farm(cur, conn, farm_id: str, *, force_refresh: bool = False) -> tuple[str, str]:
+def get_token_and_ce_farm(
+    cur,
+    conn,
+    farm_id: str,
+    *,
+    force_refresh: bool = False,
+    otp_code: str = "",
+    totp_secret: str = "",
+) -> tuple[str, str]:
     fid = _norm_farm_id(farm_id)
-    env_cid, env_rt, env_ce_farm, env_user, env_pw = _load_local_env_defaults()
+    env_cid, env_rt, env_ce_farm, env_user, env_pw, env_totp = _load_local_env_defaults()
 
     with _LOCK:
         if not force_refresh:
@@ -230,7 +334,7 @@ def get_token_and_ce_farm(cur, conn, farm_id: str, *, force_refresh: bool = Fals
         ensure_cattleeye_cloud_tables(cur, fid)
         cur.execute("""
             SELECT cattleeye_farm, refresh_token, access_token, access_expires_at,
-                   ce_user_enc, ce_pass_enc, client_id
+                   ce_user_enc, ce_pass_enc, totp_secret_enc, client_id
             FROM cattleeye_farm_integrations WHERE farm_id=%s;
         """, (fid,))
         db_row = cur.fetchone() or {}
@@ -275,8 +379,17 @@ def get_token_and_ce_farm(cur, conn, farm_id: str, *, force_refresh: bool = Fals
 
         use_user = env_user or _unseal_secret(fid, db_row.get("ce_user_enc"))
         use_pw = env_pw or _unseal_secret(fid, db_row.get("ce_pass_enc"))
+        raw_totp_input = (totp_secret or env_totp).strip()
+        use_totp = raw_totp_input or _unseal_secret(fid, db_row.get("totp_secret_enc"))
+        use_otp = (otp_code or os.getenv("CATTLEEYE_OTP_ONCE", "")).strip()
         if not access_token and use_user and use_pw:
-            access_token, new_rt, exp_sec = _pkce_login(use_user, use_pw, client_id)
+            access_token, new_rt, exp_sec = _pkce_login(
+                use_user,
+                use_pw,
+                client_id,
+                totp_secret=use_totp,
+                otp_code=use_otp,
+            )
 
         if not access_token:
             raise RuntimeError("CattleEye credentials/refresh token not configured for this farm")
@@ -289,12 +402,15 @@ def get_token_and_ce_farm(cur, conn, farm_id: str, *, force_refresh: bool = Fals
         acc_exp_dt = dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=max(300, exp_sec))
         u_enc = _seal_secret(fid, env_user) if env_user else db_row.get("ce_user_enc")
         p_enc = _seal_secret(fid, env_pw) if env_pw else db_row.get("ce_pass_enc")
+        t_enc = db_row.get("totp_secret_enc")
+        if raw_totp_input:
+            t_enc = _seal_secret(fid, extract_totp_secret(raw_totp_input))
         cur.execute("""
             INSERT INTO cattleeye_farm_integrations (
                 farm_id, cattleeye_farm, refresh_token, access_token, access_expires_at,
-                ce_user_enc, ce_pass_enc, client_id, updated_at
+                ce_user_enc, ce_pass_enc, totp_secret_enc, client_id, updated_at
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
             ON CONFLICT (farm_id) DO UPDATE SET
                 cattleeye_farm = COALESCE(NULLIF(EXCLUDED.cattleeye_farm, ''), cattleeye_farm_integrations.cattleeye_farm),
                 refresh_token = COALESCE(NULLIF(EXCLUDED.refresh_token, ''), cattleeye_farm_integrations.refresh_token),
@@ -302,9 +418,10 @@ def get_token_and_ce_farm(cur, conn, farm_id: str, *, force_refresh: bool = Fals
                 access_expires_at = EXCLUDED.access_expires_at,
                 ce_user_enc = COALESCE(EXCLUDED.ce_user_enc, cattleeye_farm_integrations.ce_user_enc),
                 ce_pass_enc = COALESCE(EXCLUDED.ce_pass_enc, cattleeye_farm_integrations.ce_pass_enc),
+                totp_secret_enc = COALESCE(EXCLUDED.totp_secret_enc, cattleeye_farm_integrations.totp_secret_enc),
                 client_id = EXCLUDED.client_id,
                 updated_at = NOW();
-        """, (fid, ce_farm, new_rt, access_token, acc_exp_dt, u_enc, p_enc, client_id))
+        """, (fid, ce_farm, new_rt, access_token, acc_exp_dt, u_enc, p_enc, t_enc, client_id))
         conn.commit()
 
         _ACCESS_TOKEN_CACHE[fid] = (time.monotonic() + max(60, exp_sec - 120), access_token, ce_farm)
