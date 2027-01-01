@@ -22,6 +22,198 @@
     return m ? `${m[3]}/${m[2]}/${m[1]}` : (iso ? String(iso) : '—');
   }
 
+  function todayIl() {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());
+    } catch (_) {
+      return new Date().toISOString().slice(0, 10);
+    }
+  }
+
+  function nowHourIl() {
+    try {
+      const parts = new Intl.DateTimeFormat('sv-SE', {
+        timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false,
+      }).formatToParts(new Date());
+      const g = (t) => (parts.find((p) => p.type === t) || {}).value || '00';
+      const hh = g('hour') === '24' ? '00' : g('hour');
+      return `${g('year')}-${g('month')}-${g('day')} ${hh}:00`;
+    } catch (_) {
+      return `${todayIl()} 12:00`;
+    }
+  }
+
+  function addDaysIso(iso, delta) {
+    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return String(iso || '');
+    const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta));
+    return dt.toISOString().slice(0, 10);
+  }
+
+  function addHoursTs(tsStr, deltaHours) {
+    const m = String(tsStr || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2})/);
+    if (!m) return String(tsStr || '');
+    const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]) + deltaHours));
+    return `${dt.toISOString().slice(0, 10)} ${dt.toISOString().slice(11, 13)}:00`;
+  }
+
+  function extendDailyRowsToToday(rows, dateField, makeGapRow, minSpanDays = 10) {
+    const today = todayIl();
+    const sorted = [...(rows || [])].sort((a, b) => String(a[dateField]).localeCompare(String(b[dateField])));
+    if (!sorted.length) {
+      const span = Math.max(2, Number(minSpanDays) || 10);
+      const out = [];
+      for (let i = span - 1; i >= 0; i--) {
+        out.push(makeGapRow(addDaysIso(today, -i)));
+      }
+      return out;
+    }
+    const out = [...sorted];
+    const lastD = String(out[out.length - 1][dateField] || '').slice(0, 10);
+    if (lastD && lastD < today) {
+      const minFillStart = addDaysIso(today, -400);
+      let cursor = addDaysIso(lastD, 1);
+      if (cursor < minFillStart) {
+        cursor = minFillStart;
+        const bridge = addDaysIso(today, -(Math.max(10, Number(minSpanDays) || 90) - 1));
+        if (bridge > lastD && bridge > cursor) cursor = bridge;
+      }
+      let guard = 0;
+      while (cursor <= today && guard < 420) {
+        out.push(makeGapRow(cursor));
+        cursor = addDaysIso(cursor, 1);
+        guard++;
+      }
+    }
+    return out;
+  }
+
+  const EVENT_LAYER_GROUPS = [
+    { key: 'DIAG_TREAT', label: 'טיפולים/אבחנות', color: '#d97706', cats: ['DIAG_TREAT'] },
+    { key: 'INSEM', label: 'הזרעות', color: '#1d4ed8', cats: ['INSEM', 'INSEMINATION'] },
+    { key: 'PREG_CHECK', label: 'בדיקות הריון', color: '#2563EB', cats: ['PREG_CHECK'] },
+    { key: 'CALVING', label: 'המלטה/ייבוש', color: '#b3261e', cats: ['CALVING', 'DRY_OFF', 'ABORTION'] },
+    { key: 'VET_VISIT', label: 'ביקור רופא', color: '#1B365D', cats: ['VET_VISIT'] },
+    { key: 'OTHER', label: 'נעה/מצוקה', color: '#7c3aed', cats: ['NOA_EVENT', 'AFIMILK_DISTRESS', 'EXIT'] },
+  ];
+
+  function createEventFilterState(extraOpts = {}) {
+    const st = {};
+    EVENT_LAYER_GROUPS.forEach((g) => { st[g.key] = true; });
+    if (extraOpts.includeReviews) st.MILK_REVIEW = true;
+    return st;
+  }
+
+  function eventGroupForCat(cat) {
+    const c = String(cat || '').toUpperCase();
+    for (const g of EVENT_LAYER_GROUPS) {
+      if (g.cats.includes(c)) return g.key;
+    }
+    return 'OTHER';
+  }
+
+  function filterEventsByLayer(chartEvents, evFilterState) {
+    if (!evFilterState) return chartEvents || [];
+    return (chartEvents || []).filter((ev) => evFilterState[eventGroupForCat(ev.category)] !== false);
+  }
+
+  function renderEventCheckboxesHtml(evFilterState, chartEvents, extraOpts = {}) {
+    const counts = {};
+    (chartEvents || []).forEach((ev) => {
+      const k = eventGroupForCat(ev.category);
+      counts[k] = (counts[k] || 0) + 1;
+    });
+    const items = [...EVENT_LAYER_GROUPS];
+    if (extraOpts.includeReviews) {
+      items.push({ key: 'MILK_REVIEW', label: 'ביקורת חלב', color: '#2B4C7E', countOverride: extraOpts.reviewCount || 0 });
+    }
+    return `
+      <div class="bck-ev-checks">
+        <span style="font-size:11px;font-weight:800;color:#52627A;">אירועים בגרף:</span>
+        ${items.map((g) => {
+          const checked = !evFilterState || evFilterState[g.key] !== false;
+          const cnt = g.countOverride != null ? g.countOverride : (counts[g.key] || 0);
+          return `<label class="bck-ev-chk ${cnt === 0 ? 'empty' : ''}">
+            <input type="checkbox" data-bck-evgrp="${esc(g.key)}" ${checked ? 'checked' : ''}>
+            <span class="bck-ev-dot" style="background:${g.color};"></span>
+            <span>${esc(g.label)}${cnt ? ` (${cnt})` : ''}</span>
+          </label>`;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function bindEventCheckboxHandlers(scope, evFilterState, onChangeFn) {
+    if (!scope || !evFilterState) return;
+    scope.querySelectorAll('[data-bck-evgrp]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        evFilterState[inp.getAttribute('data-bck-evgrp')] = inp.checked;
+        if (typeof onChangeFn === 'function') onChangeFn();
+      });
+    });
+  }
+
+  function buildEventPinsSvg(visEvents, xAtDate, padT, pH, pinAttr = 'data-bck-ev-idx', pillTopY = 3) {
+    const groupsByDate = new Map();
+    (visEvents || []).forEach((ev, idx) => {
+      const dt = String(ev.date || '').slice(0, 10);
+      if (!groupsByDate.has(dt)) groupsByDate.set(dt, []);
+      groupsByDate.get(dt).push({ ev, idx });
+    });
+    const out = [];
+    groupsByDate.forEach((arr) => {
+      const n = arr.length;
+      arr.forEach(({ ev, idx }, slot) => {
+        const baseX = xAtDate(ev.date);
+        const dx = n > 1 ? Math.max(-14, Math.min(14, (slot - (n - 1) / 2) * 13)) : 0;
+        const ex = (baseX + dx).toFixed(1);
+        const py = pillTopY + (n > 2 && slot % 2 === 1 ? 11 : 0);
+        const col = ev.color || '#7c3aed';
+        out.push(`<g style="cursor:pointer" ${pinAttr}="${idx}">
+          <line x1="${baseX.toFixed(1)}" y1="${Math.max(py + 14, padT - 10)}" x2="${baseX.toFixed(1)}" y2="${padT + pH}" stroke="${col}" stroke-width="1" stroke-dasharray="3 2" opacity="0.48" style="pointer-events:none"/>
+          <rect x="${Number(ex) - 7.5}" y="${py}" width="15" height="14" rx="7" fill="${col}" stroke="#fff" stroke-width="1.15"/>
+          <text x="${ex}" y="${py + 10}" text-anchor="middle" font-size="8" font-weight="800" fill="#fff" style="pointer-events:none">${esc(ev.code || 'א')}</text>
+        </g>`);
+      });
+    });
+    return out.join('');
+  }
+
+  function bindEventPinClicks(scope, pinAttr, visEvents, onSelectBanner) {
+    if (!scope) return;
+    scope.querySelectorAll(`[${pinAttr}]`).forEach((g) => {
+      g.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const item = (visEvents || [])[Number(g.getAttribute(pinAttr))];
+        if (item && typeof onSelectBanner === 'function') {
+          onSelectBanner(`<strong>📌 ${esc(fmtDateIl(item.date))} · ${esc(item.label || item.category)}:</strong> ${esc(item.summary || '')}`);
+        }
+      });
+    });
+  }
+
+  function renderAfimilkLactationKpiHtml(cowData) {
+    const k = (cowData && cowData.current_lactation_kpis) || null;
+    if (!k) return '';
+    const hasAny = [k.current_milk, k.peak_milk, k.persistency_pct, k.forecast_milk, k.current_ecm, k.current_scm]
+      .some((v) => v != null);
+    if (!hasAny) return '';
+    const fInt = (v) => v == null ? '—' : fmtNum(v, 0);
+    const fDec = (v) => v == null ? '—' : Number(v).toFixed(1);
+    return `
+      <div class="bck-lact-summary" dir="rtl">
+        <div class="bck-lact-pair"><span class="lk-lbl">תנובה בתחלובה נוכחית</span><span class="lk-val">${fInt(k.current_milk)}</span></div>
+        <div class="bck-lact-pair"><span class="lk-lbl">יצור צפוי</span><span class="lk-val">${fInt(k.expected_milk)}</span></div>
+        <div class="bck-lact-pair"><span class="lk-lbl">תנובת חלב בפיק</span><span class="lk-val">${fDec(k.peak_milk)}</span></div>
+        <div class="bck-lact-pair"><span class="lk-lbl">סה״כ יצור תחזית</span><span class="lk-val">${fInt(k.forecast_milk)}</span></div>
+        <div class="bck-lact-pair"><span class="lk-lbl">ימים בתחלובה בפיק</span><span class="lk-val">${k.peak_dim != null ? esc(k.peak_dim) : '—'}</span></div>
+        <div class="bck-lact-pair"><span class="lk-lbl">ח.מ.מ בתחלובה נוכחית (.ב.ח)</span><span class="lk-val">${fInt(k.current_ecm)}</span></div>
+        <div class="bck-lact-pair"><span class="lk-lbl">התמדה %</span><span class="lk-val">${fDec(k.persistency_pct)}</span></div>
+        <div class="bck-lact-pair"><span class="lk-lbl">ח.מ.ש. בתחלובה נוכחית (.ב.ח)</span><span class="lk-val">${fInt(k.current_scm)}</span></div>
+      </div>
+    `;
+  }
+
   function injectCssOnce() {
     if (document.getElementById('bakaiChartKitCss')) return;
     const st = document.createElement('style');
@@ -67,6 +259,54 @@
       .bck-ev-banner {
         margin-top: 7px; padding: 7px 10px; border-radius: 9px; background: #EFF4FA;
         border: 1px solid #B6C7DE; font-size: 12px; color: #1B365D;
+      }
+      .bck-ev-checks {
+        display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center;
+        padding: 5px 9px; margin: 6px 0; border-radius: 8px; background: #F8FAFC;
+        border: 1px solid #E2E8F0;
+      }
+      .bck-ev-chk {
+        display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px;
+        font-weight: 700; color: #1E293B; cursor: pointer; user-select: none;
+      }
+      .bck-ev-chk.empty { opacity: 0.6; }
+      .bck-ev-chk input { margin: 0; accent-color: #1B365D; cursor: pointer; }
+      .bck-ev-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+      .bck-lact-summary {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 18px;
+        background: #FFFDE7; border: 1px solid #CBD5E1; border-radius: 9px;
+        padding: 7px 12px; margin-bottom: 8px; font-size: 12.5px;
+      }
+      .bck-lact-pair {
+        display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+        padding: 2px 0; border-bottom: 1px dashed rgba(148,163,184,0.3);
+      }
+      .bck-lact-pair:nth-last-child(-n+2) { border-bottom: none; }
+      .bck-lact-pair .lk-lbl { color: #111C2D; font-weight: 600; }
+      .bck-lact-pair .lk-val { color: #1d4ed8; font-weight: 800; font-variant-numeric: tabular-nums; direction: ltr; }
+      .bck-hr-fresh {
+        display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 800;
+        padding: 3px 9px; border-radius: 999px; margin-bottom: 7px;
+      }
+      .bck-hr-fresh.ok { background: #ECFDF5; color: #166534; border: 1px solid #86EFAC; }
+      .bck-hr-fresh.warn { background: #FFFBEB; color: #92400E; border: 1px solid #FDE68A; }
+      .bck-cow-hero {
+        display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+        background: linear-gradient(135deg, #1B365D 0%, #2B4C7E 100%);
+        color: #fff; padding: 10px 14px; border-radius: 12px;
+        box-shadow: 0 3px 10px rgba(27, 54, 93, 0.16);
+      }
+      .bck-cow-hero-num {
+        font-size: 22px; font-weight: 900; letter-spacing: -0.3px; line-height: 1.1;
+      }
+      .bck-cow-hero-grp {
+        background: rgba(255, 255, 255, 0.18); color: #fff; border: 1px solid rgba(255, 255, 255, 0.34);
+        padding: 4px 11px; border-radius: 999px; font-size: 13.5px; font-weight: 800;
+      }
+      @media (max-width: 560px) {
+        .bck-lact-summary { grid-template-columns: 1fr; }
+        .bck-lact-pair:nth-last-child(-n+2) { border-bottom: 1px dashed rgba(148,163,184,0.3); }
+        .bck-lact-pair:last-child { border-bottom: none; }
       }
     `;
     document.head.appendChild(st);
@@ -413,7 +653,7 @@
     return `<span style="font-size:11.5px;font-weight:800;color:${col};">(${sign}${fmtNum(v, 0)}%)</span>`;
   }
 
-  function buildRuminationSvgHtml(pts, chartEvents, bigMode) {
+  function buildRuminationSvgHtml(pts, chartEvents, bigMode, evFilterState) {
     if (!pts.length) {
       return {
         html: '<div style="text-align:center;padding:20px;color:#52627A;font-size:12.5px;">אין נתוני אכילה והעלאת גרה בטווח זה.</div>',
@@ -428,7 +668,7 @@
     const maxMin = Math.max(600, ...(vals.length ? vals : [600])) * 1.08;
     const W = bigMode ? 760 : 590;
     const H = bigMode ? 290 : 210;
-    const padL = 40, padR = 16, padT = 28, padB = 22;
+    const padL = 40, padR = 16, padT = 32, padB = 22;
     const pW = W - padL - padR, pH = H - padT - padB;
     const xAt = (i) => pts.length === 1 ? padL + pW / 2 : padL + (i / (pts.length - 1)) * pW;
     const yMin = (v) => padT + pH - (Math.max(0, Number(v)) / maxMin) * pH;
@@ -447,27 +687,24 @@
     const rSegs = buildSegs((p) => p.rumination_min);
     const eSegs = buildSegs((p) => p.eating_min);
     const minDate = pts[0].date, maxDate = pts[pts.length - 1].date;
-    const visEvents = (chartEvents || []).filter((ev) => ev.date >= minDate && ev.date <= maxDate);
-    const evPins = visEvents.map((ev, idx) => {
-      let bi = pts.findIndex((p) => p.date >= ev.date);
+    const visEvents = filterEventsByLayer(chartEvents, evFilterState).filter((ev) => ev.date >= minDate && ev.date <= maxDate);
+    const xAtDate = (dt) => {
+      let bi = pts.findIndex((p) => p.date >= dt);
       if (bi < 0) bi = pts.length - 1;
-      const ex = xAt(bi).toFixed(1);
-      const col = ev.color || '#7c3aed';
-      return `<g style="cursor:pointer" data-bck-ev-idx="${idx}">
-        <line x1="${ex}" y1="${padT - 10}" x2="${ex}" y2="${padT + pH}" stroke="${col}" stroke-width="1" stroke-dasharray="3 2" opacity="0.5" style="pointer-events:none"/>
-        <rect x="${Number(ex) - 7}" y="3" width="14" height="14" rx="7" fill="${col}" stroke="#fff" stroke-width="1.1"/>
-        <text x="${ex}" y="13" text-anchor="middle" font-size="8" font-weight="800" fill="#fff" style="pointer-events:none">${esc(ev.code || 'א')}</text>
-      </g>`;
-    }).join('');
+      return xAt(bi);
+    };
+    const evPins = buildEventPinsSvg(visEvents, xAtDate, padT, pH, 'data-bck-ev-idx', 3);
 
     const midDt = pts.length > 2 ? pts[Math.floor(pts.length / 2)].date : '';
     const ticks = [0, Math.round(maxMin / 2), Math.round(maxMin)];
+    const hasAnyData = vals.length > 0;
 
     const html = `
       <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;margin-bottom:6px;align-items:center;">
         <strong style="color:#1d4ed8;">━━ העלאת גרה (דק׳/יום)</strong>
         <strong style="color:#15803d;">━━ אכילה (דק׳/יום)</strong>
         <span style="color:#52627A;">אירועים בטווח: ${visEvents.length}</span>
+        ${!hasAnyData ? '<span style="color:#b45309;font-weight:700;">· אין נתוני אכילה/גרה בטווח (ציר הזמן עד היום)</span>' : ''}
       </div>
       <div data-bck-rum-wrap="1">
         <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#fff;border:1px solid #D6DFEA;border-radius:10px;display:block;">
@@ -479,6 +716,7 @@
           <line x1="${padL}" y1="${padT + pH}" x2="${W - padR}" y2="${padT + pH}" stroke="#cbd5e1"/>
           ${rSegs.map((s) => `<polyline points="${s.join(' ')}" fill="none" stroke="#1d4ed8" stroke-width="2.1"/>`).join('')}
           ${eSegs.map((s) => `<polyline points="${s.join(' ')}" fill="none" stroke="#15803d" stroke-width="2.1"/>`).join('')}
+          ${!hasAnyData ? `<text x="${(padL + pW / 2).toFixed(1)}" y="${(padT + pH / 2).toFixed(1)}" text-anchor="middle" font-size="11.5" fill="#94a3b8">אין מדידות בטווח זה</text>` : ''}
           ${evPins}
           <text x="${padL}" y="${H - 5}" font-size="9.5" fill="#64748b">${esc(fmtDateIl(minDate))}</text>
           ${midDt ? `<text x="${padL + pW / 2}" y="${H - 5}" text-anchor="middle" font-size="9.5" fill="#64748b">${esc(fmtDateIl(midDt))}</text>` : ''}
@@ -498,7 +736,13 @@
     const c = cowData.cow || {};
     const farmId = String(opts.farmId || cowData.farm_id || c.farm_id || '').trim();
     const farmTag = String(c.farm_tag || '').trim();
-    const allRows = buildRuminationRows(cowData);
+    const realRows = buildRuminationRows(cowData);
+    const allRows = extendDailyRowsToToday(
+      realRows,
+      'date',
+      (d) => ({ date: d, rumination_min: null, eating_min: null, rumin_dev_pct: null, eating_dev_pct: null, _isGap: true }),
+      10,
+    );
     let hourlyRows = Array.isArray(cowData.heat_graph_hourly) ? cowData.heat_graph_hourly : [];
     const chartEvents = cowData.chart_events || [];
 
@@ -513,6 +757,7 @@
       zoomEndIdx: null,
       touchBrush: false,
       selectedEvBanner: '',
+      evFilter: createEventFilterState(),
     };
 
     const bindRuminationHover = (scope, pts, meta, readoutEl, redrawFn, isModal, basePts, offset) => {
@@ -554,15 +799,9 @@
         } : null,
       });
 
-      scope.querySelectorAll('[data-bck-ev-idx]').forEach((g) => {
-        g.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          const item = meta.visEvents[Number(g.getAttribute('data-bck-ev-idx'))];
-          if (item) {
-            st.selectedEvBanner = `<strong>📌 ${esc(fmtDateIl(item.date))} · ${esc(item.label || item.category)}:</strong> ${esc(item.summary || '')}`;
-            redrawFn();
-          }
-        });
+      bindEventPinClicks(scope, 'data-bck-ev-idx', meta.visEvents, (banner) => {
+        st.selectedEvBanner = banner;
+        redrawFn();
       });
     };
 
@@ -575,8 +814,9 @@
       const drawZoom = () => {
         const basePts = applyRange(allRows, st);
         const { pts, offset } = getZoomedSlice(basePts, st);
-        const { html, meta } = buildRuminationSvgHtml(pts, chartEvents, true);
-        const lastPt = pts.length ? pts[pts.length - 1] : null;
+        const { html, meta } = buildRuminationSvgHtml(pts, chartEvents, true, st.evFilter);
+        const realPts = pts.filter((p) => !p._isGap);
+        const lastPt = realPts.length ? realPts[realPts.length - 1] : null;
         body.innerHTML = `
           <div class="bck-toolbar">
             <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
@@ -591,17 +831,19 @@
               ${st.zoomStartIdx != null ? '<button type="button" class="bck-btn" id="bckRumZReset">↺ איפוס</button>' : ''}
             </div>
           </div>
+          ${renderEventCheckboxesHtml(st.evFilter, chartEvents)}
           ${html}
           <div class="bck-readout" id="bckRumReadout">
             ${lastPt
               ? `<span>${st.touchBrush ? 'גרור על הגרף לבחירת טווח · ' : 'הזז סמן או גרור טווח לזום · '}אחרון ${esc(fmtDateIl(lastPt.date))}: גרה <strong>${fmtNum(lastPt.rumination_min, 0)} דק׳</strong> · אכילה <strong>${fmtNum(lastPt.eating_min, 0)} דק׳</strong></span>`
-              : 'אין נתונים'}
+              : 'אין נתונים בטווח זה'}
           </div>
           ${st.selectedEvBanner ? `<div class="bck-ev-banner">${st.selectedEvBanner}</div>` : ''}
         `;
         body.querySelectorAll('[data-bck-r]').forEach((b) => b.addEventListener('click', () => {
           st.range = b.getAttribute('data-bck-r'); st.zoomStartIdx = null; st.zoomEndIdx = null; drawZoom(); drawInline();
         }));
+        bindEventCheckboxHandlers(body, st.evFilter, () => { drawZoom(); drawInline(); });
         body.querySelector('#bckRumZIn')?.addEventListener('click', () => { zoomSliceBy(basePts, st, 0.65, 0.5); drawZoom(); });
         body.querySelector('#bckRumZOut')?.addEventListener('click', () => { zoomSliceBy(basePts, st, 1.5, 0.5); drawZoom(); });
         body.querySelector('#bckRumPanL')?.addEventListener('click', () => { panSliceBy(basePts, st, -1); drawZoom(); });
@@ -616,15 +858,13 @@
 
     const drawInline = () => {
       const basePts = applyRange(allRows, st);
-      const latest = allRows.length ? allRows[allRows.length - 1] : null;
+      const latest = realRows.length ? realRows[realRows.length - 1] : null;
       let bodyHtml = '';
       let chartMeta = null;
 
-      if (!allRows.length) {
-        bodyHtml = '<div style="text-align:center;padding:14px;color:#52627A;font-size:12.5px;">אין נתוני אכילה והעלאת גרה לפרה זו.</div>';
-      } else if (st.view === 'table') {
-        const rev = [...basePts].reverse().slice(0, 120);
-        bodyHtml = `
+      if (st.view === 'table') {
+        const rev = basePts.filter((r) => !r._isGap).reverse().slice(0, 120);
+        bodyHtml = rev.length ? `
           <div style="max-height:240px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;">
             <table style="width:100%;border-collapse:collapse;font-size:12px;">
               <thead><tr><th>תאריך</th><th style="color:#1d4ed8;">העלאת גרה (דק׳)</th><th>סטייה גרה</th><th style="color:#15803d;">אכילה (דק׳)</th><th>סטייה אכילה</th></tr></thead>
@@ -636,25 +876,25 @@
                 <td>${devBadgeHtml(r.eating_dev_pct) || '—'}</td>
               </tr>`).join('')}</tbody>
             </table>
-          </div>`;
+          </div>` : '<div style="text-align:center;padding:14px;color:#52627A;font-size:12.5px;">אין נתוני אכילה והעלאת גרה בטווח זה.</div>';
       } else {
-        const built = buildRuminationSvgHtml(basePts, chartEvents, false);
-        bodyHtml = built.html + '<div style="font-size:11px;color:#64748b;margin-top:5px;">💡 העבר סמן לערכים מדויקים, או לחץ על הגרף להגדלה וזום.</div>';
+        const built = buildRuminationSvgHtml(basePts, chartEvents, false, st.evFilter);
+        bodyHtml = renderEventCheckboxesHtml(st.evFilter, chartEvents) +
+          built.html +
+          '<div style="font-size:11px;color:#64748b;margin-top:5px;">💡 העבר סמן לערכים מדויקים, לחץ על סימן אירוע לפרטים, או לחץ על הגרף להגדלה וזום.</div>';
         chartMeta = built.meta;
       }
 
       dailyHost.innerHTML = `
         <div class="bck-rum-card">
           <div class="bck-toolbar">
-            <strong style="font-size:14px;color:#1B365D;">🍽️ אכילה והעלאת גרה (רומינציה) ${allRows.length ? `<span style="font-size:12px;font-weight:600;color:#52627A;">(${allRows.length} ימים)</span>` : ''}</strong>
-            ${allRows.length ? `
-              <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
-                ${['10', '30', '90', 'ALL'].map((rk) => `<button type="button" class="bck-btn ${st.range === rk ? 'active' : ''}" data-bck-ir="${rk}">${rk === 'ALL' ? 'הכל' : rk + 'י׳'}</button>`).join('')}
-                <button type="button" class="bck-btn ${st.view === 'chart' ? 'active' : ''}" data-bck-iv="chart">גרף</button>
-                <button type="button" class="bck-btn ${st.view === 'table' ? 'active' : ''}" data-bck-iv="table">טבלה</button>
-                <button type="button" class="bck-btn" id="bckRumZoomBtn">🔍 הגדל</button>
-              </div>
-            ` : ''}
+            <strong style="font-size:14px;color:#1B365D;">🍽️ אכילה והעלאת גרה (רומינציה) ${realRows.length ? `<span style="font-size:12px;font-weight:600;color:#52627A;">(${realRows.length} ימים)</span>` : ''}</strong>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+              ${['10', '30', '90', 'ALL'].map((rk) => `<button type="button" class="bck-btn ${st.range === rk ? 'active' : ''}" data-bck-ir="${rk}">${rk === 'ALL' ? 'הכל' : rk + 'י׳'}</button>`).join('')}
+              <button type="button" class="bck-btn ${st.view === 'chart' ? 'active' : ''}" data-bck-iv="chart">גרף</button>
+              <button type="button" class="bck-btn ${st.view === 'table' ? 'active' : ''}" data-bck-iv="table">טבלה</button>
+              <button type="button" class="bck-btn" id="bckRumZoomBtn">🔍 הגדל</button>
+            </div>
           </div>
           ${latest ? `
             <div class="bck-kpis">
@@ -679,6 +919,7 @@
       dailyHost.querySelectorAll('[data-bck-iv]').forEach((b) => b.addEventListener('click', () => {
         st.view = b.getAttribute('data-bck-iv'); drawInline();
       }));
+      bindEventCheckboxHandlers(dailyHost, st.evFilter, drawInline);
       dailyHost.querySelector('#bckRumZoomBtn')?.addEventListener('click', openModal);
       if (chartMeta) {
         bindRuminationHover(dailyHost, basePts, chartMeta, null, drawInline, false, basePts, 0);
@@ -687,145 +928,329 @@
 
     const renderHourlySection = () => {
       const canTriggerLive = Boolean(farmId && /^\d+$/.test(farmTag));
-      if (!hourlyHost || (!hourlyRows.length && !canTriggerLive)) return;
-      let hView = 'chart';
-      let hBusy = false;
-      let hStatusHtml = '';
+      if (!hourlyHost) return;
+      const hSt = {
+        view: 'chart',
+        busy: false,
+        statusHtml: '',
+        zoomStartIdx: null,
+        zoomEndIdx: null,
+        touchBrush: false,
+        selectedEvBanner: '',
+        evFilter: createEventFilterState(),
+      };
+
+      const extendHourlyToNow = (raw) => {
+        const nowH = nowHourIl();
+        const sorted = [...(raw || [])]
+          .filter((r) => r && r.hour_ts)
+          .sort((a, b) => String(a.hour_ts).localeCompare(String(b.hour_ts)));
+        if (!sorted.length) {
+          const out = [];
+          for (let i = 71; i >= 0; i--) {
+            out.push({ hour_ts: addHoursTs(nowH, -i), hour_index: null, heat_index: null, rumination_dev: null, eating_dev: null, _isGap: true });
+          }
+          return out;
+        }
+        const out = [...sorted];
+        const lastTs = String(out[out.length - 1].hour_ts).slice(0, 13) + ':00';
+        if (lastTs < nowH) {
+          let cur = addHoursTs(lastTs, 1);
+          const minStart = addHoursTs(nowH, -74);
+          if (cur < minStart) cur = minStart;
+          let guard = 0;
+          while (cur <= nowH && guard < 80) {
+            out.push({ hour_ts: cur, hour_index: null, heat_index: null, rumination_dev: null, eating_dev: null, _isGap: true });
+            cur = addHoursTs(cur, 1);
+            guard++;
+          }
+        }
+        return out.slice(-75);
+      };
+
+      const parseTsUtcMs = (ts) => {
+        const m = String(ts || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+        return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5])) : NaN;
+      };
+      const fmtHour = (ts) => {
+        const m = String(ts || '').match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2})/);
+        return m ? `${m[3]}/${m[2]} ${m[4]}` : String(ts || '—');
+      };
+      const devColor = (v) => v == null ? '#64748b' : (Number(v) < 0 ? '#dc2626' : '#15803d');
+
+      const buildHourlySvgHtml = (pts, bigMode) => {
+        const W = bigMode ? 760 : 590, H = bigMode ? 305 : 225;
+        const padL = 38, padR = 38, padT = 30, padB = 34;
+        const pW = W - padL - padR, pH = H - padT - padB;
+        const xAt = (i) => pts.length === 1 ? padL + pW / 2 : padL + (i / (pts.length - 1)) * pW;
+        const heatVals = pts.map((p) => p.heat_index).filter((v) => v != null).map(Number);
+        const devVals = [];
+        pts.forEach((p) => { if (p.rumination_dev != null) devVals.push(Number(p.rumination_dev)); if (p.eating_dev != null) devVals.push(Number(p.eating_dev)); });
+        const hMin = heatVals.length ? Math.min(...heatVals, 0) : -50;
+        const hMax = Math.max(heatVals.length ? Math.max(...heatVals, 20) : 50, hMin + 10);
+        const dAbs = Math.max(10, ...devVals.map((v) => Math.abs(v)));
+        const yHeat = (v) => padT + pH - ((Number(v) - hMin) / (hMax - hMin)) * pH;
+        const yDev = (v) => padT + pH - ((Number(v) + dAbs) / (2 * dAbs)) * pH;
+        const buildSegs = (fn, ys) => {
+          const segs = []; let cur = [];
+          pts.forEach((p, i) => {
+            const v = fn(p);
+            if (v != null && !Number.isNaN(Number(v))) cur.push(`${xAt(i).toFixed(1)},${ys(v).toFixed(1)}`);
+            else if (cur.length) { segs.push(cur); cur = []; }
+          });
+          if (cur.length) segs.push(cur);
+          return segs;
+        };
+        const minDate = String(pts[0].hour_ts).slice(0, 10);
+        const maxDate = String(pts[pts.length - 1].hour_ts).slice(0, 10);
+        const visEvents = filterEventsByLayer(chartEvents, hSt.evFilter).filter((ev) => ev.date >= minDate && ev.date <= maxDate);
+        const xAtDate = (dt) => {
+          const targetTs = `${dt} 12:00`;
+          let bi = pts.findIndex((p) => String(p.hour_ts) >= targetTs);
+          if (bi < 0) bi = pts.findIndex((p) => String(p.hour_ts).slice(0, 10) >= dt);
+          if (bi < 0) bi = pts.length - 1;
+          return xAt(bi);
+        };
+        const evPins = buildEventPinsSvg(visEvents, xAtDate, padT, pH, 'data-bck-hev-idx', 2);
+        const zeroDevY = yDev(0).toFixed(1);
+        const hasAnyData = heatVals.length > 0 || devVals.length > 0;
+
+        // Every 3 hours grid + prominent X-axis hour labels (+ DD/MM at 00:00)
+        const grid3hParts = [];
+        pts.forEach((p, i) => {
+          const hm = String(p.hour_ts || '').match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2})/);
+          if (!hm) return;
+          const hhNum = Number(hm[4]);
+          if (hhNum % 3 !== 0) return;
+          const gx = xAt(i).toFixed(1);
+          const isMidnight = hhNum === 0;
+          grid3hParts.push(
+            `<line x1="${gx}" y1="${padT}" x2="${gx}" y2="${padT + pH}" stroke="${isMidnight ? '#94a3b8' : '#e2e8f0'}" stroke-width="${isMidnight ? '1.15' : '0.85'}" ${isMidnight ? 'stroke-dasharray="3 2"' : ''}/>` +
+            `<text x="${gx}" y="${padT + pH + 12}" text-anchor="middle" font-size="${bigMode ? '10.5' : '10'}" font-weight="800" fill="${isMidnight ? '#0f172a' : '#1B365D'}">${hm[4]}</text>` +
+            (isMidnight ? `<text x="${gx}" y="${padT + pH + 24}" text-anchor="middle" font-size="9" font-weight="800" fill="#475569">${hm[3]}/${hm[2]}</text>` : '')
+          );
+        });
+
+        const html = `
+          <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;margin-bottom:6px;align-items:center;">
+            <strong style="color:#ea580c;">━━ מדד ייחום</strong>
+            <strong style="color:#6d28d9;">━━ חריגה בהעלאת גרה</strong>
+            <strong style="color:#15803d;">━━ חריגה באכילה</strong>
+            <span style="color:#52627A;">גריד כל 3 ש׳ · אירועים בטווח: ${visEvents.length}</span>
+            ${!hasAnyData ? '<span style="color:#b45309;font-weight:700;">· טרם נמשך גרף שעתי עדכני (ציר עד היום)</span>' : ''}
+          </div>
+          <div data-bck-hourly-wrap="1">
+            <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#fff;border:1px solid #D6DFEA;border-radius:10px;display:block;">
+              ${grid3hParts.join('')}
+              <line x1="${padL}" y1="${zeroDevY}" x2="${W - padR}" y2="${zeroDevY}" stroke="#cbd5e1" stroke-dasharray="3 3"/>
+              <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + pH}" stroke="#e2e8f0"/>
+              <line x1="${W - padR}" y1="${padT}" x2="${W - padR}" y2="${padT + pH}" stroke="#e2e8f0"/>
+              <line x1="${padL}" y1="${padT + pH}" x2="${W - padR}" y2="${padT + pH}" stroke="#cbd5e1"/>
+              <text x="${padL - 4}" y="${padT + 9}" text-anchor="end" font-size="9.5" fill="#ea580c">${Math.round(hMax)}</text>
+              <text x="${padL - 4}" y="${padT + pH}" text-anchor="end" font-size="9.5" fill="#ea580c">${Math.round(hMin)}</text>
+              <text x="${W - padR + 4}" y="${padT + 9}" font-size="9.5" fill="#6d28d9">+${Math.round(dAbs)}</text>
+              <text x="${W - padR + 4}" y="${padT + pH}" font-size="9.5" fill="#dc2626">-${Math.round(dAbs)}</text>
+              ${buildSegs((p) => p.heat_index, yHeat).map((s) => `<polyline points="${s.join(' ')}" fill="none" stroke="#ea580c" stroke-width="2.1"/>`).join('')}
+              ${buildSegs((p) => p.rumination_dev, yDev).map((s) => `<polyline points="${s.join(' ')}" fill="none" stroke="#6d28d9" stroke-width="2"/>`).join('')}
+              ${buildSegs((p) => p.eating_dev, yDev).map((s) => `<polyline points="${s.join(' ')}" fill="none" stroke="#15803d" stroke-width="2"/>`).join('')}
+              ${!hasAnyData ? `<text x="${(padL + pW / 2).toFixed(1)}" y="${(padT + pH / 2).toFixed(1)}" text-anchor="middle" font-size="11.5" fill="#94a3b8">טרם נמשך גרף שעתי לפרה זו</text>` : ''}
+              ${evPins}
+            </svg>
+          </div>
+        `;
+        return { html, meta: { W, padL, padR, padT, pH, xAt, yHeat, yDev, visEvents } };
+      };
+
+      const bindHourlyInteraction = (scope, pts, meta, readoutEl, redrawFn, isModal, basePts, offset) => {
+        if (!meta) return;
+        const wrapH = scope.querySelector('[data-bck-hourly-wrap]');
+        if (!wrapH) return;
+        attachInteractiveChart({
+          wrapEl: wrapH,
+          points: pts,
+          xAtIdx: meta.xAt,
+          padL: meta.padL, padR: meta.padR, padT: meta.padT, pH: meta.pH, W: meta.W,
+          isModal,
+          touchBrush: hSt.touchBrush,
+          readoutEl,
+          ignoreSelector: '[data-bck-hev-idx]',
+          getMarkers: (pt) => [
+            pt.heat_index != null ? { y: meta.yHeat(pt.heat_index), color: '#ea580c' } : null,
+            pt.rumination_dev != null ? { y: meta.yDev(pt.rumination_dev), color: '#6d28d9' } : null,
+            pt.eating_dev != null ? { y: meta.yDev(pt.eating_dev), color: '#15803d' } : null,
+          ],
+          formatTooltipHtml: (pt) => `
+            <div style="font-weight:900;border-bottom:1px solid rgba(255,255,255,0.18);padding-bottom:3px;margin-bottom:3px;">⏱️ ${esc(fmtHour(pt.hour_ts))}${pt.hour_index != null ? ` (שעה ${esc(pt.hour_index)})` : ''}</div>
+            <div>מדד ייחום: <strong style="color:#fdba74;">${pt.heat_index != null ? fmtNum(pt.heat_index, 0) : '—'}</strong></div>
+            <div>חריגה בגרה: <strong style="color:#c4b5fd;">${pt.rumination_dev != null ? (pt.rumination_dev > 0 ? '+' : '') + fmtNum(pt.rumination_dev, 2) : '—'}</strong></div>
+            <div>חריגה באכילה: <strong style="color:#86efac;">${pt.eating_dev != null ? (pt.eating_dev > 0 ? '+' : '') + fmtNum(pt.eating_dev, 2) : '—'}</strong></div>
+          `,
+          formatReadoutHtml: (pt) => `
+            <span>⏱️ <strong>${esc(fmtHour(pt.hour_ts))}</strong></span>
+            <span>ייחום: <strong style="color:#ea580c;">${pt.heat_index != null ? fmtNum(pt.heat_index, 0) : '—'}</strong></span>
+            <span>גרה: <strong style="color:#6d28d9;">${pt.rumination_dev != null ? (pt.rumination_dev > 0 ? '+' : '') + fmtNum(pt.rumination_dev, 2) : '—'}</strong></span>
+            <span>אכילה: <strong style="color:#15803d;">${pt.eating_dev != null ? (pt.eating_dev > 0 ? '+' : '') + fmtNum(pt.eating_dev, 2) : '—'}</strong></span>
+          `,
+          onOpenZoom: openHourlyModal,
+          onDragZoom: isModal ? (i1, i2) => {
+            hSt.zoomStartIdx = offset + i1;
+            hSt.zoomEndIdx = offset + i2;
+            redrawFn();
+          } : null,
+          onWheelZoom: isModal ? (factor, ratio) => {
+            zoomSliceBy(basePts, hSt, factor, ratio);
+            redrawFn();
+          } : null,
+        });
+        bindEventPinClicks(scope, 'data-bck-hev-idx', meta.visEvents, (banner) => {
+          hSt.selectedEvBanner = banner;
+          redrawFn();
+        });
+      };
+
+      const openHourlyModal = () => {
+        const bg = ensureZoomModal();
+        const title = bg.querySelector('#bckZoomTitle');
+        const body = bg.querySelector('#bckZoomBody');
+        title.textContent = `⏱️ גרף שעתי ייחום, גרה ואכילה מוגדל · פרה #${farmTag}`;
+
+        const drawZoom = () => {
+          const basePts = extendHourlyToNow(hourlyRows);
+          const { pts, offset } = getZoomedSlice(basePts, hSt);
+          const built = buildHourlySvgHtml(pts, true);
+          const realPts = pts.filter((p) => !p._isGap);
+          const lastH = realPts.length ? realPts[realPts.length - 1] : null;
+          body.innerHTML = `
+            <div class="bck-toolbar">
+              <span style="font-size:12px;color:#52627A;font-weight:700;">טווח: ${pts.length} שעות עד ${esc(fmtHour(pts[pts.length - 1].hour_ts))}</span>
+              <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+                <button type="button" class="bck-btn" id="bckHrZIn">➕ זום</button>
+                <button type="button" class="bck-btn" id="bckHrZOut">➖ התרחק</button>
+                <button type="button" class="bck-btn" id="bckHrPanL">▶</button>
+                <button type="button" class="bck-btn" id="bckHrPanR">◀</button>
+                <button type="button" class="bck-btn ${hSt.touchBrush ? 'active' : ''}" id="bckHrTouchBrush">✂️ בחר טווח</button>
+                ${hSt.zoomStartIdx != null ? '<button type="button" class="bck-btn" id="bckHrZReset">↺ איפוס</button>' : ''}
+              </div>
+            </div>
+            ${renderEventCheckboxesHtml(hSt.evFilter, chartEvents)}
+            ${built.html}
+            <div class="bck-readout" id="bckHrReadout">
+              ${lastH
+                ? `<span>${hSt.touchBrush ? 'גרור על הגרף לבחירת טווח · ' : 'הזז סמן או גרור טווח לזום · '}אחרון ${esc(fmtHour(lastH.hour_ts))}: ייחום <strong>${lastH.heat_index != null ? fmtNum(lastH.heat_index, 0) : '—'}</strong> · גרה <strong>${lastH.rumination_dev != null ? fmtNum(lastH.rumination_dev, 2) : '—'}</strong></span>`
+                : 'אין נתונים שעתיים בטווח זה'}
+            </div>
+            ${hSt.selectedEvBanner ? `<div class="bck-ev-banner">${hSt.selectedEvBanner}</div>` : ''}
+          `;
+          const baseAll = extendHourlyToNow(hourlyRows);
+          bindEventCheckboxHandlers(body, hSt.evFilter, () => { drawZoom(); drawHourly(); });
+          body.querySelector('#bckHrZIn')?.addEventListener('click', () => { zoomSliceBy(baseAll, hSt, 0.65, 0.5); drawZoom(); });
+          body.querySelector('#bckHrZOut')?.addEventListener('click', () => { zoomSliceBy(baseAll, hSt, 1.5, 0.5); drawZoom(); });
+          body.querySelector('#bckHrPanL')?.addEventListener('click', () => { panSliceBy(baseAll, hSt, -1); drawZoom(); });
+          body.querySelector('#bckHrPanR')?.addEventListener('click', () => { panSliceBy(baseAll, hSt, 1); drawZoom(); });
+          body.querySelector('#bckHrTouchBrush')?.addEventListener('click', () => { hSt.touchBrush = !hSt.touchBrush; drawZoom(); });
+          body.querySelector('#bckHrZReset')?.addEventListener('click', () => { hSt.zoomStartIdx = null; hSt.zoomEndIdx = null; drawZoom(); });
+          bindHourlyInteraction(body, pts, built.meta, body.querySelector('#bckHrReadout'), drawZoom, true, baseAll, offset);
+        };
+        drawZoom();
+        bg.classList.add('open');
+      };
 
       const setHourlyStatus = (msg, tone) => {
         const bg = tone === 'ok' ? '#ecfdf5' : tone === 'err' ? '#fef2f2' : '#eff6ff';
         const fg = tone === 'ok' ? '#166534' : tone === 'err' ? '#b91c1c' : '#1e40af';
         const bd = tone === 'ok' ? '#86efac' : tone === 'err' ? '#fecaca' : '#bfdbfe';
-        hStatusHtml = msg
+        hSt.statusHtml = msg
           ? `<div style="margin-bottom:8px;padding:7px 10px;border-radius:8px;font-size:12px;font-weight:700;background:${bg};color:${fg};border:1px solid ${bd};">${msg}</div>`
           : '';
         const slot = hourlyHost.querySelector('#bckHourlyStatusHost');
-        if (slot) slot.innerHTML = hStatusHtml;
+        if (slot) slot.innerHTML = hSt.statusHtml;
       };
 
       const drawHourly = () => {
-        const pts = hourlyRows.slice(-75);
-        const latestH = pts.length
-          ? ([...pts].reverse().find((r) => r.heat_index != null || r.rumination_dev != null || r.eating_dev != null) || pts[pts.length - 1])
+        const pts = extendHourlyToNow(hourlyRows);
+        const realPts = pts.filter((r) => !r._isGap);
+        const latestH = realPts.length
+          ? ([...realPts].reverse().find((r) => r.heat_index != null || r.rumination_dev != null || r.eating_dev != null) || realPts[realPts.length - 1])
           : null;
-        const fmtHour = (ts) => {
-          const m = String(ts || '').match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2})/);
-          return m ? `${m[3]}/${m[2]} ${m[4]}` : String(ts || '—');
-        };
-        const devColor = (v) => v == null ? '#64748b' : (Number(v) < 0 ? '#dc2626' : '#15803d');
+        const nowMs = parseTsUtcMs(nowHourIl());
+        const lastMs = latestH ? parseTsUtcMs(latestH.hour_ts) : NaN;
+        const ageHours = (Number.isFinite(nowMs) && Number.isFinite(lastMs)) ? (nowMs - lastMs) / 3600000 : Infinity;
+        const has18hFresh = ageHours <= 18 && ageHours >= -2;
+        const freshPillHtml = has18hFresh
+          ? `<div class="bck-hr-fresh ok">🟢 גרף ייחום זמין מה־18 שעות האחרונות · עדכון אחרון: ${esc(fmtHour(latestH.hour_ts))}</div>`
+          : (latestH
+            ? `<div class="bck-hr-fresh warn">🟠 אין נתונים מה־18 שעות האחרונות · עדכון אחרון: ${esc(fmtHour(latestH.hour_ts))}</div>`
+            : `<div class="bck-hr-fresh warn">⚪ אין נתוני גרף ייחום מה־18 שעות האחרונות</div>`);
         let innerHtml = '';
         let hMeta = null;
 
-        if (!pts.length) {
-          innerHtml = '<div style="text-align:center;padding:12px;color:#52627A;font-size:12.5px;">טרם נמשך גרף שעתי מאפימילק לפרה זו. לחץ על <strong>🔄 הפק גרף שעתי עדכני</strong> להפעלת הרובוט לפי דרישה.</div>';
-        } else if (hView === 'table') {
-          const revH = [...pts].reverse();
-          innerHtml = `
+        if (hSt.view === 'table') {
+          const revH = [...realPts].reverse();
+          innerHtml = revH.length ? `
             <div style="max-height:220px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;">
               <table style="width:100%;border-collapse:collapse;font-size:12px;">
-                <thead><tr><th>תאריך ושעה</th><th>שעה #</th><th style="color:#b45309;">מדד ייחום</th><th style="color:#1d4ed8;">חריגת גרה</th><th style="color:#15803d;">חריגת אכילה</th></tr></thead>
+                <thead><tr><th>תאריך ושעה</th><th>שעה #</th><th style="color:#ea580c;">מדד ייחום</th><th style="color:#6d28d9;">חריגת גרה</th><th style="color:#15803d;">חריגת אכילה</th></tr></thead>
                 <tbody>${revH.map((r) => `<tr>
                   <td>${esc(fmtHour(r.hour_ts))}</td>
                   <td>${esc(r.hour_index ?? '—')}</td>
-                  <td style="font-weight:800;color:#b45309;">${r.heat_index != null ? fmtNum(r.heat_index, 0) : '—'}</td>
+                  <td style="font-weight:800;color:#ea580c;">${r.heat_index != null ? fmtNum(r.heat_index, 0) : '—'}</td>
                   <td style="font-weight:800;color:${devColor(r.rumination_dev)};">${r.rumination_dev != null ? (r.rumination_dev > 0 ? '+' : '') + fmtNum(r.rumination_dev, 2) : '—'}</td>
                   <td style="font-weight:800;color:${devColor(r.eating_dev)};">${r.eating_dev != null ? (r.eating_dev > 0 ? '+' : '') + fmtNum(r.eating_dev, 2) : '—'}</td>
                 </tr>`).join('')}</tbody>
               </table>
-            </div>`;
+            </div>` : '<div style="text-align:center;padding:12px;color:#52627A;font-size:12.5px;">טרם נמשך גרף שעתי מאפימילק לפרה זו.</div>';
         } else {
-          const W = 590, H = 195, padL = 38, padR = 38, padT = 18, padB = 22;
-          const pW = W - padL - padR, pH = H - padT - padB;
-          const xAt = (i) => pts.length === 1 ? padL + pW / 2 : padL + (i / (pts.length - 1)) * pW;
-          const heatVals = pts.map((p) => p.heat_index).filter((v) => v != null).map(Number);
-          const devVals = [];
-          pts.forEach((p) => { if (p.rumination_dev != null) devVals.push(Number(p.rumination_dev)); if (p.eating_dev != null) devVals.push(Number(p.eating_dev)); });
-          const hMin = heatVals.length ? Math.min(...heatVals, 0) : -50;
-          const hMax = Math.max(heatVals.length ? Math.max(...heatVals, 20) : 50, hMin + 10);
-          const dAbs = Math.max(10, ...devVals.map((v) => Math.abs(v)));
-          const yHeat = (v) => padT + pH - ((Number(v) - hMin) / (hMax - hMin)) * pH;
-          const yDev = (v) => padT + pH - ((Number(v) + dAbs) / (2 * dAbs)) * pH;
-          const buildSegs = (fn, ys) => {
-            const segs = []; let cur = [];
-            pts.forEach((p, i) => {
-              const v = fn(p);
-              if (v != null && !Number.isNaN(Number(v))) cur.push(`${xAt(i).toFixed(1)},${ys(v).toFixed(1)}`);
-              else if (cur.length) { segs.push(cur); cur = []; }
-            });
-            if (cur.length) segs.push(cur);
-            return segs;
-          };
-          const zeroDevY = yDev(0).toFixed(1);
-          const midH = pts.length > 2 ? pts[Math.floor(pts.length / 2)] : null;
-          innerHtml = `
-            <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;margin-bottom:6px;align-items:center;">
-              <strong style="color:#b45309;">━━ מדד ייחום</strong>
-              <strong style="color:#1d4ed8;">━━ חריגה בהעלאת גרה</strong>
-              <strong style="color:#15803d;">━━ חריגה באכילה</strong>
-            </div>
-            <div data-bck-hourly-wrap="1">
-              <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#fff;border:1px solid #D6DFEA;border-radius:10px;display:block;">
-                <line x1="${padL}" y1="${zeroDevY}" x2="${W - padR}" y2="${zeroDevY}" stroke="#cbd5e1" stroke-dasharray="3 3"/>
-                <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + pH}" stroke="#e2e8f0"/>
-                <line x1="${W - padR}" y1="${padT}" x2="${W - padR}" y2="${padT + pH}" stroke="#e2e8f0"/>
-                <line x1="${padL}" y1="${padT + pH}" x2="${W - padR}" y2="${padT + pH}" stroke="#cbd5e1"/>
-                <text x="${padL - 4}" y="${padT + 9}" text-anchor="end" font-size="9.5" fill="#b45309">${Math.round(hMax)}</text>
-                <text x="${padL - 4}" y="${padT + pH}" text-anchor="end" font-size="9.5" fill="#b45309">${Math.round(hMin)}</text>
-                <text x="${W - padR + 4}" y="${padT + 9}" font-size="9.5" fill="#1d4ed8">+${Math.round(dAbs)}</text>
-                <text x="${W - padR + 4}" y="${padT + pH}" font-size="9.5" fill="#dc2626">-${Math.round(dAbs)}</text>
-                ${buildSegs((p) => p.heat_index, yHeat).map((s) => `<polyline points="${s.join(' ')}" fill="none" stroke="#b45309" stroke-width="2"/>`).join('')}
-                ${buildSegs((p) => p.rumination_dev, yDev).map((s) => `<polyline points="${s.join(' ')}" fill="none" stroke="#1d4ed8" stroke-width="1.9"/>`).join('')}
-                ${buildSegs((p) => p.eating_dev, yDev).map((s) => `<polyline points="${s.join(' ')}" fill="none" stroke="#15803d" stroke-width="1.9"/>`).join('')}
-                <text x="${padL}" y="${H - 5}" font-size="9.5" fill="#64748b">${esc(fmtHour(pts[0].hour_ts))}</text>
-                ${midH ? `<text x="${padL + pW / 2}" y="${H - 5}" text-anchor="middle" font-size="9.5" fill="#64748b">${esc(fmtHour(midH.hour_ts))}</text>` : ''}
-                <text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="9.5" fill="#64748b">${esc(fmtHour(pts[pts.length - 1].hour_ts))}</text>
-              </svg>
-            </div>
-          `;
-          hMeta = { W, padL, padR, padT, pH, xAt, yHeat, yDev };
+          const built = buildHourlySvgHtml(pts, false);
+          innerHtml = renderEventCheckboxesHtml(hSt.evFilter, chartEvents) +
+            built.html +
+            '<div style="font-size:11px;color:#64748b;margin-top:5px;">💡 העבר סמן לערכים מדויקים, לחץ על סימן אירוע לפרטים, או לחץ על הגרף להגדלה וזום.</div>';
+          hMeta = built.meta;
         }
 
         hourlyHost.innerHTML = `
           <div class="bck-rum-card">
             <div class="bck-toolbar">
-              <strong style="font-size:14px;color:#1B365D;">⏱️ גרף ייחום, גרה ואכילה שעתי (אפיפארם) ${pts.length ? `<span style="font-size:12px;font-weight:600;color:#52627A;">(${pts.length} ש׳)</span>` : ''}</strong>
+              <strong style="font-size:14px;color:#1B365D;">⏱️ גרף ייחום, גרה ואכילה שעתי (אפיפארם) ${realPts.length ? `<span style="font-size:12px;font-weight:600;color:#52627A;">(${realPts.length} ש׳)</span>` : ''}</strong>
               <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
-                ${canTriggerLive ? `<button type="button" class="bck-btn" id="bckHourlyRefreshBtn" ${hBusy ? 'disabled' : ''} style="background:#eef4ff;border-color:#93c5fd;color:#1d4ed8;font-weight:800;">${hBusy ? '⏳ מפיק מאפימילק...' : '🔄 הפק גרף שעתי עדכני'}</button>` : ''}
-                ${pts.length ? `
-                  <button type="button" class="bck-btn ${hView === 'chart' ? 'active' : ''}" data-bck-hv="chart">גרף</button>
-                  <button type="button" class="bck-btn ${hView === 'table' ? 'active' : ''}" data-bck-hv="table">טבלה</button>
-                ` : ''}
+                ${canTriggerLive ? `<button type="button" class="bck-btn" id="bckHourlyRefreshBtn" ${hSt.busy ? 'disabled' : ''} style="background:#eef4ff;border-color:#93c5fd;color:#1d4ed8;font-weight:800;">${hSt.busy ? '⏳ מפיק מאפימילק...' : '🔄 הפק גרף שעתי עדכני'}</button>` : ''}
+                <button type="button" class="bck-btn ${hSt.view === 'chart' ? 'active' : ''}" data-bck-hv="chart">גרף</button>
+                <button type="button" class="bck-btn ${hSt.view === 'table' ? 'active' : ''}" data-bck-hv="table">טבלה</button>
+                <button type="button" class="bck-btn" id="bckHrZoomBtn">🔍 הגדל</button>
               </div>
             </div>
-            <div id="bckHourlyStatusHost">${hStatusHtml}</div>
+            ${freshPillHtml}
+            <div id="bckHourlyStatusHost">${hSt.statusHtml}</div>
             ${latestH ? `
               <div class="bck-kpis">
                 <div class="bck-kpi">
                   <div class="k-lbl">מדד ייחום (${esc(fmtHour(latestH.hour_ts))})</div>
-                  <div class="k-val" style="color:#b45309;">${latestH.heat_index != null ? fmtNum(latestH.heat_index, 0) : '—'}</div>
+                  <div class="k-val" style="color:#ea580c;">${latestH.heat_index != null ? fmtNum(latestH.heat_index, 0) : '—'}</div>
                 </div>
                 <div class="bck-kpi">
                   <div class="k-lbl">חריגה בגרה (${esc(fmtHour(latestH.hour_ts))})</div>
-                  <div class="k-val" style="color:${devColor(latestH.rumination_dev)};">${latestH.rumination_dev != null ? (latestH.rumination_dev > 0 ? '+' : '') + fmtNum(latestH.rumination_dev, 2) : '—'}</div>
+                  <div class="k-val" style="color:#6d28d9;">${latestH.rumination_dev != null ? (latestH.rumination_dev > 0 ? '+' : '') + fmtNum(latestH.rumination_dev, 2) : '—'}</div>
                 </div>
                 <div class="bck-kpi">
                   <div class="k-lbl">חריגה באכילה (${esc(fmtHour(latestH.hour_ts))})</div>
-                  <div class="k-val" style="color:${devColor(latestH.eating_dev)};">${latestH.eating_dev != null ? (latestH.eating_dev > 0 ? '+' : '') + fmtNum(latestH.eating_dev, 2) : '—'}</div>
+                  <div class="k-val" style="color:#15803d;">${latestH.eating_dev != null ? (latestH.eating_dev > 0 ? '+' : '') + fmtNum(latestH.eating_dev, 2) : '—'}</div>
                 </div>
               </div>
             ` : ''}
             ${innerHtml}
+            ${hSt.selectedEvBanner ? `<div class="bck-ev-banner">${hSt.selectedEvBanner}</div>` : ''}
           </div>
         `;
         hourlyHost.querySelectorAll('[data-bck-hv]').forEach((b) => b.addEventListener('click', () => {
-          hView = b.getAttribute('data-bck-hv');
+          hSt.view = b.getAttribute('data-bck-hv');
           drawHourly();
         }));
+        bindEventCheckboxHandlers(hourlyHost, hSt.evFilter, drawHourly);
+        hourlyHost.querySelector('#bckHrZoomBtn')?.addEventListener('click', openHourlyModal);
         const trigBtn = hourlyHost.querySelector('#bckHourlyRefreshBtn');
         if (trigBtn) {
           trigBtn.addEventListener('click', async () => {
-            if (hBusy || !canTriggerLive) return;
-            hBusy = true;
+            if (hSt.busy || !canTriggerLive) return;
+            hSt.busy = true;
             drawHourly();
             setHourlyStatus(`⏳ שולח בקשה מיידית לרובוט אפיפארם עבור פרה #${esc(farmTag)}...`, 'info');
             try {
@@ -849,13 +1274,13 @@
                 });
                 const pd = await pr.json().catch(() => ({}));
                 if (!pr.ok) continue;
-                const st = String(pd.status || '');
+                const rst = String(pd.status || '');
                 const jst = String(pd.job_status || '');
-                if ((st === 'completed' || st === 'partial') && (pd.db_synced || poll >= 33)) {
+                if ((rst === 'completed' || rst === 'partial') && (pd.db_synced || poll >= 33)) {
                   finalRun = pd;
                   break;
                 }
-                if (st === 'failed' || st === 'no_graph_data' || st === 'stopped_by_user' || st === 'skipped_busy') {
+                if (rst === 'failed' || rst === 'no_graph_data' || rst === 'stopped_by_user' || rst === 'skipped_busy') {
                   finalRun = pd;
                   break;
                 }
@@ -877,8 +1302,8 @@
                     cowData.heat_graph_hourly = hourlyRows;
                   }
                 }
-                hBusy = false;
-                hStatusHtml = '<div style="margin-bottom:8px;padding:7px 10px;border-radius:8px;font-size:12px;font-weight:700;background:#ecfdf5;color:#166534;border:1px solid #86efac;">✅ הגרף השעתי עודכן כעת מאפימילק!</div>';
+                hSt.busy = false;
+                hSt.statusHtml = '<div style="margin-bottom:8px;padding:7px 10px;border-radius:8px;font-size:12px;font-weight:700;background:#ecfdf5;color:#166534;border:1px solid #86efac;">✅ הגרף השעתי עודכן כעת מאפימילק!</div>';
                 drawHourly();
                 return;
               } else if (finalRun.status === 'stopped_by_user') {
@@ -891,33 +1316,13 @@
             } catch (err) {
               setHourlyStatus(`⚠️ ${esc(err && err.message ? err.message : 'שגיאה בהפעלת הרובוט')}`, 'err');
             } finally {
-              hBusy = false;
+              hSt.busy = false;
               drawHourly();
             }
           });
         }
         if (hMeta) {
-          const wrapH = hourlyHost.querySelector('[data-bck-hourly-wrap]');
-          if (wrapH) {
-            attachInteractiveChart({
-              wrapEl: wrapH,
-              points: pts,
-              xAtIdx: hMeta.xAt,
-              padL: hMeta.padL, padR: hMeta.padR, padT: hMeta.padT, pH: hMeta.pH, W: hMeta.W,
-              isModal: false,
-              getMarkers: (pt) => [
-                pt.heat_index != null ? { y: hMeta.yHeat(pt.heat_index), color: '#b45309' } : null,
-                pt.rumination_dev != null ? { y: hMeta.yDev(pt.rumination_dev), color: '#1d4ed8' } : null,
-                pt.eating_dev != null ? { y: hMeta.yDev(pt.eating_dev), color: '#15803d' } : null,
-              ],
-              formatTooltipHtml: (pt) => `
-                <div style="font-weight:900;border-bottom:1px solid rgba(255,255,255,0.18);padding-bottom:3px;margin-bottom:3px;">⏱️ ${esc(fmtHour(pt.hour_ts))} (שעה ${esc(pt.hour_index)})</div>
-                <div>מדד ייחום: <strong style="color:#fcd34d;">${pt.heat_index != null ? fmtNum(pt.heat_index, 0) : '—'}</strong></div>
-                <div>חריגה בגרה: <strong style="color:#93c5fd;">${pt.rumination_dev != null ? (pt.rumination_dev > 0 ? '+' : '') + fmtNum(pt.rumination_dev, 2) : '—'}</strong></div>
-                <div>חריגה באכילה: <strong style="color:#86efac;">${pt.eating_dev != null ? (pt.eating_dev > 0 ? '+' : '') + fmtNum(pt.eating_dev, 2) : '—'}</strong></div>
-              `,
-            });
-          }
+          bindHourlyInteraction(hourlyHost, pts, hMeta, null, drawHourly, false, pts, 0);
         }
       };
       drawHourly();
@@ -948,13 +1353,16 @@
     return Array.from(map.values()).sort((a, b) => String(a.milk_date).localeCompare(String(b.milk_date)));
   }
 
-  function buildMilkChartSvg(pts, chartEvents, reviews, bigMode, selectedBanner) {
+  function buildMilkChartSvg(pts, chartEvents, reviews, bigMode, selectedBanner, evFilterState) {
     if (!pts.length) {
       return { html: '<div style="text-align:center;padding:20px;color:#52627A;font-size:12.5px;">אין נתוני חליבה בטווח זה.</div>', meta: null };
     }
     const minDate = pts[0].milk_date, maxDate = pts[pts.length - 1].milk_date;
-    const visEvents = (chartEvents || []).filter((ev) => ev.date >= minDate && ev.date <= maxDate);
-    const visReviews = (reviews || []).filter((rv) => rv.review_date >= minDate && rv.review_date <= maxDate).sort((a, b) => a.review_date.localeCompare(b.review_date));
+    const visEvents = filterEventsByLayer(chartEvents, evFilterState).filter((ev) => ev.date >= minDate && ev.date <= maxDate);
+    const showReviews = !evFilterState || evFilterState.MILK_REVIEW !== false;
+    const visReviews = showReviews
+      ? (reviews || []).filter((rv) => rv.review_date >= minDate && rv.review_date <= maxDate).sort((a, b) => a.review_date.localeCompare(b.review_date))
+      : [];
 
     const milkVals = pts.map((p) => p.milk_kg != null ? Number(p.milk_kg) : null).filter((v) => v != null);
     const ecmVals = pts.map((p) => p.ecm_kg != null ? Number(p.ecm_kg) : null).filter((v) => v != null);
@@ -986,21 +1394,15 @@
       return segs;
     };
 
-    const evPins = visEvents.map((ev, idx) => {
-      let bi = pts.findIndex((p) => p.milk_date >= ev.date);
+    const xAtDate = (dt) => {
+      let bi = pts.findIndex((p) => p.milk_date >= dt);
       if (bi < 0) bi = pts.length - 1;
-      const ex = xAt(bi).toFixed(1), col = ev.color || '#7c3aed';
-      return `<g style="cursor:pointer" data-bckm-ev="${idx}">
-        <line x1="${ex}" y1="${padT - 18}" x2="${ex}" y2="${padT + pH}" stroke="${col}" stroke-width="1" stroke-dasharray="3 2" opacity="0.55" style="pointer-events:none"/>
-        <rect x="${Number(ex) - 8}" y="4" width="16" height="16" rx="8" fill="${col}" stroke="#fff" stroke-width="1.2"/>
-        <text x="${ex}" y="15" text-anchor="middle" font-size="8.5" font-weight="800" fill="#fff" style="pointer-events:none">${esc(ev.code || 'א')}</text>
-      </g>`;
-    }).join('');
+      return xAt(bi);
+    };
+    const evPins = buildEventPinsSvg(visEvents, xAtDate, padT, pH, 'data-bckm-ev', 4);
 
     const rvPins = visReviews.map((rv, idx) => {
-      let bi = pts.findIndex((p) => p.milk_date >= rv.review_date);
-      if (bi < 0) bi = pts.length - 1;
-      const rx = xAt(bi), rxStr = rx.toFixed(1);
+      const rx = xAtDate(rv.review_date), rxStr = rx.toFixed(1);
       const fc = rv.fat_pct != null ? yPct(rv.fat_pct).toFixed(1) : null;
       const pc = rv.protein_pct != null ? yPct(rv.protein_pct).toFixed(1) : null;
       return `<g style="cursor:pointer" data-bckm-rv="${idx}">
@@ -1013,6 +1415,7 @@
     }).join('');
 
     const midDt = pts.length > 2 ? pts[Math.floor(pts.length / 2)].milk_date : '';
+    const hasAnyMilk = milkVals.length > 0 || ecmVals.length > 0;
     const html = `
       <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px;margin-bottom:6px;align-items:center;">
         <strong style="color:#1d4ed8;">━━ חלב (ק״ג)</strong>
@@ -1020,6 +1423,7 @@
         <strong style="color:#d97706;">┅ שומן %</strong>
         <strong style="color:#2B4C7E;">┅ חלבון %</strong>
         <span style="color:#52627A;">אירועים: ${visEvents.length} · ביקורות: ${visReviews.length}</span>
+        ${!hasAnyMilk ? '<span style="color:#b45309;font-weight:700;">· אין נתוני חליבה בטווח (ציר עד היום)</span>' : ''}
       </div>
       <div data-bck-milk-wrap="1">
         <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#fff;border:1px solid #D6DFEA;border-radius:10px;display:block;">
@@ -1034,6 +1438,7 @@
           ${buildSegs((p) => p.ecm_kg, yKg).map((s) => `<polyline points="${s.join(' ')}" fill="none" stroke="#8b4513" stroke-width="2.1"/>`).join('')}
           ${buildSegs((p) => p.fat_pct, yPct).map((s) => `<polyline points="${s.join(' ')}" fill="none" stroke="#d97706" stroke-width="1.6" stroke-dasharray="4 2"/>`).join('')}
           ${buildSegs((p) => p.protein_pct, yPct).map((s) => `<polyline points="${s.join(' ')}" fill="none" stroke="#2B4C7E" stroke-width="1.6" stroke-dasharray="3 2"/>`).join('')}
+          ${!hasAnyMilk ? `<text x="${(padL + pW / 2).toFixed(1)}" y="${(padT + pH / 2).toFixed(1)}" text-anchor="middle" font-size="11.5" fill="#94a3b8">אין נתוני חליבה בטווח זה</text>` : ''}
           ${evPins}
           ${rvPins}
           <text x="${padL}" y="${H - 5}" font-size="10" fill="#64748b">${esc(fmtDateIl(minDate))}</text>
@@ -1055,6 +1460,7 @@
     const farmTag = c.farm_tag || '';
     const allRows = buildMilkSeriesRows(cowData);
     const lacSummary = cowData.lactation_milk_summary || [];
+    const latestLacStr = lacSummary.length ? String(lacSummary[0].lactation) : 'ALL';
     const chartEvents = cowData.chart_events || [];
     const reviews = cowData.milk_reviews || [];
 
@@ -1066,6 +1472,7 @@
       zoomEnd: null,
       touchBrush: false,
       selectedBanner: '',
+      evFilter: createEventFilterState({ includeReviews: true }),
     };
 
     const getBase = () => {
@@ -1073,6 +1480,16 @@
       if (st.selectedLac !== 'ALL') {
         const byLac = allRows.filter((p) => String(p.lactation ?? '') === String(st.selectedLac));
         if (byLac.length) base = byLac;
+      }
+      const isLatestOrAll = !allRows.length || st.selectedLac === 'ALL' || st.selectedLac === latestLacStr;
+      if (isLatestOrAll) {
+        const spanMin = st.range === 'LAC' ? 30 : (Number(st.range) || 30);
+        base = extendDailyRowsToToday(
+          base,
+          'milk_date',
+          (d) => ({ milk_date: d, lactation: st.selectedLac !== 'ALL' ? st.selectedLac : null, milk_kg: null, ecm_kg: null, fat_pct: null, protein_pct: null, scc: null, _isGap: true }),
+          spanMin,
+        );
       }
       return st.range === 'LAC' ? base : base.slice(-Number(st.range));
     };
@@ -1125,15 +1542,9 @@
 
     const bindMilkHover = (scope, pts, meta, readoutEl, redrawFn, isModal, basePts) => {
       if (!meta) return;
-      scope.querySelectorAll('[data-bckm-ev]').forEach((g) => {
-        g.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          const item = meta.visEvents[Number(g.getAttribute('data-bckm-ev'))];
-          if (item) {
-            st.selectedBanner = `<strong>📌 ${esc(fmtDateIl(item.date))} · ${esc(item.label || item.category)}:</strong> ${esc(item.summary || '')}`;
-            redrawFn();
-          }
-        });
+      bindEventPinClicks(scope, 'data-bckm-ev', meta.visEvents, (banner) => {
+        st.selectedBanner = banner;
+        redrawFn();
       });
       scope.querySelectorAll('[data-bckm-rv]').forEach((g) => {
         g.addEventListener('click', (ev) => {
@@ -1213,10 +1624,12 @@
       const drawZoom = () => {
         const basePts = getBase();
         const pts = getPts();
-        const built = buildMilkChartSvg(pts, chartEvents, reviews, true, st.selectedBanner);
-        const lastPt = pts.length ? pts[pts.length - 1] : null;
+        const built = buildMilkChartSvg(pts, chartEvents, reviews, true, st.selectedBanner, st.evFilter);
+        const realPts = pts.filter((p) => !p._isGap);
+        const lastPt = realPts.length ? realPts[realPts.length - 1] : null;
         const lacOpts = '<option value="ALL">כל התחלובות</option>' + lacSummary.map((l) => `<option value="${esc(l.lactation)}" ${String(l.lactation) === st.selectedLac ? 'selected' : ''}>תחלובה ${esc(l.lactation)}</option>`).join('');
         body.innerHTML = `
+          ${renderAfimilkLactationKpiHtml(cowData)}
           <div class="bck-toolbar">
             <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
               ${['10', '30', '90', 'LAC'].map((rk) => `<button type="button" class="bck-btn ${st.range === rk ? 'active' : ''}" data-bckm-r="${rk}">${rk === 'LAC' ? 'תחלובה' : rk + 'י׳'}</button>`).join('')}
@@ -1232,11 +1645,12 @@
               ${st.zoomStart ? '<button type="button" class="bck-btn" id="bckmZReset">↺ איפוס</button>' : ''}
             </div>
           </div>
+          ${renderEventCheckboxesHtml(st.evFilter, chartEvents, { includeReviews: true, reviewCount: reviews.length })}
           ${built.html}
           <div class="bck-readout" id="bckmZmReadout">
             ${lastPt
               ? `<span>${st.touchBrush ? 'גרור על הגרף לבחירת טווח · ' : 'הזז סמן או גרור טווח לזום · '}אחרון ${esc(fmtDateIl(lastPt.milk_date))}: חלב <strong>${fmtNum(lastPt.milk_kg, 1)}</strong> · חמ״מ <strong>${fmtNum(lastPt.ecm_kg, 1)}</strong></span>`
-              : 'אין נתונים'}
+              : 'אין נתוני חליבה בטווח זה'}
           </div>
         `;
         body.querySelectorAll('[data-bckm-r]').forEach((b) => b.addEventListener('click', () => {
@@ -1245,6 +1659,7 @@
         body.querySelector('#bckmZmLac')?.addEventListener('change', (e) => {
           st.selectedLac = e.target.value; st.zoomStart = null; st.zoomEnd = null; drawZoom(); drawInline();
         });
+        bindEventCheckboxHandlers(body, st.evFilter, () => { drawZoom(); drawInline(); });
         body.querySelector('#bckmTouchBrush')?.addEventListener('click', () => {
           st.touchBrush = !st.touchBrush; drawZoom();
         });
@@ -1294,7 +1709,7 @@
       let bodyHtml = '';
       let chartMeta = null;
       if (st.view === 'table') {
-        const revRows = [...pts].reverse().slice(0, 150);
+        const revRows = pts.filter((r) => !r._isGap).reverse().slice(0, 150);
         bodyHtml = revRows.length ? `
           <div style="max-height:260px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;">
             <table style="width:100%;border-collapse:collapse;font-size:12px;">
@@ -1308,14 +1723,15 @@
                 <td>${esc(r.scc ?? '—')}</td>
               </tr>`).join('')}</tbody>
             </table>
-          </div>` : '<div style="padding:16px;text-align:center;color:#52627A;">אין נתוני חליבה.</div>';
+          </div>` : '<div style="padding:16px;text-align:center;color:#52627A;">אין נתוני חליבה בטווח זה.</div>';
       } else {
-        const built = buildMilkChartSvg(pts, chartEvents, reviews, false, st.selectedBanner);
-        bodyHtml = built.html;
+        const built = buildMilkChartSvg(pts, chartEvents, reviews, false, st.selectedBanner, st.evFilter);
+        bodyHtml = renderEventCheckboxesHtml(st.evFilter, chartEvents, { includeReviews: true, reviewCount: reviews.length }) + built.html;
         chartMeta = built.meta;
       }
 
       host.innerHTML = `
+        ${renderAfimilkLactationKpiHtml(cowData)}
         <div class="bck-toolbar">
           <strong style="font-size:14px;color:#1B365D;">📈 עקומת תנובה, חמ״מ ומוצקים</strong>
           <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
@@ -1339,6 +1755,7 @@
       host.querySelectorAll('[data-bckm-iv]').forEach((b) => b.addEventListener('click', () => {
         st.view = b.getAttribute('data-bckm-iv'); drawInline();
       }));
+      bindEventCheckboxHandlers(host, st.evFilter, drawInline);
       host.querySelector('#bckmOpenZoom')?.addEventListener('click', openZoomModal);
       host.querySelector('#bckmPrintBtn')?.addEventListener('click', () => printActiveMilkView(host));
       if (chartMeta) bindMilkHover(host, pts, chartMeta, null, drawInline, false, pts);
@@ -1356,6 +1773,17 @@
   }
 
   global.BakaiChartKit = {
+    todayIl,
+    addDaysIso,
+    extendDailyRowsToToday,
+    EVENT_LAYER_GROUPS,
+    createEventFilterState,
+    filterEventsByLayer,
+    renderEventCheckboxesHtml,
+    bindEventCheckboxHandlers,
+    buildEventPinsSvg,
+    bindEventPinClicks,
+    renderAfimilkLactationKpiHtml,
     attachInteractiveChart,
     ensureZoomModal,
     createSliceState,

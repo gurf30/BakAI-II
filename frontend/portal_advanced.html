@@ -9,9 +9,9 @@
 <link rel="apple-touch-icon" href="/logo-512.png?v=4">
 <script src="/static/bakai_app_fabs.js?v=4"></script>
 <script src="/static/bakai_pin_gate.js?v=2"></script>
-<script src="/static/bakai_chart_kit.js?v=5"></script>
+<script src="/static/bakai_chart_kit.js?v=6"></script>
 <script src="/static/bakai_pwa.js?v=2" defer></script>
-<script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
+<script src="/static/bakai_cattleeye_card.js?v=5" defer></script>
 <script src="/static/bakai_agent_voice.js?v=6" defer></script>
 <script src="/static/bakai_chat_kit.js?v=12" defer></script>
 <meta name="theme-color" content="#1B365D">
@@ -3037,6 +3037,7 @@ async function openCowCard(farmTag) {
         history: data.cattleeye_history || [],
         summary: ceSum,
         vetBcsHistory: data.vet_bcs_history || [],
+        chartEvents: data.chart_events || [],
       });
     }
   } catch (err) {

@@ -109,9 +109,8 @@
 
   function renderTopBarLinks(farmId, farmTag) {
     injectCssOnce();
-    return `<span class="bce-links-bar">
+    return `<span class="bce-links-bar" data-ce-topbar-links="1">
       <button type="button" class="bce-btn bce-btn-video" onclick="window.BakaiCattleEye.openVideo('${esc(farmId)}','${esc(farmTag)}')">🎬 וידאו אחרון (CattleEye)</button>
-      <a class="bce-btn bce-btn-ext" href="${esc(insightsUrl(farmTag))}" target="_blank" rel="noopener">🌐 כרטיס ב-CattleEye</a>
       <a class="bce-btn" href="${esc(drillLamenessUrl(farmId))}" target="_blank" rel="noopener">🦶 דוח צליעות</a>
     </span>`;
   }
@@ -178,7 +177,6 @@
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" class="bce-btn" onclick="window.BakaiCattleEye.openVideo('${esc(farmId)}','${esc(farmTag)}',true)">🔄 רענן קישור</button>
             <a class="bce-btn bce-btn-video" href="${esc(res.video_url)}" target="_blank" rel="noopener">↗ קישור ישיר לווידאו (MP4)</a>
-            <a class="bce-btn bce-btn-ext" href="${esc(cowUrl)}" target="_blank" rel="noopener">🌐 כרטיס ב-CattleEye</a>
           </div>
         </div>`;
       const vidEl = body.querySelector('#bceActiveVideoEl');
@@ -194,10 +192,33 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
           <button type="button" class="bce-btn" onclick="window.BakaiCattleEye.openVideo('${esc(farmId)}','${esc(farmTag)}',true)">🔄 נסה שוב</button>
-          <a class="bce-btn bce-btn-ext" href="${esc(cowUrl)}" target="_blank" rel="noopener">🌐 פתח כרטיס פרה ב-CattleEye</a>
           <a class="bce-btn" href="${esc(drillLamenessUrl(farmId))}" target="_blank" rel="noopener">🦶 דוח צליעות במערכת</a>
         </div>`;
     }
+  }
+
+  function _todayIlFallback() {
+    if (global.BakaiChartKit && global.BakaiChartKit.todayIl) return global.BakaiChartKit.todayIl();
+    try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date()); } catch (_) { return new Date().toISOString().slice(0, 10); }
+  }
+
+  function _addDaysFallback(iso, delta) {
+    if (global.BakaiChartKit && global.BakaiChartKit.addDaysIso) return global.BakaiChartKit.addDaysIso(iso, delta);
+    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return String(iso || '');
+    return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta)).toISOString().slice(0, 10);
+  }
+
+  function _buildDailyRangeDates(startIso, endIso) {
+    const out = [];
+    let cur = startIso;
+    let guard = 0;
+    while (cur <= endIso && guard < 420) {
+      out.push(cur);
+      cur = _addDaysFallback(cur, 1);
+      guard++;
+    }
+    return out;
   }
 
   function buildDateAxisMap(datesAsc, padL, pW) {
@@ -216,19 +237,32 @@
     };
   }
 
-  function renderMobilityChartHtml(cePts, selIdx, bigMode) {
+  function renderMobilityChartHtml(cePts, selIdx, bigMode, extraOpts = {}) {
     const pts = cePts.filter((p) => p.mobility_score != null);
-    if (!pts.length) {
-      return { html: '<div style="text-align:center;padding:24px 8px;color:#52627A;font-size:12.5px;">אין מדידות צליעה מ-CattleEye בטווח זה.</div>', meta: null };
-    }
-    const W = bigMode ? 760 : 520, H = bigMode ? 270 : 175, padL = 34, padR = 14, padT = 14, padB = 22;
+    const ck = global.BakaiChartKit;
+    const axisEnd = extraOpts.axisEnd || _todayIlFallback();
+    const axisStart = extraOpts.axisStart || (pts.length ? String(pts[0].observed_date_il) : _addDaysFallback(axisEnd, -29));
+    const axisDates = _buildDailyRangeDates(axisStart, axisEnd);
+
+    const W = bigMode ? 760 : 520, H = bigMode ? 280 : 188, padL = 34, padR = 14, padT = 28, padB = 22;
     const pW = W - padL - padR, pH = H - padT - padB;
-    const axis = buildDateAxisMap(pts.map((p) => String(p.observed_date_il)), padL, pW);
+    const axis = buildDateAxisMap([...axisDates, ...pts.map((p) => String(p.observed_date_il))], padL, pW);
     const y = (v) => padT + pH - (Math.max(0, Math.min(100, Number(v))) / 100) * pH;
     const pathPts = pts.map((p) => `${axis.xForDate(String(p.observed_date_il)).toFixed(1)},${y(p.mobility_score).toFixed(1)}`).join(' ');
     const y75 = y(75).toFixed(1), y60 = y(60).toFixed(1), y40 = y(40).toFixed(1);
     const midDt = axis.uniq.length > 2 ? axis.uniq[Math.floor(axis.uniq.length / 2)] : null;
-    const selPt = (selIdx !== null && pts[selIdx]) ? pts[selIdx] : pts[pts.length - 1];
+    const selPt = (selIdx !== null && pts[selIdx]) ? pts[selIdx] : (pts.length ? pts[pts.length - 1] : null);
+
+    const minDate = axis.uniq[0], maxDate = axis.uniq[axis.uniq.length - 1];
+    const visEvents = (ck && extraOpts.chartEvents)
+      ? ck.filterEventsByLayer(extraOpts.chartEvents, extraOpts.evFilter).filter((ev) => ev.date >= minDate && ev.date <= maxDate)
+      : [];
+    const evPins = (ck && visEvents.length)
+      ? ck.buildEventPinsSvg(visEvents, (d) => axis.xForDate(d), padT, pH, 'data-bce-mob-ev', 3)
+      : '';
+
+    const mobByDate = new Map(pts.map((p) => [String(p.observed_date_il), p]));
+    const unifiedPts = axis.uniq.map((d) => mobByDate.get(d) || { observed_date_il: d, mobility_score: null, _isGap: true });
 
     const html = `
       <div data-bce-svg="mob">
@@ -245,21 +279,23 @@
           <text x="${padL - 4}" y="${Number(y60) + 3}" text-anchor="end" font-size="9" fill="#b45309">60</text>
           <text x="${padL - 4}" y="${Number(y40) + 3}" text-anchor="end" font-size="9" fill="#2563EB">40</text>
           <text x="${padL - 4}" y="${padT + pH}" text-anchor="end" font-size="9.5" fill="#64748b">0</text>
-          <polyline points="${pathPts}" fill="none" stroke="#1B365D" stroke-width="2.2" />
+          ${pathPts ? `<polyline points="${pathPts}" fill="none" stroke="#1B365D" stroke-width="2.2" />` : `<text x="${(padL + pW / 2).toFixed(1)}" y="${(padT + pH / 2).toFixed(1)}" text-anchor="middle" font-size="11" fill="#94a3b8">אין מדידות צליעה בטווח זה</text>`}
           ${pts.map((p, i) => `
             <circle cx="${axis.xForDate(String(p.observed_date_il)).toFixed(1)}" cy="${y(p.mobility_score).toFixed(1)}"
               r="${selPt === p ? 5 : 3}" fill="${mobColor(p.mobility_score)}" stroke="#fff" stroke-width="1"
               style="cursor:pointer;" data-bce-mob-idx="${i}">
               <title>${esc(p.observed_date_il)}: צליעה ${fmtNum(p.mobility_score, 1)}</title>
             </circle>`).join('')}
-          <text x="${padL}" y="${H - 5}" font-size="9.5" fill="#64748b">${esc(fmtDateShort(axis.uniq[0]))}</text>
+          ${evPins}
+          <text x="${padL}" y="${H - 5}" font-size="9.5" fill="#64748b">${esc(fmtDateShort(minDate))}</text>
           ${midDt ? `<text x="${padL + pW / 2}" y="${H - 5}" text-anchor="middle" font-size="9.5" fill="#64748b">${esc(fmtDateShort(midDt))}</text>` : ''}
-          <text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="9.5" fill="#64748b">${esc(fmtDateShort(axis.uniq[axis.uniq.length - 1]))}</text>
+          <text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="9.5" fill="#64748b">${esc(fmtDateShort(maxDate))}</text>
         </svg>
       </div>
       <div class="bce-legend">
         <span><strong style="color:#1B365D;">━━</strong> צליעה (0–100)</span>
         <span><strong style="color:#2563EB;">⋯ 40</strong> תשומת לב · <strong style="color:#b45309;">⋯ 60</strong> מעקב · <strong style="color:#b91c1c;">⋯ 75</strong> דחוף</span>
+        ${visEvents.length ? `<span>אירועים: ${visEvents.length}</span>` : ''}
       </div>
       ${selPt && !bigMode ? `
         <div class="bce-pt-info">
@@ -271,29 +307,42 @@
     return {
       html,
       meta: {
-        pts, W, padL, padR, padT, pH,
-        xAt: (i) => axis.xForDate(String(pts[i].observed_date_il)),
+        pts: unifiedPts, W, padL, padR, padT, pH,
+        xAt: (i) => axis.xForDate(String(unifiedPts[i].observed_date_il)),
         yFn: y,
+        visEvents,
       },
     };
   }
 
-  function renderBcsChartHtml(cePts, vetPtsAsc, selInfo, bigMode) {
+  function renderBcsChartHtml(cePts, vetPtsAsc, selInfo, bigMode, extraOpts = {}) {
     const ceBcs = cePts.filter((p) => p.bcs != null);
-    if (!ceBcs.length && !vetPtsAsc.length) {
-      return { html: '<div style="text-align:center;padding:24px 8px;color:#52627A;font-size:12.5px;">אין מדידות צ.ג. (BCS) מ-CattleEye או מווטרינר בטווח זה.</div>', meta: null };
-    }
+    const ck = global.BakaiChartKit;
+    const axisEnd = extraOpts.axisEnd || _todayIlFallback();
+    const firstObs = [...ceBcs.map((p) => String(p.observed_date_il)), ...vetPtsAsc.map((v) => String(v.date))].sort()[0];
+    const axisStart = extraOpts.axisStart || firstObs || _addDaysFallback(axisEnd, -29);
+    const axisDates = _buildDailyRangeDates(axisStart, axisEnd);
+
     const allDates = [
+      ...axisDates,
       ...ceBcs.map((p) => String(p.observed_date_il)),
       ...vetPtsAsc.map((v) => String(v.date)),
     ];
-    const W = bigMode ? 760 : 520, H = bigMode ? 270 : 175, padL = 34, padR = 14, padT = 14, padB = 22;
+    const W = bigMode ? 760 : 520, H = bigMode ? 280 : 188, padL = 34, padR = 14, padT = 28, padB = 22;
     const pW = W - padL - padR, pH = H - padT - padB;
     const axis = buildDateAxisMap(allDates, padL, pW);
     const y = (v) => padT + pH - ((Math.max(1.0, Math.min(5.0, Number(v))) - 1.0) / 4.0) * pH;
     const cePath = ceBcs.map((p) => `${axis.xForDate(String(p.observed_date_il)).toFixed(1)},${y(p.bcs).toFixed(1)}`).join(' ');
     const y20 = y(2.0).toFixed(1), y30 = y(3.0).toFixed(1), y40 = y(4.0).toFixed(1);
     const midDt = axis.uniq.length > 2 ? axis.uniq[Math.floor(axis.uniq.length / 2)] : null;
+
+    const minDate = axis.uniq[0], maxDate = axis.uniq[axis.uniq.length - 1];
+    const visEvents = (ck && extraOpts.chartEvents)
+      ? ck.filterEventsByLayer(extraOpts.chartEvents, extraOpts.evFilter).filter((ev) => ev.date >= minDate && ev.date <= maxDate)
+      : [];
+    const evPins = (ck && visEvents.length)
+      ? ck.buildEventPinsSvg(visEvents, (d) => axis.xForDate(d), padT, pH, 'data-bce-bcs-ev', 3)
+      : '';
 
     const ceByDate = new Map(ceBcs.map((p) => [String(p.observed_date_il), p]));
     const vetByDate = new Map(vetPtsAsc.map((v) => [String(v.date), v]));
@@ -313,6 +362,7 @@
         activeDisp = { src: 'וטרינר', date: lastV.date, bcs: lastV.bcs };
       }
     }
+    const hasAnyBcs = ceBcs.length > 0 || vetPtsAsc.length > 0;
 
     const html = `
       <div data-bce-svg="bcs">
@@ -329,6 +379,7 @@
           <text x="${padL - 4}" y="${Number(y20) + 3}" text-anchor="end" font-size="9" fill="#94a3b8">2.0</text>
           <text x="${padL - 4}" y="${padT + pH}" text-anchor="end" font-size="9.5" fill="#d97706">1.0</text>
           ${cePath ? `<polyline points="${cePath}" fill="none" stroke="#d97706" stroke-width="2.2" />` : ''}
+          ${!hasAnyBcs ? `<text x="${(padL + pW / 2).toFixed(1)}" y="${(padT + pH / 2).toFixed(1)}" text-anchor="middle" font-size="11" fill="#94a3b8">אין מדידות צ.ג. בטווח זה</text>` : ''}
           ${ceBcs.map((p, i) => `
             <circle cx="${axis.xForDate(String(p.observed_date_il)).toFixed(1)}" cy="${y(p.bcs).toFixed(1)}"
               r="3" fill="#d97706" stroke="#fff" stroke-width="1" style="cursor:pointer;" data-bce-bcs-idx="${i}">
@@ -342,14 +393,16 @@
               <title>${esc(v.date)}: וטרינר BCS ${fmtNum(v.bcs, 2)}</title>
             </polygon>`;
           }).join('')}
-          <text x="${padL}" y="${H - 5}" font-size="9.5" fill="#64748b">${esc(fmtDateShort(axis.uniq[0]))}</text>
+          ${evPins}
+          <text x="${padL}" y="${H - 5}" font-size="9.5" fill="#64748b">${esc(fmtDateShort(minDate))}</text>
           ${midDt ? `<text x="${padL + pW / 2}" y="${H - 5}" text-anchor="middle" font-size="9.5" fill="#64748b">${esc(fmtDateShort(midDt))}</text>` : ''}
-          <text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="9.5" fill="#64748b">${esc(fmtDateShort(axis.uniq[axis.uniq.length - 1]))}</text>
+          <text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="9.5" fill="#64748b">${esc(fmtDateShort(maxDate))}</text>
         </svg>
       </div>
       <div class="bce-legend">
         <span><strong style="color:#d97706;">━━</strong> צ.ג. CattleEye (1.0–5.0)</span>
         <span><strong style="color:#0f766e;">◆</strong> צ.ג. וטרינר</span>
+        ${visEvents.length ? `<span>אירועים: ${visEvents.length}</span>` : ''}
       </div>
       ${activeDisp && !bigMode ? `
         <div class="bce-pt-info">
@@ -364,6 +417,7 @@
         pts: unifiedPts, W, padL, padR, padT, pH,
         xAt: (i) => axis.xForDate(unifiedPts[i].date),
         yFn: y,
+        visEvents,
       },
     };
   }
@@ -373,26 +427,37 @@
     const host = document.getElementById(opts.containerId);
     if (!host) return;
 
+    const ckRef = global.BakaiChartKit;
     const farmId = opts.farmId;
     const farmTag = opts.farmTag;
     const ceSum = opts.summary || null;
     const ceHist = Array.isArray(opts.history) ? opts.history : [];
     const vetBcsHist = Array.isArray(opts.vetBcsHistory) ? opts.vetBcsHistory : [];
-    const cowUrl = insightsUrl(farmTag);
+    const chartEvents = Array.isArray(opts.chartEvents) ? opts.chartEvents : [];
 
     const state = {
       range: opts.defaultRange || 'ALL', // '10' | '14' | '30' | 'ALL'
       view: 'chart', // 'chart' | 'table'
       selMobIdx: null,
       selBcsInfo: null,
+      selectedEvBanner: '',
+      evFilter: ckRef ? ckRef.createEventFilterState() : null,
     };
 
+    function getWindowBounds(rng) {
+      const axisEnd = _todayIlFallback();
+      const span = rng === 'ALL' ? 90 : Number(rng) || 30;
+      const axisStart = _addDaysFallback(axisEnd, -(span - 1));
+      return { axisStart, axisEnd };
+    }
+
     function draw() {
+      const suppressHeaderLinks = Boolean(opts.hideHeaderLinks) || Boolean(document.querySelector('[data-ce-topbar-links="1"]'));
       const ceAsc = [...ceHist].sort((a, b) => String(a.observed_date_il).localeCompare(String(b.observed_date_il)));
-      const cePts = state.range === 'ALL' ? ceAsc : ceAsc.slice(-Number(state.range));
+      const { axisStart, axisEnd } = getWindowBounds(state.range);
+      const cePts = ceAsc.filter((p) => String(p.observed_date_il) >= axisStart);
       const vetAsc = [...vetBcsHist].sort((a, b) => String(a.date).localeCompare(String(b.date)));
-      const minCut = cePts.length ? String(cePts[0].observed_date_il) : '';
-      const vetPtsInWin = state.range === 'ALL' ? vetAsc : vetAsc.filter((v) => !minCut || String(v.date) >= minCut);
+      const vetPtsInWin = vetAsc.filter((v) => String(v.date) >= axisStart);
       const latestVetBcs = vetAsc.length ? vetAsc[vetAsc.length - 1] : null;
 
       let mobBuilt = null, bcsBuilt = null;
@@ -425,52 +490,51 @@
             </table>
           </div>` : '<div style="text-align:center;padding:18px;color:#52627A;font-size:13px;">אין מדידות בטווח זה.</div>';
       } else {
-        mobBuilt = renderMobilityChartHtml(cePts, state.selMobIdx, false);
-        bcsBuilt = renderBcsChartHtml(cePts, vetPtsInWin, state.selBcsInfo, false);
+        mobBuilt = renderMobilityChartHtml(cePts, state.selMobIdx, false, { chartEvents, evFilter: state.evFilter, axisStart, axisEnd });
+        bcsBuilt = renderBcsChartHtml(cePts, vetPtsInWin, state.selBcsInfo, false, { chartEvents, evFilter: state.evFilter, axisStart, axisEnd });
+        const evChecksHtml = (ckRef && chartEvents.length) ? ckRef.renderEventCheckboxesHtml(state.evFilter, chartEvents) : '';
         bodyHtml = `
+          ${evChecksHtml}
           <div class="bce-charts-grid">
             <div class="bce-subchart">
               <div class="bce-subchart-title">
                 <span>🦶 גרף צליעה (CattleEye)</span>
                 <span style="display:inline-flex;align-items:center;gap:5px;">
                   ${ceSum && ceSum.latest_mobility != null ? `<span class="badge" style="background:#EFF4FA;color:${mobColor(ceSum.latest_mobility)};">${fmtNum(ceSum.latest_mobility, 0)}</span>` : ''}
-                  ${cePts.some((p) => p.mobility_score != null) ? `<button type="button" class="milk-tab-btn" data-bce-zoom="mob" title="הגדל גרף">🔍 הגדל</button>` : ''}
+                  <button type="button" class="milk-tab-btn" data-bce-zoom="mob" title="הגדל גרף">🔍 הגדל</button>
                 </span>
               </div>
-              <div class="${cePts.some((p) => p.mobility_score != null) ? 'bce-zoom-trigger' : ''}" data-bce-zoom-box="mob">${mobBuilt.html}</div>
+              <div class="bce-zoom-trigger" data-bce-zoom-box="mob">${mobBuilt.html}</div>
             </div>
             <div class="bce-subchart">
               <div class="bce-subchart-title">
                 <span>📏 גרף ציון גופני (CattleEye + וטרינר)</span>
                 <span style="display:inline-flex;align-items:center;gap:5px;">
                   ${ceSum && ceSum.latest_bcs != null ? `<span class="badge" style="background:#FFFBEB;color:#b45309;">${fmtNum(ceSum.latest_bcs, 2)}</span>` : ''}
-                  ${(cePts.some((p) => p.bcs != null) || vetPtsInWin.length) ? `<button type="button" class="milk-tab-btn" data-bce-zoom="bcs" title="הגדל גרף">🔍 הגדל</button>` : ''}
+                  <button type="button" class="milk-tab-btn" data-bce-zoom="bcs" title="הגדל גרף">🔍 הגדל</button>
                 </span>
               </div>
-              <div class="${(cePts.some((p) => p.bcs != null) || vetPtsInWin.length) ? 'bce-zoom-trigger' : ''}" data-bce-zoom-box="bcs">${bcsBuilt.html}</div>
+              <div class="bce-zoom-trigger" data-bce-zoom-box="bcs">${bcsBuilt.html}</div>
             </div>
-          </div>`;
+          </div>
+          ${state.selectedEvBanner ? `<div class="bck-ev-banner">${state.selectedEvBanner}</div>` : ''}`;
       }
 
       host.innerHTML = `
         <div class="bce-card" id="cattleeyeHistoryCard">
           <div class="bce-hdr">
             <div style="font-weight:800;font-size:14px;color:#1B365D;">
-              🦶 CattleEye — צליעה, ציון גופני ווידאו
+              🦶 CattleEye — צליעה וציון גופני
               ${ceHist.length ? `<span style="font-size:12px;font-weight:600;color:#52627A;">(${ceHist.length} ימים)</span>` : ''}
             </div>
             <div class="bce-hdr-controls">
-              ${(ceHist.length || vetPtsInWin.length) ? `
-                <button type="button" class="milk-tab-btn ${state.range === '10' ? 'active' : ''}" data-bce-range="10">10י׳</button>
-                <button type="button" class="milk-tab-btn ${state.range === '14' ? 'active' : ''}" data-bce-range="14">14י׳</button>
-                <button type="button" class="milk-tab-btn ${state.range === '30' ? 'active' : ''}" data-bce-range="30">30י׳</button>
-                <button type="button" class="milk-tab-btn ${state.range === 'ALL' ? 'active' : ''}" data-bce-range="ALL">90י׳</button>
-                <button type="button" class="milk-tab-btn ${state.view === 'chart' ? 'active' : ''}" data-bce-view="chart">📈 גרפים</button>
-                <button type="button" class="milk-tab-btn ${state.view === 'table' ? 'active' : ''}" data-bce-view="table">📋 טבלה</button>
-              ` : ''}
-              <button type="button" class="bce-btn bce-btn-video" id="bceCardVidBtn">🎬 וידאו אחרון</button>
-              <a class="bce-btn bce-btn-ext" href="${esc(cowUrl)}" target="_blank" rel="noopener">🌐 כרטיס ב-CattleEye</a>
-              <a class="bce-btn" href="${esc(drillLamenessUrl(farmId))}" target="_blank" rel="noopener">🦶 דוח צליעות</a>
+              <button type="button" class="milk-tab-btn ${state.range === '10' ? 'active' : ''}" data-bce-range="10">10י׳</button>
+              <button type="button" class="milk-tab-btn ${state.range === '14' ? 'active' : ''}" data-bce-range="14">14י׳</button>
+              <button type="button" class="milk-tab-btn ${state.range === '30' ? 'active' : ''}" data-bce-range="30">30י׳</button>
+              <button type="button" class="milk-tab-btn ${state.range === 'ALL' ? 'active' : ''}" data-bce-range="ALL">90י׳</button>
+              <button type="button" class="milk-tab-btn ${state.view === 'chart' ? 'active' : ''}" data-bce-view="chart">📈 גרפים</button>
+              <button type="button" class="milk-tab-btn ${state.view === 'table' ? 'active' : ''}" data-bce-view="table">📋 טבלה</button>
+              ${!suppressHeaderLinks ? `<button type="button" class="bce-btn bce-btn-video" id="bceCardVidBtn">🎬 וידאו אחרון</button><a class="bce-btn" href="${esc(drillLamenessUrl(farmId))}" target="_blank" rel="noopener">🦶 דוח צליעות</a>` : ''}
             </div>
           </div>
           ${(ceSum || latestVetBcs) ? `
@@ -519,6 +583,13 @@
       host.querySelectorAll('[data-bce-view]').forEach((b) => {
         b.addEventListener('click', () => { state.view = b.getAttribute('data-bce-view'); draw(); });
       });
+      if (ckRef && state.evFilter) ckRef.bindEventCheckboxHandlers(host, state.evFilter, draw);
+      if (ckRef && mobBuilt && mobBuilt.meta) {
+        ckRef.bindEventPinClicks(host, 'data-bce-mob-ev', mobBuilt.meta.visEvents, (banner) => { state.selectedEvBanner = banner; draw(); });
+      }
+      if (ckRef && bcsBuilt && bcsBuilt.meta) {
+        ckRef.bindEventPinClicks(host, 'data-bce-bcs-ev', bcsBuilt.meta.visEvents, (banner) => { state.selectedEvBanner = banner; draw(); });
+      }
       const mobFiltered = cePts.filter((p) => p.mobility_score != null);
       host.querySelectorAll('[data-bce-mob-idx]').forEach((dot) => {
         dot.addEventListener('click', () => { state.selMobIdx = Number(dot.getAttribute('data-bce-mob-idx')); draw(); });
@@ -549,23 +620,24 @@
 
         const zmSt = { range: state.range, zoomStartIdx: null, zoomEndIdx: null };
         const renderZoom = () => {
-          const baseCePts = zmSt.range === 'ALL' ? ceAsc : ceAsc.slice(-Number(zmSt.range));
-          const sliced = ck ? ck.getZoomedSlice(baseCePts, zmSt) : { pts: baseCePts, offset: 0 };
-          const zCePts = sliced.pts;
-          const zMinCut = zCePts.length ? String(zCePts[0].observed_date_il) : '';
-          const zMaxCut = zCePts.length ? String(zCePts[zCePts.length - 1].observed_date_il) : '';
-          const zVetPts = vetAsc.filter((v) => (!zMinCut || String(v.date) >= zMinCut) && (!zmSt.zoomStartIdx || !zMaxCut || String(v.date) <= zMaxCut));
+          const zb = getWindowBounds(zmSt.range);
+          const fullDates = _buildDailyRangeDates(zb.axisStart, zb.axisEnd);
+          const slicedDates = ck ? ck.getZoomedSlice(fullDates, zmSt) : { pts: fullDates, offset: 0 };
+          const zStart = slicedDates.pts.length ? slicedDates.pts[0] : zb.axisStart;
+          const zEnd = slicedDates.pts.length ? slicedDates.pts[slicedDates.pts.length - 1] : zb.axisEnd;
+          const zCePts = ceAsc.filter((p) => String(p.observed_date_il) >= zStart && String(p.observed_date_il) <= zEnd);
+          const zVetPts = vetAsc.filter((v) => String(v.date) >= zStart && String(v.date) <= zEnd);
           const built = kind === 'mob'
-            ? renderMobilityChartHtml(zCePts, state.selMobIdx, true)
-            : renderBcsChartHtml(zCePts, zVetPts, state.selBcsInfo, true);
+            ? renderMobilityChartHtml(zCePts, state.selMobIdx, true, { chartEvents, evFilter: state.evFilter, axisStart: zStart, axisEnd: zEnd })
+            : renderBcsChartHtml(zCePts, zVetPts, state.selBcsInfo, true, { chartEvents, evFilter: state.evFilter, axisStart: zStart, axisEnd: zEnd });
 
           body.innerHTML = `
-            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px;align-items:center;justify-content:space-between;">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px;align-items:center;justify-content:space-between;">
               <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
                 <button type="button" class="milk-tab-btn ${zmSt.range==='10'?'active':''}" data-zr="10">10י׳</button>
                 <button type="button" class="milk-tab-btn ${zmSt.range==='14'?'active':''}" data-zr="14">14י׳</button>
                 <button type="button" class="milk-tab-btn ${zmSt.range==='30'?'active':''}" data-zr="30">30י׳</button>
-                <button type="button" class="milk-tab-btn ${zmSt.range==='ALL'?'active':''}" data-zr="ALL">90י׳ / הכל</button>
+                <button type="button" class="milk-tab-btn ${zmSt.range==='ALL'?'active':''}" data-zr="ALL">90י׳</button>
               </div>
               <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
                 <button type="button" class="bck-btn" id="bceZmIn" title="התקרב">➕ זום</button>
@@ -575,16 +647,23 @@
                 ${zmSt.zoomStartIdx != null ? '<button type="button" class="bck-btn" id="bceZmReset">↺ איפוס</button>' : ''}
               </div>
             </div>
+            ${(ck && chartEvents.length) ? ck.renderEventCheckboxesHtml(state.evFilter, chartEvents) : ''}
             <div>${built.html}</div>
-            <div class="bck-readout" id="bceZmReadout">הזז סמן על הגרף להצגת ערכים (או גרור לסימון טווח זום)</div>`;
+            <div class="bck-readout" id="bceZmReadout">הזז סמן על הגרף להצגת ערכים (או גרור לסימון טווח זום)</div>
+            ${state.selectedEvBanner ? `<div class="bck-ev-banner">${state.selectedEvBanner}</div>` : ''}`;
 
           body.querySelectorAll('[data-zr]').forEach((b) => {
             b.addEventListener('click', () => { zmSt.range = b.getAttribute('data-zr'); zmSt.zoomStartIdx = null; zmSt.zoomEndIdx = null; renderZoom(); });
           });
-          body.querySelector('#bceZmIn')?.addEventListener('click', () => { if (ck) { ck.zoomSliceBy(baseCePts, zmSt, 0.65, 0.5); renderZoom(); } });
-          body.querySelector('#bceZmOut')?.addEventListener('click', () => { if (ck) { ck.zoomSliceBy(baseCePts, zmSt, 1.5, 0.5); renderZoom(); } });
-          body.querySelector('#bceZmPanL')?.addEventListener('click', () => { if (ck) { ck.panSliceBy(baseCePts, zmSt, -1); renderZoom(); } });
-          body.querySelector('#bceZmPanR')?.addEventListener('click', () => { if (ck) { ck.panSliceBy(baseCePts, zmSt, 1); renderZoom(); } });
+          if (ck && state.evFilter) ck.bindEventCheckboxHandlers(body, state.evFilter, () => { renderZoom(); draw(); });
+          if (ck && built.meta) {
+            const pinAttr = kind === 'mob' ? 'data-bce-mob-ev' : 'data-bce-bcs-ev';
+            ck.bindEventPinClicks(body, pinAttr, built.meta.visEvents, (banner) => { state.selectedEvBanner = banner; renderZoom(); draw(); });
+          }
+          body.querySelector('#bceZmIn')?.addEventListener('click', () => { if (ck) { ck.zoomSliceBy(fullDates, zmSt, 0.65, 0.5); renderZoom(); } });
+          body.querySelector('#bceZmOut')?.addEventListener('click', () => { if (ck) { ck.zoomSliceBy(fullDates, zmSt, 1.5, 0.5); renderZoom(); } });
+          body.querySelector('#bceZmPanL')?.addEventListener('click', () => { if (ck) { ck.panSliceBy(fullDates, zmSt, -1); renderZoom(); } });
+          body.querySelector('#bceZmPanR')?.addEventListener('click', () => { if (ck) { ck.panSliceBy(fullDates, zmSt, 1); renderZoom(); } });
           body.querySelector('#bceZmReset')?.addEventListener('click', () => { zmSt.zoomStartIdx = null; zmSt.zoomEndIdx = null; renderZoom(); });
 
           const svgWrap = body.querySelector(`[data-bce-svg="${kind}"]`);
@@ -595,18 +674,18 @@
               wrapEl: svgWrap, points: m.pts, xAtIdx: m.xAt,
               padL: m.padL, padR: m.padR, padT: m.padT, pH: m.pH, W: m.W,
               isModal: true, readoutEl,
-              ignoreSelector: '[data-bce-mob-idx],[data-bce-bcs-idx],[data-bce-vet-idx]',
+              ignoreSelector: '[data-bce-mob-idx],[data-bce-bcs-idx],[data-bce-vet-idx],[data-bce-mob-ev],[data-bce-bcs-ev]',
               getMarkers: kind === 'mob'
                 ? (pt) => [pt.mobility_score != null ? { y: m.yFn(pt.mobility_score), color: mobColor(pt.mobility_score) } : null]
                 : (pt) => [pt.ce_bcs != null ? { y: m.yFn(pt.ce_bcs), color: '#d97706' } : null, pt.vet_bcs != null ? { y: m.yFn(pt.vet_bcs), color: '#0f766e' } : null],
               formatTooltipHtml: kind === 'mob'
-                ? (pt) => `<div><strong>📅 ${esc(pt.observed_date_il)}</strong></div><div>צליעה: <strong>${fmtNum(pt.mobility_score, 1)}</strong> (${esc(mobLabel(pt.mobility_score))})</div>`
-                : (pt) => `<div><strong>📅 ${esc(pt.date)}</strong></div>${pt.ce_bcs != null ? `<div>CattleEye: <strong>${fmtNum(pt.ce_bcs, 2)}</strong></div>` : ''}${pt.vet_bcs != null ? `<div>וטרינר: <strong>${fmtNum(pt.vet_bcs, 2)}</strong></div>` : ''}`,
+                ? (pt) => `<div><strong>📅 ${esc(pt.observed_date_il)}</strong></div><div>צליעה: <strong>${pt.mobility_score != null ? fmtNum(pt.mobility_score, 1) + ` (${esc(mobLabel(pt.mobility_score))})` : '—'}</strong></div>`
+                : (pt) => `<div><strong>📅 ${esc(pt.date)}</strong></div>${pt.ce_bcs != null ? `<div>CattleEye: <strong>${fmtNum(pt.ce_bcs, 2)}</strong></div>` : ''}${pt.vet_bcs != null ? `<div>וטרינר: <strong>${fmtNum(pt.vet_bcs, 2)}</strong></div>` : ''}${pt.ce_bcs == null && pt.vet_bcs == null ? '<div>אין מדידת צ.ג.</div>' : ''}`,
               formatReadoutHtml: kind === 'mob'
-                ? (pt) => `<span>📅 <strong>${esc(pt.observed_date_il)}</strong></span><span>🦶 צליעה: <strong style="color:${mobColor(pt.mobility_score)};">${fmtNum(pt.mobility_score, 1)}</strong> (${esc(mobLabel(pt.mobility_score))})</span>`
+                ? (pt) => `<span>📅 <strong>${esc(pt.observed_date_il)}</strong></span><span>🦶 צליעה: <strong style="color:${pt.mobility_score != null ? mobColor(pt.mobility_score) : '#64748b'};">${pt.mobility_score != null ? fmtNum(pt.mobility_score, 1) + ` (${esc(mobLabel(pt.mobility_score))})` : '—'}</strong></span>`
                 : (pt) => `<span>📅 <strong>${esc(pt.date)}</strong></span>${pt.ce_bcs != null ? `<span>CattleEye: <strong style="color:#d97706;">${fmtNum(pt.ce_bcs, 2)}</strong></span>` : ''}${pt.vet_bcs != null ? `<span>וטרינר: <strong style="color:#0f766e;">${fmtNum(pt.vet_bcs, 2)}</strong></span>` : ''}`,
-              onDragZoom: (i1, i2) => { zmSt.zoomStartIdx = sliced.offset + i1; zmSt.zoomEndIdx = sliced.offset + i2; renderZoom(); },
-              onWheelZoom: (factor, ratio) => { ck.zoomSliceBy(baseCePts, zmSt, factor, ratio); renderZoom(); },
+              onDragZoom: (i1, i2) => { zmSt.zoomStartIdx = slicedDates.offset + i1; zmSt.zoomEndIdx = slicedDates.offset + i2; renderZoom(); },
+              onWheelZoom: (factor, ratio) => { ck.zoomSliceBy(fullDates, zmSt, factor, ratio); renderZoom(); },
             });
           }
           body.querySelectorAll('[data-bce-mob-idx]').forEach((d) => {
@@ -636,9 +715,9 @@
         const w = host.querySelector('[data-bce-svg="mob"]');
         if (w) ck.attachInteractiveChart({
           wrapEl: w, points: m.pts, xAtIdx: m.xAt, padL: m.padL, padR: m.padR, padT: m.padT, pH: m.pH, W: m.W,
-          isModal: false, ignoreSelector: '[data-bce-mob-idx]',
+          isModal: false, ignoreSelector: '[data-bce-mob-idx],[data-bce-mob-ev]',
           getMarkers: (pt) => [pt.mobility_score != null ? { y: m.yFn(pt.mobility_score), color: mobColor(pt.mobility_score) } : null],
-          formatTooltipHtml: (pt) => `<div><strong>📅 ${esc(pt.observed_date_il)}</strong></div><div>צליעה: <strong>${fmtNum(pt.mobility_score, 1)}</strong> (${esc(mobLabel(pt.mobility_score))})</div>`,
+          formatTooltipHtml: (pt) => `<div><strong>📅 ${esc(pt.observed_date_il)}</strong></div><div>צליעה: <strong>${pt.mobility_score != null ? fmtNum(pt.mobility_score, 1) + ` (${esc(mobLabel(pt.mobility_score))})` : '—'}</strong></div>`,
           onOpenZoom: () => openChartZoom('mob'),
         });
       }
@@ -647,9 +726,9 @@
         const w = host.querySelector('[data-bce-svg="bcs"]');
         if (w) ck.attachInteractiveChart({
           wrapEl: w, points: m.pts, xAtIdx: m.xAt, padL: m.padL, padR: m.padR, padT: m.padT, pH: m.pH, W: m.W,
-          isModal: false, ignoreSelector: '[data-bce-bcs-idx],[data-bce-vet-idx]',
+          isModal: false, ignoreSelector: '[data-bce-bcs-idx],[data-bce-vet-idx],[data-bce-bcs-ev]',
           getMarkers: (pt) => [pt.ce_bcs != null ? { y: m.yFn(pt.ce_bcs), color: '#d97706' } : null, pt.vet_bcs != null ? { y: m.yFn(pt.vet_bcs), color: '#0f766e' } : null],
-          formatTooltipHtml: (pt) => `<div><strong>📅 ${esc(pt.date)}</strong></div>${pt.ce_bcs != null ? `<div>CattleEye: <strong>${fmtNum(pt.ce_bcs, 2)}</strong></div>` : ''}${pt.vet_bcs != null ? `<div>וטרינר: <strong>${fmtNum(pt.vet_bcs, 2)}</strong></div>` : ''}`,
+          formatTooltipHtml: (pt) => `<div><strong>📅 ${esc(pt.date)}</strong></div>${pt.ce_bcs != null ? `<div>CattleEye: <strong>${fmtNum(pt.ce_bcs, 2)}</strong></div>` : ''}${pt.vet_bcs != null ? `<div>וטרינר: <strong>${fmtNum(pt.vet_bcs, 2)}</strong></div>` : ''}${pt.ce_bcs == null && pt.vet_bcs == null ? '<div>אין מדידת צ.ג.</div>' : ''}`,
           onOpenZoom: () => openChartZoom('bcs'),
         });
       }

@@ -2562,7 +2562,7 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str, light: bool = Fals
 
         lactation_milk_summary = _enrich_milk_history_and_lactations(noa_milk_history, milk_reviews)
 
-        ev_by_date: dict[str, dict] = {}
+        ev_by_date: dict[tuple[str, str], dict] = {}
         ev_meta = {
             "CALVING": ("המ", "#b3261e", "המלטה"),
             "INSEM": ("הז", "#1d4ed8", "הזרעה"),
@@ -2600,7 +2600,7 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str, light: bool = Fals
                     parts.append(f"{k}: {str(val).strip()}")
             label = subtype if cat == "NOA_EVENT" and subtype else default_lbl
             detail = f"{label}" + (f" ({', '.join(parts[:3])})" if parts else "")
-            bucket = ev_by_date.setdefault(dt_str, {
+            bucket = ev_by_date.setdefault((dt_str, cat), {
                 "date": dt_str,
                 "category": cat,
                 "code": code,
@@ -2620,8 +2620,156 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str, light: bool = Fals
                 "summary": " | ".join(v["details"][:5]),
                 "count": len(v["details"]),
             }
-            for v in sorted(ev_by_date.values(), key=lambda x: x["date"])
+            for v in sorted(ev_by_date.values(), key=lambda x: (x["date"], x["category"]))
         ]
+
+        # Current-lactation KPIs (Afimilk-style summary box above lactation/milk graph)
+        snap = cow_dict.get("snapshot") or {}
+        try:
+            cur_lac_num = int(str(snap.get("lactation")).strip()) if snap.get("lactation") is not None and str(snap.get("lactation")).strip().isdigit() else (lactation_milk_summary[0].get("lactation") if lactation_milk_summary else None)
+        except Exception:
+            cur_lac_num = None
+        kpi_row = {}
+        try:
+            cur.execute("""
+                WITH cur_calv AS (
+                    SELECT MAX(event_date::date) AS dt
+                    FROM events_ledger
+                    WHERE animal_uuid = %s::uuid AND event_category = 'CALVING'
+                ),
+                ld_cur AS (
+                    SELECT
+                        SUM(milk_kg) AS ld_milk,
+                        SUM(COALESCE(ecm_kg, review_ecm_kg)) AS ld_ecm,
+                        SUM(scm_kg) AS ld_scm,
+                        MAX(days_in_milk) AS ld_dim
+                    FROM afimilk_lactation_daily, cur_calv
+                    WHERE animal_uuid = %s::uuid
+                      AND (cur_calv.dt IS NULL OR report_date >= cur_calv.dt)
+                ),
+                ld_peak AS (
+                    SELECT report_date, milk_kg, days_in_milk
+                    FROM afimilk_lactation_daily, cur_calv
+                    WHERE animal_uuid = %s::uuid
+                      AND milk_kg IS NOT NULL
+                      AND (cur_calv.dt IS NULL OR report_date >= cur_calv.dt)
+                    ORDER BY milk_kg DESC, report_date DESC
+                    LIMIT 1
+                )
+                SELECT
+                    (SELECT dt FROM cur_calv) AS calving_date,
+                    (SELECT ld_milk FROM ld_cur) AS ld_milk,
+                    (SELECT ld_ecm FROM ld_cur) AS ld_ecm,
+                    (SELECT ld_scm FROM ld_cur) AS ld_scm,
+                    (SELECT ld_dim FROM ld_cur) AS ld_dim,
+                    (SELECT milk_kg FROM ld_peak) AS ld_peak_milk,
+                    (SELECT days_in_milk FROM ld_peak) AS ld_peak_dim,
+                    (SELECT report_date FROM ld_peak) AS ld_peak_date
+            """, (cow_dict["animal_uuid"], cow_dict["animal_uuid"], cow_dict["animal_uuid"]))
+            kpi_row = dict(cur.fetchone() or {})
+        except Exception:
+            cur.connection.rollback()
+            kpi_row = {}
+
+        calv_dt = kpi_row.get("calving_date")
+        if calv_dt is None and snap.get("days_in_milk") is not None and last_snap_date is not None:
+            try:
+                calv_dt = last_snap_date - timedelta(days=max(0, int(float(snap["days_in_milk"])) - 1))
+            except Exception:
+                calv_dt = None
+        if calv_dt is not None:
+            cur_milk_rows = [r for r in noa_milk_history if r.get("milk_date") and r["milk_date"] >= calv_dt]
+        elif cur_lac_num is not None:
+            cur_milk_rows = [r for r in noa_milk_history if r.get("lactation") == cur_lac_num]
+        else:
+            cur_milk_rows = []
+        afi0 = afimilk_metrics[0] if afimilk_metrics else {}
+        ld_milk = float(kpi_row["ld_milk"]) if kpi_row.get("ld_milk") is not None else None
+        rows_milk_vals = [float(r["milk_kg"]) for r in cur_milk_rows if r.get("milk_kg") is not None]
+        rows_milk_sum = sum(rows_milk_vals) if rows_milk_vals else None
+        current_milk = ld_milk if (ld_milk is not None and ld_milk > 0) else rows_milk_sum
+        if current_milk is None and cur_lac_num == 1 and afi0.get("total_milk_yield") is not None:
+            current_milk = float(afi0["total_milk_yield"])
+
+        afi_peak = float(afi0["peak_milk_yield"]) if afi0.get("peak_milk_yield") is not None and float(afi0["peak_milk_yield"]) > 0 else None
+        ld_peak_milk = float(kpi_row["ld_peak_milk"]) if kpi_row.get("ld_peak_milk") is not None and float(kpi_row["ld_peak_milk"]) > 0 else None
+        cur_peak_row = max((r for r in cur_milk_rows if r.get("milk_kg") is not None), key=lambda r: float(r["milk_kg"]), default=None)
+        peak_milk = afi_peak or ld_peak_milk or (float(cur_peak_row["milk_kg"]) if cur_peak_row else None)
+        peak_dim = None
+        peak_date = None
+        if afi_peak is not None and ld_peak_milk is not None and abs(afi_peak - ld_peak_milk) <= 1.0:
+            peak_date = kpi_row.get("ld_peak_date")
+        elif afi_peak is not None and cur_peak_row and cur_peak_row.get("milk_kg") is not None and abs(afi_peak - float(cur_peak_row["milk_kg"])) <= 1.0:
+            peak_date = cur_peak_row.get("milk_date")
+        if peak_date is None:
+            peak_date = kpi_row.get("ld_peak_date") or (cur_peak_row.get("milk_date") if cur_peak_row else None)
+        if peak_date and calv_dt and peak_date >= calv_dt:
+            peak_dim = max(1, (peak_date - calv_dt).days + 1)
+        elif cur_peak_row and cur_peak_row.get("days_in_milk") is not None and 0 < int(cur_peak_row["days_in_milk"]) < 650:
+            peak_dim = int(cur_peak_row["days_in_milk"])
+        elif kpi_row.get("ld_peak_dim") is not None and 0 < int(kpi_row["ld_peak_dim"]) < 650:
+            peak_dim = int(kpi_row["ld_peak_dim"])
+
+        persistency_pct = float(afi0["persistency_pct"]) if afi0.get("persistency_pct") is not None and float(afi0["persistency_pct"]) > 0 else None
+        current_ecm = float(afi0["ecm_lactation"]) if afi0.get("ecm_lactation") is not None and float(afi0["ecm_lactation"]) > 0 else None
+        if current_ecm is None and kpi_row.get("ld_ecm") is not None and float(kpi_row["ld_ecm"]) > 0:
+            current_ecm = float(kpi_row["ld_ecm"])
+        elif current_ecm is None:
+            ecm_vals = [float(r["ecm_kg"]) for r in cur_milk_rows if r.get("ecm_kg") is not None]
+            if ecm_vals:
+                current_ecm = sum(ecm_vals)
+
+        current_scm = float(kpi_row["ld_scm"]) if kpi_row.get("ld_scm") is not None and float(kpi_row["ld_scm"]) > 0 else None
+        if current_scm is None:
+            scm_vals = [float(r["scm_kg"]) for r in cur_milk_rows if r.get("scm_kg") is not None]
+            if scm_vals:
+                current_scm = sum(scm_vals)
+
+        dim_now = None
+        if snap.get("days_in_milk") is not None:
+            try:
+                dim_now = int(float(snap["days_in_milk"]))
+            except Exception:
+                dim_now = None
+        if dim_now is None and kpi_row.get("ld_dim") is not None:
+            dim_now = int(kpi_row["ld_dim"])
+        days_preg = None
+        if snap.get("days_pregnant") is not None:
+            try:
+                days_preg = int(float(snap["days_pregnant"]))
+            except Exception:
+                days_preg = None
+
+        expected_milk = None
+        forecast_milk = None
+        if current_milk is not None and dim_now is not None and (cur_lac_num is None or cur_lac_num > 0):
+            recent_milk = [float(r["milk_kg"]) for r in cur_milk_rows[:10] if r.get("milk_kg") is not None and float(r["milk_kg"]) > 0][:7]
+            recent_avg = (sum(recent_milk) / len(recent_milk)) if recent_milk else (
+                float(afi0["daily_yield"]) if afi0.get("daily_yield") is not None else (
+                    float(cow_dict["last_daily_yield"]) if cow_dict.get("last_daily_yield") is not None else None
+                )
+            )
+            rem_days = max(0, 220 - days_preg) if (days_preg is not None and days_preg > 0) else max(0, 305 - dim_now)
+            if rem_days == 0 or (recent_avg is not None and recent_avg <= 0):
+                expected_milk = 0
+            elif recent_avg is not None:
+                m_taper = min(1.0, max(0.65, float(persistency_pct) / 100.0)) if persistency_pct is not None else 0.90
+                expected_milk = round(sum(recent_avg * (m_taper ** (d / 30.5)) for d in range(1, rem_days + 1)))
+            if expected_milk is not None:
+                forecast_milk = round(current_milk + expected_milk)
+
+        current_lactation_kpis = {
+            "lactation": cur_lac_num,
+            "calving_date": str(calv_dt) if calv_dt else None,
+            "current_milk": round(current_milk) if current_milk is not None else None,
+            "peak_milk": round(peak_milk, 1) if peak_milk is not None else None,
+            "peak_dim": peak_dim,
+            "persistency_pct": round(persistency_pct, 1) if persistency_pct is not None else None,
+            "expected_milk": expected_milk,
+            "forecast_milk": forecast_milk,
+            "current_ecm": round(current_ecm) if current_ecm is not None else None,
+            "current_scm": round(current_scm) if current_scm is not None else None,
+        }
 
         cur.execute("""
             WITH daily AS (
@@ -2741,6 +2889,7 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str, light: bool = Fals
             "lactation_milk_summary": lactation_milk_summary,
             "milk_reviews": milk_reviews,
             "chart_events": chart_events,
+            "current_lactation_kpis": current_lactation_kpis,
             "cattleeye_history": cattleeye_history,
             "cattleeye_summary": cattleeye_summary,
             "vet_bcs_history": vet_bcs_history,

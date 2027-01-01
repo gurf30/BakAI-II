@@ -858,6 +858,7 @@
           history: data.cattleeye_history || [],
           summary: data.cattleeye_summary || null,
           vetBcsHistory: data.vet_bcs_history || [],
+          chartEvents: data.chart_events || [],
         });
       }
     }

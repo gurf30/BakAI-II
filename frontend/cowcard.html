@@ -12,13 +12,13 @@
   <script src="/static/bakai_app_fabs.js?v=4"></script>
   <script src="/static/bakai_app_chat.js?v=2"></script>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
-  <script src="/static/bakai_chart_kit.js?v=5"></script>
+  <script src="/static/bakai_chart_kit.js?v=6"></script>
   <script src="/static/bakai_print_kit.js?v=1" defer></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <script src="/static/bakai_herd_table.js?v=3" defer></script>
   <script src="/static/bakai_cowcard_modal.js?v=4" defer></script>
-  <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
+  <script src="/static/bakai_cattleeye_card.js?v=5" defer></script>
   <script src="/static/bakai_vet_cowcard.js?v=5" defer></script>
   <style>
     :root {
@@ -925,8 +925,12 @@
         const c = data.cow || {}, freshness = data.freshness || {};
         const wrap = document.getElementById('mainWrap');
         wrap.innerHTML = `
-          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin-bottom:8px;">
-            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <div class="bck-cow-hero">
+                <span class="bck-cow-hero-num">פרה #${esc(c.farm_tag || '—')}</span>
+                <span class="bck-cow-hero-grp">קבוצה: ${esc(c.current_group || 'ללא קבוצה')}</span>
+              </div>
               ${freshness.is_stale && freshness.warning ? `<span class="badge badge-danger">⚠️ ${esc(freshness.warning)}</span>` : ''}
             </div>
             ${window.BakaiCattleEye ? window.BakaiCattleEye.renderTopBarLinks(FARM_ID, c.farm_tag) : ''}
@@ -951,9 +955,12 @@
       const lacOptions = `<option value="ALL">כל התחלובות</option>` + lacSummary.map(l => `<option value="${esc(l.lactation)}" ${String(l.lactation)===currentCowMilkState.selectedLac?'selected':''}>תחלובה ${esc(l.lactation)} (${l.days_recorded} ימים)</option>`).join('');
 
       document.getElementById('mainWrap').innerHTML = `
-        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;">
-          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
-            <span class="badge badge-blue">${esc(c.current_group || 'ללא קבוצה')}</span>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:6px;">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            <div class="bck-cow-hero">
+              <span class="bck-cow-hero-num">פרה #${esc(c.farm_tag || '—')}</span>
+              <span class="bck-cow-hero-grp">קבוצה: ${esc(c.current_group || 'ללא קבוצה')}</span>
+            </div>
             ${c.marked_for_exit ? '<span class="badge badge-warn">מסומנת ליציאה</span>' : ''}
             ${freshness.is_stale && freshness.warning ? `<span class="badge badge-danger">⚠️ ${esc(freshness.warning)}</span>` : ''}
           </div>
@@ -1007,6 +1014,8 @@
           history: data.cattleeye_history || [],
           summary: ceSum,
           vetBcsHistory: data.vet_bcs_history || [],
+          chartEvents: data.chart_events || [],
+          hideHeaderLinks: true,
         });
       }
     }
