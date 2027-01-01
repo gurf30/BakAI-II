@@ -366,6 +366,10 @@ class ReportBcsBody(BaseModel):
     message: str | None = None
 
 
+class ReportBcsBatchBody(BaseModel):
+    items: list[ReportBcsBody]
+
+
 @router.post("/sync-cattleeye")
 def sync_cattleeye_endpoint(
     farm_id: str,
@@ -577,5 +581,59 @@ def report_bcs_row(
             )
         conn.commit()
         return {"ok": True, "outbox_id": body.outbox_id, "status": status, "write_stage": write_stage}
+    finally:
+        conn.close()
+
+
+@router.post("/report-batch")
+def report_bcs_batch(
+    farm_id: str,
+    body: ReportBcsBatchBody,
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+):
+    _require_agent(request, farm_id, x_api_key)
+    if not body.items:
+        return {"ok": True, "updated": 0}
+    for it in body.items:
+        if it.outcome not in OUTCOMES:
+            raise HTTPException(status_code=400, detail=f"invalid outcome: {it.outcome}")
+
+    conn = resolve_farm_db_conn(farm_id)
+    updated = 0
+    try:
+        with conn.cursor() as cur:
+            ensure_bcs_outbox_schema(cur, farm_id)
+            params: list[tuple[str, str, str | None, str, str, str]] = []
+            for it in body.items:
+                status = "pending"
+                write_stage = it.outcome
+                err = it.message
+                if it.outcome == "prepared_no_save":
+                    status = "pending"
+                    write_stage = "prepared"
+                    err = None
+                elif it.outcome in ("saved_form_closed", "duplicate_skipped"):
+                    status = "sent"
+                elif it.outcome in ("save_attempted", "failed"):
+                    status = "needs_review"
+                params.append((status, write_stage, err, farm_id, it.outbox_id, it.claim_token))
+            cur.executemany(
+                """
+                UPDATE noa_bcs_outbox
+                SET status = %s,
+                    write_stage = %s,
+                    error_message = %s,
+                    claim_token = NULL,
+                    lease_until = NULL,
+                    updated_at = NOW()
+                WHERE farm_id = %s AND outbox_id = %s::uuid
+                  AND (claim_token IS NULL OR claim_token = %s);
+                """,
+                params,
+            )
+            updated = len(params)
+        conn.commit()
+        return {"ok": True, "updated": updated}
     finally:
         conn.close()

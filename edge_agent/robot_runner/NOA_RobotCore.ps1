@@ -1557,12 +1557,13 @@ function Get-NoaInnerList($procObj){
   foreach($h in [BkNoaWin]::Children($p.MainWindowHandle)){ if([BkNoaWin]::Cls($h).StartsWith('FNWND')){ $out += ,$h } }
   return $out
 }
-function Sweep-NoaDialogs($procObj){
+function Sweep-NoaDialogs($procObj, [switch]$DiscardUnsaved){
   # v1.10.1 (owner 24/11/2026): closing a NOA window whose content has unsaved changes raises
   # GBL0005. This can happen on ANY close, so every close attempt sweeps the real dialogs first and
   # answers them with the agreed method - select that dialog, TAB, kaf, its visible yes button.
   $answered = 0
-  for($k=0; $k -lt 4; $k++){
+  $preferDiscard = [bool]$DiscardUnsaved
+  for($k=0; $k -lt 6; $k++){
     Test-Human
     $dlgs = @(Get-NoaDialogs $procObj)
     if($dlgs.Count -le 0){ break }
@@ -1570,8 +1571,10 @@ function Sweep-NoaDialogs($procObj){
     foreach($h in $dlgs){
       Test-Human
       if(Test-NoaWindowAlive $h $procObj){
-        Log 'close-sweep: GBL0005 appeared after closing a window - answering it'
-        [void](Answer-NoaDialog $h (Get-NoaTitle $h))
+        $dt = Get-NoaTitle $h
+        Log ('close-sweep: dialog "' + $dt + '" appeared after closing a window - answering it')
+        if($dt -match 'BKR6451|GBL0508'){ $preferDiscard = $true }
+        [void](Answer-NoaDialog $h $dt $preferDiscard)
         $answered++
         $did = $true
         Wait-Pump 400
@@ -1582,7 +1585,7 @@ function Sweep-NoaDialogs($procObj){
   return $answered
 }
 function Close-NoaWindows {
-  param($procObj, [int]$MaxTries = 6)
+  param($procObj, [int]$MaxTries = 6, [switch]$DiscardUnsaved)
   $p = $procObj
   if(-not $p){ $p = Get-Process noa -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1 }
   if(-not $p){ Write-Host 'step2: NOA not running'; return 0 }
@@ -1596,7 +1599,7 @@ function Close-NoaWindows {
     Front-Win $target
     Send-AltMenu $kof $samekh 900
     $sent++
-    [void](Sweep-NoaDialogs $p)
+    [void](Sweep-NoaDialogs $p -DiscardUnsaved:$DiscardUnsaved)
     Write-Host ('step2: alt+kof+samekh ' + $sent + ' - inner windows were ' + $list.Count)
   }
   $left = Get-NoaInnerList $p
@@ -1618,7 +1621,7 @@ function Close-NoaWindows {
       Wait-Pump 700
     }
     Wait-Pump 900
-    [void](Sweep-NoaDialogs $p)
+    [void](Sweep-NoaDialogs $p -DiscardUnsaved:$DiscardUnsaved)
     $left = Get-NoaInnerList $p
     Write-Host ('step2: after wm_close remaining=' + $left.Count)
   }
@@ -1860,11 +1863,39 @@ function Get-NoaExitMnemonic($title){
   if($title -match 'BKR'){ return [string][char]0x05D0 }
   return [string][char]0x05DB
 }
-function Answer-NoaDialog($h, $title){
+function Answer-NoaDialog($h, $title, [bool]$PreferDiscard = $false){
   $ok = Activate-Win $h
   if(-not $ok){
     Log ('dialog "' + $title + '": could not be activated - nothing is pressed'); return $false
   }
+  $ishurText = ([string][char]0x05D0) + ([string][char]0x05D9) + ([string][char]0x05E9) + ([string][char]0x05D5) + ([string][char]0x05E8)
+  $khenText  = ([string][char]0x05DB) + ([string][char]0x05DF)
+  $loText    = ([string][char]0x05DC) + ([string][char]0x05D0)
+  $printText = ([string][char]0x05D4) + ([string][char]0x05D3) + ([string][char]0x05E4) + ([string][char]0x05E1)
+  $bOkDirect = [IntPtr]::Zero
+  $bYesDirect = [IntPtr]::Zero
+  $bNoDirect = [IntPtr]::Zero
+  $bPrint = [IntPtr]::Zero
+  try { $bOkDirect = [BkBtn]::FindByText($h, $ishurText) } catch {}
+  try { $bYesDirect = [BkBtn]::FindByText($h, $khenText) } catch {}
+  try { $bNoDirect = [BkBtn]::FindByText($h, $loText) } catch {}
+  try { $bPrint = [BkBtn]::FindByText($h, $printText) } catch {}
+
+  # Never send ENTER on an info/error dialog whose default button is הדפס (e.g. GBL0508): click אישור directly
+  if($bOkDirect -ne [IntPtr]::Zero -and $bYesDirect -eq [IntPtr]::Zero){
+    Log ('dialog "' + $title + '": clicking אישור button directly')
+    try { [BkBtn]::Click($bOkDirect) } catch {}
+    Wait-Pump 450
+    return $true
+  }
+  # If a save error (BKR6451/GBL0508) already occurred while sweeping, answer לא on GBL0005 to discard unsaved edits
+  if($PreferDiscard -and $bNoDirect -ne [IntPtr]::Zero){
+    Log ('dialog "' + $title + '": clicking לא button directly (discard unsaved edits)')
+    try { [BkBtn]::Click($bNoDirect) } catch {}
+    Wait-Pump 450
+    return $true
+  }
+
   $key = Get-NoaExitMnemonic $title
   Wait-Pump 250
   try { Send '{TAB}' 450 } catch { Log ('dialog "' + $title + '": TAB failed') }
@@ -1878,7 +1909,7 @@ function Answer-NoaDialog($h, $title){
       try { [BkBtn]::Click($yes) } catch {}
       Wait-Pump 700
     }
-    if((Test-NoaWindowAlive $h $procObj)){
+    if((Test-NoaWindowAlive $h $procObj) -and ($bPrint -eq [IntPtr]::Zero)){
       try { Send '{ENTER}' 900 } catch {}
       Wait-Pump 450
     }
@@ -1912,11 +1943,16 @@ function Dismiss-NoaDialog($h, $procObj){
   if(Answer-NoaDialog $h $title){
     if(-not (Test-NoaWindowAlive $h $procObj)){ Log ('dialogs: closed "' + $title + '" with TAB+ENTER on the active dialog'); return $true }
   }
-  try { [BkBtn]::PostEnter($h) } catch {}
-  Start-Sleep -Milliseconds 900
-  if(-not (Test-NoaWindowAlive $h $procObj)){ Log ('dialogs: closed "' + $title + '" with posted ENTER'); return $true }
+  $printText = ([string][char]0x05D4) + ([string][char]0x05D3) + ([string][char]0x05E4) + ([string][char]0x05E1)
   $khen = ([string][char]0x05DB) + ([string][char]0x05DF)
   $ishur = ([string][char]0x05D0) + ([string][char]0x05D9) + ([string][char]0x05E9) + ([string][char]0x05D5) + ([string][char]0x05E8)
+  $hasPrint = $false
+  try { $hasPrint = ([BkBtn]::FindByText($h, $printText) -ne [IntPtr]::Zero) } catch {}
+  if(-not $hasPrint){
+    try { [BkBtn]::PostEnter($h) } catch {}
+    Start-Sleep -Milliseconds 900
+    if(-not (Test-NoaWindowAlive $h $procObj)){ Log ('dialogs: closed "' + $title + '" with posted ENTER'); return $true }
+  }
   foreach($needle in @($khen, $ishur)){
     $b = [BkBtn]::FindByText($h, $needle)
     if($b -ne [IntPtr]::Zero){
@@ -2159,10 +2195,11 @@ public class BkBtn {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   public static IntPtr FindByText(IntPtr root, string needle){
     IntPtr found = IntPtr.Zero;
+    string cleanNeedle = (needle ?? "").Replace("&", "");
     EnumChildWindows(root, delegate(IntPtr h, IntPtr l){
       var cn = new StringBuilder(64); GetClassName(h, cn, 64);
       var tx = new StringBuilder(128); GetWindowText(h, tx, 128);
-      if(cn.ToString().IndexOf("Button", StringComparison.OrdinalIgnoreCase) >= 0 && IsWindowVisible(h) && tx.ToString().Contains(needle)){
+      if(cn.ToString().IndexOf("Button", StringComparison.OrdinalIgnoreCase) >= 0 && IsWindowVisible(h) && tx.ToString().Replace("&", "").Contains(cleanNeedle)){
         found = h; return false;
       }
       return true;
