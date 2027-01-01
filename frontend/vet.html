@@ -14,6 +14,7 @@
   <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
   <script src="/static/bakai_vet_cowcard.js?v=5" defer></script>
   <script src="/static/bakai_app_fabs.js?v=4"></script>
+  <script src="/static/bakai_app_chat.js?v=2"></script>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
@@ -3703,6 +3704,51 @@
     }, 6000);
 
     _syncVetFabs();
+    if (window.initBakaiAppChat && !SHARE_MODE) {
+      window.initBakaiAppChat({
+        app: 'vet',
+        title: 'בקאי · ביקור וטרינר',
+        welcomeText: 'שלום! אני בקאי בקונטקסט של ביקור הווטרינר — אפשר לשאול על פרות שבביקור, לבדוק חשדות קטוזיס/עטין/FPR, להשוות היסטוריה רפואית או לברר על פרות אחרות בעדר.',
+        getFarmId: () => FARM_ID,
+        getAppContext: () => ({
+          app: 'vet',
+          view: (ROUTE && ROUTE.view) || 'home',
+          visit_date: (ROUTE && ROUTE.visitDate) || (VISIT_DATA && VISIT_DATA.visit_date) || '',
+          visit_tab: (ROUTE && ROUTE.visitTab) || '',
+          visit_status: (VISIT_DATA && VISIT_DATA.visit_status) || '',
+          visit_cows_count: (VISIT_DATA && Array.isArray(VISIT_DATA.cows)) ? VISIT_DATA.cows.length : 0,
+          cow_tag: (ACTIVE_EXAM && ACTIVE_EXAM.cow_number) ? String(ACTIVE_EXAM.cow_number) : ((ROUTE && ROUTE.cow) ? String(ROUTE.cow) : ''),
+        }),
+        getContextLabel: () => {
+          const cow = (ACTIVE_EXAM && ACTIVE_EXAM.cow_number) || (ROUTE && ROUTE.cow) || '';
+          const vd = (ROUTE && ROUTE.visitDate) || (VISIT_DATA && VISIT_DATA.visit_date) || '';
+          const cnt = (VISIT_DATA && Array.isArray(VISIT_DATA.cows)) ? VISIT_DATA.cows.length : 0;
+          if (cow) return `קונטקסט חי: פרה #${cow}${vd ? ' · ביקור ' + vd : ''} · רפת ${FARM_ID}`;
+          if (vd) return `קונטקסט חי: ביקור ${vd} (${cnt} פרות) · רפת ${FARM_ID}`;
+          return `קונטקסט חי: ביקור וטרינר · רפת ${FARM_ID}`;
+        },
+        getQuickPrompts: () => {
+          const cow = (ACTIVE_EXAM && ACTIVE_EXAM.cow_number) || (ROUTE && ROUTE.cow) || '';
+          if (cow) {
+            return [
+              `סכם היסטוריה רפואית, טיפולים ו-FPR של #${cow}`,
+              `מה המגמה בחלב, מוליכות והעלאת גרה של #${cow} השבוע?`,
+              'מי הפרות במצוקה הדחופות ביותר היום בעדר?',
+            ];
+          }
+          return [
+            'מי הפרות הדחופות ביותר לבדיקת רופא היום (קטוזיס / עטין / חמצת)?',
+            'אילו פרות עם אבחנה חוזרת בחודש האחרון?',
+            { label: '🩺 סיכום לפרה...', prompt: 'סכם היסטוריה רפואית ומצב עכשווי של פרה ', fillOnly: true },
+          ];
+        },
+        onOpenCow: (tag) => {
+          const clean = String(tag || '').trim();
+          if (!clean) return;
+          if (typeof openCowCard === 'function') openCowCard(clean);
+        },
+      });
+    }
     initApp().catch((err) => {
       const msg = String((err && err.message) || '');
       if (!msg || msg.includes('קוד גישה') || msg.includes('401')) { showGate(); return; }

@@ -11,6 +11,7 @@
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_cowcard_modal.js?v=3" defer></script>
   <script src="/static/bakai_app_fabs.js?v=4"></script>
+  <script src="/static/bakai_app_chat.js?v=2"></script>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
@@ -614,6 +615,28 @@
       const msg = String((err && err.message) || '');
       if (!msg || msg.includes('קוד גישה') || msg.includes('401')) showGate();
     });
+    if (window.initBakaiAppChat) {
+      window.initBakaiAppChat({
+        app: 'mating',
+        title: 'בקאי · שידוכים ופרים',
+        welcomeText: 'שלום! אני בקאי בקונטקסט של שידוכים ופרים — אפשר לשאול למה שידוך מסוים נבחר לפרה, לבדוק שארות מול פר חדש, להשוות פרים על הלוח או לנתח את קריטריוני העדר.',
+        getFarmId: () => FARM_ID,
+        getAppContext: () => {
+          const activeBtn = document.querySelector('.tab-btn.active');
+          return {
+            app: 'mating',
+            tab: activeBtn ? activeBtn.textContent.trim() : 'recs',
+            recs_count: Array.isArray(RECS) ? RECS.length : 0,
+          };
+        },
+        getContextLabel: () => `קונטקסט חי: שידוכים ופרים (${Array.isArray(RECS) ? RECS.length : 0} המלצות) · רפת ${FARM_ID}`,
+        getQuickPrompts: () => [
+          { label: '🧬 הסבר שידוך לפרה...', prompt: 'הסבר למה נבחר השידוך המומלץ לפרה ', fillOnly: true },
+          'סכם את לוח הפרים הפעיל בעדר (שיאון ופריון)',
+          'אילו פרות קיבלו התראת שארות גבוהה?',
+        ],
+      });
+    }
   </script>
 </body>
 </html>

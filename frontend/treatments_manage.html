@@ -10,6 +10,7 @@
   <link rel="manifest" href="/app/treatments/manage/manifest.json" />
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_app_fabs.js?v=4"></script>
+  <script src="/static/bakai_app_chat.js?v=2"></script>
   <script src="/static/bakai_pin_gate.js?v=3"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
@@ -626,6 +627,28 @@
           const inp = document.querySelector('#tab-tasks input');
           if (inp) { inp.scrollIntoView({behavior:'smooth', block:'center'}); inp.focus(); }
         },
+      });
+    }
+    if (window.initBakaiAppChat) {
+      window.initBakaiAppChat({
+        app: 'treatments',
+        title: 'בקאי · ניהול טיפולים והזרקות',
+        welcomeText: 'שלום! אני בקאי בקונטקסט של טיפולים והזרקות — אפשר לשאול על משימות היום, פרוטוקולים, ימי המתנה לחלב/בשר, תור הזנה לנעה או היסטוריית טיפולים לפרה.',
+        getFarmId: () => FARM_ID,
+        getAppContext: () => {
+          const activeBtn = document.querySelector('.tab-btn.active');
+          return {
+            app: 'treatments',
+            screen: 'manage',
+            tab: activeBtn ? activeBtn.textContent.trim() : 'tasks',
+          };
+        },
+        getContextLabel: () => `קונטקסט חי: ניהול טיפולים ופרוטוקולים · רפת ${FARM_ID}`,
+        getQuickPrompts: () => [
+          'אילו טיפולים והזרקות ממתינים לביצוע היום?',
+          'אילו פרות נמצאות כרגע בימי המתנה לחלב?',
+          'מה סטטוס משימות ההזנה לנעה?',
+        ],
       });
     }
   </script>

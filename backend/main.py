@@ -5325,7 +5325,23 @@ def serve_treatments_spa(full_path: str = ""):
             return FileResponse(candidate)
     idx = dist_dir / "index.html"
     if idx.exists():
-        return FileResponse(idx, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+        html_txt = idx.read_text(encoding="utf-8")
+        if "bakai_app_chat.js" not in html_txt and "</body>" in html_txt:
+            chat_inj = (
+                '<script src="/static/bakai_app_chat.js?v=2"></script>'
+                '<script>(function(){if(!window.initBakaiAppChat)return;'
+                'function _fid(){try{var q=new URLSearchParams(location.search).get("farm")||"";if(q==="320013")q="0320013";return q||localStorage.getItem("bakai_active_farm")||"0320013";}catch(_){return "0320013";}}'
+                'window.initBakaiAppChat({'
+                'app:"treatments",title:"בקאי · טיפולים והזרקות",'
+                'welcomeText:"שלום! אני בקאי בקונטקסט של טיפולים והזרקות יומיות — אפשר לשאול על משימות היום, זמני המתנה, פרוטוקולים או היסטוריית טיפולים של פרה.",'
+                'getFarmId:_fid,'
+                'getAppContext:function(){return {app:"treatments",screen:"daily_injections",path:location.pathname};},'
+                'getContextLabel:function(){return "קונטקסט חי: טיפולים והזרקות יומיות · רפת "+_fid();},'
+                'getQuickPrompts:function(){return ["אילו טיפולים והזרקות ממתינים להיום?","אילו פרות בימי המתנה לחלב כרגע?",{label:"💉 היסטוריית טיפולים לפרה...",prompt:"מה היסטוריית הטיפולים והאבחנות האחרונות של פרה ",fillOnly:true}];}'
+                '});})();</script>'
+            )
+            html_txt = html_txt.replace("</body>", chat_inj + "</body>", 1)
+        return HTMLResponse(html_txt, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
     raise HTTPException(status_code=503, detail="Treatments UI build missing (frontend/treatments_dist/index.html)")
 
 

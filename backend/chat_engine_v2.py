@@ -1617,6 +1617,33 @@ def _format_app_context_prompt(app_context: dict[str, Any] | None) -> str:
             "המשתמש נמצא כעת בתוך אפליקציית המזריע. השתמש בתאריך ובחברה (`work_date`, `company`) מתוך `app_context`. "
             "להסבר שידוך/שארות הפעל `get_cow_mating_explanation`; להוספה/הסרה/החלפת פר בביקור הפעל `insem_add_cow` / `insem_remove_cow` / `insem_override_bull` (תוך כיבוד אזהרות שארות)."
         )
+    elif app == "vet":
+        lines.append(
+            "המשתמש נמצא כעת באפליקציית ביקור וטרינר (`visit_date`, `view`, `cow_tag` מתוך `app_context`). "
+            "אם נשאלת שאלה בלי מספר פרה ויש `cow_tag` פעיל — התייחס אליה; שלוב נתוני `get_cow_details`, `analyze_cow_health_and_fpr` ו־`vet_visits`/`vet_visit_cows`, "
+            "והקפד להפריד בין התראת חיישנים ← סיבת זימון ← ממצא קליני ← הוראת טיפול ← ביצוע בפועל."
+        )
+    elif app == "treatments":
+        lines.append(
+            "המשתמש נמצא כעת באפליקציית טיפולים והזרקות (`screen`, `tab` מתוך `app_context`). "
+            "התמקד במשימות הטיפול היומיות, פרוטוקולים, תרופות, זמני המתנה ותור ההזנה לנעה (`get_daily_tasks` ו־`run_farm_read_sql` על `treatment_tasks`, `sync_protocols`, `noa_treatment_outbox`), עם גישה מלאה לכל נתוני הרפת."
+        )
+    elif app == "hoof":
+        lines.append(
+            "המשתמש נמצא כעת באפליקציית טילוף ומעקב (`tab`, `round_id`, `cow_tag`, `queue_count` מתוך `app_context`). "
+            "השתמש ב־`get_cattleeye_lameness_and_bcs` ו־`trim_tasks`, והקפד להשתמש במינוח 'טילוף'/'נטלפה' ולסנן ציוני צליעה בסמיכות של 10 ימים לטילוף."
+        )
+    elif app == "mating":
+        lines.append(
+            "המשתמש נמצא כעת באפליקציית שידוכים ופרים (`tab`, `recs_count` מתוך `app_context`). "
+            "להסבר שידוך, שארות ואומדני הורשה של פרה הפעל `get_cow_mating_explanation`; להשוואת פרים/לוח פרים שלוף מ־`bull_catalog` ו־`mating_criteria` (ועדכניות מהרשת ב־`web_search` רק אם חסר נתון חיצוני)."
+        )
+    elif app == "avidan_reports":
+        lines.append(
+            "המשתמש נמצא כעת בתוך מערכת דוחות אבידן (`page_path`, `page_title`, `batch_id` מתוך `app_context`). "
+            "הפעל `get_avidan_reports_data` לנתוני שקילות/ADG/קולוסטרום/העברות, `generate_avidan_move_batch` להפקת אצוות העברה חדשות (בלי לעטוף ב־`save_farm_custom_app`), "
+            "ו־`update_farm_app_settings` לכל התאמת עמודות/ספים מיידית."
+        )
     return "\n".join(lines)
 
 

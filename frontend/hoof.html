@@ -12,6 +12,7 @@
   <script src="/static/bakai_cowcard_modal.js?v=3" defer></script>
   <script src="/static/bakai_cattleeye_card.js?v=4" defer></script>
   <script src="/static/bakai_app_fabs.js?v=4"></script>
+  <script src="/static/bakai_app_chat.js?v=2"></script>
   <script src="/static/bakai_pin_gate.js?v=2"></script>
   <script src="/static/bakai_lang_bar.js?v=2" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
@@ -1553,6 +1554,33 @@ window.addEventListener('DOMContentLoaded', async () => {
       isHome: INIT_TAB === 'queue',
       homeTitle: 'חזרה לדף הראשי של טילוף ומעקב',
       onHome: () => { switchTab('queue'); },
+    });
+  }
+  if (window.initBakaiAppChat && !SHARE_TOKEN) {
+    window.initBakaiAppChat({
+      app: 'hoof',
+      title: 'בקאי · טילוף ומעקב',
+      welcomeText: 'שלום! אני בקאי בקונטקסט של טילוף ומעקב — אפשר לשאול על תור הטילוף, ציוני צליעה ו-BCS מ-CattleEye, פרות שלא נטלפו מזמן או היסטוריית ממצאי רגליים.',
+      getFarmId: () => FARM_ID,
+      getAppContext: () => ({
+        app: 'hoof',
+        tab: activeTab || 'queue',
+        round_id: activeRoundId || '',
+        cow_tag: (modalTaskState && modalTaskState.task && modalTaskState.task.cow_number) ? String(modalTaskState.task.cow_number) : '',
+        queue_count: (queueData && Array.isArray(queueData.tasks)) ? queueData.tasks.length : 0,
+        cattleeye_candidates_count: (queueData && Array.isArray(queueData.cattleeye_candidates)) ? queueData.cattleeye_candidates.length : 0,
+      }),
+      getContextLabel: () => {
+        const cow = (modalTaskState && modalTaskState.task && modalTaskState.task.cow_number) || '';
+        const qCnt = (queueData && Array.isArray(queueData.tasks)) ? queueData.tasks.length : 0;
+        if (cow) return `קונטקסט חי: טילוף פרה #${cow} · רפת ${FARM_ID}`;
+        return `קונטקסט חי: טילוף (${activeTab || 'queue'} · ${qCnt} בתור) · רפת ${FARM_ID}`;
+      },
+      getQuickPrompts: () => [
+        'מי הפרות עם הצליעה החמורה ביותר ב-CattleEye שעדיין לא בתור טילוף?',
+        'מה הממצאים הנפוצים ביותר בטילוף ב-3 החודשים האחרונים?',
+        'אילו פרות יבשות או לפני ייבוש טרם נטלפו?',
+      ],
     });
   }
   if (SHARE_TOKEN) {

@@ -62,6 +62,34 @@ _AVIDAN_EMBED_GUARD_HTML = (
 )
 
 
+_AVIDAN_APP_CHAT_HTML = (
+    '<script src="/static/bakai_app_chat.js?v=2"></script>'
+    '<script id="avidanAppChatInitJs">(function(){'
+    'function _boot(){'
+    'try{'
+    'if(!window.initBakaiAppChat)return;'
+    'var q=new URLSearchParams(location.search);'
+    'if(q.get("embed")==="1"||q.get("standalone")==="1"||q.get("k")||window.self!==window.top)return;'
+    'var p=location.pathname||"";'
+    'if(p.indexOf("/calf-form")!==-1||p.indexOf("/colostrum-form")!==-1)return;'
+    'var isMove=(p.indexOf("move-form")!==-1);'
+    'window.initBakaiAppChat({'
+    'app:"avidan_reports",'
+    'title:"בקאי · דוחות אבידן",'
+    'welcomeText:"שלום! אני בקאי בקונטקסט של דוחות אבידן — אפשר לשאול על שקילות, תמ״י (ADG), קולוסטרום וסרום, להפיק אצוות העברה חדשות (תקרת 25), או לבקש שינוי עמודות וספי התראה בדוח.",'
+    'getFarmId:function(){return "155100";},'
+    'getAppContext:function(){var qs=new URLSearchParams(location.search);return {app:"avidan_reports",page_path:location.pathname+location.search,page_title:document.title||"",batch_id:qs.get("b")||qs.get("batch")||""};},'
+    'getContextLabel:function(){return "קונטקסט חי: "+(document.title||"דוחות אבידן")+" · רפת 155100";},'
+    'getQuickPrompts:function(){return isMove'
+    '?["הכן אצוות העברת יבשות עדכנית להיום (תקרת 25)","הכן תצוגה מקדימה להעברות עגלות מאוחדת להיום","מה מצב הקבוצות היבשות 5ב, 5 ו-6 היום?"]'
+    ':["סכם מדדי קולוסטרום, בריקס וסרום נוגדנים מהחודש האחרון","אילו עגלות עם תמ״י (ADG) מתחת ל-750 גרם/יום?","הכן אצוות העברת יבשות עדכנית להיום"];}'
+    '});'
+    '}catch(_e){}}'
+    'if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",_boot);else _boot();'
+    '})();</script>'
+)
+
+
 def HTMLResponse(content: str = "", *args, **kwargs) -> _BaseHTMLResponse:
     html = str(content or "")
     if "</head>" in html:
@@ -70,6 +98,8 @@ def HTMLResponse(content: str = "", *args, **kwargs) -> _BaseHTMLResponse:
             inj += '<script src="/static/bakai_app_fabs.js?v=4"></script>'
         if "avidanEmbedGuardJs" not in html:
             inj += _AVIDAN_EMBED_GUARD_HTML
+        if "avidanAppChatInitJs" not in html:
+            inj += _AVIDAN_APP_CHAT_HTML
         if inj:
             html = html.replace("</head>", inj + "</head>", 1)
     return _BaseHTMLResponse(html, *args, **kwargs)
