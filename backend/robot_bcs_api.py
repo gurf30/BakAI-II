@@ -213,6 +213,7 @@ def sync_cattleeye_bcs_to_outbox(
 
     window_start = target_date - dt.timedelta(days=2)
     dedup_since = target_date - dt.timedelta(days=max(1, int(min_interval_days)))
+    dedup_until = target_date + dt.timedelta(days=max(0, int(min_interval_days) - 1))
 
     cur.execute(
         """
@@ -267,11 +268,11 @@ def sync_cattleeye_bcs_to_outbox(
             """
             SELECT 1 FROM noa_bcs_outbox
             WHERE farm_id = %s AND cow_number = %s
-              AND eval_date >= %s
+              AND eval_date BETWEEN %s AND %s
               AND status IN ('pending', 'sent', 'verified', 'skipped')
             LIMIT 1;
             """,
-            (farm_id, cow, dedup_since),
+            (farm_id, cow, dedup_since, dedup_until),
         )
         if cur.fetchone():
             skipped_existing_outbox += 1

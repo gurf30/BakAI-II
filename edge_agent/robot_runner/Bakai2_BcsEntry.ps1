@@ -11,7 +11,7 @@ param(
   [string]$SourceKind = "",
   [string]$OutboxIds = "",
   [string]$ConfigPath = "",
-  [int]$Limit = 150,
+  [int]$Limit = 300,
   [int]$WaitIdleSeconds = 0
 )
 
@@ -183,29 +183,83 @@ function Set-W1SessionFields($w1Grid, $w1H12, $w1H10, [int]$rowY, [string]$targe
   Send "{TAB}" 180
 }
 
-function Open-W2ForDate($procObj, [IntPtr]$w1, [IntPtr]$w1Grid, [IntPtr]$btn1016, [string]$targetCompact, [string]$targetSlash) {
-  for ($findTry = 0; $findTry -lt 4; $findTry++) {
-    if ($findTry -gt 0) {
-      $cyTry = 28 + ($findTry * 18)
-      [void][BkBcsUi]::PostClickClient($w1Grid, 90, $cyTry)
-      $null = Wait-Pump 150
-    }
-    Mark-OwnInput 1500
-    [void][BkBcsUi]::PostMessage($btn1016, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
-    $w2Open = Wait-Until -TimeoutMs 8000 -Why "W2 BCS cows screen" -Condition { (Get-NoaInnerList $procObj).Count -ge 2 }
-    if (-not $w2Open) { throw "W2 (בחירת פרות להערכת מצב גופני) did not open" }
-    $w2Cand = [IntPtr](@(Get-NoaInnerList $procObj | Where-Object { $_ -ne $w1 })[0])
-    $null = Wait-Pump 350
-    $w2DateDw = [BkBcsUi]::FindChildById($w2Cand, 1013)
-    $w2DatePb = if (Test-Handle $w2DateDw) { [BkBcsUi]::FindChildById($w2DateDw, 10) } else { [IntPtr]::Zero }
-    $w2DateTxt = if (Test-Handle $w2DatePb) { ([NOACore]::Text($w2DatePb)) -replace '[^0-9]', '' } else { "" }
-    if ($w2DateTxt -eq $targetCompact) { return $w2Cand }
-    Mark-OwnInput 1500
-    [void][BkBcsUi]::PostMessage($w2Cand, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-    $null = Wait-Until -TimeoutMs 4000 -Why "close W2 mismatch ($w2DateTxt != $targetCompact)" -Condition { (Get-NoaInnerList $procObj).Count -le 1 }
-    $null = Wait-Pump 150
+function Find-W1SessionAndOpenW2($procObj, [IntPtr]$mainH, [IntPtr]$w1, [IntPtr]$w1Grid, [IntPtr]$w1H13, [IntPtr]$w1H10, [IntPtr]$btn1016, [string]$targetCompact, [string]$targetSlash, [int]$MaxPages = 5) {
+  $gridRc = [BkBcsUi]::RectOf($w1Grid)
+  $gridH = [Math]::Max(120, $gridRc.B - $gridRc.T)
+  $gridW = [Math]::Max(200, $gridRc.R - $gridRc.L)
+  $maxRowsPerPage = [Math]::Max(6, [int][Math]::Floor(($gridH - 36) / 18))
+
+  $dateX = 327
+  if (Test-Handle $w1H13) {
+    $r13 = [BkBcsUi]::RectOf($w1H13)
+    $cx13 = [int][Math]::Round((($r13.L + $r13.R) / 2.0) - $gridRc.L)
+    if ($cx13 -gt 20 -and $cx13 -lt ($gridW - 10)) { $dateX = $cx13 }
   }
-  throw "Could not open W2 for date $targetSlash"
+  $evalX = 90
+  if (Test-Handle $w1H10) {
+    $r10 = [BkBcsUi]::RectOf($w1H10)
+    $cx10 = [int][Math]::Round((($r10.L + $r10.R) / 2.0) - $gridRc.L)
+    if ($cx10 -gt 10 -and $cx10 -lt ($gridW - 10)) { $evalX = $cx10 }
+  }
+
+  # Reset scroll to top (WM_VSCROLL SB_TOP = 6)
+  [void][BkBcsUi]::PostMessage($w1Grid, 0x0115, [IntPtr]6, [IntPtr]::Zero)
+  $null = Wait-Pump 100
+
+  $prevPageSig = ""
+  for ($page = 0; $page -lt $MaxPages; $page++) {
+    $pageDates = @()
+    $prevW2Date = ""
+    $sameW2Streak = 0
+    for ($scanRow = 0; $scanRow -lt $maxRowsPerPage; $scanRow++) {
+      $cy = 28 + ($scanRow * 18)
+      if ($cy -gt ($gridH - 12)) { break }
+      [void][BkBcsUi]::PostClickClient($w1Grid, $dateX, $cy)
+      $null = Wait-Pump 75
+      [void][BkBcsUi]::PostClickClient($w1Grid, $evalX, $cy)
+      $null = Wait-Pump 75
+      $gotEval = ([NOACore]::Text($w1H10)).Trim()
+
+      $null = Mark-OwnInput 1500
+      [void][BkBcsUi]::PostMessage($btn1016, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+      $w2Open = Wait-Until -TimeoutMs 8000 -Why "W2 BCS cows screen" -Condition { (Get-NoaInnerList $procObj).Count -ge 2 }
+      if (-not $w2Open) { throw "W2 (בחירת פרות להערכת מצב גופני) did not open" }
+      $w2Cand = [IntPtr](@(Get-NoaInnerList $procObj | Where-Object { $_ -ne $w1 })[0])
+      $null = Wait-Pump 260
+      $w2DateDw = [BkBcsUi]::FindChildById($w2Cand, 1013)
+      $w2DatePb = if (Test-Handle $w2DateDw) { [BkBcsUi]::FindChildById($w2DateDw, 10) } else { [IntPtr]::Zero }
+      $w2DateTxt = if (Test-Handle $w2DatePb) { ([NOACore]::Text($w2DatePb)) -replace '[^0-9]', '' } else { "" }
+      Write-BkLog ("W2 date check page=$page row=$scanRow eval='$gotEval' gotDate='$w2DateTxt' wantDate='$targetCompact'")
+      if ($w2DateTxt -eq $targetCompact) {
+        return [pscustomobject]@{ Found = $true; W2 = $w2Cand; Eval = $gotEval; Cy = $cy }
+      }
+      $null = Mark-OwnInput 1500
+      [void][BkBcsUi]::PostMessage($w2Cand, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+      $null = Wait-Until -TimeoutMs 4000 -Why "close W2 mismatch ($w2DateTxt != $targetCompact)" -Condition { (Get-NoaInnerList $procObj).Count -le 1 }
+      $null = Wait-Pump 100
+      if ($w2DateTxt) { $pageDates += $w2DateTxt }
+      if ($scanRow -gt 0 -and $w2DateTxt -eq $prevW2Date) {
+        $sameW2Streak++
+        if ($sameW2Streak -ge 2) { break }
+      } else {
+        $sameW2Streak = 0
+      }
+      $prevW2Date = $w2DateTxt
+    }
+    $pageSig = ($pageDates -join ",")
+    if ($pageSig -eq $prevPageSig -or $pageDates.Count -eq 0) { break }
+    $prevPageSig = $pageSig
+    # Scroll down one page (WM_VSCROLL SB_PAGEDOWN = 3)
+    [void][BkBcsUi]::PostMessage($w1Grid, 0x0115, [IntPtr]3, [IntPtr]::Zero)
+    $null = Wait-Pump 180
+  }
+  return [pscustomobject]@{ Found = $false; W2 = [IntPtr]::Zero; Eval = ""; Cy = 28 }
+}
+
+function Open-W2ForDate($procObj, [IntPtr]$mainH, [IntPtr]$w1, [IntPtr]$w1Grid, [IntPtr]$w1H13, [IntPtr]$w1H10, [IntPtr]$btn1016, [string]$targetCompact, [string]$targetSlash) {
+  $res = Find-W1SessionAndOpenW2 $procObj $mainH $w1 $w1Grid $w1H13 $w1H10 $btn1016 $targetCompact $targetSlash
+  if (-not $res.Found -or -not (Test-Handle $res.W2)) { throw "Could not open W2 for date $targetSlash" }
+  return [IntPtr]$res.W2
 }
 
 function Save-W2ChunkAndVerify($procObj, [IntPtr]$mainH, [IntPtr]$w2, $chunkRows, $processedSet) {
@@ -387,69 +441,41 @@ try {
       throw "Missing W1 controls (1006/10/12/1016)"
     }
 
-    # Check top rows in W1 (10031) by date via W2 header (NOA 10031 allows only 1 session per date).
+    # Scan W1 (10031) across pages for existing session matching date (NOA 10031 allows only 1 session per date).
     # Reuse existing date row (and update mode/evaluator if needed) instead of inserting duplicate PK (GBL0008).
-    $sessionFound = $false
-    $w2 = [IntPtr]::Zero
-    for ($scanRow = 0; $scanRow -lt 4; $scanRow++) {
-      $cy = 28 + ($scanRow * 18)
-      [BkBcsUi]::PostClickClient($w1Grid, 327, $cy)
-      Wait-Pump 120
-      [BkBcsUi]::PostClickClient($w1Grid, 90, $cy)
-      Wait-Pump 150
-      $gotEval = ([NOACore]::Text($w1H10)).Trim()
-      Log ("W1 scan row=$scanRow eval='$gotEval' wantEval='$targetEval' wantDate='$targetSlash'")
-      Mark-OwnInput 1500
-      [BkBcsUi]::PostMessage($btn1016, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
-      $w2Try = Wait-Until -TimeoutMs 6000 -Why "W2 check row $scanRow" -Condition { (Get-NoaInnerList $p).Count -ge 2 }
-      if ($w2Try) {
-        $w2Cand = @(Get-NoaInnerList $p | Where-Object { $_ -ne $w1 })[0]
-        Wait-Pump 300
-        $w2DateDw = [BkBcsUi]::FindChildById($w2Cand, 1013)
-        $w2DatePb = if (Test-Handle $w2DateDw) { [BkBcsUi]::FindChildById($w2DateDw, 10) } else { [IntPtr]::Zero }
-        $w2DateTxt = if (Test-Handle $w2DatePb) { ([NOACore]::Text($w2DatePb)) -replace '[^0-9]', '' } else { "" }
-        Log ("W2 date check row=$scanRow gotDate='$w2DateTxt' wantDate='$targetCompact'")
-        if ($w2DateTxt -eq $targetCompact) {
-          $sessionFound = $true
-          if ($gotEval -eq $targetEval) {
-            $w2 = $w2Cand
-            break
-          }
-          # Same date already exists with different evaluator/mode (e.g. setup row): update W1 header & save before entering cows
-          Log ("Existing $targetSlash session has eval='$gotEval'; updating to mode='$targetMode' eval='$targetEval'")
-          Mark-OwnInput 1500
-          [void][BkBcsUi]::PostMessage($w2Cand, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-          $null = Wait-Until -TimeoutMs 4000 -Why "close W2 before header update" -Condition { (Get-NoaInnerList $p).Count -le 1 }
-          Wait-Pump 200
-          Front-Win $mainH
-          Set-W1SessionFields $w1Grid $w1H12 $w1H10 $cy $targetMode $targetEval $T_MIKTZOI
-          if (-not $TestOne) {
-            $btnSaveW1 = [BkBcsUi]::FindChildById($w1, 1004)
-            Front-Win $mainH
-            if (Test-Handle $btnSaveW1) { Mark-OwnInput 1500; [void][BkBcsUi]::PostMessage($btnSaveW1, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
-            else { Ctrl-Phys-Key 0x53 }
-            Wait-Pump 600
-            $dlgErrU = Get-TopDlg $p
-            if ($dlgErrU -ne [IntPtr]::Zero) {
-              Save-Diag "bcs_session_updatedlg"
-              throw ("Dialog after updating 10031 session: " + (Get-NoaTitle $dlgErrU))
-            }
-            [BkBcsUi]::PostClickClient($w1Grid, 90, $cy)
-            Wait-Pump 150
-          }
-          Mark-OwnInput 1500
-          [BkBcsUi]::PostMessage($btn1016, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
-          $w2Re = Wait-Until -TimeoutMs 8000 -Why "reopen W2 after header update" -Condition { (Get-NoaInnerList $p).Count -ge 2 }
-          if (-not $w2Re) { throw "W2 did not reopen after 10031 header update" }
-          $w2 = @(Get-NoaInnerList $p | Where-Object { $_ -ne $w1 })[0]
-          Wait-Pump 350
-          break
+    $foundSess = Find-W1SessionAndOpenW2 $p $mainH $w1 $w1Grid $w1H13 $w1H10 $btn1016 $targetCompact $targetSlash
+    $sessionFound = [bool]$foundSess.Found
+    $w2 = [IntPtr]$foundSess.W2
+    if ($sessionFound -and ($foundSess.Eval -ne $targetEval)) {
+      $gotEval = $foundSess.Eval
+      $cy = [int]$foundSess.Cy
+      Log ("Existing $targetSlash session has eval='$gotEval'; updating to mode='$targetMode' eval='$targetEval'")
+      $null = Mark-OwnInput 1500
+      [void][BkBcsUi]::PostMessage($w2, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+      $null = Wait-Until -TimeoutMs 4000 -Why "close W2 before header update" -Condition { (Get-NoaInnerList $p).Count -le 1 }
+      Wait-Pump 200
+      $null = Front-Win $mainH
+      Set-W1SessionFields $w1Grid $w1H12 $w1H10 $cy $targetMode $targetEval $T_MIKTZOI
+      if (-not $TestOne) {
+        $btnSaveW1 = [BkBcsUi]::FindChildById($w1, 1004)
+        $null = Front-Win $mainH
+        if (Test-Handle $btnSaveW1) { $null = Mark-OwnInput 1500; [void][BkBcsUi]::PostMessage($btnSaveW1, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+        else { Ctrl-Phys-Key 0x53 }
+        Wait-Pump 600
+        $dlgErrU = Get-TopDlg $p
+        if ($dlgErrU -ne [IntPtr]::Zero) {
+          $null = Save-Diag "bcs_session_updatedlg"
+          throw ("Dialog after updating 10031 session: " + (Get-NoaTitle $dlgErrU))
         }
-        Mark-OwnInput 1500
-        [void][BkBcsUi]::PostMessage($w2Cand, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-        $null = Wait-Until -TimeoutMs 4000 -Why "close mismatched W2" -Condition { (Get-NoaInnerList $p).Count -le 1 }
+        [void][BkBcsUi]::PostClickClient($w1Grid, 90, $cy)
         Wait-Pump 150
       }
+      $null = Mark-OwnInput 1500
+      [void][BkBcsUi]::PostMessage($btn1016, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+      $w2Re = Wait-Until -TimeoutMs 8000 -Why "reopen W2 after header update" -Condition { (Get-NoaInnerList $p).Count -ge 2 }
+      if (-not $w2Re) { throw "W2 did not reopen after 10031 header update" }
+      $w2 = [IntPtr](@(Get-NoaInnerList $p | Where-Object { $_ -ne $w1 })[0])
+      Wait-Pump 350
     }
 
     if (-not $sessionFound) {
@@ -510,30 +536,7 @@ try {
       }
 
       # Open W2 and verify its header date matches $targetCompact (NOA may resort W1 after save!)
-      for ($findSaved = 0; $findSaved -lt 4; $findSaved++) {
-        if ($findSaved -gt 0) {
-          $cyTry = 28 + ($findSaved * 18)
-          [BkBcsUi]::PostClickClient($w1Grid, 90, $cyTry)
-          Wait-Pump 150
-        }
-        Mark-OwnInput 1500
-        [BkBcsUi]::PostMessage($btn1016, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
-        $w2Open = Wait-Until -TimeoutMs 8000 -Why "W2 BCS cows screen" -Condition { (Get-NoaInnerList $p).Count -ge 2 }
-        if (-not $w2Open) { throw "W2 (בחירת פרות להערכת מצב גופני) did not open" }
-        $w2Cand2 = @(Get-NoaInnerList $p | Where-Object { $_ -ne $w1 })[0]
-        Wait-Pump 350
-        $w2DateDw2 = [BkBcsUi]::FindChildById($w2Cand2, 1013)
-        $w2DatePb2 = if (Test-Handle $w2DateDw2) { [BkBcsUi]::FindChildById($w2DateDw2, 10) } else { [IntPtr]::Zero }
-        $w2DateTxt2 = if (Test-Handle $w2DatePb2) { ([NOACore]::Text($w2DatePb2)) -replace '[^0-9]', '' } else { "" }
-        if ($w2DateTxt2 -eq $targetCompact) {
-          $w2 = $w2Cand2
-          break
-        }
-        Mark-OwnInput 1500
-        [void][BkBcsUi]::PostMessage($w2Cand2, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-        $null = Wait-Until -TimeoutMs 4000 -Why "close unsorted W2 mismatch ($w2DateTxt2)" -Condition { (Get-NoaInnerList $p).Count -le 1 }
-        Wait-Pump 150
-      }
+      $w2 = Open-W2ForDate $p $mainH $w1 $w1Grid $w1H13 $w1H10 $btn1016 $targetCompact $targetSlash
       if (-not (Test-Handle $w2)) { throw "Could not open W2 for newly created date $targetSlash" }
     }
 
@@ -579,14 +582,15 @@ try {
               $zeroDlgStreak = 0
               $bulkSettled = $false
               $bulkFallback = $false
+              $sawReject1924 = $false
               while ($bulkSw.ElapsedMilliseconds -lt 25000) {
-                Wait-Pump 150
+                Wait-Pump 80
                 $dlgs30 = @(Get-NoaTopWindows $p)
                 if ($dlgs30.Count -eq 0) {
                   $fSettled = Get-FocusInfo
                   if ($fSettled -and $fSettled.Id -eq 11 -and $fSettled.ParentId -eq 1006) {
                     $zeroDlgStreak++
-                    if ($zeroDlgStreak -ge 2) { $bulkSettled = $true; break }
+                    if ($zeroDlgStreak -ge 3) { $bulkSettled = $true; break }
                   } else {
                     $zeroDlgStreak = 0
                   }
@@ -598,13 +602,14 @@ try {
                 if ($otherDlgs.Count -gt 0) {
                   $od = $otherDlgs[0]
                   $ot = Get-NoaTitle $od
-                  if ($ot -match 'BKR1923') {
+                  if ($ot -match 'BKR1923|BKR1924') {
+                    if ($ot -match 'BKR1924') { $sawReject1924 = $true }
                     Log ("Bulk 1030 criteria warning ($ot) - confirming OK")
                     $bOk30 = [BkBcsUi]::FindChildById($od, 1018)
                     if (-not (Test-Handle $bOk30)) { $bOk30 = [BkBcsUi]::FindButton($od, $T_ISHUR) }
                     if (Test-Handle $bOk30) { [void][BkBcsUi]::PostMessage($bOk30, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
                     else { [void][BkBcsUi]::PostMessage($od, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
-                    Wait-Pump 180
+                    Wait-Pump 80
                     continue
                   }
                   Log ("Bulk 1030 dialog (hasD30=$hasD30 title=$ot) - closing and falling back to 1019")
@@ -635,6 +640,34 @@ try {
               if (-not $bulkSettled -and -not $bulkFallback) {
                 $null = Save-Diag ("bcs_1030_nosettle_" + $batch[0].cow_number)
                 throw "Bulk 1030 did not settle onto W2 דרוג (id=11) within 25s"
+              }
+              if ($bulkSettled -and $sawReject1924) {
+                Log "Bulk 1030 had BKR1924 (rejected cow(s)) - discarding unsaved 0-rows and running batch via per-cow 1019"
+                $null = Mark-OwnInput 1500
+                [void][BkBcsUi]::PostMessage($w2, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+                $null = Wait-Until -TimeoutMs 3500 -Why "close dirty W2 after BKR1924" -Condition {
+                  ((Get-NoaTopWindows $p).Count -ge 1) -or ((Get-NoaInnerList $p).Count -le 1)
+                }
+                for ($cl = 0; $cl -lt 6 -and ((Get-NoaInnerList $p).Count -gt 1 -or (Get-NoaTopWindows $p).Count -gt 0); $cl++) {
+                  foreach ($dd in @(Get-NoaTopWindows $p)) {
+                    $bNo = [BkBcsUi]::FindButton($dd, $T_LO)
+                    if (-not (Test-Handle $bNo)) { $bNo = [BkBcsUi]::FindChildById($dd, 1018) }
+                    if (-not (Test-Handle $bNo)) { $bNo = [BkBcsUi]::FindButton($dd, $T_ISHUR) }
+                    if (Test-Handle $bNo) { [void][BkBcsUi]::PostMessage($bNo, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+                    else { [void][BkBcsUi]::PostMessage($dd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+                    Wait-Pump 160
+                  }
+                  Wait-Pump 150
+                }
+                $w2 = Open-W2ForDate $p $mainH $w1 $w1Grid $w1H13 $w1H10 $btn1016 $targetCompact $targetSlash
+                $btn1019 = [BkBcsUi]::FindChildById($w2, 1019)
+                $btn1030 = [BkBcsUi]::FindChildById($w2, 1030)
+                $pbdw1006 = [BkBcsUi]::FindChildById($w2, 1006)
+                if (-not (Test-Handle $btn1019) -or -not (Test-Handle $pbdw1006)) { throw "Missing W2 controls after BKR1924 reopen" }
+                $gridRect = [BkBcsUi]::RectOf($pbdw1006)
+                $scoreColX = [Math]::Max(20, [int][Math]::Round(($gridRect.R - $gridRect.L) * 0.17))
+                $bulkSettled = $false
+                $bulkFallback = $true
               }
               if ($bulkSettled) {
                 for ($idx = $batch.Count - 1; $idx -ge 0; $idx--) {
@@ -720,6 +753,18 @@ try {
               else { [void][BkBcsUi]::PostMessage($errDlg, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
               $null = Wait-Until -TimeoutMs 3000 -Why "close BKR1923 warning" -Condition { (Get-NoaTopWindows $p).Count -eq 0 }
               Wait-Pump 180
+            } elseif ($etitle -match 'BKR1924') {
+              Log ("Cow $cow skipped ($etitle - score date before calving date)")
+              foreach ($d in $dlgsNow) {
+                $bOk = [BkBcsUi]::FindChildById($d, 1018)
+                if (-not (Test-Handle $bOk)) { $bOk = [BkBcsUi]::FindButton($d, $T_ISHUR) }
+                if (-not (Test-Handle $bOk)) { $bOk = [BkBcsUi]::FindButton($d, $T_LO) }
+                if (Test-Handle $bOk) { [void][BkBcsUi]::PostMessage($bOk, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); Wait-Pump 160 }
+                else { [void][BkBcsUi]::PostMessage($d, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero); Wait-Pump 160 }
+              }
+              $null = Send-BcsReport $r "duplicate_skipped" ("NOA skipped BKR1924: " + $etitle)
+              [void]$processed.Add($r.outbox_id)
+              continue
             } else {
               $null = Save-Diag ("bcs_cow_err_" + $cow)
               Log ("Cow $cow picker dialog: $etitle")
@@ -789,7 +834,7 @@ try {
         $saveRc = Save-W2ChunkAndVerify $p $mainH $w2 $saveSentRows $processed
         $saveSentRows = @()
         if ($saveRc -ne 0) { $exitCode = $saveRc; break }
-        $w2 = Open-W2ForDate $p $w1 $w1Grid $btn1016 $targetCompact $targetSlash
+        $w2 = Open-W2ForDate $p $mainH $w1 $w1Grid $w1H13 $w1H10 $btn1016 $targetCompact $targetSlash
         $btn1019 = [BkBcsUi]::FindChildById($w2, 1019)
         $btn1030 = [BkBcsUi]::FindChildById($w2, 1030)
         $pbdw1006 = [BkBcsUi]::FindChildById($w2, 1006)
