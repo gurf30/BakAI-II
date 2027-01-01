@@ -8,9 +8,10 @@ import re
 import subprocess
 import threading
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 import psycopg2
 from dotenv import load_dotenv
@@ -4921,7 +4922,14 @@ def drilldown_report_view(
                 hourly_map = _latest_hourly_map([str(c.get("farm_tag") or "") for c in cows])
                 title = "דוח אפיפארם חי — פרות דורשות / מוכנות להזרעה"
                 subtitle = f"קובץ אחרון: {fd.get('last_file_name') or '—'}"
-                summary = f"מוצגות {len(cows)} פרות בחלון הזרעה עדכני מתאריך {fd.get('last_report_at') or '—'}."
+                raw_rep_at = fd.get("last_report_at")
+                if isinstance(raw_rep_at, datetime):
+                    rep_at_str = raw_rep_at.astimezone(ZoneInfo("Asia/Jerusalem")).strftime("%d/%m/%Y %H:%M")
+                elif raw_rep_at:
+                    rep_at_str = str(raw_rep_at)[:16]
+                else:
+                    rep_at_str = "—"
+                summary = f"מוצגות {len(cows)} פרות בחלון הזרעה עדכני מתאריך {rep_at_str}."
                 sections.append({
                     "heading": f"פרות דורשות כעת ({len(cows)})",
                     "headers": ["#", "פרה", "קב.", "מצב גינקולוגי", "תח.", "הז.", "ימי חל׳", "חלון הזרעה", "סיכוי התעברות", "התחלת ייחום", "חריגה פ.ז.1/2", "גרף שעתי (י/ג/א)"],
@@ -5491,7 +5499,7 @@ def serve_bakai_version_js():
       '.bakai-user-logout-btn{{width:100%;display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid #FCA5A5;background:#FEF2F2;color:#B91C1C;border-radius:10px;padding:9px 12px;font-weight:800;font-size:13px;cursor:pointer;font-family:inherit;}}' +
       '.bakai-user-logout-btn:hover{{background:#FEE2E2;}}' +
       '.bakai-user-logout-btn:disabled{{opacity:0.6;cursor:wait;}}' +
-      '@media (max-width:720px){{.topbar .brand-row,.topbar .topbar-left{{flex-wrap:wrap!important;max-width:100%!important;min-width:0!important;row-gap:6px!important;}}.topbar .brand-row>div,.topbar .topbar-left>div{{flex:1 1 200px!important;min-width:0!important;}}}}' +
+      '@media (max-width:720px){{.topbar .brand-row,.topbar .topbar-left,.hdr .hdr-brand{{flex-wrap:wrap!important;max-width:100%!important;min-width:0!important;row-gap:6px!important;}}.topbar .brand-row>div,.topbar .topbar-left>div,.hdr .hdr-brand>div:not(.bakai-logo){{flex:1 1 200px!important;min-width:0!important;}}}}' +
       '@media (max-width:520px){{.bakai-user-pill{{max-width:135px;font-size:10.5px;padding:2px 7px;}}}}' +
       '@media print{{.bakai-ver-pill.bakai-ver-fixed,.bakai-user-pill.bakai-user-fixed,.bakai-user-menu{{display:none!important;}}}}';
     document.head.appendChild(st);

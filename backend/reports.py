@@ -722,7 +722,15 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
   .hdr-brand {{
     display: flex;
     align-items: center;
-    gap: 12px;
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+    gap: 10px 12px;
+  }}
+  .hdr-brand > div:not(.bakai-logo) {{
+    flex: 1 1 210px;
+    min-width: 0;
   }}
   .bakai-logo {{
     width: 48px;
@@ -739,8 +747,8 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
     flex: 0 0 auto;
   }}
   .bakai-logo img {{ width: 100%; height: 100%; object-fit: contain; display: block; }}
-  .hdr h1 {{ margin: 0; font-size: 22px; font-weight: 800; color: #1B365D; }}
-  .hdr .sub {{ color: #3c4f49; font-size: 14px; margin-top: 4px; }}
+  .hdr h1 {{ margin: 0; font-size: 22px; font-weight: 800; color: #1B365D; line-height: 1.25; }}
+  .hdr .sub {{ color: #3c4f49; font-size: 14px; margin-top: 4px; overflow-wrap: anywhere; word-break: break-word; }}
   .hdr .meta {{ color: #3c4f49; font-size: 12px; text-align: left; font-variant-numeric: tabular-nums; }}
   .summary {{
     background: #eef4f1;
@@ -782,8 +790,12 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
   .rep-tile strong {{ display: block; font-size: 15px; color: #0f1b18; margin-top: 2px; overflow-wrap: anywhere; }}
   @media (max-width: 640px) {{
     body {{ padding: 10px 8px; }}
+    .toolbar {{ gap: 6px; margin-bottom: 10px; }}
+    .toolbar .btn {{ padding: 7px 10px; font-size: 12.5px; }}
     .page {{ padding: 14px 12px; border-radius: 12px; }}
-    .hdr h1 {{ font-size: 18px; }}
+    .hdr {{ padding-bottom: 10px; margin-bottom: 14px; }}
+    .hdr h1 {{ font-size: 18px; line-height: 1.3; }}
+    .hdr .meta {{ text-align: right; width: 100%; }}
     .rep-drawer {{ inset: 0; width: 100%; max-width: 100%; border-right: none; }}
     .rep-drawer-hdr {{ padding: 10px 12px; }}
     .rep-drawer-body {{ padding: 12px; }}
