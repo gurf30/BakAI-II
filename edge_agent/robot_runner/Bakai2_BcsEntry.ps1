@@ -87,7 +87,7 @@ function Invoke-BakaiApi([string]$Path, $Body) {
   if (-not $script:BakaiHttpClient) {
     Add-Type -AssemblyName System.Net.Http
     $script:BakaiHttpClient = New-Object System.Net.Http.HttpClient
-    $script:BakaiHttpClient.Timeout = [TimeSpan]::FromSeconds(30)
+    $script:BakaiHttpClient.Timeout = [TimeSpan]::FromSeconds(180)
   }
   $json = $Body | ConvertTo-Json -Depth 6 -Compress
   $uri = $script:BakaiApiUrl + $Path

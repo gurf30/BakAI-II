@@ -251,6 +251,39 @@ def sync_cattleeye_bcs_to_outbox(
     skipped_existing_outbox = 0
     skipped_invalid = 0
 
+    cur.execute(
+        """
+        SELECT DISTINCT a.farm_tag AS cow_number
+        FROM events_ledger e
+        JOIN animals a ON a.animal_uuid = e.animal_uuid
+        WHERE e.event_date::date BETWEEN %s AND %s
+          AND COALESCE(e.source_system, '') = 'NOA_EVENTS'
+          AND (
+              e.event_category = 'BCS'
+              OR (e.event_category = 'NOA_EVENT'
+                  AND COALESCE(e.payload->>'event_type', e.payload->'fields'->>'סוג ארוע', '') = 'מצב גופני')
+              OR (e.event_category = 'DIAG_TREAT'
+                  AND NULLIF(TRIM(COALESCE(e.payload->'fields'->>'מצב גופני', '')), '') IS NOT NULL)
+          );
+        """,
+        (dedup_since, target_date),
+    )
+    noa_existing = {_digits(r["cow_number"]) for r in cur.fetchall() if _digits(r.get("cow_number"))}
+
+    cur.execute(
+        """
+        SELECT DISTINCT cow_number
+        FROM noa_bcs_outbox
+        WHERE farm_id = %s
+          AND eval_date BETWEEN %s AND %s
+          AND status IN ('pending', 'sent', 'verified', 'skipped');
+        """,
+        (farm_id, dedup_since, dedup_until),
+    )
+    outbox_existing = {_digits(r["cow_number"]) for r in cur.fetchall() if _digits(r.get("cow_number"))}
+
+    to_insert: list[tuple[str, str, dt.date, float, str, str]] = []
+    source_ref = f"cattleeye:{target_date.isoformat()}"
     for c in candidates:
         cow = _digits(c.get("cow_number"))
         if not cow:
@@ -260,43 +293,38 @@ def sync_cattleeye_bcs_to_outbox(
             skipped_invalid += 1
             continue
 
-        if _already_has_noa_bcs(cur, cow, dedup_since, target_date):
+        if cow in noa_existing:
             skipped_recent_noa += 1
             continue
 
-        cur.execute(
-            """
-            SELECT 1 FROM noa_bcs_outbox
-            WHERE farm_id = %s AND cow_number = %s
-              AND eval_date BETWEEN %s AND %s
-              AND status IN ('pending', 'sent', 'verified', 'skipped')
-            LIMIT 1;
-            """,
-            (farm_id, cow, dedup_since, dedup_until),
-        )
-        if cur.fetchone():
+        if cow in outbox_existing:
             skipped_existing_outbox += 1
             continue
 
+        note_txt = f"ממוצע {c['obs_cnt']} תצפיות CattleEye ({window_start.strftime('%d/%m')}–{target_date.strftime('%d/%m')})"
+        to_insert.append((farm_id, cow, target_date, bcs_q, source_ref, note_txt))
+        added += 1
+
+    if to_insert:
+        cow_list = [row[1] for row in to_insert]
         cur.execute(
             """
             DELETE FROM noa_bcs_outbox
-            WHERE farm_id = %s AND cow_number = %s AND eval_date = %s AND source_kind = 'cattleeye'
-              AND status IN ('needs_review', 'failed');
+            WHERE farm_id = %s AND eval_date = %s AND source_kind = 'cattleeye'
+              AND status IN ('needs_review', 'failed')
+              AND cow_number = ANY(%s);
             """,
-            (farm_id, cow, target_date),
+            (farm_id, target_date, cow_list),
         )
-        note_txt = f"ממוצע {c['obs_cnt']} תצפיות CattleEye ({window_start.strftime('%d/%m')}–{target_date.strftime('%d/%m')})"
-        cur.execute(
+        cur.executemany(
             """
             INSERT INTO noa_bcs_outbox (
                 farm_id, cow_number, eval_date, bcs_score,
                 eval_mode, evaluator_name, source_kind, source_ref_id, notes, status
             ) VALUES (%s, %s, %s, %s, 'עצמאי', 'קאטלאיי', 'cattleeye', %s, %s, 'pending');
             """,
-            (farm_id, cow, target_date, bcs_q, f"cattleeye:{target_date.isoformat()}", note_txt),
+            to_insert,
         )
-        added += 1
 
     return {
         "eval_date": target_date.isoformat(),
