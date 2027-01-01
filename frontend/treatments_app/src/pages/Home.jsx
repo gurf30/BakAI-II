@@ -15,19 +15,53 @@ import { T, isRtlLang } from "@/lib/injectionTranslations";
 import { useLang } from "@/lib/LanguageContext";
 import { useSelectedDate } from "@/lib/SelectedDateContext";
 import { useAccessGate } from "@/lib/AccessGateContext";
-import { fetchStateVersion, farmData, fetchHomeBootstrap, readBootCache } from "@/lib/farmData";
+import { fetchStateVersion, farmData, fetchHomeBootstrap, readBootCache, writeBootCache } from "@/lib/farmData";
 import { getFarmId } from "@/lib/farm";
 import { milkingState } from "@/lib/milking";
+import { useToast } from "@/components/ui/use-toast";
 import useDaySwipe from "@/hooks/useDaySwipe";
 
 // the day strip covers 15 days back and forward — swiping stays inside it
 const STRIP_DAYS = 15;
+const pendingStoreKey = (farmId) => `bakai_treat_pending_updates_v1_${farmId}`;
+
+function readPendingMap(farmId) {
+  try {
+    const raw = localStorage.getItem(pendingStoreKey(farmId));
+    const parsed = raw ? JSON.parse(raw) : {};
+    if (!parsed || typeof parsed !== "object") return {};
+    const cutoff = Date.now() - 24 * 3600 * 1000;
+    const clean = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v && v.id && Number(v.ts || 0) > cutoff) clean[k] = v;
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function writePendingMap(farmId, mapObj) {
+  try {
+    const keys = Object.keys(mapObj || {});
+    if (!keys.length) localStorage.removeItem(pendingStoreKey(farmId));
+    else localStorage.setItem(pendingStoreKey(farmId), JSON.stringify(mapObj));
+  } catch {}
+}
 
 export default function Home() {
   const { lang } = useLang();
   const { userLabel, canEdit } = useAccessGate();
+  const { toast } = useToast();
   const { selectedDate, setSelectedDate } = useSelectedDate();
   const lastVerRef = useRef(null);
+  const fetchSeqRef = useRef(0);
+  const bootDateLoadedRef = useRef("");
+  const mutSeqRef = useRef(0);
+  const lastTapTsRef = useRef({});
+  const flushingRef = useRef(false);
+  const pendingUpdatesRef = useRef(readPendingMap(getFarmId()));
+  const [pendingCount, setPendingCount] = useState(() => Object.keys(pendingUpdatesRef.current).length);
 
   // swiping the list left/right moves one day forward/back
   const shiftDay = useCallback(
@@ -57,6 +91,42 @@ export default function Home() {
   const tomorrowStr = moment().add(1, "day").format("YYYY-MM-DD");
   const [warnTasks, setWarnTasks] = useState([]);
 
+  const syncPendingState = useCallback(() => {
+    const farmId = getFarmId();
+    writePendingMap(farmId, pendingUpdatesRef.current);
+    setPendingCount(Object.keys(pendingUpdatesRef.current).length);
+  }, []);
+
+  const overlayPending = useCallback((rows) => {
+    const pmap = pendingUpdatesRef.current || {};
+    if (!Object.keys(pmap).length) return rows;
+    return (rows || []).map((t) => {
+      const p = pmap[t.id];
+      if (!p) return t;
+      return {
+        ...t,
+        done: p.done,
+        done_at: p.done_at,
+        done_by: p.done_by,
+        _pendingSync: true,
+      };
+    });
+  }, []);
+
+  const patchBootCacheTask = useCallback((farmId, targetDate, taskId, patch) => {
+    try {
+      const cached = readBootCache(farmId, targetDate);
+      if (!cached || !Array.isArray(cached.raw)) return;
+      let changed = false;
+      const nextRaw = cached.raw.map((r) => {
+        if (r.id !== taskId) return r;
+        changed = true;
+        return { ...r, ...patch };
+      });
+      if (changed) writeBootCache(farmId, targetDate, { ...cached, raw: nextRaw });
+    } catch {}
+  }, []);
+
   const applyBootstrapPayload = useCallback((boot, targetDate) => {
     if (!boot) return;
     if (typeof boot.version === "number") lastVerRef.current = boot.version;
@@ -64,35 +134,101 @@ export default function Home() {
     const { list } = dedupeTasks(boot.raw || []);
     setMilking(boot.milking_map || {});
     setDiscardSource((boot.discard_source || []).filter((t) => !isDryOffDrug(t.drug, catalog)));
-    setTasks(expandDay(list, targetDate, catalog));
+    setTasks(overlayPending(expandDay(list, targetDate, catalog)));
     setUpcoming((boot.upcoming || []).filter((t) => !isDryOffDrug(t.drug, catalog)));
-    setWarnTasks((boot.warn_tasks || []).filter((t) => t.pregnant_warning === true));
+    setWarnTasks(overlayPending((boot.warn_tasks || []).filter((t) => t.pregnant_warning === true)));
     setLoading(false);
-  }, []);
+  }, [overlayPending]);
 
   const loadWarn = useCallback(async () => {}, []);
 
   const loadTasks = useCallback(async () => {
     const farmId = getFarmId();
-    const cached = readBootCache(farmId, selectedDate);
-    if (cached) {
-      applyBootstrapPayload(cached, selectedDate);
+    const mySeq = ++fetchSeqRef.current;
+    // Only paint cached bootstrap on initial load of this date — never overwrite live optimistic UI during background polls
+    if (bootDateLoadedRef.current !== selectedDate) {
+      bootDateLoadedRef.current = selectedDate;
+      pendingUpdatesRef.current = readPendingMap(farmId);
+      setPendingCount(Object.keys(pendingUpdatesRef.current).length);
+      const cached = readBootCache(farmId, selectedDate);
+      if (cached) {
+        applyBootstrapPayload(cached, selectedDate);
+      }
     }
     try {
       const boot = await fetchHomeBootstrap(selectedDate);
+      if (mySeq !== fetchSeqRef.current) return;
       applyBootstrapPayload(boot, selectedDate);
     } catch (e) {
       console.error("Failed to load tasks", e);
     } finally {
-      setLoading(false);
+      if (mySeq === fetchSeqRef.current) setLoading(false);
     }
   }, [selectedDate, applyBootstrapPayload]);
+
+  const flushPendingUpdates = useCallback(async () => {
+    if (flushingRef.current) return;
+    const entries = Object.values(pendingUpdatesRef.current || {}).filter((p) => !p.inFlight);
+    if (!entries.length) return;
+    flushingRef.current = true;
+    const farmId = getFarmId();
+    let anySucceeded = false;
+    try {
+      for (const item of entries) {
+        const curEntry = pendingUpdatesRef.current[item.id];
+        if (!curEntry || curEntry.seq !== item.seq || curEntry.inFlight) continue;
+        curEntry.inFlight = true;
+        try {
+          const updated = await farmData.update("InjectionTask", item.id, {
+            done: item.done,
+            done_at: item.done_at,
+          });
+          if (updated && typeof updated.state_version === "number") {
+            lastVerRef.current = Math.max(lastVerRef.current || 0, updated.state_version);
+          }
+          if (pendingUpdatesRef.current[item.id]?.seq === item.seq) {
+            delete pendingUpdatesRef.current[item.id];
+            syncPendingState();
+            anySucceeded = true;
+            if (updated && updated.id) {
+              setTasks((prev) => prev.map((t) => (t.id === updated.id ? { ...t, ...updated, _pendingSync: false } : t)));
+              patchBootCacheTask(farmId, selectedDate, updated.id, updated);
+            }
+          }
+        } catch (err) {
+          if (pendingUpdatesRef.current[item.id]?.seq === item.seq) {
+            pendingUpdatesRef.current[item.id].inFlight = false;
+            if (err?.permanent) {
+              delete pendingUpdatesRef.current[item.id];
+              syncPendingState();
+              setTasks((prev) => prev.map((t) => (t.id === item.id ? { ...t, _pendingSync: false } : t)));
+              loadTasks();
+              toast({
+                variant: "destructive",
+                title: "הסימון לא נשמר",
+                description: err?.message || "שגיאה בעדכון הטיפול",
+              });
+            }
+          }
+        }
+      }
+    } finally {
+      flushingRef.current = false;
+    }
+    if (anySucceeded && Object.keys(pendingUpdatesRef.current).length === 0) {
+      toast({ title: "כל ההזרקות שחיכו סונכרנו בהצלחה ✓" });
+    }
+  }, [loadTasks, patchBootCacheTask, selectedDate, syncPendingState, toast]);
 
   useEffect(() => {
     loadTasks();
     loadWarn();
-    // Smart 2.5s state-version polling: checks monotonic Neon counter and refreshes across phones immediately
+    flushPendingUpdates();
+    // Smart 2.5s state-version polling + automatic retry flush for any offline/stalled toggles
     const interval = setInterval(async () => {
+      if (Object.keys(pendingUpdatesRef.current).length > 0) {
+        flushPendingUpdates();
+      }
       try {
         const st = await fetchStateVersion();
         if (lastVerRef.current !== null && st.version !== lastVerRef.current) {
@@ -107,10 +243,18 @@ export default function Home() {
         /* ignore transient network hiccups */
       }
     }, 2500);
+    const onOnline = () => flushPendingUpdates();
+    const onVis = () => {
+      if (document.visibilityState === "visible") flushPendingUpdates();
+    };
+    window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVis);
     return () => {
       clearInterval(interval);
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVis);
     };
-  }, [loadTasks, loadWarn]);
+  }, [loadTasks, loadWarn, flushPendingUpdates]);
 
   // a treatment added from the floating "+" (rendered by the shell) refreshes the list
   useEffect(() => {
@@ -124,13 +268,35 @@ export default function Home() {
 
   const toggle = useCallback(async (task) => {
     if (!canEdit) return;
+    const nowMs = Date.now();
+    const prevTap = lastTapTsRef.current[task.id] || 0;
+    if (nowMs - prevTap < 380) return;
+    lastTapTsRef.current[task.id] = nowMs;
+
+    const farmId = getFarmId();
     const newDone = !task.done;
     const newDoneAt = newDone ? new Date().toISOString() : null;
     const newDoneBy = newDone ? (userLabel || "") : null;
+    const seq = ++mutSeqRef.current;
+
+    pendingUpdatesRef.current[task.id] = {
+      id: task.id,
+      cow_number: task.cow_number,
+      done: newDone,
+      done_at: newDoneAt,
+      done_by: newDoneBy,
+      seq,
+      ts: nowMs,
+      inFlight: true,
+    };
+    syncPendingState();
+
     // optimistic update
     setTasks((prev) =>
       prev.map((t) =>
-        t.id === task.id ? { ...t, done: newDone, done_at: newDoneAt, done_by: newDoneBy } : t
+        t.id === task.id
+          ? { ...t, done: newDone, done_at: newDoneAt, done_by: newDoneBy, _pendingSync: false }
+          : t
       )
     );
     try {
@@ -138,20 +304,51 @@ export default function Home() {
         done: newDone,
         done_at: newDoneAt,
       });
-      if (updated && updated.id) {
-        setTasks((prev) => prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)));
+      if (updated && typeof updated.state_version === "number") {
+        lastVerRef.current = Math.max(lastVerRef.current || 0, updated.state_version);
       }
-      window.dispatchEvent(new Event("injection-tasks-changed"));
+      if (pendingUpdatesRef.current[task.id]?.seq !== seq) {
+        // Newer tap happened while this request was in flight; let newer state win
+        return;
+      }
+      delete pendingUpdatesRef.current[task.id];
+      syncPendingState();
+      if (updated && updated.id) {
+        setTasks((prev) => prev.map((t) => (t.id === updated.id ? { ...t, ...updated, _pendingSync: false } : t)));
+        patchBootCacheTask(farmId, selectedDate, updated.id, updated);
+      }
     } catch (e) {
-      // revert on failure
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === task.id ? { ...t, done: task.done, done_at: task.done_at, done_by: task.done_by } : t
-        )
-      );
+      if (pendingUpdatesRef.current[task.id]?.seq !== seq) return;
+      if (e?.permanent) {
+        delete pendingUpdatesRef.current[task.id];
+        syncPendingState();
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === task.id
+              ? { ...t, done: task.done, done_at: task.done_at, done_by: task.done_by, _pendingSync: false }
+              : t
+          )
+        );
+        toast({
+          variant: "destructive",
+          title: "הסימון לא נשמר",
+          description: e?.message || "שגיאה בשמירת ההזרקה",
+        });
+      } else {
+        // Keep user's checkmark & queue automatic background retry instead of silently unchecking
+        pendingUpdatesRef.current[task.id].inFlight = false;
+        syncPendingState();
+        setTasks((prev) =>
+          prev.map((t) => (t.id === task.id ? { ...t, _pendingSync: true } : t))
+        );
+        toast({
+          title: "בעיית קליטה — נשמר לשליחה אוטומטית",
+          description: `פרה ${task.cow_number}: תיסונכרן מיד כשהרשת תחזור`,
+        });
+      }
       console.error("Failed to update task", e);
     }
-  }, [canEdit, userLabel]);
+  }, [canEdit, patchBootCacheTask, selectedDate, syncPendingState, toast, userLabel]);
 
   const todayTasks = useMemo(
     () =>
@@ -208,6 +405,22 @@ export default function Home() {
 
       <div className="p-2 space-y-3">
         <LastSyncedCaption />
+        {pendingCount > 0 && (
+          <div
+            className="flex items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-xs font-bold"
+            style={{ backgroundColor: "#fffbeb", borderColor: "#f59e0b", color: "#92400e" }}
+          >
+            <span>⏳ ממתין לסנכרון ברשת ({pendingCount}) — נשלח אוטומטית</span>
+            <button
+              type="button"
+              onClick={flushPendingUpdates}
+              className="rounded border px-2 py-0.5 text-[11px] font-extrabold bg-white"
+              style={{ borderColor: "#f59e0b", color: "#92400e" }}
+            >
+              נסה עכשיו
+            </button>
+          </div>
+        )}
 
         {loading ? (
           <div className="flex justify-center py-8">

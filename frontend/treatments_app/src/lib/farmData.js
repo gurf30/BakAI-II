@@ -63,34 +63,77 @@ export async function fetchHomeBootstrap(date) {
   return d;
 }
 
+const TRANSIENT_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function fetchWithTimeout(url, opts = {}, timeoutMs = 15000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...opts, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function call(payload) {
   const farmId = getFarmId();
+  const isRead = ["list", "filter", "get", "count", "aggregate"].includes(payload?.action);
+  const canRetry = isRead || (payload?.action === "update" && payload?.entity === "InjectionTask");
   if (payload?.action === "list" && CACHEABLE_CATALOGS.has(payload?.entity)) {
     const cached = readCatCache(farmId, payload.entity);
     if (cached) return cached;
   }
-  const res = await fetch(`/api/farms/${encodeURIComponent(farmId)}/treatments/farm-data`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(payload),
-  });
-  if (res.status === 401 || res.status === 403) {
-    if (res.status === 401) {
-      window.dispatchEvent(new Event("farm-access-denied"));
+  const maxAttempts = canRetry ? 3 : 1;
+  let lastErr = null;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      const res = await fetchWithTimeout(
+        `/api/farms/${encodeURIComponent(farmId)}/treatments/farm-data`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify(payload),
+        },
+        15000
+      );
+      if (res.status === 401 || res.status === 403) {
+        if (res.status === 401) {
+          window.dispatchEvent(new Event("farm-access-denied"));
+        }
+        const b = await res.json().catch(() => ({}));
+        const err = new Error(b.detail || "אין הרשאה לפעולה זו");
+        err.status = res.status;
+        err.permanent = true;
+        throw err;
+      }
+      if (!res.ok) {
+        const b = await res.json().catch(() => ({}));
+        const err = new Error(b.detail || `farmData failed (${res.status})`);
+        err.status = res.status;
+        err.permanent = [400, 404, 422].includes(res.status);
+        if (canRetry && TRANSIENT_STATUS.has(res.status) && attempt < maxAttempts - 1) {
+          lastErr = err;
+          await sleep(attempt === 0 ? 700 : 1600);
+          continue;
+        }
+        throw err;
+      }
+      const data = await res.json();
+      if (payload?.action === "list" && CACHEABLE_CATALOGS.has(payload?.entity)) {
+        writeCatCache(farmId, payload.entity, data);
+      }
+      return data;
+    } catch (err) {
+      if (err?.permanent || !canRetry || attempt >= maxAttempts - 1) {
+        throw err;
+      }
+      lastErr = err;
+      await sleep(attempt === 0 ? 700 : 1600);
     }
-    const b = await res.json().catch(() => ({}));
-    throw new Error(b.detail || "אין הרשאה לפעולה זו");
   }
-  if (!res.ok) {
-    const b = await res.json().catch(() => ({}));
-    throw new Error(b.detail || `farmData failed (${res.status})`);
-  }
-  const data = await res.json();
-  if (payload?.action === "list" && CACHEABLE_CATALOGS.has(payload?.entity)) {
-    writeCatCache(farmId, payload.entity, data);
-  }
-  return data;
+  throw lastErr || new Error("farmData failed");
 }
 
 export async function fetchStateVersion() {

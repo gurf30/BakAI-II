@@ -307,6 +307,14 @@ export default function TaskCard({ task, onToggle, onDeleted, hideToggle = false
                 ✓ {task.done_by}
               </span>
             )}
+            {task._pendingSync && (
+              <span
+                className="inline-block rounded-md px-1.5 py-0.5 text-[0.625rem] font-bold whitespace-nowrap"
+                style={{ backgroundColor: "#fffbeb", color: "#92400e", border: "1px solid #f59e0b" }}
+              >
+                ⏳ ממתין לרשת
+              </span>
+            )}
           </span>
         </div>
 

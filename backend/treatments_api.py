@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import os
 import re
 import threading
@@ -21,6 +22,8 @@ from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel
 
 from backend.auth import require_farm_access
+
+logger = logging.getLogger("bakai.treatments")
 
 _SEED_DIR = Path(__file__).resolve().parent.parent / "ingestion" / "seed_data"
 
@@ -1292,12 +1295,22 @@ def handle_farm_data(farm_id: str, body: FarmDataReq, request: Request):
                 )
                 saved = cur.fetchone()
                 if "done" in upd:
-                    _write_through_event_ledger(cur, saved, bool(saved["done"]), user.get("label") or "עובד")
+                    try:
+                        cur.execute("SAVEPOINT sp_treat_ledger")
+                        _write_through_event_ledger(cur, saved, bool(saved["done"]), user.get("label") or "עובד")
+                        cur.execute("RELEASE SAVEPOINT sp_treat_ledger")
+                    except Exception:
+                        cur.execute("ROLLBACK TO SAVEPOINT sp_treat_ledger")
+                        logger.exception("Failed ledger write-through for task %s", tid)
                 updated.append(_serialize_task(saved))
 
-            _bump_version(cur, farm_id)
+            new_ver = _bump_version(cur, farm_id)
             conn.commit()
-            return updated[0] if action == "update" and updated else updated
+            if action == "update" and updated:
+                res_obj = dict(updated[0])
+                res_obj["state_version"] = new_ver
+                return res_obj
+            return updated
 
         if action in ("delete", "deleteMany"):
             target_ids = [body.id] if action == "delete" and body.id else list(body.ids or [])
