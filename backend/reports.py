@@ -654,6 +654,10 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
 <style>
   @page {{ size: A4; margin: 14mm; }}
   * {{ box-sizing: border-box; }}
+  html {{
+    max-width: 100%;
+    overflow-x: clip;
+  }}
   body {{
     font-family: "Heebo", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
     background: radial-gradient(1200px 600px at 100% -10%, #e3efe9 0%, transparent 60%), #F7F5EF;
@@ -661,9 +665,14 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
     margin: 0;
     padding: 24px 16px;
     direction: rtl;
+    max-width: 100%;
+    overflow-x: clip;
   }}
   .page {{
     max-width: 960px;
+    width: 100%;
+    min-width: 0;
+    overflow-x: hidden;
     margin: 0 auto;
     background: #ffffff;
     border: 1px solid #dfe6e3;
@@ -750,7 +759,7 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
   .kpi-val {{ font-size: 18px; font-weight: 800; margin-top: 3px; font-variant-numeric: tabular-nums; color: #1B365D; }}
   p {{ margin: 6px 0; line-height: 1.65; font-size: 14px; }}
   ul {{ margin: 6px 0; padding-right: 20px; line-height: 1.65; font-size: 14px; }}
-  .tbl-wrap {{ overflow-x: auto; margin-top: 8px; }}
+  .tbl-wrap {{ max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; margin-top: 8px; }}
   table {{ width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; }}
   th, td {{ border: 1px solid #dfe6e3; padding: 6px 7px; }}
   td {{ white-space: nowrap; }}
@@ -764,14 +773,25 @@ def render_report_html(report: dict[str, Any], standalone_download: bool = False
   a.tag-pill:hover {{ background: #b2dfdb; color: #1B365D; border-color: #1B365D; }}
   .rep-backdrop {{ position: fixed; inset: 0; background: rgba(15, 27, 24, 0.35); z-index: 60; display: none; }}
   .rep-backdrop.open {{ display: block; }}
-  .rep-drawer {{ position: fixed; top: 0; left: 0; bottom: 0; width: min(560px, 100vw); background: #ffffff; border-right: 1px solid #dfe6e3; box-shadow: 8px 0 32px rgba(15, 27, 24, 0.16); z-index: 70; display: flex; flex-direction: column; transform: translateX(-100%); transition: transform 0.18s ease-out; }}
+  .rep-drawer {{ position: fixed; top: 0; left: 0; bottom: 0; width: min(560px, 100%); max-width: 100%; background: #ffffff; border-right: 1px solid #dfe6e3; box-shadow: 8px 0 32px rgba(15, 27, 24, 0.16); z-index: 70; display: flex; flex-direction: column; transform: translateX(-100%); transition: transform 0.18s ease-out; }}
   .rep-drawer.open {{ transform: translateX(0); }}
-  .rep-drawer-hdr {{ padding: 14px 18px; background: linear-gradient(135deg, #eef4f1 0%, #e3efe9 100%); border-bottom: 1px solid #dfe6e3; display: flex; align-items: center; justify-content: space-between; gap: 10px; }}
-  .rep-drawer-body {{ flex: 1; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }}
+  .rep-drawer-hdr {{ padding: 14px 18px; background: linear-gradient(135deg, #eef4f1 0%, #e3efe9 100%); border-bottom: 1px solid #dfe6e3; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; }}
+  .rep-drawer-body {{ flex: 1; min-width: 0; overflow-x: hidden; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }}
   .rep-grid {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }}
-  .rep-tile {{ background: #fbfdfc; border: 1px solid #dfe6e3; border-radius: 10px; padding: 8px 10px; font-size: 12px; color: #3c4f49; }}
-  .rep-tile strong {{ display: block; font-size: 15px; color: #0f1b18; margin-top: 2px; }}
+  .rep-tile {{ min-width: 0; overflow-wrap: anywhere; background: #fbfdfc; border: 1px solid #dfe6e3; border-radius: 10px; padding: 8px 10px; font-size: 12px; color: #3c4f49; }}
+  .rep-tile strong {{ display: block; font-size: 15px; color: #0f1b18; margin-top: 2px; overflow-wrap: anywhere; }}
+  @media (max-width: 640px) {{
+    body {{ padding: 10px 8px; }}
+    .page {{ padding: 14px 12px; border-radius: 12px; }}
+    .hdr h1 {{ font-size: 18px; }}
+    .rep-drawer {{ inset: 0; width: 100%; max-width: 100%; border-right: none; }}
+    .rep-drawer-hdr {{ padding: 10px 12px; }}
+    .rep-drawer-body {{ padding: 12px; }}
+    .rep-grid {{ gap: 6px; }}
+    .rep-tile strong {{ font-size: 13.5px; }}
+  }}
   @media print {{
+    html, body {{ overflow: visible; max-width: none; }}
     body {{ background: #ffffff; padding: 0; }}
     .page {{ box-shadow: none; border: none; padding: 0; max-width: 100%; }}
     .no-print {{ display: none !important; }}

@@ -2693,6 +2693,7 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str, light: bool = Fals
         max_ok = date.today() + timedelta(days=1)
         for cand in (
             raw_ev_rows[0].get("date") if raw_ev_rows else None,
+            last_snap_date,
             noa_milk_history[0].get("milk_date") if noa_milk_history else None,
             afimilk_metrics[0].get("report_date") if afimilk_metrics else None,
             cattleeye_history[0].get("observed_date_il") if cattleeye_history else None,
