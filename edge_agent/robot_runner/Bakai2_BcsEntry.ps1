@@ -49,6 +49,7 @@ public class BkBcsUi {
   [DllImport("user32.dll")] public static extern IntPtr PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsChild(IntPtr hWndParent, IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
@@ -79,6 +80,11 @@ public class BkBcsUi {
     IntPtr lp = (IntPtr)(((cy & 0xFFFF) << 16) | (cx & 0xFFFF));
     SendMessage(h, 0x0201, (IntPtr)1, lp);
     SendMessage(h, 0x0202, IntPtr.Zero, lp);
+  }
+  public static void PostClickAsync(IntPtr h, int cx, int cy){
+    IntPtr lp = (IntPtr)(((cy & 0xFFFF) << 16) | (cx & 0xFFFF));
+    PostMessage(h, 0x0201, (IntPtr)1, lp);
+    PostMessage(h, 0x0202, IntPtr.Zero, lp);
   }
 }
 "@
@@ -154,17 +160,17 @@ function Get-W1ClipboardSessions($procObj, [IntPtr]$mainH, [IntPtr]$w1Grid, [int
   try {
     Invoke-StaAction { [System.Windows.Forms.Clipboard]::SetText("__BK_EMPTY__") } | Out-Null
   } catch {}
-  $null = Front-Win $mainH
-  [void][BkBcsUi]::PostClickClient($w1Grid, $evalX, 28)
-  $null = Wait-Pump 150
+  [void][BkBcsUi]::PostClickAsync($w1Grid, $evalX, 28)
+  $null = Wait-Pump 200
   $null = Mark-OwnInput 2000
   Ctrl-Phys-Key 0x45
   $expDlg = [IntPtr]::Zero
   for ($i = 0; $i -lt 12; $i++) {
     $null = Wait-Pump 180
     foreach ($d in @(Get-NoaTopWindows $procObj)) {
-      $dt = Get-NoaTitle $d
-      if ($dt -match 'יצוא') { $expDlg = $d; break }
+      $c7 = [BkBcsUi]::FindChildById($d, 7)
+      $c1006 = [BkBcsUi]::FindChildById($d, 1006)
+      if ((Test-Handle $c7) -and (Test-Handle $c1006)) { $expDlg = $d; break }
     }
     if ($expDlg -ne [IntPtr]::Zero) { break }
   }
@@ -756,11 +762,18 @@ try {
                 $dlgs30 = @(Get-NoaTopWindows $p)
                 if ($dlgs30.Count -eq 0) {
                   $fSettled = Get-FocusInfo
-                  if ($fSettled -and $fSettled.Id -eq 11 -and $fSettled.ParentId -eq 1006) {
+                  if ($fSettled -and $fSettled.Id -eq 11 -and $fSettled.ParentId -eq 1006 -and [BkBcsUi]::IsChild($w2, $fSettled.Handle)) {
                     $zeroDlgStreak++
                     if ($zeroDlgStreak -ge 3) { $bulkSettled = $true; break }
                   } else {
                     $zeroDlgStreak = 0
+                    if ($bulkSw.ElapsedMilliseconds -gt 5500) {
+                      Write-BkLog ("Bulk 1030 closed with focus id=$($fSettled.Id) par=$($fSettled.ParentId) inW2=$(if($fSettled){[BkBcsUi]::IsChild($w2,$fSettled.Handle)}else{$false}) - falling back cleanly to 1019")
+                      $null = Save-Diag ("bcs_1030_nosettle_" + $batch[0].cow_number)
+                      $sawReject1924 = $true
+                      $bulkSettled = $true
+                      break
+                    }
                   }
                   continue
                 }
@@ -947,21 +960,22 @@ try {
             }
           }
 
-          # Ensure focus is on W2's דרוג column (Edit id=11 inside pbdw 1006)
+          # Ensure focus is on W2's דרוג column (Edit id=11 inside W2's pbdw 1006, never W1!)
           $focScore = Get-FocusInfo
-          if (-not $focScore -or $focScore.Id -ne 11 -or $focScore.ParentId -ne 1006) {
-            Send "{TAB}" 180
-            $focScore = Get-FocusInfo
-            if (-not $focScore -or $focScore.Id -ne 11 -or $focScore.ParentId -ne 1006) {
-              $rowY = [Math]::Min([Math]::Max(24, 28 + ($rowPos - 1) * 18), ($gridRect.B - $gridRect.T) - 18)
-              [void][BkBcsUi]::PostClickClient($pbdw1006, $scoreColX, $rowY)
-              Wait-Pump 180
+          if (-not $focScore -or -not [BkBcsUi]::IsChild($w2, $focScore.Handle) -or $focScore.Id -ne 11 -or $focScore.ParentId -ne 1006) {
+            if ($focScore -and [BkBcsUi]::IsChild($w2, $focScore.Handle)) {
+              Send "{TAB}" 180
               $focScore = Get-FocusInfo
             }
           }
-          if (-not $focScore -or $focScore.Id -ne 11) {
+          if (-not $focScore -or -not [BkBcsUi]::IsChild($w2, $focScore.Handle) -or $focScore.Id -ne 11 -or $focScore.ParentId -ne 1006) {
             $null = Save-Diag ("bcs_nofocus_" + $cow)
-            throw ("Could not focus דרוג (id=11) for cow $cow (got id=$($focScore.Id) par=$($focScore.ParentId))")
+            throw ("Could not focus W2 דרוג (id=11) for cow $cow (got id=$($focScore.Id) par=$($focScore.ParentId))")
+          }
+          $cur1019Txt = ([BkField]::WmText($focScore.Handle)).Trim()
+          if ($cur1019Txt -ne '0') {
+            $null = Save-Diag ("bcs_badcell1019_" + $cow)
+            throw ("1019 cell safety guard cow=$cow (txt='$cur1019Txt' want '0')")
           }
           Send-BcsNumericKeys $scoreStr
           Wait-Pump 120
@@ -994,8 +1008,8 @@ try {
 
       if ($TestOne -or $exitCode -ne 0) { break }
 
-      # Flush checkpoint every batch (up to 25 rows) so large CattleEye batches persist safely
-      if ($saveSentRows.Count -ge 25 -and ($offset + $batch.Count) -lt $grpRows.Count) {
+      # Flush after every non-empty batch so $saveSentRows is always empty before any next 1030 BKR1924 discard!
+      if ($saveSentRows.Count -gt 0 -and ($offset + $batch.Count) -lt $grpRows.Count) {
         Log ("Checkpoint flush: saving " + $saveSentRows.Count + " rows at $($offset + $batch.Count)/$($grpRows.Count)")
         $saveRc = Save-W2ChunkAndVerify $p $mainH $w2 $saveSentRows $processed
         $saveSentRows = @()
