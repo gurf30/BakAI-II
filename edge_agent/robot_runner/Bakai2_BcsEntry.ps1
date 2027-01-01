@@ -49,6 +49,7 @@ public class BkBcsUi {
   [DllImport("user32.dll")] public static extern IntPtr PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool IsChild(IntPtr hWndParent, IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
@@ -191,7 +192,17 @@ function Get-W1ClipboardSessions($procObj, [IntPtr]$mainH, [IntPtr]$w1Grid, [int
   $null = Wait-Pump 120
   [void][BkBcsUi]::PostMessage($btnOk, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
   $null = Wait-Until -TimeoutMs 5000 -Why "close W1 export dialog" -Condition { (Get-NoaTopWindows $procObj).Count -eq 0 }
-  $null = Wait-Pump 250
+  $null = Wait-Pump 550
+  # NOA sometimes shows an async BKR9930 info popup right after Ctrl+E Clipboard export
+  foreach ($dPost in @(Get-NoaTopWindows $procObj)) {
+    $tPost = Get-NoaTitle $dPost
+    Write-BkLog ("Post-Clipboard popup '$tPost' - dismissing cleanly")
+    $bOkP = [BkBcsUi]::FindChildById($dPost, 1018)
+    if (-not (Test-Handle $bOkP)) { $bOkP = [BkBcsUi]::FindButton($dPost, $T_ISHUR) }
+    if (Test-Handle $bOkP) { [void][BkBcsUi]::PostMessage($bOkP, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+    else { [void][BkBcsUi]::PostMessage($dPost, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+    $null = Wait-Pump 220
+  }
 
   $clip = ""
   try { $clip = [string](Invoke-StaAction { [System.Windows.Forms.Clipboard]::GetText() }) } catch { $clip = "" }
@@ -297,11 +308,11 @@ function Find-W1SessionAndOpenW2($procObj, [IntPtr]$mainH, [IntPtr]$w1, [IntPtr]
   $gridW = [Math]::Max(200, $gridRc.R - $gridRc.L)
   $maxRowsPerPage = [Math]::Max(6, [int][Math]::Floor(($gridH - 36) / 18))
 
-  $dateX = 327
+  $dateX = [Math]::Max(20, $gridW - 50)
   if (Test-Handle $w1H13) {
     $r13 = [BkBcsUi]::RectOf($w1H13)
     $cx13 = [int][Math]::Round((($r13.L + $r13.R) / 2.0) - $gridRc.L)
-    if ($cx13 -gt 20 -and $cx13 -lt ($gridW - 10)) { $dateX = $cx13 }
+    if ($cx13 -gt ($gridW * 0.6) -and $cx13 -lt ($gridW - 10)) { $dateX = $cx13 }
   }
   $evalX = 90
   if (Test-Handle $w1H10) {
@@ -346,10 +357,8 @@ function Find-W1SessionAndOpenW2($procObj, [IntPtr]$mainH, [IntPtr]$w1, [IntPtr]
       $cy = 28 + ($tryVis * 18)
       if ($cy -gt ($gridH - 12)) { continue }
       [void][BkBcsUi]::PostClickClient($w1Grid, $dateX, $cy)
-      $null = Wait-Pump 65
-      [void][BkBcsUi]::PostClickClient($w1Grid, $evalX, $cy)
-      $null = Wait-Pump 65
-      $gotEval = ([NOACore]::Text($w1H10)).Trim()
+      $null = Wait-Pump 80
+      $gotEval = [string]$hit.EvalName
       $null = Mark-OwnInput 1500
       [void][BkBcsUi]::PostMessage($btn1016, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
       $w2Open = Wait-Until -TimeoutMs 8000 -Why "W2 BCS direct jump row $hitIdx" -Condition { (Get-NoaInnerList $procObj).Count -ge 2 }
@@ -361,6 +370,8 @@ function Find-W1SessionAndOpenW2($procObj, [IntPtr]$mainH, [IntPtr]$w1, [IntPtr]
       $w2DateTxt = if (Test-Handle $w2DatePb) { ([NOACore]::Text($w2DatePb)) -replace '[^0-9]', '' } else { "" }
       Write-BkLog ("W2 direct check idx=$hitIdx tryVis=$tryVis gotDate='$w2DateTxt' wantDate='$targetCompact'")
       if ($w2DateTxt -eq $targetCompact) {
+        $mdiC = [BkBcsUi]::GetParent($w2Cand)
+        if (Test-Handle $mdiC) { [void][BkBcsUi]::SendMessage($mdiC, 0x0222, $w2Cand, [IntPtr]::Zero); $null = Wait-Pump 120 }
         return [pscustomobject]@{ Found = $true; W2 = $w2Cand; Eval = $gotEval; Cy = $cy }
       }
       $null = Mark-OwnInput 1500
@@ -730,26 +741,41 @@ try {
       $batch = @($grpRows[$offset..$endIdx])
       $didBulk = $false
 
-      if ((Test-Handle $btn1030) -and (-not $TestOne) -and ($batch.Count -ge 2)) {
+      if ((Test-Handle $btn1030) -and (-not $TestOne) -and ($grpRows.Count -gt 30) -and ($batch.Count -ge 2)) {
         Set-Stage ($offset + 1) $grpRows.Count ("Bulk 1030 x$($batch.Count): $($batch[0].cow_number)..$($batch[-1].cow_number)")
         Log ("Bulk 1030 adding $($batch.Count) cows ($($batch[0].cow_number)..$($batch[-1].cow_number))")
-        $null = Front-Win $mainH
+        if ([BkBcsUi]::GetForegroundWindow() -ne $mainH) { $null = Front-Win $mainH; Wait-Pump 150 }
         $null = Mark-OwnInput 1500
         [void][BkBcsUi]::PostMessage($btn1030, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
         $d30Open = Wait-Until -TimeoutMs 5000 -Why "1030 bulk cow picker" -Condition { (Get-TopDlg $p) -ne [IntPtr]::Zero }
         if ($d30Open) {
           $d30 = Get-TopDlg $p
-          Wait-Pump 250
+          $null = Wait-Until -TimeoutMs 2500 -Why "1030 edit focus" -Condition {
+            $ft = Get-FocusInfo
+            ($ft -and $ft.Id -eq 10 -and $ft.ParentId -eq 1001 -and [BkBcsUi]::IsChild($d30, $ft.Handle))
+          }
+          Wait-Pump 150
           $f30 = Get-FocusInfo
           if ($f30 -and $f30.Id -eq 10 -and $f30.ParentId -eq 1001) {
             foreach ($br in $batch) {
-              Send-BcsNumericKeys ([string]$br.cow_number)
+              $wantCow30 = [string]$br.cow_number
+              Send-BcsNumericKeys $wantCow30
+              Wait-Pump 90
+              $f30Cell = Get-FocusInfo
+              if ($f30Cell -and $f30Cell.Id -eq 10 -and $f30Cell.Digits -ne $wantCow30) {
+                [void][BkBcsUi]::SendMessage($f30Cell.Handle, 0x00B1, [IntPtr]0, [IntPtr]-1)
+                Wait-Pump 60
+                Phys-Key 0x2E
+                Wait-Pump 60
+                Send-BcsNumericKeys $wantCow30
+                Wait-Pump 100
+              }
               Send "{TAB}" 90
             }
             $bPick30 = [BkBcsUi]::FindChildById($d30, 1002)
             if (-not (Test-Handle $bPick30)) { $bPick30 = [BkBcsUi]::FindButton($d30, $T_BAHAR) }
             if (Test-Handle $bPick30) {
-              $null = Front-Win $d30
+              if ([BkBcsUi]::GetForegroundWindow() -ne $d30) { $null = Front-Win $d30; Wait-Pump 120 }
               $null = Mark-OwnInput 1500
               [void][BkBcsUi]::PostMessage($bPick30, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
               $bulkSw = [Diagnostics.Stopwatch]::StartNew()
@@ -894,19 +920,78 @@ try {
           $scoreStr = [string]$r.bcs_score
           Set-Stage $rowPos $grpRows.Count ("BCS " + $cow + " -> " + $scoreStr)
 
+          # Ensure W2 is MDI-active and dismiss any delayed info dialog (e.g. BKR9930) before opening 1019
+          foreach ($dPre in @(Get-NoaTopWindows $p)) {
+            $tPre = Get-NoaTitle $dPre
+            Log ("Pre-1019 popup '$tPre' - dismissing")
+            $bOkPre = [BkBcsUi]::FindChildById($dPre, 1018)
+            if (-not (Test-Handle $bOkPre)) { $bOkPre = [BkBcsUi]::FindButton($dPre, $T_ISHUR) }
+            if (Test-Handle $bOkPre) { [void][BkBcsUi]::PostMessage($bOkPre, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+            else { [void][BkBcsUi]::PostMessage($dPre, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+            Wait-Pump 180
+          }
+          $fBefore1019 = Get-FocusInfo
+          if (-not $fBefore1019 -or -not [BkBcsUi]::IsChild($w2, $fBefore1019.Handle)) {
+            $mdiW2 = [BkBcsUi]::GetParent($w2)
+            if (Test-Handle $mdiW2) { [void][BkBcsUi]::SendMessage($mdiW2, 0x0222, $w2, [IntPtr]::Zero); Wait-Pump 150 }
+          }
+
           # Open single-cow picker (1019 הוסף -> "בחירת בן בקר")
+          # Never call Front-Win unconditionally on an already-active modal dialog: its ALT tap swallows the 1st typed digit!
           $null = Mark-OwnInput 1500
           [void][BkBcsUi]::PostMessage($btn1019, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
-          $cowDlgOpen = Wait-Until -TimeoutMs 5000 -Why "single cow dialog" -Condition { (Get-TopDlg $p) -ne [IntPtr]::Zero }
+          $cDlg = [IntPtr]::Zero
+          $cowDlgOpen = Wait-Until -TimeoutMs 5000 -Why "single cow dialog" -Condition {
+            foreach ($candDlg in @(Get-NoaTopWindows $p)) {
+              if (Test-Handle ([BkBcsUi]::FindChildById($candDlg, 1014))) { $script:__bk_foundCDlg = $candDlg; return $true }
+              $tCand = Get-NoaTitle $candDlg
+              if ($tCand -match 'BKR9930|GBL') {
+                $bOkC = [BkBcsUi]::FindChildById($candDlg, 1018)
+                if (-not (Test-Handle $bOkC)) { $bOkC = [BkBcsUi]::FindButton($candDlg, $T_ISHUR) }
+                if (Test-Handle $bOkC) { [void][BkBcsUi]::PostMessage($bOkC, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+              }
+            }
+            return $false
+          }
           if (-not $cowDlgOpen) { throw "Single-cow dialog (1019) did not open for cow $cow" }
-          $cDlg = Get-TopDlg $p
-          Wait-Pump 200
+          $cDlg = [IntPtr]$script:__bk_foundCDlg
+          $null = Wait-Until -TimeoutMs 2500 -Why "single cow edit focus" -Condition {
+            $ft = Get-FocusInfo
+            ($ft -and $ft.Id -eq 10 -and [BkBcsUi]::IsChild($cDlg, $ft.Handle))
+          }
+          if ([BkBcsUi]::GetForegroundWindow() -ne $cDlg) {
+            $null = Front-Win $cDlg
+            Wait-Pump 180
+          } else {
+            Wait-Pump 120
+          }
           Send-BcsNumericKeys $cow
-          Wait-Pump 120
+          Wait-Pump 160
+          $fPicker = Get-FocusInfo
+          for ($pkTry = 0; $pkTry -lt 2; $pkTry++) {
+            if ($fPicker -and [BkBcsUi]::IsChild($cDlg, $fPicker.Handle) -and $fPicker.Id -eq 10 -and $fPicker.Digits -eq $cow) { break }
+            Log ("Cow $cow picker digit mismatch (got '$($fPicker.Digits)' id=$($fPicker.Id) inCDlg=$(if($fPicker){[BkBcsUi]::IsChild($cDlg,$fPicker.Handle)}else{$false})) - clearing via EM_SETSEL")
+            $edPick = [BkBcsUi]::FindChildById($cDlg, 10)
+            if (Test-Handle $edPick) {
+              [void][BkBcsUi]::SendMessage($edPick, 0x00B1, [IntPtr]0, [IntPtr]-1)
+              Wait-Pump 60
+              Phys-Key 0x2E
+              Wait-Pump 80
+            }
+            if ([BkBcsUi]::GetForegroundWindow() -ne $cDlg) { $null = Front-Win $cDlg; Wait-Pump 180 }
+            Send-BcsNumericKeys $cow
+            Wait-Pump 180
+            $fPicker = Get-FocusInfo
+          }
+          if (-not $fPicker -or -not [BkBcsUi]::IsChild($cDlg, $fPicker.Handle) -or $fPicker.Id -ne 10 -or $fPicker.Digits -ne $cow) {
+            $null = Save-Diag ("bcs_picker_badtxt_" + $cow)
+            [void][BkBcsUi]::PostMessage($cDlg, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+            $null = Wait-Until -TimeoutMs 3000 -Why "close bad 1019 picker" -Condition { (Get-NoaTopWindows $p).Count -eq 0 }
+            throw ("Cow picker 1019 text mismatch for $cow (got '$($fPicker.Digits)' id=$($fPicker.Id))")
+          }
           $btnPick = [BkBcsUi]::FindChildById($cDlg, 1014)
           if (-not (Test-Handle $btnPick)) { $btnPick = [BkBcsUi]::FindButton($cDlg, $T_BAHAR) }
           if (-not (Test-Handle $btnPick)) { throw "Pick button (1014/בחר) not found in cow dialog" }
-          $null = Front-Win $cDlg
           $null = Mark-OwnInput 1500
           [void][BkBcsUi]::PostMessage($btnPick, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
 

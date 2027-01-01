@@ -1888,10 +1888,10 @@ function Answer-NoaDialog($h, $title, [bool]$PreferDiscard = $false){
     Wait-Pump 450
     return $true
   }
-  # If a save error (BKR6451/GBL0508) already occurred while sweeping, answer לא on GBL0005 to discard unsaved edits
-  if($PreferDiscard -and $bNoDirect -ne [IntPtr]::Zero){
-    Log ('dialog "' + $title + '": clicking לא button directly (discard unsaved edits)')
-    try { [BkBtn]::Click($bNoDirect) } catch {}
+  # If a save error (BKR6451/GBL0508) or -DiscardUnsaved occurred while sweeping, answer כן (kaf = exit without saving) on GBL0005
+  if($PreferDiscard -and $bYesDirect -ne [IntPtr]::Zero){
+    Log ('dialog "' + $title + '": clicking כן button directly (discard unsaved edits)')
+    try { [BkBtn]::Click($bYesDirect) } catch {}
     Wait-Pump 450
     return $true
   }
