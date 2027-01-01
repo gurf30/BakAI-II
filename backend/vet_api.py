@@ -2370,6 +2370,142 @@ def _match_drug_catalog_row(catalog: list[dict[str, Any]], raw_name: str) -> dic
     return None
 
 
+def _drug_family_key(catalog: list[dict[str, Any]], raw_name: str) -> str:
+    """Canonical key for deduplicating drug variants (e.g. 'NOROCILLIN-30CC' and 'Norocillin')."""
+    dc = _match_drug_catalog_row(catalog, raw_name)
+    if dc and dc.get("name"):
+        return f"cat:{str(dc['name']).strip().lower()}"
+    q = _clean_text(raw_name).lower()
+    q_base = re.sub(r"[-\s]*\d+(?:\.\d+)?\s*(?:cc|ml|מ\"ל|סמ\"ק|מיל|גרם|גר)?$", "", q).strip()
+    return f"raw:{q_base or q}"
+
+
+def _dedupe_vet_treatments(catalog: list[dict[str, Any]], treats: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapse duplicate drug entries (same active family) while preserving max days and dose."""
+    out: list[dict[str, Any]] = []
+    seen: dict[str, int] = {}
+    for t in treats:
+        if not isinstance(t, dict):
+            continue
+        t_name = _clean_text(t.get("treatment") or "")
+        drug = _clean_text(t.get("drug") or "")
+        if not t_name and not drug:
+            continue
+        key = _drug_family_key(catalog, drug) if drug else f"txt:{t_name.lower()}"
+        days_val = max(1, min(30, int(t.get("days") or 1)))
+        item = {
+            "treatment": t_name or ("טיפול תרופתי" if drug else ""),
+            "drug": drug,
+            "dose": _clean_text(t.get("dose") or ""),
+            "days": days_val,
+            "times_per_day": _clean_text(t.get("times_per_day") or "") or "1",
+        }
+        if key in seen:
+            prev = out[seen[key]]
+            prev["days"] = max(int(prev.get("days") or 1), days_val)
+            if not prev.get("dose") and item["dose"]:
+                prev["dose"] = item["dose"]
+            if (not prev.get("treatment") or prev.get("treatment") in ("טיפול", "טיפול תרופתי")) and item["treatment"]:
+                prev["treatment"] = item["treatment"]
+            continue
+        seen[key] = len(out)
+        out.append(item)
+    return out
+
+
+def _queue_vet_treatments_to_tasks(
+    cur,
+    farm_id: str,
+    vrow_id: str,
+    vdate: dt.date,
+    cow: str,
+    reason: str,
+    clean_notes: str,
+    treats: list[dict[str, Any]],
+    actor: str,
+    *,
+    cat_rows: list[dict[str, Any]] | None = None,
+    use_inferred_days: bool = False,
+) -> int:
+    """Write deduplicated vet visit treatments to treatment_tasks and prune removed/duplicate future tasks."""
+    if cat_rows is None:
+        cur.execute(
+            "SELECT name, noa_name, dose, per_day, source_flags->>'image_url' AS image_url FROM drug_catalog WHERE farm_id=%s AND COALESCE(is_active, TRUE)=TRUE;",
+            (farm_id,),
+        )
+        cat_rows = [dict(r) for r in cur.fetchall()]
+    deduped = _dedupe_vet_treatments(cat_rows, treats)
+    inferred_days = _infer_days_from_hebrew_notes(clean_notes, vdate) if use_inferred_days else None
+    queued = 0
+    expected_keys: list[str] = []
+    for idx, t in enumerate(deduped):
+        drug = t.get("drug") or ""
+        if not drug:
+            continue
+        dc = _match_drug_catalog_row(cat_rows, drug) or {}
+        dose = t.get("dose") or dc.get("dose") or ""
+        tpd = t.get("times_per_day") or dc.get("per_day") or "1"
+        days = int(t.get("days") or 1)
+        if inferred_days and days <= 1:
+            days = inferred_days
+        for d_off in range(days):
+            inj_date = vdate + dt.timedelta(days=d_off)
+            ext_key = f"vet:{farm_id}:{vrow_id}:{idx}:{d_off}"
+            expected_keys.append(ext_key)
+            cur.execute("""
+                INSERT INTO treatment_tasks (
+                    farm_id, injection_date, section, cow_number, drug, treatment_type,
+                    dose, times_per_day, start_date, end_date, done, source, reason,
+                    image_url, notes, external_key, created_by
+                ) VALUES (
+                    %s, %s, 'treatment', %s, %s, %s,
+                    NULLIF(%s,''), NULLIF(%s,''), %s, %s, FALSE, 'vet_visit', %s,
+                    %s, %s, %s, %s
+                )
+                ON CONFLICT (farm_id, external_key) DO UPDATE SET
+                    drug = EXCLUDED.drug,
+                    treatment_type = EXCLUDED.treatment_type,
+                    dose = EXCLUDED.dose,
+                    times_per_day = EXCLUDED.times_per_day,
+                    start_date = EXCLUDED.start_date,
+                    end_date = EXCLUDED.end_date,
+                    reason = EXCLUDED.reason,
+                    image_url = COALESCE(EXCLUDED.image_url, treatment_tasks.image_url),
+                    notes = EXCLUDED.notes,
+                    is_deleted = FALSE,
+                    updated_at = NOW();
+            """, (
+                farm_id, inj_date, cow, drug, t.get("treatment") or "טיפול וטרינרי",
+                dose, tpd, vdate, vdate + dt.timedelta(days=days - 1),
+                reason or "ביקור וטרינר",
+                dc.get("image_url"), clean_notes or None,
+                ext_key, actor,
+            ))
+            queued += 1
+
+    key_prefix = f"vet:{farm_id}:{vrow_id}:%"
+    if expected_keys:
+        cur.execute("""
+            UPDATE treatment_tasks
+            SET is_deleted = TRUE, updated_at = NOW()
+            WHERE farm_id = %s
+              AND external_key LIKE %s
+              AND external_key <> ALL(%s)
+              AND COALESCE(done, FALSE) = FALSE
+              AND COALESCE(is_deleted, FALSE) = FALSE;
+        """, (farm_id, key_prefix, expected_keys))
+    else:
+        cur.execute("""
+            UPDATE treatment_tasks
+            SET is_deleted = TRUE, updated_at = NOW()
+            WHERE farm_id = %s
+              AND external_key LIKE %s
+              AND COALESCE(done, FALSE) = FALSE
+              AND COALESCE(is_deleted, FALSE) = FALSE;
+        """, (farm_id, key_prefix))
+    return queued
+
+
 def _resolve_drug_defaults(
     cur,
     farm_id: str,
@@ -2427,7 +2563,7 @@ def _resolve_drug_defaults(
             "days": days_num,
             "times_per_day": tpd or "1",
         })
-    return resolved
+    return _dedupe_vet_treatments(catalog, resolved)
 
 
 def _gemini_vet_parse(
@@ -2819,28 +2955,13 @@ def vet_cow_action(farm_id: str, cow_number: str, body: CowActionBody, request: 
                 cur.execute("UPDATE vet_visit_cows SET needs_followup=TRUE, updated_at=NOW() WHERE id=%s::uuid;", (vrow["id"],))
                 _upsert_vet_followup_summon(cur, farm_id, cow, vdate, vrow.get("reason"))
             elif act == "injections":
-                queued = 0
-                for idx, t in enumerate(body.treatments):
-                    drug = _clean_text(t.get("drug"))
-                    if not drug:
-                        continue
-                    days = max(1, min(30, int(t.get("days") or 1)))
-                    for d_off in range(days):
-                        inj_date = vdate + dt.timedelta(days=d_off)
-                        ext_key = f"vet:{farm_id}:{vrow['id']}:{idx}:{d_off}"
-                        cur.execute("""
-                            INSERT INTO treatment_tasks (
-                                farm_id, injection_date, section, cow_number, drug, treatment_type,
-                                dose, times_per_day, start_date, end_date, done, source, reason, notes, external_key, created_by
-                            ) VALUES (%s, %s, 'treatment', %s, %s, %s, NULLIF(%s,''), NULLIF(%s,''), %s, %s, FALSE, 'vet_visit', %s, %s, %s, %s)
-                            ON CONFLICT (farm_id, external_key) DO UPDATE SET drug=EXCLUDED.drug, dose=EXCLUDED.dose, updated_at=NOW();
-                        """, (
-                            farm_id, inj_date, cow, drug, _clean_text(t.get("treatment")) or "טיפול וטרינרי",
-                            _clean_text(t.get("dose")), _clean_text(t.get("times_per_day")) or "1",
-                            vdate, vdate + dt.timedelta(days=days - 1),
-                            vrow.get("reason") or "ביקור וטרינר", _clean_text(vrow.get("vet_notes")) or None, ext_key, actor,
-                        ))
-                        queued += 1
+                queued = _queue_vet_treatments_to_tasks(
+                    cur, farm_id, vrow["id"], vdate, cow,
+                    vrow.get("reason") or "ביקור וטרינר",
+                    _clean_text(vrow.get("vet_notes")),
+                    body.treatments,
+                    actor,
+                )
                 if not queued:
                     raise HTTPException(status_code=400, detail="יש לבחור תרופה לפני שליחה להזרקות")
                 _bump_version(cur, farm_id, "treatments")
@@ -2895,6 +3016,12 @@ def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Re
                 raise HTTPException(status_code=404, detail="רשומת פרה בביקור לא נמצאה")
 
             clean_notes = _clean_text(body.vet_notes)
+            cur.execute(
+                "SELECT name, noa_name, dose, per_day, method, source_flags->>'image_url' AS image_url FROM drug_catalog WHERE farm_id=%s AND COALESCE(is_active, TRUE)=TRUE;",
+                (farm_id,),
+            )
+            cat_rows = [dict(r) for r in cur.fetchall()]
+            treats = _dedupe_vet_treatments(cat_rows, treats)
             sync_cand = bool(body.sync_candidate) or _has_sync_intent(clean_notes) or (body.sync_approved is not None)
             sync_app = body.sync_approved if sync_cand else None
             sync_t_name = _normalize_sync_treat_name(body.sync_treat_name) if sync_app is True else None
@@ -2936,48 +3063,12 @@ def save_vet_exam(farm_id: str, cow_number: str, body: SaveExamBody, request: Re
             # Write-through treatments with drugs straight to treatment_tasks (Treatments app!)
             queued_tasks = 0
             if body.mark_completed and body.queue_injections:
-                cur.execute(
-                    "SELECT name, noa_name, dose, per_day, source_flags->>'image_url' AS image_url FROM drug_catalog WHERE farm_id=%s AND COALESCE(is_active, TRUE)=TRUE;",
-                    (farm_id,),
+                queued_tasks = _queue_vet_treatments_to_tasks(
+                    cur, farm_id, vrow["id"], vdate, cow,
+                    ", ".join(diags) or vrow.get("reason") or "ביקור וטרינר",
+                    clean_notes, treats, actor,
+                    cat_rows=cat_rows, use_inferred_days=True,
                 )
-                cat_rows = [dict(r) for r in cur.fetchall()]
-                inferred_days = _infer_days_from_hebrew_notes(clean_notes, vdate)
-                for idx, t in enumerate(treats):
-                    drug = t.get("drug") or ""
-                    if not drug:
-                        continue
-                    dc = _match_drug_catalog_row(cat_rows, drug) or {}
-                    dose = t.get("dose") or dc.get("dose") or ""
-                    tpd = t.get("times_per_day") or dc.get("per_day") or "1"
-                    days = int(t.get("days") or 1)
-                    if inferred_days and days <= 1:
-                        days = inferred_days
-                    for d_off in range(days):
-                        inj_date = vdate + dt.timedelta(days=d_off)
-                        ext_key = f"vet:{farm_id}:{vrow['id']}:{idx}:{d_off}"
-                        cur.execute("""
-                            INSERT INTO treatment_tasks (
-                                farm_id, injection_date, section, cow_number, drug, treatment_type,
-                                dose, times_per_day, start_date, end_date, done, source, reason,
-                                image_url, notes, external_key, created_by
-                            ) VALUES (
-                                %s, %s, 'treatment', %s, %s, %s,
-                                NULLIF(%s,''), NULLIF(%s,''), %s, %s, FALSE, 'vet_visit', %s,
-                                %s, %s, %s, %s
-                            )
-                            ON CONFLICT (farm_id, external_key) DO UPDATE SET
-                                drug = EXCLUDED.drug,
-                                dose = EXCLUDED.dose,
-                                reason = EXCLUDED.reason,
-                                updated_at = NOW();
-                        """, (
-                            farm_id, inj_date, cow, drug, t.get("treatment") or "טיפול וטרינרי",
-                            dose, tpd, vdate, vdate + dt.timedelta(days=days - 1),
-                            ", ".join(diags) or vrow.get("reason") or "ביקור וטרינר",
-                            dc.get("image_url"), clean_notes or None,
-                            ext_key, actor,
-                        ))
-                        queued_tasks += 1
                 if queued_tasks:
                     _bump_version(cur, farm_id, "treatments")
 

@@ -2934,10 +2934,28 @@
         const curFt = (ex.treatment_text || '').trim();
         freeTreats.forEach(ft => { if (!curFt.includes(ft)) ex.treatment_text = curFt ? `${curFt}\n${ft}` : ft; });
       }
+      const _drugKey = (name) => {
+        const raw = String(name || '').trim().toLowerCase();
+        const base = raw.replace(/[-\s]*\d+(?:\.\d+)?\s*(?:cc|ml|מ"ל|סמ"ק|מיל|גרם|גר)?$/i, '').trim();
+        const drugs = (CATALOGS && CATALOGS.drugs) || [];
+        const hit = drugs.find(d => {
+          const dn = String(d.name || '').trim().toLowerCase();
+          const dnn = String(d.noa_drug_name || '').trim().toLowerCase();
+          return dn === raw || dn === base || (dnn && (dnn === raw || dnn === base))
+            || (dn.length >= 4 && base.length >= 4 && (base.includes(dn) || dn.includes(base)));
+        });
+        return hit ? `cat:${String(hit.name || '').trim().toLowerCase()}` : `raw:${base || raw}`;
+      };
       const existingTreats = ex.treatments.filter(t => (t.treatment||'').trim() || (t.drug||'').trim());
       (res.treatments || []).filter(t => (t.drug || '').trim()).forEach(nt => {
-        const dup = existingTreats.some(et => (et.drug||'').toLowerCase() === (nt.drug||'').toLowerCase() && (et.treatment||'') === (nt.treatment||''));
-        if (!dup) existingTreats.push(nt);
+        const ntKey = _drugKey(nt.drug);
+        const dup = existingTreats.find(et => (et.drug || '').trim() && _drugKey(et.drug) === ntKey);
+        if (dup) {
+          if ((Number(nt.days) || 1) > (Number(dup.days) || 1)) dup.days = Number(nt.days) || 1;
+          if (!String(dup.dose || '').trim() && nt.dose) dup.dose = nt.dose;
+          return;
+        }
+        existingTreats.push(nt);
       });
       if (!existingTreats.length) existingTreats.push({ treatment: '', drug: '', dose: '', days: 1, times_per_day: '1' });
       ex.treatments = existingTreats;
