@@ -256,6 +256,70 @@ function Send-BcsNumericKeys([string]$text) {
   }
 }
 
+function Set-BcsClipboardText([string]$text) {
+  Add-Type -AssemblyName System.Windows.Forms
+  for ($ci = 0; $ci -lt 4; $ci++) {
+    try {
+      if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -eq [System.Threading.ApartmentState]::STA) {
+        [System.Windows.Forms.Clipboard]::SetText($text)
+        return
+      }
+      $box = [hashtable]::Synchronized(@{ Err = $null })
+      $ts = [System.Threading.ParameterizedThreadStart]{
+        param($st)
+        try { [System.Windows.Forms.Clipboard]::SetText([string]$st.Val) } catch { $st.Box.Err = $_.Exception.Message }
+      }
+      $t = New-Object System.Threading.Thread($ts)
+      $t.SetApartmentState([System.Threading.ApartmentState]::STA)
+      $t.Start(@{ Val = $text; Box = $box })
+      $t.Join()
+      if ($box.Err) { throw $box.Err }
+      return
+    } catch {
+      Wait-Pump 25
+    }
+  }
+  throw "Failed to copy '$text' to clipboard"
+}
+
+function Set-BcsEditViaPaste([IntPtr]$hEdit, [string]$text, [bool]$digitsOnly = $false, [IntPtr]$ownerWin = [IntPtr]::Zero) {
+  if (-not (Test-Handle $hEdit)) { throw "Invalid Edit handle before pasting '$text'" }
+  if (($ownerWin -ne [IntPtr]::Zero) -and (-not ([BkBcsUi]::IsChild($ownerWin, $hEdit)))) {
+    throw "Target Edit lost parent window ownership before paste ($text) - aborting without saving"
+  }
+  if (-not (Assert-NoaForeground "paste $text")) {
+    throw "NOA lost foreground to another program before pasting '$text' - aborting without saving"
+  }
+  Set-BcsClipboardText $text
+  for ($ptry = 0; $ptry -lt 2; $ptry++) {
+    [void][BkBcsUi]::SendMessage($hEdit, 0x00B1, [IntPtr]0, [IntPtr]-1)
+    [void][BkBcsUi]::SendMessage($hEdit, 0x0302, [IntPtr]::Zero, [IntPtr]::Zero)
+    Wait-Pump 35
+    $got = ([NOACore]::Text($hEdit)).Trim()
+    if ($digitsOnly) {
+      if (($got -replace '[^0-9]', '') -eq $text) { return $true }
+    } else {
+      if ($got -eq $text) { return $true }
+    }
+  }
+  if (-not (Assert-NoaForeground "paste fallback $text")) {
+    throw "NOA lost foreground during paste fallback '$text'"
+  }
+  [void][BkBcsUi]::SendMessage($hEdit, 0x00B1, [IntPtr]0, [IntPtr]-1)
+  Wait-Pump 30
+  Phys-Key 0x2E
+  Wait-Pump 30
+  Send-BcsNumericKeys $text
+  Wait-Pump 60
+  $got2 = ([NOACore]::Text($hEdit)).Trim()
+  if ($digitsOnly) {
+    if (($got2 -replace '[^0-9]', '') -eq $text) { return $true }
+  } else {
+    if ($got2 -eq $text) { return $true }
+  }
+  throw "Paste+readback mismatch for '$text' (got '$got2')"
+}
+
 function Set-W1SessionFields($w1Grid, $w1H12, $w1H10, [int]$rowY, [string]$targetMode, [string]$targetEval, [string]$tMiktzoi) {
   # Focus mode cell (id=12 pbdwst) and wait for focus confirmation before reading/changing
   for ($try = 0; $try -lt 3; $try++) {
@@ -744,12 +808,31 @@ try {
       if ((Test-Handle $btn1030) -and (-not $TestOne) -and ($grpRows.Count -gt 30) -and ($batch.Count -ge 2)) {
         Set-Stage ($offset + 1) $grpRows.Count ("Bulk 1030 x$($batch.Count): $($batch[0].cow_number)..$($batch[-1].cow_number)")
         Log ("Bulk 1030 adding $($batch.Count) cows ($($batch[0].cow_number)..$($batch[-1].cow_number))")
+        foreach ($dPre30 in @(Get-NoaTopWindows $p)) {
+          $tPre30 = Get-NoaTitle $dPre30
+          Log ("Pre-1030 popup '$tPre30' - dismissing")
+          $bOkPre30 = [BkBcsUi]::FindChildById($dPre30, 1018)
+          if (-not (Test-Handle $bOkPre30)) { $bOkPre30 = [BkBcsUi]::FindButton($dPre30, $T_ISHUR) }
+          if (Test-Handle $bOkPre30) { [void][BkBcsUi]::PostMessage($bOkPre30, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+          else { [void][BkBcsUi]::PostMessage($dPre30, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+          Wait-Pump 180
+        }
+        $fPre30 = Get-FocusInfo
+        if (-not $fPre30 -or -not [BkBcsUi]::IsChild($w2, $fPre30.Handle)) {
+          $mdiW2b = [BkBcsUi]::GetParent($w2)
+          if (Test-Handle $mdiW2b) { [void][BkBcsUi]::SendMessage($mdiW2b, 0x0222, $w2, [IntPtr]::Zero); Wait-Pump 150 }
+        }
         if ([BkBcsUi]::GetForegroundWindow() -ne $mainH) { $null = Front-Win $mainH; Wait-Pump 150 }
         $null = Mark-OwnInput 1500
         [void][BkBcsUi]::PostMessage($btn1030, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
-        $d30Open = Wait-Until -TimeoutMs 5000 -Why "1030 bulk cow picker" -Condition { (Get-TopDlg $p) -ne [IntPtr]::Zero }
+        $d30Open = Wait-Until -TimeoutMs 5000 -Why "1030 bulk cow picker" -Condition {
+          foreach ($cand30 in @(Get-NoaTopWindows $p)) {
+            if (Test-Handle ([BkBcsUi]::FindChildById($cand30, 1002))) { $script:__bk_foundD30 = $cand30; return $true }
+          }
+          return $false
+        }
         if ($d30Open) {
-          $d30 = Get-TopDlg $p
+          $d30 = [IntPtr]$script:__bk_foundD30
           $null = Wait-Until -TimeoutMs 2500 -Why "1030 edit focus" -Condition {
             $ft = Get-FocusInfo
             ($ft -and $ft.Id -eq 10 -and $ft.ParentId -eq 1001 -and [BkBcsUi]::IsChild($d30, $ft.Handle))
@@ -759,18 +842,12 @@ try {
           if ($f30 -and $f30.Id -eq 10 -and $f30.ParentId -eq 1001) {
             foreach ($br in $batch) {
               $wantCow30 = [string]$br.cow_number
-              Send-BcsNumericKeys $wantCow30
-              Wait-Pump 90
               $f30Cell = Get-FocusInfo
-              if ($f30Cell -and $f30Cell.Id -eq 10 -and $f30Cell.Digits -ne $wantCow30) {
-                [void][BkBcsUi]::SendMessage($f30Cell.Handle, 0x00B1, [IntPtr]0, [IntPtr]-1)
-                Wait-Pump 60
-                Phys-Key 0x2E
-                Wait-Pump 60
-                Send-BcsNumericKeys $wantCow30
-                Wait-Pump 100
+              if (-not $f30Cell -or $f30Cell.Id -ne 10 -or $f30Cell.ParentId -ne 1001 -or (-not [BkBcsUi]::IsChild($d30, $f30Cell.Handle))) {
+                throw "Bulk 1030 lost focus before cow=$wantCow30 (id=$($f30Cell.Id) par=$($f30Cell.ParentId))"
               }
-              Send "{TAB}" 90
+              $null = Set-BcsEditViaPaste $f30Cell.Handle $wantCow30 $true $d30
+              Send "{TAB}" 65
             }
             $bPick30 = [BkBcsUi]::FindChildById($d30, 1002)
             if (-not (Test-Handle $bPick30)) { $bPick30 = [BkBcsUi]::FindButton($d30, $T_BAHAR) }
@@ -779,11 +856,12 @@ try {
               $null = Mark-OwnInput 1500
               [void][BkBcsUi]::PostMessage($bPick30, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
               $bulkSw = [Diagnostics.Stopwatch]::StartNew()
+              $noDlgSw = [Diagnostics.Stopwatch]::StartNew()
               $zeroDlgStreak = 0
               $bulkSettled = $false
               $bulkFallback = $false
               $sawReject1924 = $false
-              while ($bulkSw.ElapsedMilliseconds -lt 25000) {
+              while ($bulkSw.ElapsedMilliseconds -lt 45000) {
                 Wait-Pump 80
                 $dlgs30 = @(Get-NoaTopWindows $p)
                 if ($dlgs30.Count -eq 0) {
@@ -793,7 +871,7 @@ try {
                     if ($zeroDlgStreak -ge 3) { $bulkSettled = $true; break }
                   } else {
                     $zeroDlgStreak = 0
-                    if ($bulkSw.ElapsedMilliseconds -gt 5500) {
+                    if ($noDlgSw.ElapsedMilliseconds -gt 4500) {
                       Write-BkLog ("Bulk 1030 closed with focus id=$($fSettled.Id) par=$($fSettled.ParentId) inW2=$(if($fSettled){[BkBcsUi]::IsChild($w2,$fSettled.Handle)}else{$false}) - falling back cleanly to 1019")
                       $null = Save-Diag ("bcs_1030_nosettle_" + $batch[0].cow_number)
                       $sawReject1924 = $true
@@ -810,6 +888,7 @@ try {
                   $od = $otherDlgs[0]
                   $ot = Get-NoaTitle $od
                   if ($ot -match 'BKR1923|BKR1924') {
+                    $noDlgSw.Restart()
                     if ($ot -match 'BKR1924') { $sawReject1924 = $true }
                     Log ("Bulk 1030 criteria warning ($ot) - confirming OK")
                     $bOk30 = [BkBcsUi]::FindChildById($od, 1018)
@@ -829,7 +908,7 @@ try {
                     else { [void][BkBcsUi]::PostMessage($dd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero); Wait-Pump 200 }
                   }
                   $bulkFallback = $true
-                } elseif ($bulkSw.ElapsedMilliseconds -gt 4000) {
+                } elseif ($noDlgSw.ElapsedMilliseconds -gt 4500) {
                   Log "Bulk 1030 dialog stayed open >4s - closing and falling back to 1019"
                   $null = Save-Diag ("bcs_1030_stuck_" + $batch[0].cow_number)
                   $bulkFallback = $true
@@ -888,10 +967,10 @@ try {
                     $null = Save-Diag ("bcs_1030_badcell_" + $bcow)
                     throw ("Bulk 1030 reverse cell mismatch cow=$bcow idx=$idx (id=$($focB.Id) par=$($focB.ParentId) txt='$cellTxt' want id=11 txt='0')")
                   }
-                  Send-BcsNumericKeys $bscore
-                  Wait-Pump 80
-                  if ($idx -gt 0) { Send "+{TAB}" 130 }
-                  else { Send "{TAB}" 130 }
+                  $null = Set-BcsEditViaPaste $focB.Handle $bscore $false $w2
+                  Wait-Pump 35
+                  if ($idx -gt 0) { Send "+{TAB}" 85 }
+                  else { Send "{TAB}" 95 }
                   $scoreErrB = Get-TopDlg $p
                   if ($scoreErrB -ne [IntPtr]::Zero) {
                     $sebTitle = Get-NoaTitle $scoreErrB
@@ -965,24 +1044,12 @@ try {
           } else {
             Wait-Pump 120
           }
-          Send-BcsNumericKeys $cow
-          Wait-Pump 160
-          $fPicker = Get-FocusInfo
-          for ($pkTry = 0; $pkTry -lt 2; $pkTry++) {
-            if ($fPicker -and [BkBcsUi]::IsChild($cDlg, $fPicker.Handle) -and $fPicker.Id -eq 10 -and $fPicker.Digits -eq $cow) { break }
-            Log ("Cow $cow picker digit mismatch (got '$($fPicker.Digits)' id=$($fPicker.Id) inCDlg=$(if($fPicker){[BkBcsUi]::IsChild($cDlg,$fPicker.Handle)}else{$false})) - clearing via EM_SETSEL")
-            $edPick = [BkBcsUi]::FindChildById($cDlg, 10)
-            if (Test-Handle $edPick) {
-              [void][BkBcsUi]::SendMessage($edPick, 0x00B1, [IntPtr]0, [IntPtr]-1)
-              Wait-Pump 60
-              Phys-Key 0x2E
-              Wait-Pump 80
-            }
-            if ([BkBcsUi]::GetForegroundWindow() -ne $cDlg) { $null = Front-Win $cDlg; Wait-Pump 180 }
-            Send-BcsNumericKeys $cow
-            Wait-Pump 180
-            $fPicker = Get-FocusInfo
+          $fPick0 = Get-FocusInfo
+          if (-not $fPick0 -or -not [BkBcsUi]::IsChild($cDlg, $fPick0.Handle) -or $fPick0.Id -ne 10) {
+            throw ("Picker Edit focus (10) not ready for cow $cow (got id=$($fPick0.Id))")
           }
+          $null = Set-BcsEditViaPaste $fPick0.Handle $cow $true $cDlg
+          $fPicker = Get-FocusInfo
           if (-not $fPicker -or -not [BkBcsUi]::IsChild($cDlg, $fPicker.Handle) -or $fPicker.Id -ne 10 -or $fPicker.Digits -ne $cow) {
             $null = Save-Diag ("bcs_picker_badtxt_" + $cow)
             [void][BkBcsUi]::PostMessage($cDlg, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
@@ -1062,9 +1129,9 @@ try {
             $null = Save-Diag ("bcs_badcell1019_" + $cow)
             throw ("1019 cell safety guard cow=$cow (txt='$cur1019Txt' want '0')")
           }
-          Send-BcsNumericKeys $scoreStr
-          Wait-Pump 120
-          Send "{TAB}" 200
+          $null = Set-BcsEditViaPaste $focScore.Handle $scoreStr $false $w2
+          Wait-Pump 40
+          Send "{TAB}" 110
 
           $scoreErrDlg = Get-TopDlg $p
           if ($scoreErrDlg -ne [IntPtr]::Zero) {
