@@ -59,7 +59,7 @@
     let s = esc(text);
     s = s.replace(/\[([^\]]+)\]\(((?:\/|https?:\/\/)[^)\s]+)\)/g, (_, lbl, url) => {
       if (url.includes('/cattleeye-video/play')) {
-        return `<div class="bac-dyk-vid" style="max-width:320px;margin:6px 0;"><video controls autoplay muted loop playsinline preload="metadata" src="${url}" style="max-height:200px;"></video><div class="bac-dyk-cap" style="display:flex;justify-content:space-between;"><span>${lbl}</span><a href="${url}" target="_blank" rel="noopener" style="color:#93C5FD;">↗ פתח</a></div></div>`;
+        return `<div class="bac-dyk-vid" data-bac-lazy-vid="${url}" data-bac-lazy-lbl="${lbl}" style="max-width:320px;margin:6px 0;"><button type="button" style="display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;border:none;background:#0F172A;color:#F8FAFC;font-size:12.5px;font-weight:800;cursor:pointer;font-family:inherit;text-align:right;"><span>${lbl}</span><span style="background:#2563EB;color:#fff;border-radius:999px;padding:2px 9px;font-size:11px;">▶️ נגן</span></button></div>`;
       }
       return `<a class="bac-link" href="${url}" target="_blank" rel="noopener">${lbl}</a>`;
     });
@@ -401,6 +401,19 @@
         if (sq) sendQuestion(sq);
       });
     });
+    el.querySelectorAll('[data-bac-lazy-vid]').forEach((vw) => {
+      if (vw.dataset.wired) return;
+      vw.dataset.wired = '1';
+      const btn = vw.querySelector('button');
+      if (btn) {
+        btn.addEventListener('click', () => {
+          const vu = vw.getAttribute('data-bac-lazy-vid') || '';
+          const lb = vw.getAttribute('data-bac-lazy-lbl') || 'סרטון CattleEye';
+          if (!vu) return;
+          vw.innerHTML = `<video controls autoplay playsinline preload="metadata" src="${esc(vu)}" style="max-height:200px;"></video><div class="bac-dyk-cap" style="display:flex;justify-content:space-between;"><span>${esc(lb)}</span><a href="${esc(vu)}" target="_blank" rel="noopener" style="color:#93C5FD;">↗ פתח</a></div>`;
+        });
+      }
+    });
   }
 
   function appendMsg(role, content, actionNotes) {
@@ -620,25 +633,7 @@
           const isDyk = qTxt.includes('הידעת?');
           qEl.style.display = 'block';
           qEl.className = 'bac-work-quip' + (isDyk ? ' is-dyk' : '');
-          qEl.innerHTML = `<div>${esc(qTxt)}</div>`;
-          if (isDyk && qItem.cow_tag && (qItem.has_video || qItem.video_url)) {
-            const addVid = (vu) => {
-              if (!vu || streamingStarted || lastBacQIdx !== qIdx || qEl.querySelector('.bac-dyk-vid')) return;
-              const vw = document.createElement('div');
-              vw.className = 'bac-dyk-vid';
-              vw.innerHTML = `<video autoplay muted loop playsinline preload="metadata" src="${esc(vu)}"></video><div class="bac-dyk-cap">🎥 CattleEye אחרון · פרה #${esc(qItem.cow_tag)}</div>`;
-              const vEl = vw.querySelector('video');
-              if (vEl) { vEl.addEventListener('error', () => vw.remove()); vEl.play?.().catch(() => {}); }
-              qEl.appendChild(vw);
-              box.scrollTop = box.scrollHeight;
-            };
-            if (qItem.video_url) addVid(qItem.video_url);
-            else {
-              fetch(`/api/farms/${encodeURIComponent(farmId)}/animals/${encodeURIComponent(qItem.cow_tag)}/cattleeye-video`, {
-                credentials: 'same-origin', headers: getAuthHeaders(),
-              }).then(r => r.ok ? r.json() : {}).then(d => { if (d && d.video_url) addVid(d.video_url); }).catch(() => {});
-            }
-          }
+          qEl.textContent = qTxt;
           box.scrollTop = box.scrollHeight;
         }
       }

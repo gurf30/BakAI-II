@@ -13,7 +13,6 @@
   const QUIP_ROTATE_MS = 9500;
   const QUIP_FIRST_DELAY_MS = 1500;
   const _dykFactsByFarm = {};
-  const _dykVideoByCowKey = {};
   const _dykInflightByFarm = {};
   const _recentlyShownQuips = [];
 
@@ -40,17 +39,9 @@
     ).then((d) => {
       let list = [];
       if (d && Array.isArray(d.items) && d.items.length) {
-        list = d.items.filter(x => x && x.text).map(x => ({
-          text: String(x.text),
-          cow_tag: x.cow_tag ? String(x.cow_tag) : null,
-          has_video: !!x.has_video,
-          video_url: x.video_url ? String(x.video_url) : null,
-        }));
-        list.forEach(it => {
-          if (it.cow_tag && it.video_url) _dykVideoByCowKey[`${fid}:${it.cow_tag}`] = it.video_url;
-        });
+        list = d.items.filter(x => x && x.text).map(x => ({ text: String(x.text) }));
       } else if (d && Array.isArray(d.facts)) {
-        list = d.facts.filter(Boolean).map(t => ({ text: String(t), cow_tag: null, has_video: false, video_url: null }));
+        list = d.facts.filter(Boolean).map(t => ({ text: String(t) }));
       }
       if (list.length) _dykFactsByFarm[fid] = list;
       return list;
@@ -61,25 +52,6 @@
     return req;
   }
   global.__bakaiPreloadFarmDidYouKnow = preloadFarmDidYouKnow;
-
-  function resolveDykCowVideoUrl(farmId, cowTag, fetchFn) {
-    const fid = String(farmId || '').trim();
-    const tag = String(cowTag || '').trim();
-    if (!fid || !tag) return Promise.resolve('');
-    const key = `${fid}:${tag}`;
-    if (_dykVideoByCowKey[key]) return Promise.resolve(_dykVideoByCowKey[key]);
-    const url = `/api/farms/${encodeURIComponent(fid)}/animals/${encodeURIComponent(tag)}/cattleeye-video`;
-    const p = (typeof fetchFn === 'function'
-      ? fetchFn(url)
-      : fetch(url, { credentials: 'same-origin' }).then(r => r.ok ? r.json() : {})
-    ).then((d) => {
-      const vu = (d && d.video_url) ? String(d.video_url) : '';
-      if (vu) _dykVideoByCowKey[key] = vu;
-      return vu;
-    }).catch(() => '');
-    return p;
-  }
-  global.__bakaiResolveDykCowVideoUrl = resolveDykCowVideoUrl;
 
   const GENERAL_DAIRY_DYK = [
     '💡 הידעת? כדי לייצר ליטר חלב אחד בלבד, זורמים דרך העטין של הפרה כ־400 עד 500 ליטר דם!',
@@ -495,6 +467,18 @@
         color: #93C5FD; text-decoration: none; font-size: 11.5px; font-weight: 800;
       }
       .bck-inline-vid-bar a:hover { text-decoration: underline; }
+      .bck-lazy-vid-btn {
+        display: inline-flex; align-items: center; gap: 8px; width: 100%;
+        justify-content: space-between; padding: 10px 13px; border: none;
+        background: linear-gradient(135deg, #1E293B 0%, #0F172A 100%);
+        color: #F8FAFC; font-size: 13px; font-weight: 800; cursor: pointer;
+        font-family: inherit; text-align: right;
+      }
+      .bck-lazy-vid-btn:hover { background: linear-gradient(135deg, #27374F 0%, #172554 100%); }
+      .bck-lazy-vid-pill {
+        background: #2563EB; color: #fff; border-radius: 999px;
+        padding: 3px 10px; font-size: 11.5px; font-weight: 800; flex-shrink: 0;
+      }
       @keyframes bckQuipFade {
         from { opacity: 0.25; transform: translateY(2px); }
         to { opacity: 1; transform: translateY(0); }
@@ -1549,8 +1533,18 @@
         const card = document.createElement('div');
         card.className = 'bck-inline-vid-card';
         card.innerHTML =
-          `<video controls autoplay muted loop playsinline preload="metadata" src="${opts.esc(src)}"></video>` +
-          `<div class="bck-inline-vid-bar"><span>${opts.esc(lbl)}</span><a href="${opts.esc(src)}" target="_blank" rel="noopener">↗ מסך מלא</a></div>`;
+          `<button type="button" class="bck-lazy-vid-btn">` +
+            `<span>${opts.esc(lbl)}</span>` +
+            `<span class="bck-lazy-vid-pill">▶️ נגן סרטון</span>` +
+          `</button>`;
+        const playBtn = card.querySelector('.bck-lazy-vid-btn');
+        if (playBtn) {
+          playBtn.addEventListener('click', () => {
+            card.innerHTML =
+              `<video controls autoplay playsinline preload="metadata" src="${opts.esc(src)}"></video>` +
+              `<div class="bck-inline-vid-bar"><span>${opts.esc(lbl)}</span><a href="${opts.esc(src)}" target="_blank" rel="noopener">↗ מסך מלא</a></div>`;
+          });
+        }
         lnk.replaceWith(card);
       });
     }
@@ -2298,33 +2292,11 @@
           if (showQuip && quipText) {
             quipEl.style.display = 'block';
             if (qIdx !== lastQuipIdx) {
-              cleanupWaitingVideo();
               lastQuipIdx = qIdx;
               rememberShownQuip(qItem);
               const isDyk = quipText.includes('הידעת?');
               quipEl.classList.toggle('is-dyk', isDyk);
-              quipEl.innerHTML = `<div class="bck-quip-txt">${opts.esc(quipText)}</div>`;
-              if (isDyk && qItem && qItem.cow_tag && (qItem.has_video || qItem.video_url)) {
-                const mountVideo = (vUrl) => {
-                  if (!vUrl || lastQuipIdx !== qIdx || bDiv.dataset.done || isStreamingChunks) return;
-                  if (quipEl.querySelector('.bck-dyk-vid-wrap')) return;
-                  const vw = document.createElement('div');
-                  vw.className = 'bck-dyk-vid-wrap';
-                  vw.innerHTML =
-                    `<video autoplay muted loop playsinline preload="metadata" src="${opts.esc(vUrl)}"></video>` +
-                    `<div class="bck-dyk-vid-cap"><span>🎥 CattleEye אחרון · פרה #${opts.esc(qItem.cow_tag)}</span></div>`;
-                  const vidEl = vw.querySelector('video');
-                  if (vidEl) {
-                    vidEl.addEventListener('error', () => { vw.remove(); });
-                    vidEl.play?.().catch(() => {});
-                  }
-                  quipEl.appendChild(vw);
-                  box.scrollTop = box.scrollHeight;
-                };
-                const cachedVu = qItem.video_url || _dykVideoByCowKey[`${curFarmId}:${qItem.cow_tag}`];
-                if (cachedVu) mountVideo(cachedVu);
-                else resolveDykCowVideoUrl(curFarmId, qItem.cow_tag, opts.fetchJson).then(mountVideo);
-              }
+              quipEl.textContent = quipText;
               quipEl.style.animation = 'none';
               void quipEl.offsetWidth;
               quipEl.style.animation = '';

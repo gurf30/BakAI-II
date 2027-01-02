@@ -24,7 +24,6 @@ router = APIRouter(tags=["chat-did-you-know"])
 
 _DYK_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _DYK_LOCK = threading.Lock()
-_DYK_WARMING_FARMS: set[str] = set()
 _DYK_TTL_SEC = 1800.0  # 30 minutes
 _DYK_MAX_FARMS = 12
 
@@ -51,54 +50,6 @@ def _table_exists(cur, table_name: str) -> bool:
     return bool(row and row.get("reg"))
 
 
-def _warm_featured_cattleeye_videos_async(farm_id: str, cow_tags: list[str]) -> None:
-    if not cow_tags:
-        return
-    with _DYK_LOCK:
-        if farm_id in _DYK_WARMING_FARMS:
-            return
-        _DYK_WARMING_FARMS.add(farm_id)
-
-    def _worker() -> None:
-        conn = None
-        try:
-            from backend.cattleeye_client import get_cow_video_url_for_farm
-
-            conn = resolve_farm_db_conn(farm_id)
-            warmed: dict[str, str] = {}
-            for tag in cow_tags[:8]:
-                try:
-                    res = get_cow_video_url_for_farm(farm_id, tag, conn, force_refresh=False)
-                    vurl = str((res or {}).get("video_url") or "").strip()
-                    if vurl:
-                        warmed[tag] = vurl
-                except Exception:
-                    continue
-            if warmed:
-                with _DYK_LOCK:
-                    hit = _DYK_CACHE.get(farm_id)
-                    if hit:
-                        ts, items = hit
-                        for it in items:
-                            ct = str(it.get("cow_tag") or "")
-                            if ct in warmed:
-                                it["video_url"] = warmed[ct]
-                                it["has_video"] = True
-                        _DYK_CACHE[farm_id] = (ts, items)
-        except Exception as exc:
-            logger.debug("CattleEye DYK video prewarm skipped on %s: %s", farm_id, exc)
-        finally:
-            if conn is not None:
-                try:
-                    conn.close()
-                except Exception:
-                    pass
-            with _DYK_LOCK:
-                _DYK_WARMING_FARMS.discard(farm_id)
-
-    threading.Thread(target=_worker, name=f"dyk-video-warm-{farm_id}", daemon=True).start()
-
-
 def _compute_farm_did_you_know_items(farm_id: str) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
 
@@ -106,19 +57,14 @@ def _compute_farm_did_you_know_items(farm_id: str) -> list[dict[str, Any]]:
         items.append({
             "text": text,
             "cow_tag": str(cow_tag).strip() if cow_tag else None,
-            "has_video": False,
-            "video_url": None,
         })
 
     conn = resolve_farm_db_conn(farm_id)
-    missing_video_tags: list[str] = []
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             has_noa_milk = _table_exists(cur, "noa_daily_milk")
             has_afi_lact = _table_exists(cur, "afimilk_lactation_daily")
             has_pedigree = _table_exists(cur, "cow_pedigree_merits")
-            has_ce_obs = _table_exists(cur, "cattleeye_observations")
-            has_ce_cache = _table_exists(cur, "cattleeye_video_cache")
 
             milk_union_parts: list[str] = []
             if has_noa_milk:
@@ -456,44 +402,10 @@ def _compute_farm_did_you_know_items(farm_id: str) -> list[dict[str, Any]]:
                         cow_tag=str(rum["farm_tag"]),
                     )
 
-            # 10. Attach CattleEye video availability & cached signed URLs for featured cows
-            featured_tags = sorted({str(it["cow_tag"]) for it in items if it.get("cow_tag")})
-            if has_ce_obs and featured_tags:
-                cur.execute(
-                    "SELECT DISTINCT farm_tag FROM cattleeye_observations WHERE farm_tag = ANY(%s)",
-                    (featured_tags,),
-                )
-                observed_set = {str(r["farm_tag"]) for r in cur.fetchall() if r.get("farm_tag")}
-                cached_urls: dict[str, str] = {}
-                if has_ce_cache and observed_set:
-                    cur.execute(
-                        """
-                        SELECT cow_number, video_url
-                        FROM cattleeye_video_cache
-                        WHERE farm_id = %s
-                          AND cow_number = ANY(%s)
-                          AND expires_at > (NOW() + INTERVAL '10 minutes')
-                        """,
-                        (farm_id, list(observed_set)),
-                    )
-                    cached_urls = {str(r["cow_number"]): str(r["video_url"]) for r in cur.fetchall() if r.get("video_url")}
-
-                for it in items:
-                    ct = str(it.get("cow_tag") or "")
-                    if ct and ct in observed_set:
-                        it["has_video"] = True
-                        if ct in cached_urls:
-                            it["video_url"] = cached_urls[ct]
-                        elif ct not in missing_video_tags:
-                            missing_video_tags.append(ct)
-
     except Exception as exc:
         logger.warning("Did-you-know computation warning on farm %s: %s", farm_id, exc)
     finally:
         conn.close()
-
-    if missing_video_tags:
-        _warm_featured_cattleeye_videos_async(farm_id, missing_video_tags)
     return items
 
 
