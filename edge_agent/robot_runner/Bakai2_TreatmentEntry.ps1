@@ -505,10 +505,23 @@ try {
       $exitCode = 15
       break
     }
-    Send ([string]$row.noa_date) 280
-    $gotDate = ([NOACore]::Text($dateInfo.Handle)) -replace '[^0-9]', ''
-    if ($gotDate -ne [string]$row.noa_date) {
-      Log ("date read-back mismatch wanted=" + $row.noa_date + " got=" + $gotDate)
+    $wantDate = [string]$row.noa_date
+    $gotDate = ""
+    for ($dtry = 1; $dtry -le 3; $dtry++) {
+      Phys-Key 0x24
+      Wait-Pump 45
+      if ($dtry -eq 1) {
+        Send $wantDate 280
+      } else {
+        Log ("date typing retry=" + $dtry + " cow=" + $cow + " prevGot=" + $gotDate)
+        foreach ($dch in $wantDate.ToCharArray()) { Send ([string]$dch) 75 }
+        Wait-Pump 160
+      }
+      $gotDate = ([NOACore]::Text($dateInfo.Handle)) -replace '[^0-9]', ''
+      if ($gotDate -eq $wantDate) { break }
+    }
+    if ($gotDate -ne $wantDate) {
+      Log ("date read-back mismatch wanted=" + $wantDate + " got=" + $gotDate)
       Save-Diag ("treat_baddate_" + $cow)
       Close-TreatFormDiscard $p
       Send-TreatReport $row "failed" ("date read-back mismatch: " + $gotDate)
