@@ -546,6 +546,7 @@ def ask_bakai_chat_antigravity(
     app_context: dict[str, Any] | None = None,
     lang: str | None = None,
     *,
+    owner_key: str | None = None,
     stateless: bool = False,
     allowed_tools: frozenset[str] | None = None,
     deadline_sec: float | None = None,
@@ -584,6 +585,7 @@ def ask_bakai_chat_antigravity(
             provider="gemini",
             app_context=app_context,
             lang=lang,
+            owner_key=owner_key,
             stateless=stateless,
             allowed_tools=allowed_tools,
             deadline_sec=deadline_sec,
@@ -644,6 +646,7 @@ def ask_bakai_chat_antigravity(
             user_role=user_role,
             is_main_global=is_main_global,
             allowed_tools=allowed_tools,
+            owner_key=owner_key,
         )
 
         tools_used: list[str] = []

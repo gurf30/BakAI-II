@@ -229,7 +229,8 @@ _V2_FARM_PROMPT = """אתה בקאי (BakAI), יועץ רפת חלב בכיר, �
 - **בקר ורפואת עדר:** הפרד בין חלב 24 שעות (`last_daily_yield` / `weekly_ecm`) לבין `afimilk_daily_metrics.daily_yield` (שהיא חליבה בודדת!); לרשימות עדר עם ימי הריון/חלב/חמ"מ/יחס חמ"מ-חלב הפעל `get_herd_yield_and_pregnancy` (עם `milking_only=True` וללא `min_days_pregnant` כשיש גם תנאי תנובה כללי).
 - **סטטיסטיקות פוריות, זרמה ממוינת, שמירת היריון ומין ולדות:** הפעל תמיד את `analyze_reproduction_and_calving_stats` (שמנכה כפילויות `NOA_ALLEVENTS`, מחשב אחוז התעברות אמיתי ולא `pos/(pos+neg)`, ומפריד בין קוהורט היריון בשל ≥290 יום לבין הריונות פעילים שטרם המליטו).
 - זהה אצירת שליה/דלקת רחם/קטוזיס (`FPR > 1.4` + צניחת העלאת גרה/אכילה), הבדל בין דלקת עטין קלינית לתכשיר יובש, הצלב ביקורות חלב (`SCC > 200K/400K`, לקטוז יורד, מוליכות), ציוני `CattleEye` (`0–100` תוך סינון טילוף ב־10 ימים סמוכים), ומצבים גניקולוגיים מנעה.
-- בשאלות על *"פרות"* (כגון תמותה או יציאות), הבחן בין פרות (`lactation >= 1` או גיל > 18 חודש) ליונקים/עגלות.
+- **ספירת פרות מול עגלות/יונקים:** כששואלים *"כמה פרות יש"* (או על תמותה/יציאות של פרות), **פתח תמיד ישירות במספר הפרות הבוגרות** (`lactation >= 1` או גיל > 18 חודש), והזכר עגלות ויונקים (`lactation = 0`) רק כהערה משנית/נפרדת לאחר מכן — אל תציג את סך כל בעלי החיים כתשובה ל"כמה פרות".
+- **אזהרת מדגם קטן בטבלאות אחוזים:** כשמציגים אחוזים או שיעורים לפי קבוצות/טווחים (כגון ימי יובש, קטוזיס, התעברות) ויש קבוצה עם **פחות מ־5 מדידות (`n < 5`)**, ציין לידה במפורש **(מדגם קטן)** (או הצע איחוד לקבוצות רחבות יותר) כדי שאחוזים קיצוניים כמו `100%` או `0%` מתצפית בודדת לא ייראו כמגמה מובהקת.
 
 === 4. מתודולוגיית חוקר עצמאי (חובה בכל שאלה פתוחה, מורכבת או לא מוכרת!) ===
 אתה עוזר אישי וחוקר עצמאי של הרפת — לא תיבת תשובות קבועה מראש. כשעולה בקשה שדורשת שילוב של נתוני עדר, ידע מצטבר ומידע חיצוני מהעולם, פעל ברצף הכלים שלך:
@@ -384,8 +385,10 @@ def search_chat_memory(
     cow_tag: str = "",
     limit: int = 12,
     farm_id: str = "0320013",
+    owner_key: str | None = None,
+    include_legacy: bool = True,
 ) -> dict[str, Any]:
-    """Search infinite chat history across all past sessions & turns for this farm."""
+    """Search infinite chat history across past sessions & turns for this farm (optionally scoped to owner_key)."""
     from backend.ai_agent import _get_conn
 
     conn = _get_conn()
@@ -393,6 +396,9 @@ def search_chat_memory(
         lim = max(1, min(int(limit or 12), 25))
         clauses = ["s.farm_id = %s"]
         params: list[Any] = [farm_id]
+        if owner_key is not None:
+            clauses.append("(s.owner_key = %s OR (%s AND s.owner_key IS NULL))")
+            params.extend([str(owner_key), bool(include_legacy)])
         tag = re.sub(r"\D", "", str(cow_tag or ""))
         if tag:
             clauses.append("(m.content ~ %s)")
@@ -1854,6 +1860,7 @@ def build_v2_tool_bundle(
     user_role: str | None,
     is_main_global: bool,
     allowed_tools: frozenset[str] | None = None,
+    owner_key: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], set[str], set[str]]:
     """Build filtered tool declarations, callable map, read-set, and write-set for a farm/role context."""
     from backend.ai_agent import (
@@ -1898,6 +1905,25 @@ def build_v2_tool_bundle(
             respect_dry_cap=bool(respect_dry_cap),
         )
 
+    _is_admin_role = str(user_role or "") in ("super_admin", "farm_admin")
+
+    def _scoped_search_chat_memory(
+        query: str = "",
+        cow_tag: str = "",
+        limit: int = 12,
+        farm_id: str = farm_id,
+    ) -> dict[str, Any]:
+        if not _is_admin_role and not owner_key:
+            return {"farm_id": farm_id, "matches_found": 0, "messages": [], "note": "scoped_empty"}
+        return search_chat_memory(
+            query=query,
+            cow_tag=cow_tag,
+            limit=limit,
+            farm_id=farm_id,
+            owner_key=(None if _is_admin_role else str(owner_key)),
+            include_legacy=_is_admin_role,
+        )
+
     local_tools = dict(TOOLS_MAP)
     local_tools["get_farm_schema"] = get_farm_schema
     local_tools["get_herd_yield_and_pregnancy"] = get_herd_yield_and_pregnancy
@@ -1905,7 +1931,7 @@ def build_v2_tool_bundle(
     local_tools["analyze_cow_health_and_fpr"] = analyze_cow_health_and_fpr
     local_tools["analyze_reproduction_and_calving_stats"] = analyze_reproduction_and_calving_stats
     local_tools["generate_avidan_move_batch"] = _tool_generate_avidan_move_batch
-    local_tools["search_chat_memory"] = search_chat_memory
+    local_tools["search_chat_memory"] = _scoped_search_chat_memory
     local_tools["save_farm_knowledge"] = save_farm_knowledge
     local_tools["recall_farm_knowledge"] = recall_farm_knowledge
     local_tools["ui_navigate_cow"] = ui_navigate_cow
@@ -2421,6 +2447,7 @@ def ask_bakai_chat_v2(
     app_context: dict[str, Any] | None = None,
     lang: str | None = None,
     *,
+    owner_key: str | None = None,
     stateless: bool = False,
     allowed_tools: frozenset[str] | None = None,
     deadline_sec: float | None = None,
@@ -2449,6 +2476,7 @@ def ask_bakai_chat_v2(
             provider=req_prov or "antigravity",
             app_context=app_context,
             lang=lang,
+            owner_key=owner_key,
             stateless=stateless,
             allowed_tools=allowed_tools,
             deadline_sec=deadline_sec,
@@ -2714,6 +2742,25 @@ def ask_bakai_chat_v2(
             respect_dry_cap=bool(respect_dry_cap),
         )
 
+    _is_admin_role = str(user_role or "") in ("super_admin", "farm_admin")
+
+    def _scoped_search_chat_memory(
+        query: str = "",
+        cow_tag: str = "",
+        limit: int = 12,
+        farm_id: str = farm_id,
+    ) -> dict[str, Any]:
+        if not _is_admin_role and not owner_key:
+            return {"farm_id": farm_id, "matches_found": 0, "messages": [], "note": "scoped_empty"}
+        return search_chat_memory(
+            query=query,
+            cow_tag=cow_tag,
+            limit=limit,
+            farm_id=farm_id,
+            owner_key=(None if _is_admin_role else str(owner_key)),
+            include_legacy=_is_admin_role,
+        )
+
     local_tools = dict(TOOLS_MAP)
     local_tools["get_farm_schema"] = get_farm_schema
     local_tools["get_herd_yield_and_pregnancy"] = get_herd_yield_and_pregnancy
@@ -2721,7 +2768,7 @@ def ask_bakai_chat_v2(
     local_tools["analyze_cow_health_and_fpr"] = analyze_cow_health_and_fpr
     local_tools["analyze_reproduction_and_calving_stats"] = analyze_reproduction_and_calving_stats
     local_tools["generate_avidan_move_batch"] = _tool_generate_avidan_move_batch
-    local_tools["search_chat_memory"] = search_chat_memory
+    local_tools["search_chat_memory"] = _scoped_search_chat_memory
     local_tools["save_farm_knowledge"] = save_farm_knowledge
     local_tools["recall_farm_knowledge"] = recall_farm_knowledge
     local_tools["ui_navigate_cow"] = ui_navigate_cow

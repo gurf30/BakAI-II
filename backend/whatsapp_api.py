@@ -513,6 +513,7 @@ def process_incoming_wa_message(phone_number_id: str, msg: dict[str, Any]) -> No
             channel="whatsapp",
             attachments=attachments,
             user_role=ct_role,
+            owner_key=f"wa:{sender_phone}",
         )
         reply_text = str(res.get("answer") or "").strip() or "לא התקבלה תשובה."
         used_sid = str(res.get("session_id") or existing_sid or "")

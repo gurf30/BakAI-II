@@ -4883,6 +4883,7 @@ def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
         raise HTTPException(status_code=400, detail="נא להזין שאלה או לצרף תמונה.")
     try:
         eff_sid = _resolve_owned_chat_session(farm_id, user, req.session_id, req.question)
+        own = chat_owner_from_user(user)
         result = ask_bakai_chat(
             question=req.question,
             farm_id=farm_id,
@@ -4894,6 +4895,7 @@ def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
             provider=req.provider,
             app_context=req.app_context,
             lang=req.lang,
+            owner_key=own["owner_key"],
         )
         return {"farm_id": farm_id, "question": req.question, **result}
     except Exception as exc:
@@ -4920,6 +4922,7 @@ def ask_farm_agent_stream(farm_id: str, req: AskRequest, request: Request):
     ev_q: queue.Queue = queue.Queue()
     _SENTINEL = object()
     eff_sid = _resolve_owned_chat_session(farm_id, user, req.session_id, req.question)
+    own = chat_owner_from_user(user)
 
     def _worker() -> None:
         try:
@@ -4935,6 +4938,7 @@ def ask_farm_agent_stream(farm_id: str, req: AskRequest, request: Request):
                 provider=req.provider,
                 app_context=req.app_context,
                 lang=req.lang,
+                owner_key=own["owner_key"],
             )
             # Fallback done if ask_bakai_chat returned before emitting done
             if not isinstance(res, dict):
