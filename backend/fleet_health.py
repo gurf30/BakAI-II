@@ -344,7 +344,10 @@ def get_server_runtime_stats() -> dict[str, Any]:
         elif used_pct >= 70.0:
             mem_status = "warn"
 
-    ag_installed = importlib.util.find_spec("google.antigravity") is not None
+    try:
+        ag_installed = importlib.util.find_spec("google") is not None and importlib.util.find_spec("google.antigravity") is not None
+    except Exception:
+        ag_installed = False
     ag_ready = ag_installed and bool((os.getenv("GEMINI_API_KEY") or "").strip())
     return {
         "rss_mb": rss_mb,
@@ -419,5 +422,8 @@ def compute_fleet_health(farm_ids: list[str] | None = None) -> dict[str, Any]:
         "farms": results,
     }
     if farm_ids is None:
-        out_resp["server_runtime"] = get_server_runtime_stats()
+        try:
+            out_resp["server_runtime"] = get_server_runtime_stats()
+        except Exception:
+            out_resp["server_runtime"] = None
     return out_resp
