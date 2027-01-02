@@ -368,7 +368,8 @@
       }
       .bck-toast-undo:hover { background: #E7EEF6; }
       /* Warm Claude x BakAI Portal aesthetic (preserving Heebo font) */
-      #aiDrawer { position: relative; background: #FAF9F7 !important; touch-action: manipulation; }
+      #aiDrawer[data-standalone="1"] { position: relative; }
+      #aiDrawer { overflow: hidden; max-width: 100vw; background: #FAF9F7 !important; touch-action: manipulation; }
       #aiDrawer .drawer-body { background: #FAF9F7; }
       #aiDrawer .chat-messages { gap: 14px; }
       #aiDrawer .msg {
@@ -451,14 +452,17 @@
         width: min(300px, 84%); background: #FAF9F7; border-left: 1px solid #DDD8CE;
         box-shadow: -8px 0 28px rgba(15, 23, 42, 0.14);
         display: flex; flex-direction: column;
-        transform: translateX(102%); transition: transform 0.2s ease;
+        transform: translateX(102%); visibility: hidden; pointer-events: none;
+        transition: transform 0.2s ease, visibility 0.2s ease;
       }
       html[dir="ltr"] .bck-sessions-panel {
         right: auto; left: 0; border-left: none; border-right: 1px solid #DDD8CE;
         box-shadow: 8px 0 28px rgba(15, 23, 42, 0.14);
         transform: translateX(-102%);
       }
-      .bck-sessions-panel.open, html[dir="ltr"] .bck-sessions-panel.open { transform: translateX(0); }
+      .bck-sessions-panel.open, html[dir="ltr"] .bck-sessions-panel.open {
+        transform: translateX(0); visibility: visible; pointer-events: auto;
+      }
       .bck-sess-panel-hdr {
         padding: 12px 14px 8px; display: flex; align-items: center; justify-content: space-between;
         border-bottom: 1px solid #ECE8E0;
@@ -835,15 +839,20 @@
         #aiDrawer .drawer-header h2 { font-size: 14px !important; }
         #aiDrawer #chatMemoryInfo { display: none !important; }
         #aiDrawer .chat-toolbar {
-          padding: 5px 10px !important; gap: 5px !important;
-          flex-wrap: nowrap !important; align-items: center !important;
+          padding: 5px 8px !important; gap: 5px !important;
+          flex-wrap: nowrap !important; align-items: center !important; max-width: 100% !important; overflow: hidden !important;
         }
+        #aiDrawer .bck-sess-toggle-btn {
+          flex: 1 1 0 !important; min-width: 0 !important; max-width: none !important;
+          padding: 5px 7px !important; font-size: 12px !important;
+        }
+        #aiDrawer .bck-sess-toggle-label { max-width: none !important; }
         #aiDrawer .chat-toolbar select#chatSessionSelect {
           flex: 1 1 auto !important; min-width: 0 !important; width: 0 !important;
           padding: 5px 7px !important; font-size: 12px !important;
         }
-        #aiDrawer .chat-toolbar .btn { padding: 5px 8px !important; font-size: 12px !important; white-space: nowrap !important; }
-        #aiDrawer .bck-del-sess-btn { padding: 5px 8px !important; font-size: 12px !important; }
+        #aiDrawer .chat-toolbar .btn { padding: 5px 8px !important; font-size: 12px !important; white-space: nowrap !important; flex-shrink: 0 !important; }
+        #aiDrawer .bck-del-sess-btn { padding: 5px 8px !important; font-size: 12px !important; flex-shrink: 0 !important; }
         #aiDrawer:not(.bck-tools-open) #bckProviderSelect { display: none !important; }
         #aiDrawer.bck-tools-open .chat-toolbar { flex-wrap: wrap !important; }
         #aiDrawer.bck-tools-open #bckProviderSelect {
@@ -872,6 +881,11 @@
         #aiDrawer #aiSendBtn { padding: 7px 11px !important; font-size: 13px !important; }
         /* Keyboard-aware sizing: drawer follows the visible viewport so the input bar never hides behind the on-screen keyboard */
         #aiDrawer:not([data-standalone="1"]) {
+          position: fixed !important;
+          left: 0 !important;
+          right: 0 !important;
+          width: 100% !important;
+          max-width: 100% !important;
           height: var(--bck-vvh, 100dvh) !important;
           max-height: var(--bck-vvh, 100dvh) !important;
           top: var(--bck-vvt, 0px) !important;
