@@ -2,12 +2,18 @@
 from __future__ import annotations
 
 import concurrent.futures
+import ctypes
 import datetime as dt
+import importlib.util
 import os
+import platform
+import time
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from backend.auth import ensure_auth_schema, get_core_conn, resolve_farm_db_conn
+
+_PROCESS_STARTED_MONO = time.monotonic()
 
 try:
     IL_TZ = ZoneInfo("Asia/Jerusalem")
@@ -271,6 +277,92 @@ def _inspect_single_farm(
     return out
 
 
+def get_server_runtime_stats() -> dict[str, Any]:
+    """Return live process RSS memory, container RAM limit (cgroup v1/v2), uptime, and SDK readiness."""
+    rss_mb: float | None = None
+    peak_rss_mb: float | None = None
+    limit_mb: float | None = None
+
+    if os.name == "posix" and os.path.exists("/proc/self/status"):
+        try:
+            with open("/proc/self/status", "r", encoding="utf-8", errors="ignore") as fh:
+                for line in fh:
+                    if line.startswith("VmRSS:"):
+                        rss_mb = round(int(line.split()[1]) / 1024.0, 1)
+                    elif line.startswith("VmHWM:"):
+                        peak_rss_mb = round(int(line.split()[1]) / 1024.0, 1)
+        except Exception:
+            pass
+        for cg_path in (
+            "/sys/fs/cgroup/memory.max",
+            "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+        ):
+            if os.path.exists(cg_path):
+                try:
+                    raw = open(cg_path, "r", encoding="utf-8").read().strip()
+                    if raw.isdigit():
+                        val = int(raw)
+                        if 0 < val < 10 ** 15:
+                            limit_mb = round(val / (1024.0 * 1024.0), 1)
+                            break
+                except Exception:
+                    pass
+    elif os.name == "nt":
+        try:
+            class _PMC(ctypes.Structure):
+                _fields_ = [
+                    ("cb", ctypes.c_ulong),
+                    ("PageFaultCount", ctypes.c_ulong),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+            pmc = _PMC()
+            pmc.cb = ctypes.sizeof(_PMC)
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentProcess.restype = ctypes.c_void_p
+            hproc = k32.GetCurrentProcess()
+            k32.K32GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.POINTER(_PMC), ctypes.c_ulong]
+            k32.K32GetProcessMemoryInfo.restype = ctypes.c_bool
+            if k32.K32GetProcessMemoryInfo(hproc, ctypes.byref(pmc), pmc.cb):
+                rss_mb = round(pmc.WorkingSetSize / (1024.0 * 1024.0), 1)
+                peak_rss_mb = round(pmc.PeakWorkingSetSize / (1024.0 * 1024.0), 1)
+        except Exception:
+            pass
+
+    free_mb = round(limit_mb - rss_mb, 1) if (limit_mb is not None and rss_mb is not None) else None
+    used_pct = round((rss_mb / limit_mb) * 100.0, 1) if (limit_mb and rss_mb is not None) else None
+    mem_status = "ok"
+    if used_pct is not None:
+        if used_pct >= 85.0:
+            mem_status = "critical"
+        elif used_pct >= 70.0:
+            mem_status = "warn"
+
+    ag_installed = importlib.util.find_spec("google.antigravity") is not None
+    ag_ready = ag_installed and bool((os.getenv("GEMINI_API_KEY") or "").strip())
+    return {
+        "rss_mb": rss_mb,
+        "peak_rss_mb": peak_rss_mb,
+        "limit_mb": limit_mb,
+        "free_mb": free_mb,
+        "used_pct": used_pct,
+        "memory_status": mem_status,
+        "uptime_sec": int(max(0.0, time.monotonic() - _PROCESS_STARTED_MONO)),
+        "platform": platform.system(),
+        "python_version": platform.python_version(),
+        "is_render": bool(os.getenv("RENDER") or os.getenv("RENDER_SERVICE_NAME")),
+        "render_service": (os.getenv("RENDER_SERVICE_NAME") or "").strip() or None,
+        "antigravity_sdk_installed": ag_installed,
+        "antigravity_sdk_ready": ag_ready,
+    }
+
+
 def compute_fleet_health(farm_ids: list[str] | None = None) -> dict[str, Any]:
     """Inspect all active registered farms in parallel for BakAI Main."""
     conn = get_core_conn()
@@ -321,8 +413,11 @@ def compute_fleet_health(farm_ids: list[str] | None = None) -> dict[str, Any]:
         "global_open_incidents": int(global_inc.get("open_count") or 0),
         "total_open_incidents": sum(int(v.get("open_count") or 0) for v in inc_map.values()),
     }
-    return {
+    out_resp: dict[str, Any] = {
         "checked_at_il": dt.datetime.now(IL_TZ).strftime("%Y-%m-%d %H:%M:%S"),
         "totals": totals,
         "farms": results,
     }
+    if farm_ids is None:
+        out_resp["server_runtime"] = get_server_runtime_stats()
+    return out_resp

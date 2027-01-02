@@ -372,6 +372,7 @@
               <button class="btn btn-mint btn-sm" onclick="loadFleetOnly()">🔄 רענן סטטוס חי</button>
             </div>
           </div>
+          <div id="fleetServerStatsBox" style="margin-bottom:12px;"></div>
           <div id="fleetCardsHost" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(360px, 1fr));gap:12px;"></div>
           <div id="fleetOpsPanel" class="hidden" style="margin-top:14px;border:1px solid var(--border);border-radius:12px;padding:12px;background:#f8fafc;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
@@ -908,6 +909,30 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
       }
       if (chk) {
         chk.textContent = `נבדק: ${FLEET.checked_at_il || ''} · תקינות: ${tot.green || 0} · עיכוב: ${tot.yellow || 0} · תקלה: ${tot.red || 0}`;
+      }
+      const srvBox = document.getElementById('fleetServerStatsBox');
+      if (srvBox) {
+        const sr = FLEET.server_runtime;
+        if (sr && sr.rss_mb != null) {
+          const limTxt = sr.limit_mb != null ? `${sr.limit_mb} MB` : 'ללא הגבלה מקומית';
+          const pct = sr.used_pct != null ? Math.min(100, sr.used_pct) : null;
+          const barCol = sr.memory_status === 'critical' ? '#b91c1c' : (sr.memory_status === 'warn' ? '#d97706' : '#15803d');
+          const bgCol = sr.memory_status === 'critical' ? '#fef2f2' : (sr.memory_status === 'warn' ? '#fffbeb' : '#f0fdf4');
+          const bdCol = sr.memory_status === 'critical' ? '#fecaca' : (sr.memory_status === 'warn' ? '#fde68a' : '#bbf7d0');
+          const upMin = Math.floor((sr.uptime_sec || 0) / 60);
+          const upStr = upMin >= 60 ? `${Math.floor(upMin / 60)}ש׳ ${upMin % 60}ד׳` : `${upMin}ד׳`;
+          srvBox.innerHTML = `
+            <div style="border:1px solid ${bdCol};background:${bgCol};border-radius:11px;padding:10px 14px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:13px;">
+                <strong>🖥️ זיכרון שרת (${esc(sr.render_service || sr.platform || 'Server')})</strong>
+                <span>שימוש: <strong style="color:${barCol};" dir="ltr">${esc(sr.rss_mb)} MB</strong> / <span dir="ltr">${esc(limTxt)}</span>${sr.used_pct != null ? ` (<strong>${esc(sr.used_pct)}%</strong> · פנוי <span dir="ltr">${esc(sr.free_mb)} MB</span>)` : ''}${sr.peak_rss_mb != null ? ` · שיא: <span dir="ltr">${esc(sr.peak_rss_mb)} MB</span>` : ''} · זמן פעילות: ${esc(upStr)} · Antigravity SDK: <strong>${sr.antigravity_sdk_ready ? 'מוכן ✅' : (sr.antigravity_sdk_installed ? 'מותקן (חסר מפתח)' : 'לא מותקן בענן')}</strong></span>
+              </div>
+              ${pct != null ? `<div style="margin-top:6px;height:7px;background:rgba(15,23,42,0.1);border-radius:999px;overflow:hidden;"><div style="width:${pct}%;height:100%;background:${barCol};"></div></div>` : ''}
+            </div>
+          `;
+        } else {
+          srvBox.innerHTML = '';
+        }
       }
       const statusMeta = {
         green: { pill: 'p-ok', txt: '🟢 תקין' },

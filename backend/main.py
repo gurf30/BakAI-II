@@ -79,7 +79,7 @@ from backend.auth import (
     upsert_farm_heartbeat,
     verify_plain_code,
 )
-from backend.fleet_health import compute_fleet_health
+from backend.fleet_health import compute_fleet_health, get_server_runtime_stats
 from ingestion.ingest_afimilk import ingest_afimilk_csv
 from ingestion.ingest_afimilk_lactation import (
     ensure_afimilk_lactation_schema,
@@ -1234,6 +1234,28 @@ def admin_fleet_health(request: Request):
     user = _require_security_admin(request)
     farm_scope = None if user["role"] == "super_admin" else [user["farm_id"]]
     return compute_fleet_health(farm_ids=farm_scope)
+
+
+@app.get("/api/admin/system-stats")
+def admin_system_stats(request: Request):
+    """Live server RAM, container limit, uptime, and in-memory cache stats (super_admin only)."""
+    _require_super_admin(request)
+    stats = get_server_runtime_stats()
+    with _ANIMAL_CARD_LOCK:
+        ac_cnt = len(_ANIMAL_CARD_CACHE)
+    with _DAILY_TASKS_CACHE_LOCK:
+        dt_cnt = len(_DAILY_TASKS_CACHE)
+    with _MASTITIS_TRAFFIC_CACHE_LOCK:
+        mt_cnt = len(_MASTITIS_TRAFFIC_CACHE)
+    with _LAMENESS_TRAFFIC_CACHE_LOCK:
+        lt_cnt = len(_LAMENESS_TRAFFIC_CACHE)
+    stats["caches"] = {
+        "animal_cards": ac_cnt,
+        "daily_tasks": dt_cnt,
+        "mastitis_traffic": mt_cnt,
+        "lameness_traffic": lt_cnt,
+    }
+    return stats
 
 
 class OpsDispatchRequest(BaseModel):
