@@ -498,6 +498,8 @@ def process_incoming_wa_message(phone_number_id: str, msg: dict[str, Any]) -> No
             created = create_chat_session(
                 farm_id=target_farm,
                 title=f"WhatsApp · {contact.get('contact_name') or sender_phone}",
+                owner_key=f"wa:{sender_phone}",
+                owner_label=f"WhatsApp · {contact.get('contact_name') or sender_phone}",
             )
             existing_sid = created.get("session_id")
         except Exception:

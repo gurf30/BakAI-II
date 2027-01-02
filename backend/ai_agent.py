@@ -113,6 +113,10 @@ def ensure_chat_schema(conn=None) -> None:
                     ON chat_messages (session_id, created_at ASC);
                 CREATE INDEX IF NOT EXISTS idx_chat_messages_session_seq
                     ON chat_messages (session_id, seq ASC);
+                ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS owner_key TEXT;
+                ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS owner_label TEXT;
+                CREATE INDEX IF NOT EXISTS idx_chat_sessions_farm_owner_updated
+                    ON chat_sessions (farm_id, owner_key, updated_at DESC);
             """)
         conn.commit()
         _SCHEMA_READY = True
@@ -3236,7 +3240,60 @@ def _call_model_with_fallback(headers: dict, payload: dict, prefer_pro: bool = F
 
 # === Persistent Multi-Turn Memory Helpers ===
 
-def list_chat_sessions(farm_id: str = "0320013", days: int = MEMORY_DAYS, limit: int = 50) -> list[dict]:
+def chat_owner_from_user(user: dict | None) -> dict:
+    """Derive per-user chat ownership context (owner_key / owner_label / is_admin) from an authenticated user dict."""
+    u = user if isinstance(user, dict) else {}
+    role = str(u.get("role") or "")
+    cid = str(u.get("code_id") or "").strip()
+    owner_key = f"code:{cid}" if cid else f"anon:{role or 'unknown'}"
+    label = str(u.get("device_worker_name") or u.get("label") or role or "").strip()[:120]
+    return {
+        "owner_key": owner_key,
+        "owner_label": label,
+        "is_admin": role in ("farm_admin", "super_admin"),
+    }
+
+
+def chat_session_access(
+    farm_id: str,
+    session_id: str | None,
+    owner_key: str | None,
+    include_legacy: bool = False,
+    all_owners: bool = False,
+) -> bool:
+    """Return True if session belongs to farm_id and is visible to owner_key (own / legacy-unowned for admins / any for all_owners)."""
+    try:
+        sid_str = str(uuid.UUID(str(session_id or "").strip()))
+    except (ValueError, TypeError):
+        return False
+    conn = _get_conn()
+    try:
+        ensure_chat_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT owner_key FROM chat_sessions WHERE session_id = %s::uuid AND farm_id = %s",
+                (sid_str, farm_id),
+            )
+            row = cur.fetchone()
+        if not row:
+            return False
+        if all_owners or owner_key is None:
+            return True
+        sess_owner = row.get("owner_key")
+        if sess_owner is None:
+            return bool(include_legacy)
+        return str(sess_owner) == str(owner_key)
+    finally:
+        conn.close()
+
+
+def list_chat_sessions(
+    farm_id: str = "0320013",
+    days: int = MEMORY_DAYS,
+    limit: int = 50,
+    owner_key: str | None = None,
+    include_legacy: bool = False,
+) -> list[dict]:
     conn = _get_conn()
     try:
         ensure_chat_schema(conn)
@@ -3246,6 +3303,10 @@ def list_chat_sessions(farm_id: str = "0320013", days: int = MEMORY_DAYS, limit:
             params: list = [farm_id]
             if days_val > 0:
                 params.append(days_val)
+            owner_clause = ""
+            if owner_key is not None:
+                owner_clause = "AND (s.owner_key = %s OR (%s AND s.owner_key IS NULL))"
+                params.extend([owner_key, bool(include_legacy)])
             params.append(int(limit))
             cur.execute(f"""
                 SELECT
@@ -3254,12 +3315,14 @@ def list_chat_sessions(farm_id: str = "0320013", days: int = MEMORY_DAYS, limit:
                     COALESCE(NULLIF(s.title, ''), 'שיחה מתמשכת') AS title,
                     s.created_at,
                     s.updated_at,
+                    s.owner_label,
                     COUNT(m.message_id) AS message_count,
                     COALESCE(MAX(m.seq), 0) AS last_seq
                 FROM chat_sessions s
                 LEFT JOIN chat_messages m ON m.session_id = s.session_id
                 WHERE s.farm_id = %s
                   {date_clause}
+                  {owner_clause}
                 GROUP BY s.session_id
                 ORDER BY s.updated_at DESC
                 LIMIT %s
@@ -3269,18 +3332,24 @@ def list_chat_sessions(farm_id: str = "0320013", days: int = MEMORY_DAYS, limit:
         conn.close()
 
 
-def create_chat_session(farm_id: str = "0320013", title: str | None = None) -> dict:
+def create_chat_session(
+    farm_id: str = "0320013",
+    title: str | None = None,
+    owner_key: str | None = None,
+    owner_label: str | None = None,
+) -> dict:
     conn = _get_conn()
     try:
         ensure_chat_schema(conn)
         with conn.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO chat_sessions (farm_id, title)
-                VALUES (%s, %s)
-                RETURNING session_id::text AS session_id, farm_id, COALESCE(title, 'שיחה חדשה') AS title, created_at, updated_at
+                INSERT INTO chat_sessions (farm_id, title, owner_key, owner_label)
+                VALUES (%s, %s, %s, %s)
+                RETURNING session_id::text AS session_id, farm_id, COALESCE(title, 'שיחה חדשה') AS title,
+                          owner_label, created_at, updated_at
                 """,
-                (farm_id, title),
+                (farm_id, title, owner_key, owner_label),
             )
             row = dict(cur.fetchone())
         conn.commit()

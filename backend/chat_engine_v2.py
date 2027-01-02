@@ -179,9 +179,9 @@ _SCHEMA_CHEATSHEET = """=== מבנה מסד הנתונים של הרפת (Postgr
      - ב־`INSEM`: `'תח'` (`'0'` = עגלה, `'1'+` = פרה), `'זרמה ממוינת'` (`'כן'` / `'לא'`), `'בד הריון'` (`'+'` = הרה, `'-'` = ריקה בבדיקה, `''` = ריק — כולל עגלות/פרות שחזרו לדרישה לפני בדיקה!), `'מספר פר'`, `'שם פר'`, `'תאריך הזרעה'`.
      - ב־`CALVING`: `'מס המל.'` (`'1'` = מבכירה/המלטה ראשונה), `'מין 1'` ו־`'מין 2'` (`'נ'` = נקבה, `'ז'` = זכר — **אות בודדת!**), `'גורל 1'`/`'גורל 2'` (`'חי'`/`'מת...'`), `'אורך הריון'`, `'תאריך המלטה'`.
      - **עדיפות ראשונה:** לכל שאלה על אחוזי התעברות, זרמה ממוינת מול רגילה, שמירת היריון עד המלטה, הפלות או התפלגות נקבות/זכרים — הפעל ישירות את הכלי הדטרמיניסטי `analyze_reproduction_and_calving_stats` במקום לנחש SQL!
-4. `afimilk_daily_metrics`: `animal_uuid`, `farm_tag`, `report_date`, `report_slot`, `report_at`, `lactation`, `days_in_milk`, `insem_count`, `days_after_insem`, `gynecological_status`, `daily_yield` (**חליבה בודדת לפי סלוט, לא סכום יומי! לחלב 24ש' מלא השתמש ב-`cattle_master_state.last_daily_yield` או סכום יומי**), `ecm_today` (**חמ"מ יומי מלא בק"ג**), `rumination_minutes`, `eating_minutes`.
+4. `afimilk_daily_metrics`: `animal_uuid`, `farm_tag`, `report_date`, `report_slot`, `report_at`, `lactation`, `days_in_milk`, `insem_count`, `days_after_insem`, `gynecological_status`, `daily_yield` (**חליבה בודדת לפי סלוט, לא סכום יומי! לחלב 24ש' מלא השתמש ב-`cattle_master_state.last_daily_yield` או סכום יומי**), `report_slot` / `report_at` (**שעת ייצוא דוח אפיפרם — 04:00 ו־16:00 — ולא שעת החליבה! שעות החליבה בפועל ומספר החליבות ביום אינם נשמרים במסד — אל תסיק "שעת החליבה הטובה" מהסלוט, בדוק בזיכרון הרפת או שאל את הרפתן**), `ecm_today` (**חמ"מ יומי מלא בק"ג**), `rumination_minutes`, `eating_minutes`.
 5. `afimilk_lactation_daily`: `animal_uuid`, `farm_tag`, `report_date`, `days_in_milk`, `milk_kg`, `ecm_kg`, `fat_pct`, `protein_pct`, `lactose_pct`, `conductivity`, `activity_index`, `fpr`, `rumination_minutes`, `eating_minutes`, `bcs`.
-6. `noa_milk_reviews` & `noa_daily_milk`: `animal_uuid`, `review_date`/`milk_date`, `milk_kg`, `scc`, `fat_pct`, `protein_pct`, `lactose_pct`.
+6. `noa_milk_reviews` & `noa_daily_milk`: `animal_uuid`, `review_date`/`milk_date`, `milk_kg`, `scc`, `fat_pct`, `protein_pct`, `lactose_pct`. **שמות הפרות (כפי שרשומים בנעה) נמצאים בעמודה `noa_milk_reviews.cow_name`** — לשאלות על שמות פרות שלוף משם (השם העדכני ביותר לפי `review_date`), ולעולם אל תטען שלפרות אין שמות לפני שבדקת.
 7. `cattleeye_observations`: `animal_uuid`, `farm_tag`, `raw_cow_id`, `observed_date_il`, `observed_at_utc` (**חותמת זמן מדויקת של המעבר במצלמה ביציאה מהחליבה — שימושית גם לזיהוי סדר הליכה ופרות שעוברות בצמידות קבועה/"חבורות"**), `mobility_score` (0-100), `bcs`. **להצגת סרטון וידאו של פרה מ-CattleEye בצ'אט הפעל את הכלי `get_cow_cattleeye_video`!**
 8. `farm_reference_rows` (`table_key`, `code`, `label`, `raw_row`), `vet_visits`, `vet_visit_cows`, `insem_visits`, `farm_custom_apps`.
 9. **טבלאות מתמחות נוספות במסד הרפת (הפעל `get_farm_schema` כדי לגלות את עמודותיהן המדויקות לפני שליפת SQL!):** `bull_catalog` (פרים, שיאון/פריון, `on_board`, `raw_payload`), `cow_pedigree_merits` (אומדני הורשה ושושלת פרות), `mating_criteria`, `mating_recommendations`, `insem_candidates`, `trim_tasks`, `sync_protocols`, `noa_treatment_outbox`, `farm_memory_notes`."""
@@ -2215,6 +2215,11 @@ def init_v2_session_and_prompt(
         sys_parts.append("ערוץ WhatsApp: ענה בבולטים קצרים (*כותרת:* ערך) בלי טבלאות רחבות.")
     if user_role == "super_admin":
         sys_parts.append("הרשאת super_admin: ניתן לתשאל כל רפת (`farm_id` / `target_farm`), לשגר משימות מרחוק ולקרוא קוד בקאי-II.")
+    elif user_role not in ("farm_admin",):
+        sys_parts.append(
+            "משתמש צפייה/צוות (לא מנהל): נסח תשובות בשפה רפתנית פשוטה. אל תציג שמות טבלאות, עמודות, סטטוסים או קודי שגיאה באנגלית "
+            "(כגון `noa_treatment_outbox`, `pending`, `write_stage`) — תרגם אותם לעברית מובנת (למשל \"ממתין להזנה לנעה\", \"נכשל בהזנה\")."
+        )
     if summary:
         sys_parts.append(f"סיכום מצטבר של השיחה המוקדמת:\n{summary}")
 
@@ -2577,6 +2582,11 @@ def ask_bakai_chat_v2(
         sys_parts.append("ערוץ WhatsApp: ענה בבולטים קצרים (*כותרת:* ערך) בלי טבלאות רחבות.")
     if user_role == "super_admin":
         sys_parts.append("הרשאת super_admin: ניתן לתשאל כל רפת (`farm_id` / `target_farm`), לשגר משימות מרחוק ולקרוא קוד בקאי-II.")
+    elif user_role not in ("farm_admin",):
+        sys_parts.append(
+            "משתמש צפייה/צוות (לא מנהל): נסח תשובות בשפה רפתנית פשוטה. אל תציג שמות טבלאות, עמודות, סטטוסים או קודי שגיאה באנגלית "
+            "(כגון `noa_treatment_outbox`, `pending`, `write_stage`) — תרגם אותם לעברית מובנת (למשל \"ממתין להזנה לנעה\", \"נכשל בהזנה\")."
+        )
     if summary:
         sys_parts.append(f"סיכום מצטבר של השיחה המוקדמת:\n{summary}")
 

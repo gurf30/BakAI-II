@@ -44,6 +44,8 @@ from backend.history_backfill import router as history_backfill_router, sync_far
 from backend.ai_agent import (
     MEMORY_DAYS,
     ask_bakai_chat,
+    chat_owner_from_user,
+    chat_session_access,
     create_chat_session,
     delete_chat_session,
     get_chat_session_messages,
@@ -4707,17 +4709,48 @@ class CreateSessionRequest(BaseModel):
 
 
 @app.get("/api/farms/{farm_id}/chat/sessions")
-def get_farm_chat_sessions(farm_id: str, request: Request, days: int = 0):
-    require_farm_access(request, farm_id, allow_viewer=True)
-    sessions = list_chat_sessions(farm_id=farm_id, days=days)
-    return {"farm_id": farm_id, "days": days, "sessions": sessions}
+def get_farm_chat_sessions(farm_id: str, request: Request, days: int = 0, scope: str = "mine"):
+    user = require_farm_access(request, farm_id, allow_viewer=True)
+    own = chat_owner_from_user(user)
+    if own["is_admin"] and str(scope or "").lower() == "all":
+        sessions = list_chat_sessions(farm_id=farm_id, days=days, limit=200)
+    else:
+        sessions = list_chat_sessions(
+            farm_id=farm_id,
+            days=days,
+            owner_key=own["owner_key"],
+            include_legacy=own["is_admin"],
+        )
+    return {"farm_id": farm_id, "days": days, "scope": scope, "sessions": sessions}
 
 
 @app.post("/api/farms/{farm_id}/chat/sessions")
 def create_farm_chat_session(farm_id: str, request: Request, req: CreateSessionRequest | None = None):
-    require_farm_access(request, farm_id, allow_viewer=True)
-    sess = create_chat_session(farm_id=farm_id, title=(req.title if req else None))
+    user = require_farm_access(request, farm_id, allow_viewer=True)
+    own = chat_owner_from_user(user)
+    sess = create_chat_session(
+        farm_id=farm_id,
+        title=(req.title if req else None),
+        owner_key=own["owner_key"],
+        owner_label=own["owner_label"],
+    )
     return {"farm_id": farm_id, "session": sess}
+
+
+def _resolve_owned_chat_session(farm_id: str, user: dict, session_id: str | None, question: str | None) -> str:
+    """Return a session_id the current user may write to; otherwise create a fresh private session for them."""
+    own = chat_owner_from_user(user)
+    if session_id and chat_session_access(
+        farm_id, session_id, own["owner_key"], include_legacy=own["is_admin"], all_owners=False
+    ):
+        return str(session_id)
+    sess = create_chat_session(
+        farm_id=farm_id,
+        title=(str(question or "").strip()[:60] or "שיחה חדשה"),
+        owner_key=own["owner_key"],
+        owner_label=own["owner_label"],
+    )
+    return str(sess["session_id"])
 
 
 @app.get("/api/farms/{farm_id}/chat/sessions/{session_id}")
@@ -4730,7 +4763,12 @@ def get_farm_chat_session_detail(
     after_seq: int = 0,
     before_seq: int = 0,
 ):
-    require_farm_access(request, farm_id, allow_viewer=True)
+    user = require_farm_access(request, farm_id, allow_viewer=True)
+    own = chat_owner_from_user(user)
+    if not chat_session_access(
+        farm_id, session_id, own["owner_key"], include_legacy=own["is_admin"], all_owners=own["is_admin"]
+    ):
+        raise HTTPException(status_code=404, detail="Chat session not found")
     detail = get_chat_session_messages(
         farm_id=farm_id,
         session_id=session_id,
@@ -4746,7 +4784,12 @@ def get_farm_chat_session_detail(
 
 @app.delete("/api/farms/{farm_id}/chat/sessions/{session_id}")
 def delete_farm_chat_session(farm_id: str, session_id: str, request: Request):
-    require_farm_access(request, farm_id, allow_viewer=False)
+    user = require_farm_access(request, farm_id, allow_viewer=False)
+    own = chat_owner_from_user(user)
+    if not chat_session_access(
+        farm_id, session_id, own["owner_key"], include_legacy=own["is_admin"], all_owners=own["is_admin"]
+    ):
+        raise HTTPException(status_code=404, detail="Chat session not found")
     deleted = delete_chat_session(farm_id=farm_id, session_id=session_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Chat session not found")
@@ -4827,10 +4870,11 @@ def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
     if not (req.question or "").strip() and not atts:
         raise HTTPException(status_code=400, detail="נא להזין שאלה או לצרף תמונה.")
     try:
+        eff_sid = _resolve_owned_chat_session(farm_id, user, req.session_id, req.question)
         result = ask_bakai_chat(
             question=req.question,
             farm_id=farm_id,
-            session_id=req.session_id,
+            session_id=eff_sid,
             channel=req.channel,
             attachments=atts,
             user_role=user.get("role") if isinstance(user, dict) else None,
@@ -4862,13 +4906,14 @@ def ask_farm_agent_stream(farm_id: str, req: AskRequest, request: Request):
 
     ev_q: queue.Queue = queue.Queue()
     _SENTINEL = object()
+    eff_sid = _resolve_owned_chat_session(farm_id, user, req.session_id, req.question)
 
     def _worker() -> None:
         try:
             res = ask_bakai_chat(
                 question=req.question,
                 farm_id=farm_id,
-                session_id=req.session_id,
+                session_id=eff_sid,
                 channel=req.channel,
                 attachments=atts,
                 user_role=user.get("role") if isinstance(user, dict) else None,
@@ -4887,7 +4932,7 @@ def ask_farm_agent_stream(farm_id: str, req: AskRequest, request: Request):
                 "payload": {
                     "farm_id": farm_id,
                     "question": req.question,
-                    "session_id": req.session_id,
+                    "session_id": eff_sid,
                     "answer": "מצטער, העיבוד נקטע זמנית לפני שהושלם. נא לשלוח את השאלה שוב ואשמח להשיב מיד.",
                     "tools_used": [],
                     "recoverable": True,
