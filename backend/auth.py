@@ -24,6 +24,8 @@ COOKIE_NAME = "bakai_session"
 MAIN_COOKIE_NAME = "bakai_main_session"
 DEVICE_COOKIE_NAME = "bakai_device_id"
 SESSION_TTL_SECONDS = 30 * 24 * 3600  # 30 days
+IDLE_LOCK_SECONDS = 3600              # 1 hour inactivity -> screen lock
+IDLE_LOGOUT_SECONDS = 4 * 3600        # 4 hours inactivity -> auto logout
 ALLOWED_ROLES = ("super_admin", "farm_admin", "farm_worker", "farm_viewer_ai")
 SAFE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 
@@ -258,6 +260,7 @@ def ensure_auth_schema(conn=None) -> None:
                     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
                 );
                 ALTER TABLE farms ADD COLUMN IF NOT EXISTS logo_data_url TEXT;
+                ALTER TABLE farms ADD COLUMN IF NOT EXISTS farm_admin_idle_security BOOLEAN NOT NULL DEFAULT FALSE;
 
                 INSERT INTO farms (farm_id, farm_name, is_active)
                 VALUES ('0320013', 'רפת גורפינקל', TRUE)
@@ -557,13 +560,51 @@ def verify_plain_code(code: str) -> dict[str, Any] | None:
         conn.close()
 
 
-def sign_session_token(user_info: dict[str, Any], ttl_seconds: int = SESSION_TTL_SECONDS) -> str:
+def get_user_idle_policy(user_info: dict[str, Any] | None) -> dict[str, Any]:
+    """Return server/client idle lock & logout policy for the authenticated user."""
+    u = user_info or {}
+    role = str(u.get("role") or "").strip()
+    fid = str(u.get("farm_id") or "").strip()
+    if fid == "320013":
+        fid = "0320013"
+    farm_flag = False
+    if fid:
+        fm = _get_farm_meta(fid)
+        farm_flag = bool(fm and fm.get("farm_admin_idle_security"))
+    if role == "super_admin":
+        enabled = True
+    elif role == "farm_admin":
+        enabled = farm_flag
+    else:
+        enabled = False
+    return {
+        "enabled": enabled,
+        "lock_after_seconds": IDLE_LOCK_SECONDS if enabled else 0,
+        "logout_after_seconds": IDLE_LOGOUT_SECONDS if enabled else 0,
+        "farm_admin_idle_security": farm_flag,
+    }
+
+
+def sign_session_token(
+    user_info: dict[str, Any],
+    ttl_seconds: int | None = None,
+    *,
+    preserve_exp: int | None = None,
+) -> str:
+    if preserve_exp is not None:
+        exp = int(preserve_exp)
+    elif ttl_seconds is not None:
+        exp = int(time.time()) + int(ttl_seconds)
+    else:
+        pol = get_user_idle_policy(user_info)
+        eff_ttl = IDLE_LOGOUT_SECONDS if pol["enabled"] else SESSION_TTL_SECONDS
+        exp = int(time.time()) + eff_ttl
     payload = {
         "cid": user_info["code_id"],
         "role": user_info["role"],
         "fid": user_info.get("farm_id"),
         "lbl": user_info.get("label", ""),
-        "exp": int(time.time()) + ttl_seconds,
+        "exp": exp,
     }
     raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
@@ -972,7 +1013,7 @@ def _get_farm_meta(farm_id: str) -> dict[str, Any] | None:
         ensure_auth_schema(conn)
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT farm_id, farm_name, db_env_var, is_active, logo_data_url FROM farms WHERE farm_id = %s",
+                "SELECT farm_id, farm_name, db_env_var, is_active, logo_data_url, COALESCE(farm_admin_idle_security, FALSE) AS farm_admin_idle_security FROM farms WHERE farm_id = %s",
                 (farm_id,),
             )
             farm = cur.fetchone()

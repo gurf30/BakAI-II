@@ -11,7 +11,7 @@
   <meta name="theme-color" content="#0F172A" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="BakAI Main" />
-  <script src="/static/bakai_pin_gate.js?v=2"></script>
+  <script src="/static/bakai_pin_gate.js?v=5"></script>
   <script src="/static/bakai_version.js" defer></script>
   <script src="/static/bakai_pwa.js?v=2" defer></script>
   <script src="/static/bakai_chat_kit.js?v=14"></script>
@@ -363,10 +363,11 @@ function getMainToken() {
   }
   return localStorage.getItem(MAIN_TOKEN_KEY) || '';
 }
-function saveMainToken(tok) {
+function saveMainToken(tok, ttlSeconds) {
   if (!tok) return;
+  const ttlMs = (Number(ttlSeconds) > 0 ? Number(ttlSeconds) * 1000 : 29 * 86400 * 1000);
   localStorage.setItem(MAIN_TOKEN_KEY, tok);
-  localStorage.setItem(MAIN_EXP_KEY, String(Date.now() + 29 * 86400 * 1000));
+  localStorage.setItem(MAIN_EXP_KEY, String(Date.now() + ttlMs));
 }
 function getMainAuthHeaders(extra) {
   const h = { ...(extra || {}) };
@@ -472,7 +473,7 @@ function showGate(msg = '') {
         });
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.detail || 'קוד שגוי');
-        if (body.session_token) saveMainToken(body.session_token);
+        if (body.session_token) saveMainToken(body.session_token, body.idle_policy?.logout_after_seconds);
         await bootstrapMain(body);
       },
     });
@@ -914,7 +915,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
   try {
     const me = await apiMain('/api/admin/main/me');
-    if (me.session_token) saveMainToken(me.session_token);
+    if (me.session_token) saveMainToken(me.session_token, me.idle_policy?.logout_after_seconds);
     await bootstrapMain(me);
   } catch {
     showGate();

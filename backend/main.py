@@ -34,6 +34,7 @@ from backend.afimilk_lactation_api import router as afimilk_lactation_router
 from backend.afimilk_rumination_api import router as afimilk_rumination_router
 from backend.avidan_apps_api import router as avidan_apps_router
 from backend.farm_studio_api import router as farm_studio_router
+from backend.farm_schedules import router as farm_schedules_router, start_farm_scheduler_daemon
 from backend.hoof_api import router as hoof_router
 from backend.whatsapp_api import router as whatsapp_router
 from backend.external_readonly_chat_api import router as external_readonly_chat_router
@@ -58,16 +59,20 @@ from backend.reports import (
 )
 from backend.auth import (
     COOKIE_NAME,
+    IDLE_LOGOUT_SECONDS,
     MAIN_COOKIE_NAME,
     SESSION_TTL_SECONDS,
     _get_farm_meta,
     create_access_code_record,
+    decode_session_token,
     ensure_auth_schema,
     ensure_farm_core_schema,
+    extract_token_from_request,
     generate_access_code,
     get_accessible_farms,
     get_core_conn,
     get_current_user,
+    get_user_idle_policy,
     hash_code,
     invalidate_auth_cache,
     invalidate_farm_cache,
@@ -201,6 +206,7 @@ def _prewarm_db_pool():
         except Exception:
             pass
     threading.Thread(target=_warm, daemon=True).start()
+    start_farm_scheduler_daemon()
 app.include_router(treatments_router)
 app.include_router(vet_router)
 app.include_router(mating_router)
@@ -216,6 +222,7 @@ app.include_router(afimilk_lactation_router)
 app.include_router(afimilk_rumination_router)
 app.include_router(avidan_apps_router)
 app.include_router(farm_studio_router)
+app.include_router(farm_schedules_router)
 app.include_router(hoof_router)
 app.include_router(whatsapp_router)
 app.include_router(external_readonly_chat_router)
@@ -233,6 +240,10 @@ def _is_https_request(request: Request) -> bool:
 class LoginRequest(BaseModel):
     code: str
     farm_id: str | None = None
+
+
+class FarmIdleSecurityRequest(BaseModel):
+    enabled: bool
 
 
 class CreateFarmRequest(BaseModel):
@@ -290,6 +301,82 @@ def pwa_manifest():
     }, headers={"Cache-Control": "no-cache"})
 
 
+def _issue_session_cookie(
+    response: Response,
+    request: Request,
+    cookie_name: str,
+    user_info: dict,
+    *,
+    preserve_existing_exp: bool = False,
+) -> tuple[str, dict]:
+    """Issue signed session cookie/token honoring idle-logout TTL when enabled."""
+    policy = get_user_idle_policy(user_info)
+    max_age = IDLE_LOGOUT_SECONDS if policy["enabled"] else SESSION_TTL_SECONDS
+    preserve_exp: int | None = None
+    if preserve_existing_exp and policy["enabled"]:
+        raw_tok = extract_token_from_request(request) or ""
+        existing = decode_session_token(raw_tok)
+        if existing and str(existing.get("cid") or "") == str(user_info.get("code_id") or "") and existing.get("exp"):
+            now_ts = int(time.time())
+            capped_exp = min(int(existing["exp"]), now_ts + IDLE_LOGOUT_SECONDS)
+            preserve_exp = capped_exp
+            max_age = max(1, capped_exp - now_ts)
+    token = sign_session_token(user_info, preserve_exp=preserve_exp)
+    response.set_cookie(
+        key=cookie_name,
+        value=token,
+        max_age=max_age,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
+    return token, policy
+
+
+def _perform_unlock(
+    request: Request,
+    response: Response,
+    req: LoginRequest,
+    *,
+    cookie_name: str,
+    require_super: bool = False,
+) -> dict:
+    """Verify current user's PIN after idle lock and refresh their sliding session token."""
+    try:
+        user = _require_super_admin(request) if require_super else get_current_user(request)
+    except HTTPException as exc:
+        if exc.status_code == 401:
+            raise HTTPException(
+                status_code=401,
+                detail="פג תוקף החיבור עקב חוסר פעילות — יש להתחבר מחדש",
+                headers={"X-Session-Expired": "1"},
+            )
+        raise
+    info = verify_plain_code(req.code)
+    if not info:
+        raise HTTPException(status_code=401, detail="קוד גישה שגוי או לא פעיל")
+    if str(info["code_id"]) != str(user["code_id"]):
+        raise HTTPException(
+            status_code=403,
+            detail="הקוד שהוזן שייך למשתמש אחר. הזן את הקוד שלך לשחרור הנעילה או לחץ על 'התנתק והתחבר בחשבון אחר'.",
+        )
+    token, policy = _issue_session_cookie(response, request, cookie_name, user, preserve_existing_exp=False)
+    return {
+        "ok": True,
+        "user": {
+            "code_id": user["code_id"],
+            "label": user["label"],
+            "code_label": user.get("code_label") or user["label"],
+            "role": user["role"],
+            "farm_id": user.get("farm_id"),
+            "allowed_apps": user.get("allowed_apps"),
+        },
+        "session_token": token,
+        "idle_policy": policy,
+    }
+
+
 @app.post("/api/auth/login")
 def auth_login(req: LoginRequest, request: Request, response: Response):
     info = verify_plain_code(req.code)
@@ -308,7 +395,6 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
             )
         if info["role"] == "super_admin" and not any(f.get("farm_id") == target_farm for f in farms):
             raise HTTPException(status_code=404, detail=f"משק {target_farm} לא נמצא או אינו פעיל")
-    token = sign_session_token(info)
     from backend.auth import DEVICE_COOKIE_NAME, _get_device_record, extract_device_id_from_request, touch_or_register_device
 
     dev_id = extract_device_id_from_request(request)
@@ -338,15 +424,7 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
         elif is_named_worker:
             dev_worker_name = code_label
 
-    response.set_cookie(
-        key=COOKIE_NAME,
-        value=token,
-        max_age=SESSION_TTL_SECONDS,
-        httponly=True,
-        samesite="lax",
-        secure=_is_https_request(request),
-        path="/",
-    )
+    token, policy = _issue_session_cookie(response, request, COOKIE_NAME, info, preserve_existing_exp=False)
     if dev_id:
         response.set_cookie(
             key=DEVICE_COOKIE_NAME,
@@ -376,6 +454,7 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
         "farms": farms,
         "default_farm_id": default_farm_id,
         "session_token": token,
+        "idle_policy": policy,
     }
 
 
@@ -398,16 +477,7 @@ def auth_logout(response: Response):
 @app.get("/api/auth/me")
 def auth_me(request: Request, response: Response):
     user = get_current_user(request)
-    token = sign_session_token(user)
-    response.set_cookie(
-        key=COOKIE_NAME,
-        value=token,
-        max_age=SESSION_TTL_SECONDS,
-        httponly=True,
-        samesite="lax",
-        secure=_is_https_request(request),
-        path="/",
-    )
+    token, policy = _issue_session_cookie(response, request, COOKIE_NAME, user, preserve_existing_exp=True)
     farms = get_accessible_farms(user)
     default_farm_id = user.get("farm_id") or (farms[0]["farm_id"] if farms else "0320013")
     return {
@@ -425,7 +495,20 @@ def auth_me(request: Request, response: Response):
         "farms": farms,
         "default_farm_id": default_farm_id,
         "session_token": token,
+        "idle_policy": policy,
     }
+
+
+@app.post("/api/auth/keepalive")
+def auth_keepalive(request: Request, response: Response):
+    user = get_current_user(request)
+    token, policy = _issue_session_cookie(response, request, COOKIE_NAME, user, preserve_existing_exp=False)
+    return {"ok": True, "session_token": token, "idle_policy": policy}
+
+
+@app.post("/api/auth/unlock")
+def auth_unlock(req: LoginRequest, request: Request, response: Response):
+    return _perform_unlock(request, response, req, cookie_name=COOKIE_NAME, require_super=False)
 
 
 @app.post("/api/auth/register-device")
@@ -496,16 +579,7 @@ def admin_main_login(req: LoginRequest, request: Request, response: Response):
         raise HTTPException(status_code=401, detail="קוד גישה שגוי או לא פעיל")
     if info["role"] != "super_admin":
         raise HTTPException(status_code=403, detail="אפליקציה זו מיועדת למנהל-על (BakAI Main) בלבד")
-    token = sign_session_token(info)
-    response.set_cookie(
-        key=MAIN_COOKIE_NAME,
-        value=token,
-        max_age=SESSION_TTL_SECONDS,
-        httponly=True,
-        samesite="lax",
-        secure=_is_https_request(request),
-        path="/",
-    )
+    token, policy = _issue_session_cookie(response, request, MAIN_COOKIE_NAME, info, preserve_existing_exp=False)
     farms = get_accessible_farms(info)
     return {
         "user": {
@@ -518,22 +592,14 @@ def admin_main_login(req: LoginRequest, request: Request, response: Response):
         "farms": farms,
         "default_farm_id": farms[0]["farm_id"] if farms else "0320013",
         "session_token": token,
+        "idle_policy": policy,
     }
 
 
 @app.get("/api/admin/main/me")
 def admin_main_me(request: Request, response: Response):
     user = _require_super_admin(request)
-    token = sign_session_token(user)
-    response.set_cookie(
-        key=MAIN_COOKIE_NAME,
-        value=token,
-        max_age=SESSION_TTL_SECONDS,
-        httponly=True,
-        samesite="lax",
-        secure=_is_https_request(request),
-        path="/",
-    )
+    token, policy = _issue_session_cookie(response, request, MAIN_COOKIE_NAME, user, preserve_existing_exp=True)
     farms = get_accessible_farms(user)
     return {
         "user": {
@@ -546,7 +612,20 @@ def admin_main_me(request: Request, response: Response):
         "farms": farms,
         "default_farm_id": farms[0]["farm_id"] if farms else "0320013",
         "session_token": token,
+        "idle_policy": policy,
     }
+
+
+@app.post("/api/admin/main/keepalive")
+def admin_main_keepalive(request: Request, response: Response):
+    user = _require_super_admin(request)
+    token, policy = _issue_session_cookie(response, request, MAIN_COOKIE_NAME, user, preserve_existing_exp=False)
+    return {"ok": True, "session_token": token, "idle_policy": policy}
+
+
+@app.post("/api/admin/main/unlock")
+def admin_main_unlock(req: LoginRequest, request: Request, response: Response):
+    return _perform_unlock(request, response, req, cookie_name=MAIN_COOKIE_NAME, require_super=True)
 
 
 @app.post("/api/admin/main/logout")
@@ -573,7 +652,8 @@ def admin_list_farms(request: Request):
                 cur.execute(
                     """
                     SELECT farm_id, farm_name, db_env_var, is_active, created_at,
-                           (agent_api_key_hash IS NOT NULL) AS has_agent_key
+                           (agent_api_key_hash IS NOT NULL) AS has_agent_key,
+                           COALESCE(farm_admin_idle_security, FALSE) AS farm_admin_idle_security
                     FROM farms
                     ORDER BY farm_id
                     """
@@ -582,7 +662,8 @@ def admin_list_farms(request: Request):
                 cur.execute(
                     """
                     SELECT farm_id, farm_name, db_env_var, is_active, created_at,
-                           (agent_api_key_hash IS NOT NULL) AS has_agent_key
+                           (agent_api_key_hash IS NOT NULL) AS has_agent_key,
+                           COALESCE(farm_admin_idle_security, FALSE) AS farm_admin_idle_security
                     FROM farms
                     WHERE farm_id = %s
                     """,
@@ -591,6 +672,41 @@ def admin_list_farms(request: Request):
             return {"farms": [dict(r) for r in cur.fetchall()]}
     finally:
         conn.close()
+
+
+@app.post("/api/admin/farms/{farm_id}/idle-security")
+def admin_set_farm_idle_security(farm_id: str, req: FarmIdleSecurityRequest, request: Request, response: Response):
+    """Toggle optional 1h idle lock + 4h auto-logout policy for farm_admin on a specific farm."""
+    user = _require_security_admin(request)
+    fid = "0320013" if str(farm_id).strip() == "320013" else str(farm_id).strip()
+    if user["role"] != "super_admin" and str(user.get("farm_id") or "") != fid:
+        raise HTTPException(status_code=403, detail="ניתן לשנות הגדרה זו רק עבור הרפת שלך")
+    conn = get_core_conn()
+    try:
+        ensure_auth_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE farms
+                SET farm_admin_idle_security = %s
+                WHERE farm_id = %s
+                RETURNING farm_id, farm_name, COALESCE(farm_admin_idle_security, FALSE) AS farm_admin_idle_security
+                """,
+                (bool(req.enabled), fid),
+            )
+            row = cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail=f"משק {fid} לא נמצא")
+        conn.commit()
+    finally:
+        conn.close()
+    invalidate_farm_cache(fid)
+    out: dict = {"ok": True, "farm": dict(row)}
+    if user["role"] == "farm_admin" and str(user.get("farm_id") or "") == fid:
+        token, policy = _issue_session_cookie(response, request, COOKIE_NAME, user, preserve_existing_exp=False)
+        out["session_token"] = token
+        out["idle_policy"] = policy
+    return out
 
 
 @app.post("/api/admin/farms")

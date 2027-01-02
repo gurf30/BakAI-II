@@ -19,7 +19,7 @@
   </script>
   <script src="/static/bakai_version.js"></script>
   <script src="/static/bakai_app_fabs.js?v=4"></script>
-  <script src="/static/bakai_pin_gate.js?v=2"></script>
+  <script src="/static/bakai_pin_gate.js?v=5"></script>
   <script src="/static/bakai_cowcard_modal.js?v=3" defer></script>
   <script src="/static/bakai_print_kit.js?v=1" defer></script>
   <script src="/static/bakai_pwa.js?v=2" defer></script>
@@ -290,6 +290,7 @@ function renderBlocks(appObj) {
           <span>${esc(b.title || 'דוח נתונים')}</span>
           <span style="display:inline-flex;align-items:center;gap:8px;">
             <span id="dt_cnt_${esc(bid)}" style="font-size:12px;color:var(--muted);">${rows.length} שורות</span>
+            ${rows.length ? `<button type="button" class="btn" style="padding:4px 9px;font-size:12px;background:#eef3f7;color:var(--brand);border:1px solid #cbd5e1;" onclick="exportCustomTableCsv('${esc(bid)}', this)">📊 Excel / CSV</button>` : ''}
             ${rows.length ? `<button type="button" class="btn" style="padding:4px 9px;font-size:12px;background:#eef3f7;color:var(--brand);border:1px solid #cbd5e1;" onclick="printCustomSection(this)">🖨️ הדפס / ווטסאפ</button>` : ''}
           </span>
         </h2>
@@ -479,6 +480,28 @@ function sortDataTable(bid, colIdx) {
   else { st.sortCol = colIdx; st.sortDir = 1; }
   const wrap = document.getElementById(`dt_wrap_${bid}`);
   if (wrap) wrap.innerHTML = buildDataTableHtml(bid);
+}
+
+function exportCustomTableCsv(bid, btn) {
+  const st = (window.__DATA_TABLES || {})[bid];
+  if (!st || !st.cols) return;
+  const q = (st.q || '').trim().toLowerCase();
+  let rows = st.rows || [];
+  if (q) rows = rows.filter(r => r.some(v => String(v ?? '').toLowerCase().includes(q)));
+  const csvEsc = (v) => {
+    const s = String(v ?? '');
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = [st.cols.map(csvEsc).join(',')].concat(rows.map(r => r.map(csvEsc).join(',')));
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  const host = btn && (btn.closest('[data-custom-title]') || btn.closest('section'));
+  const title = (host && host.getAttribute('data-custom-title')) || document.getElementById('hdrTitle')?.textContent?.trim() || 'bakai_report';
+  a.href = URL.createObjectURL(blob);
+  a.download = `${title.replace(/[^\u0590-\u05FFa-zA-Z0-9_-]+/g, '_')}_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 400);
 }
 
 function printCustomSection(btn) {

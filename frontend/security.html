@@ -9,7 +9,7 @@
   <link rel="manifest" href="/app/security/manifest.json" />
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_app_fabs.js?v=4"></script>
-  <script src="/static/bakai_pin_gate.js?v=4"></script>
+  <script src="/static/bakai_pin_gate.js?v=5"></script>
   <script src="/static/bakai_chat_kit.js?v=14"></script>
   <script src="/static/bakai_agent_voice.js"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
@@ -466,11 +466,24 @@
       <!-- Tab 4: Future Security Controls & Posture -->
       <div id="sec-tab-policy" class="sec-pane hidden">
         <div class="card">
+          <h3 style="margin:0 0 8px;font-size:15.5px;">🔒 נעילה וניתוק אוטומטי בחוסר פעילות</h3>
+          <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:13px;line-height:1.6;color:#1E3A8A;">
+            <div><strong>מדיניות מחייבת למנהל-על (<span dir="ltr">super_admin</span>):</strong></div>
+            <div>• לאחר <strong>שעה אחת (1h)</strong> ללא פעילות: המכשיר ננעל ומציג חלון הזנת קוד לשחרור, כולל אפשרות ל<strong>התנתקות והתחברות בחשבון אחר</strong>.</div>
+            <div>• לאחר <strong>4 שעות (4h)</strong> ללא פעילות: מתבצע <strong>ניתוק אוטומטי מלא</strong> (בשרת ובדפדפן) ודרישת התחברות מחדש.</div>
+          </div>
+          <h4 style="margin:0 0 6px;font-size:14px;color:var(--brand);">החלת מדיניות על מנהל רפת (<span dir="ltr">farm_admin</span>) לפי רפת</h4>
+          <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px;line-height:1.5;">
+            ברירת המחדל היא חיבור מתמשך עבור מנהל רפת. כל רפתן/מנהל רפת (או מנהל-על) יכול לבחור להפעיל עבור הרפת שלו את חוקי הנעילה (שעה) והניתוק (4 שעות) גם עבור חשבון <strong>מנהל רפת</strong>. עובדי שטח (<span dir="ltr">farm_worker</span>) אינם מושפעים מהגדרה זו.
+          </div>
+          <div id="idlePolicyFarmsHost" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+        <div class="card">
           <h3 style="margin:0 0 12px;font-size:15px;">מדיניות אבטחת מערכת (BakAI-II)</h3>
           <div class="policy-grid">
             <div class="policy-item">
               <h4>🔐 אימות ו־Sessions</h4>
-              <p>עוגיית סשן חתומה ב־HMAC-SHA256 עם תוקף של 30 יום (<span dir="ltr">HttpOnly / SameSite=Lax</span>) ואימות פעיל מול טבלת <span dir="ltr">access_codes</span> ב־Neon.</p>
+              <p>עוגיית סשן חתומה ב־HMAC-SHA256 (<span dir="ltr">HttpOnly / SameSite=Lax</span>) ואימות פעיל מול טבלת <span dir="ltr">access_codes</span> ב־Neon: תוקף מתחדש של 4 שעות למנהל-על (ולמנהל רפת שהפעיל את המדיניות) + נעילה אחרי שעה, ו־30 יום לשאר התפקידים.</p>
             </div>
             <div class="policy-item">
               <h4>🧩 הצפנת קודים ומפתחות</h4>
@@ -771,6 +784,7 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
         renderCodes();
         renderDevices();
         renderFarms();
+        renderIdlePolicyCard();
         renderFleet();
         renderIncidents();
         await initOpsChat();
@@ -1357,20 +1371,72 @@ let FARM_ID = URL_FARM || localStorage.getItem('bakai_active_farm') || '0320013'
       await sendOpsQuestion();
     }
 
+    function renderIdlePolicyCard() {
+      const host = document.getElementById('idlePolicyFarmsHost');
+      if (!host) return;
+      if (!FARMS.length) {
+        host.innerHTML = '<div style="color:var(--muted);font-size:13px;">לא נמצאו רפתות.</div>';
+        return;
+      }
+      host.innerHTML = FARMS.map(f => {
+        const on = !!f.farm_admin_idle_security;
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:#fcfdff;">
+            <div>
+              <strong style="font-size:14px;color:var(--brand);">${esc(f.farm_name)} (<span dir="ltr">${esc(f.farm_id)}</span>)</strong>
+              <div style="margin-top:4px;">
+                <span class="pill ${on ? 'p-ok' : 'p-muted'}">
+                  ${on ? '🔒 מופעל למנהל רפת (נעילה שעה · ניתוק 4 ש׳)' : '🔓 כבוי למנהל רפת (מחובר ל־30 יום)'}
+                </span>
+              </div>
+            </div>
+            <button type="button" class="btn btn-sm ${on ? 'btn-danger' : 'btn-primary'}"
+              onclick="toggleFarmIdleSecurity('${esc(f.farm_id)}', ${on ? 'false' : 'true'})">
+              ${on ? 'כבה נעילה/ניתוק למנהל רפת' : '🔒 הפעל נעילה וניתוק למנהל רפת'}
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function toggleFarmIdleSecurity(farmId, enabled) {
+      try {
+        const res = await api(`/api/admin/farms/${encodeURIComponent(farmId)}/idle-security`, {
+          method: 'POST',
+          body: JSON.stringify({ enabled: !!enabled }),
+        });
+        const updated = res && res.farm;
+        FARMS = FARMS.map(f => (String(f.farm_id) === String(farmId)
+          ? { ...f, farm_admin_idle_security: updated ? !!updated.farm_admin_idle_security : !!enabled }
+          : f));
+        renderFarms();
+        renderIdlePolicyCard();
+      } catch (e) {
+        alert('שגיאה בעדכון מדיניות האבטחה: ' + e.message);
+      }
+    }
+
     function renderFarms() {
-      document.getElementById('farmsBody').innerHTML = FARMS.map(f => `
+      document.getElementById('farmsBody').innerHTML = FARMS.map(f => {
+        const idleOn = !!f.farm_admin_idle_security;
+        return `
         <tr>
           <td dir="ltr"><strong>${esc(f.farm_id)}</strong></td>
           <td>${esc(f.farm_name)}</td>
           <td>${f.is_active ? '<span class="pill p-ok">פעיל</span>' : '<span class="pill p-bad">מושבת</span>'}</td>
-          <td>${f.has_agent_key ? '<span class="pill p-ok">מוגדר מפתח סוכן</span>' : '<span class="pill p-warn">ללא מפתח סוכן</span>'}</td>
+          <td>
+            ${f.has_agent_key ? '<span class="pill p-ok">מוגדר מפתח סוכן</span>' : '<span class="pill p-warn">ללא מפתח סוכן</span>'}
+            <div style="margin-top:4px;"><span class="pill ${idleOn ? 'p-blue' : 'p-muted'}">${idleOn ? '🔒 נעילת מנהל רפת (1ש׳/4ש׳)' : '🔓 מנהל רפת: 30 יום'}</span></div>
+          </td>
           <td dir="ltr">${esc(f.db_env_var || 'ברירת מחדל')}</td>
           <td style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="toggleFarmIdleSecurity('${esc(f.farm_id)}', ${idleOn ? 'false' : 'true'})">${idleOn ? '🔓 כבה נעילת מנהל' : '🔒 הפעל נעילת מנהל'}</button>
             <button class="btn btn-sm" onclick="rotateAgentKey('${esc(f.farm_id)}')">🔑 הפק / החלף מפתח סוכן</button>
             <button class="btn btn-sm btn-mint" onclick="initFarmSchema('${esc(f.farm_id)}')">🗄️ אתחל / בדוק סכמה</button>
           </td>
         </tr>
-      `).join('');
+      `;
+      }).join('');
     }
 
     function buildShareTargetUrl(targetPath) {

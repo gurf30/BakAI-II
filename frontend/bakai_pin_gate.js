@@ -47,6 +47,7 @@
       .bpg-status { min-height: 18px; font-size: 12.5px; font-weight: 800; text-align: center; }
       .bpg-status.busy { color: #2B4C7E; }
       .bpg-status.error { color: #b91c1c; }
+      .bpg-status.info { color: #1B365D; background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 9px; padding: 6px 10px; line-height: 1.45; }
       .bpg-toggle-link {
         background: none; border: none; color: #52627A; font-size: 12px;
         font-weight: 700; text-decoration: underline; cursor: pointer; font-family: inherit; padding: 2px 6px;
@@ -66,6 +67,12 @@
     document.head.appendChild(st);
   }
 
+  function escapeHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+  }
+
   function normalizeDigits(str) {
     // Convert Arabic-Indic digits if any, keep only ASCII 0-9
     const map = { '٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9' };
@@ -81,7 +88,17 @@
     let mode = 'pin'; // 'pin' | 'alpha'
     let busy = false;
     let statusMsg = opts.initialError || '';
-    let statusKind = statusMsg ? 'error' : ''; // '' | 'busy' | 'error'
+    let statusKind = statusMsg ? 'error' : ''; // '' | 'busy' | 'error' | 'info'
+    if (!statusMsg) {
+      try {
+        const notice = (global.sessionStorage && global.sessionStorage.getItem('bakai_logout_notice')) || '';
+        if (notice) {
+          global.sessionStorage.removeItem('bakai_logout_notice');
+          statusMsg = notice;
+          statusKind = 'info';
+        }
+      } catch (_) {}
+    }
     let inputs = [];
 
     function renderPinMode() {
@@ -239,7 +256,7 @@
         <div class="bpg-wrap">
           <div class="bpg-alpha-box">
             <input type="text" class="bpg-alpha-inp" autocomplete="off" placeholder="BAK-XXXX-XXXX-XXXX" />
-            <button type="button" class="bpg-alpha-btn">כניסה</button>
+            <button type="button" class="bpg-alpha-btn">${escapeHtml(opts.submitLabel || 'כניסה')}</button>
           </div>
           <div class="bpg-status ${statusKind}" data-bpg-status="1">${statusMsg ? escapeHtml(statusMsg) : ''}</div>
           <button type="button" class="bpg-toggle-link" data-bpg-mode="pin">↩ חזרה לקוד 6 ספרות</button>
@@ -273,12 +290,6 @@
         renderPinMode();
         setTimeout(() => inputs[0]?.focus(), 30);
       });
-    }
-
-    function escapeHtml(s) {
-      return String(s ?? '').replace(/[&<>"']/g, (c) => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-      }[c]));
     }
 
     renderPinMode();
@@ -362,6 +373,364 @@
   function installResilienceLayer() {
     if (global.__bakaiResilienceInstalled || typeof global.fetch !== 'function') return;
     global.__bakaiResilienceInstalled = true;
+
+    const _rawFetch = global.fetch.bind(global);
+    const isMainScope = (() => {
+      try { return String((global.location && global.location.pathname) || '').startsWith('/app/main'); }
+      catch (_) { return false; }
+    })();
+    const IDLE_SCOPE = isMainScope ? 'main' : 'portal';
+    const IDLE_STATE_KEY = 'bakai_idle_state_' + IDLE_SCOPE;
+    const IDLE_TOKEN_KEY = isMainScope ? 'bakai_main_session_token' : 'bakai_session_token';
+    const IDLE_EXP_KEY = isMainScope ? 'bakai_main_session_exp' : 'bakai_session_exp';
+    const IDLE_LOGOUT_URL = isMainScope ? '/api/admin/main/logout' : '/api/auth/logout';
+    const IDLE_UNLOCK_URL = isMainScope ? '/api/admin/main/unlock' : '/api/auth/unlock';
+    const IDLE_KEEPALIVE_URL = isMainScope ? '/api/admin/main/keepalive' : '/api/auth/keepalive';
+    const IDLE_KEEPALIVE_INTERVAL_MS = 4 * 60 * 1000;
+    let _idleLogoutRunning = false;
+    let _idleLastActivityWriteAt = 0;
+    let _idleLastKeepaliveAt = 0;
+    let _idlePinCtrl = null;
+    let _idleTicker = null;
+
+    function readIdleState() {
+      try {
+        const raw = global.localStorage.getItem(IDLE_STATE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return (parsed && typeof parsed === 'object') ? parsed : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function writeIdleState(st) {
+      try {
+        if (!st) {
+          global.localStorage.removeItem(IDLE_STATE_KEY);
+        } else {
+          global.localStorage.setItem(IDLE_STATE_KEY, JSON.stringify(st));
+        }
+      } catch (_) {}
+    }
+
+    function clearIdleState() {
+      writeIdleState(null);
+      hideIdleLockOverlay();
+    }
+
+    function isIdleLockedNow() {
+      const st = readIdleState();
+      if (!st || !st.enabled) return false;
+      const idleMs = Math.max(0, Date.now() - Number(st.lastActiveAt || Date.now()));
+      return Boolean(st.locked || (st.lockAfterMs > 0 && idleMs >= st.lockAfterMs));
+    }
+
+    function hideIdleLockOverlay() {
+      const el = document.getElementById('bakaiIdleLockOverlay');
+      if (el) el.remove();
+      _idlePinCtrl = null;
+    }
+
+    async function performIdleLogout(reasonText) {
+      if (_idleLogoutRunning) return;
+      _idleLogoutRunning = true;
+      hideIdleLockOverlay();
+      writeIdleState(null);
+      try {
+        global.localStorage.removeItem(IDLE_TOKEN_KEY);
+        global.localStorage.removeItem(IDLE_EXP_KEY);
+      } catch (_) {}
+      try {
+        if (reasonText && global.sessionStorage) {
+          global.sessionStorage.setItem('bakai_logout_notice', String(reasonText));
+        }
+      } catch (_) {}
+      try {
+        await _rawFetch(IDLE_LOGOUT_URL, { method: 'POST', credentials: 'same-origin' });
+      } catch (_) {}
+      global.location.reload();
+    }
+
+    function showIdleLockOverlay(st) {
+      if (_idleLogoutRunning) return;
+      const existing = document.getElementById('bakaiIdleLockOverlay');
+      if (existing) {
+        const sub = existing.querySelector('[data-bpg-lock-user="1"]');
+        if (sub && st && st.userLabel) {
+          const roleHe = st.role === 'super_admin' ? 'מנהל-על' : (st.role === 'farm_admin' ? 'מנהל רפת' : 'מנהל');
+          sub.textContent = `${roleHe} · ${st.userLabel}`;
+        }
+        return;
+      }
+      const roleHe = (st && st.role === 'super_admin') ? 'מנהל-על' : ((st && st.role === 'farm_admin') ? 'מנהל רפת' : 'מנהל');
+      const userText = (st && st.userLabel) ? `${roleHe} · ${st.userLabel}` : roleHe;
+      const modal = document.createElement('div');
+      modal.id = 'bakaiIdleLockOverlay';
+      modal.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,0.78);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:18px;direction:rtl;font-family:-apple-system,"Segoe UI",Rubik,Arial,sans-serif;';
+      modal.innerHTML = `
+        <div style="max-width:420px;width:100%;background:#ffffff;border-radius:22px;padding:24px 20px;box-shadow:0 24px 60px rgba(0,0,0,0.42);border:1.5px solid #cbd5e1;text-align:center;">
+          <div style="font-size:36px;line-height:1;margin-bottom:8px;">🔒</div>
+          <h2 style="margin:0 0 6px;font-size:20px;font-weight:900;color:#1B365D;">מצב מנהל ננעל</h2>
+          <div data-bpg-lock-user="1" style="display:inline-block;padding:4px 12px;border-radius:999px;background:#EFF6FF;border:1px solid #BFDBFE;color:#1B365D;font-size:12.5px;font-weight:800;margin-bottom:10px;">${escapeHtml(userText)}</div>
+          <p style="margin:0 0 14px;font-size:13px;color:#475569;line-height:1.55;">
+            המסך ננעל לאחר שעה ללא פעילות. הזן את קוד הגישה שלך לשחרור הנעילה, או התנתק כדי להיכנס בחשבון אחר.
+          </p>
+          <div id="bakaiIdleUnlockMount" style="margin-bottom:12px;"></div>
+          <div style="font-size:11.5px;color:#64748b;margin-bottom:12px;">ניתוק אוטומטי מלא מתבצע לאחר 4 שעות ללא פעילות.</div>
+          <div style="border-top:1px solid #e2e8f0;padding-top:12px;">
+            <button id="bakaiIdleSwitchAcctBtn" type="button" style="width:100%;padding:11px 14px;border-radius:12px;border:1.5px solid #fca5a5;background:#fef2f2;color:#b91c1c;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit;">
+              🚪 התנתק והתחבר בחשבון אחר
+            </button>
+          </div>
+        </div>
+      `;
+      (document.body || document.documentElement).appendChild(modal);
+
+      const switchBtn = document.getElementById('bakaiIdleSwitchAcctBtn');
+      if (switchBtn) {
+        switchBtn.onclick = () => {
+          switchBtn.disabled = true;
+          switchBtn.textContent = 'מתנתק...';
+          performIdleLogout('התנתקת מהחשבון הנעול. ניתן להתחבר כעת בחשבון אחר.');
+        };
+      }
+
+      _idlePinCtrl = mount('bakaiIdleUnlockMount', {
+        submitLabel: 'שחרר נעילה',
+        onSubmit: async (code) => {
+          let tok = '';
+          try { tok = global.localStorage.getItem(IDLE_TOKEN_KEY) || ''; } catch (_) {}
+          const hdrs = { 'Content-Type': 'application/json' };
+          if (tok) hdrs.Authorization = `Bearer ${tok}`;
+          const res = await _rawFetch(IDLE_UNLOCK_URL, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: hdrs,
+            body: JSON.stringify({ code: String(code || '').trim() }),
+          });
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            if (res.status === 401 && res.headers.get('X-Session-Expired') === '1') {
+              await performIdleLogout(body.detail || 'פג תוקף החיבור עקב 4 שעות ללא פעילות — יש להתחבר מחדש.');
+              return;
+            }
+            throw new Error(body.detail || 'קוד גישה שגוי');
+          }
+          applyIdlePolicyFromAuthResponse('unlock', body);
+        },
+      });
+      setTimeout(() => { _idlePinCtrl && _idlePinCtrl.focus(); }, 60);
+    }
+
+    function sendIdleKeepalive() {
+      const st = readIdleState();
+      if (!st || !st.enabled || st.locked) return;
+      const now = Date.now();
+      if ((now - _idleLastKeepaliveAt) < IDLE_KEEPALIVE_INTERVAL_MS) return;
+      if ((now - Number(st.lastActiveAt || 0)) >= IDLE_KEEPALIVE_INTERVAL_MS) return;
+      _idleLastKeepaliveAt = now;
+      let tok = '';
+      try { tok = global.localStorage.getItem(IDLE_TOKEN_KEY) || ''; } catch (_) {}
+      const hdrs = tok ? { Authorization: `Bearer ${tok}` } : {};
+      _rawFetch(IDLE_KEEPALIVE_URL, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: hdrs,
+      }).then(async (res) => {
+        if (!res) return;
+        if (res.status === 401) {
+          await performIdleLogout('פג תוקף החיבור עקב חוסר פעילות — יש להתחבר מחדש.');
+          return;
+        }
+        if (res.ok) {
+          const d = await res.json().catch(() => null);
+          if (d) applyIdlePolicyFromAuthResponse('keepalive', d);
+        }
+      }).catch(() => {});
+    }
+
+    function evaluateIdleState() {
+      if (_idleLogoutRunning) return;
+      const st = readIdleState();
+      if (!st || !st.enabled) {
+        hideIdleLockOverlay();
+        return;
+      }
+      const now = Date.now();
+      const idleMs = Math.max(0, now - Number(st.lastActiveAt || now));
+      const lockMs = Number(st.lockAfterMs || 3600000);
+      const logoutMs = Number(st.logoutAfterMs || 14400000);
+      if (logoutMs > 0 && idleMs >= logoutMs) {
+        performIdleLogout('נותקת אוטומטית לאחר 4 שעות ללא פעילות.');
+        return;
+      }
+      if (st.locked || (lockMs > 0 && idleMs >= lockMs)) {
+        if (!st.locked) {
+          st.locked = true;
+          st.lockedAt = now;
+          writeIdleState(st);
+        }
+        showIdleLockOverlay(st);
+        return;
+      }
+      hideIdleLockOverlay();
+      if ((now - _idleLastKeepaliveAt) >= IDLE_KEEPALIVE_INTERVAL_MS && (now - Number(st.lastActiveAt || 0)) < IDLE_KEEPALIVE_INTERVAL_MS) {
+        sendIdleKeepalive();
+      }
+    }
+
+    function applyIdlePolicyFromAuthResponse(kind, d) {
+      if (!d || typeof d !== 'object') return;
+      const pol = d.idle_policy;
+      if (!pol || !pol.enabled) {
+        if (pol && pol.enabled === false) {
+          clearIdleState();
+        }
+        return;
+      }
+      const lockAfterMs = Math.max(60000, Number(pol.lock_after_seconds || 3600) * 1000);
+      const logoutAfterMs = Math.max(lockAfterMs, Number(pol.logout_after_seconds || 14400) * 1000);
+      if (d.session_token) {
+        try {
+          global.localStorage.setItem(IDLE_TOKEN_KEY, d.session_token);
+          global.localStorage.setItem(IDLE_EXP_KEY, String(Date.now() + logoutAfterMs));
+        } catch (_) {}
+      }
+      const cur = readIdleState();
+      const userObj = d.user || {};
+      const now = Date.now();
+      if (kind === 'login' || kind === 'unlock' || kind === 'policy') {
+        writeIdleState({
+          enabled: true,
+          lockAfterMs,
+          logoutAfterMs,
+          lastActiveAt: now,
+          locked: false,
+          userLabel: userObj.label || (cur && cur.userLabel) || '',
+          role: userObj.role || (cur && cur.role) || '',
+        });
+        _idleLastKeepaliveAt = now;
+        hideIdleLockOverlay();
+        return;
+      }
+      if (kind === 'keepalive') {
+        if (cur && cur.enabled) {
+          writeIdleState({
+            ...cur,
+            enabled: true,
+            lockAfterMs,
+            logoutAfterMs,
+            userLabel: userObj.label || cur.userLabel || '',
+            role: userObj.role || cur.role || '',
+          });
+        }
+        return;
+      }
+      // kind === 'me': preserve stored activity timestamp so reload/idle cannot reset timer
+      if (cur && cur.enabled) {
+        const idleMs = Math.max(0, now - Number(cur.lastActiveAt || now));
+        const next = {
+          enabled: true,
+          lockAfterMs,
+          logoutAfterMs,
+          lastActiveAt: Number(cur.lastActiveAt || now),
+          locked: Boolean(cur.locked || idleMs >= lockAfterMs),
+          userLabel: userObj.label || cur.userLabel || '',
+          role: userObj.role || cur.role || '',
+        };
+        writeIdleState(next);
+        if (idleMs >= logoutAfterMs) {
+          performIdleLogout('נותקת אוטומטית לאחר 4 שעות ללא פעילות.');
+        } else if (next.locked) {
+          showIdleLockOverlay(next);
+        }
+      } else {
+        writeIdleState({
+          enabled: true,
+          lockAfterMs,
+          logoutAfterMs,
+          lastActiveAt: now,
+          locked: false,
+          userLabel: userObj.label || '',
+          role: userObj.role || '',
+        });
+        _idleLastKeepaliveAt = now;
+      }
+    }
+
+    function recordHumanActivity() {
+      const st = readIdleState();
+      if (!st || !st.enabled) return;
+      const now = Date.now();
+      const idleMs = Math.max(0, now - Number(st.lastActiveAt || now));
+      if (st.locked || idleMs >= Number(st.lockAfterMs || 3600000)) {
+        evaluateIdleState();
+        return;
+      }
+      if ((now - _idleLastActivityWriteAt) < 5000) return;
+      _idleLastActivityWriteAt = now;
+      st.lastActiveAt = now;
+      writeIdleState(st);
+    }
+
+    function startIdleListeners() {
+      if (_idleTicker) return;
+      ['pointerdown', 'mousedown', 'keydown', 'touchstart', 'wheel'].forEach((evt) => {
+        try { document.addEventListener(evt, recordHumanActivity, { passive: true, capture: true }); } catch (_) {}
+      });
+      try {
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) evaluateIdleState();
+        });
+      } catch (_) {}
+      try { global.addEventListener('focus', evaluateIdleState); } catch (_) {}
+      try {
+        global.addEventListener('storage', (ev) => {
+          if (ev && ev.key === IDLE_STATE_KEY) evaluateIdleState();
+        });
+      } catch (_) {}
+      _idleTicker = global.setInterval(evaluateIdleState, 15000);
+      evaluateIdleState();
+    }
+
+    startIdleListeners();
+
+    function handleIdleAuthFetchResponse(path, res) {
+      if (!res) return;
+      const scopeMatch = isMainScope ? path.startsWith('/api/admin/main/') : path.startsWith('/api/auth/');
+      const isPolicyToggle = path.includes('/idle-security') && path.startsWith('/api/admin/farms/');
+      if (!scopeMatch && !isPolicyToggle) return;
+
+      if (path === IDLE_LOGOUT_URL) {
+        clearIdleState();
+        return;
+      }
+      if (scopeMatch && res.status === 401) {
+        clearIdleState();
+        return;
+      }
+      if (!res.ok) return;
+
+      let kind = '';
+      if (path.endsWith('/login')) kind = 'login';
+      else if (path.endsWith('/unlock')) kind = 'unlock';
+      else if (path.endsWith('/keepalive')) kind = 'keepalive';
+      else if (path.endsWith('/me')) kind = 'me';
+      else if (isPolicyToggle) kind = 'policy';
+      if (!kind) return;
+
+      res.clone().json().then((d) => {
+        applyIdlePolicyFromAuthResponse(kind, d);
+      }).catch(() => {});
+    }
+
+    global.BakaiIdleSecurity = {
+      evaluate: evaluateIdleState,
+      getState: readIdleState,
+      isLocked: isIdleLockedNow,
+      logoutAndSwitch: () => performIdleLogout('התנתקת מהחשבון הנעול. ניתן להתחבר כעת בחשבון אחר.'),
+    };
 
     const origFetch = global.fetch.bind(global);
     const STORAGE_KEY = 'bakai_resilience_stats_v1';
@@ -693,6 +1062,13 @@
       const method = extractMethod(input, init);
       if (sameOrigin) {
         [input, init] = attachDeviceHeader(input, init);
+        const isAuthOrPolicy = path.startsWith('/api/auth/')
+          || path.startsWith('/api/admin/main/')
+          || path === '/api/health';
+        if (path.startsWith('/api/') && !isAuthOrPolicy && isIdleLockedNow()) {
+          evaluateIdleState();
+          throw new Error('מערכת נעולה עקב חוסר פעילות — יש להזין קוד לשחרור');
+        }
       }
       const isExcluded = !sameOrigin
         || !path.startsWith('/api/')
@@ -707,7 +1083,10 @@
       const allowRetry = !isExcluded && (method === 'GET' || method === 'HEAD' || hasHeader(input, init, 'X-Bakai-Retry'));
       if (!allowRetry) {
         const directRes = await origFetch(input, init);
-        if (sameOrigin) handleAuthDeviceCheck(path, directRes);
+        if (sameOrigin) {
+          handleAuthDeviceCheck(path, directRes);
+          handleIdleAuthFetchResponse(path, directRes);
+        }
         return directRes;
       }
 
@@ -723,6 +1102,7 @@
         try {
           const reqArg = (typeof Request !== 'undefined' && input instanceof Request) ? input.clone() : input;
           const res = await origFetch(reqArg, init);
+          if (sameOrigin) handleIdleAuthFetchResponse(path, res);
           if (res.ok || res.status === 401 || res.status === 403 || res.status === 400 || res.status === 422) {
             return res;
           }
