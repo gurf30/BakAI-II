@@ -190,8 +190,10 @@ def _audit_single_farm_coverage(farm_row: dict[str, Any], recent_days: int = 30)
                            COUNT(*) FILTER (WHERE payload->>'event_type'='INSEM') AS insem_det_cnt,
                            COUNT(DISTINCT event_date::date) FILTER (WHERE payload->>'event_type'='INSEM') AS insem_det_days,
                            COUNT(*) FILTER (WHERE event_category='CALVING') AS calv_cnt,
+                           COUNT(*) FILTER (WHERE event_category='ABORTION') AS abort_cnt,
                            COUNT(*) FILTER (WHERE payload->>'event_type'='DRY_OFF') AS dry_det_cnt,
                            COUNT(*) FILTER (WHERE payload->>'event_type'='יבושים') AS dry_all_cnt,
+                           COUNT(*) FILTER (WHERE event_category='DRY_OFF') AS dry_cnt,
                            COUNT(*) FILTER (WHERE event_category='EXIT') AS exit_cnt
                     FROM events_ledger
                     GROUP BY 1
@@ -199,6 +201,10 @@ def _audit_single_farm_coverage(farm_row: dict[str, Any], recent_days: int = 30)
                 mk AS (
                     SELECT DATE_TRUNC('month', milk_date)::date AS m, COUNT(DISTINCT milk_date) AS milk_days
                     FROM noa_daily_milk GROUP BY 1
+                ),
+                mr AS (
+                    SELECT DATE_TRUNC('month', review_date)::date AS m, COUNT(*) AS rev_cnt
+                    FROM noa_milk_reviews GROUP BY 1
                 ),
                 af AS (
                     SELECT DATE_TRUNC('month', report_date)::date AS m, COUNT(DISTINCT report_date) AS afi_days
@@ -215,14 +221,18 @@ def _audit_single_farm_coverage(farm_row: dict[str, Any], recent_days: int = 30)
                        COALESCE(ev.insem_det_cnt, 0) AS insem_det,
                        COALESCE(ev.insem_det_days, 0) AS insem_det_days,
                        COALESCE(ev.calv_cnt, 0) AS calv,
+                       COALESCE(ev.abort_cnt, 0) AS abort_c,
                        COALESCE(ev.dry_det_cnt, 0) AS dry_det,
                        COALESCE(ev.dry_all_cnt, 0) AS dry_all,
+                       COALESCE(ev.dry_cnt, 0) AS dry_c,
                        COALESCE(ev.exit_cnt, 0) AS exit_c,
                        COALESCE(mk.milk_days, 0) AS milk_d,
+                       COALESCE(mr.rev_cnt, 0) AS rev_c,
                        COALESCE(af.afi_days, 0) AS afi_d
                 FROM months
                 LEFT JOIN ev ON ev.m = months.m
                 LEFT JOIN mk ON mk.m = months.m
+                LEFT JOIN mr ON mr.m = months.m
                 LEFT JOIN af ON af.m = months.m
                 ORDER BY months.m
             """)
@@ -254,9 +264,12 @@ def _audit_single_farm_coverage(farm_row: dict[str, Any], recent_days: int = 30)
                 "INSEM_detail_missing_months": [r["ym"] for r in completed_months if r["insem_det"] == 0],
                 "INSEM_detail_thin_months": [r["ym"] for r in completed_months if 0 < r["insem_det_days"] < 8],
                 "DRY_OFF_detail_missing_months": [r["ym"] for r in completed_months if r["dry_det"] == 0 and r["dry_all"] > 0],
+                "DRY_OFF_zero_months": [r["ym"] for r in completed_months if r["dry_c"] == 0],
+                "ABORTION_zero_months": [r["ym"] for r in completed_months if r["abort_c"] == 0],
                 "CALVING_zero_months": [r["ym"] for r in monthly_rows if r["calv"] == 0],
                 "EXIT_zero_months": [r["ym"] for r in monthly_rows if r["exit_c"] == 0],
                 "noa_daily_milk_zero_months": [r["ym"] for r in monthly_rows if r["milk_d"] == 0],
+                "noa_milk_reviews_zero_months": [r["ym"] for r in completed_months if r["rev_c"] == 0],
                 "afimilk_lactation_zero_months": [r["ym"] for r in monthly_rows if r["afi_d"] == 0],
                 "pre_2021_yearly": pre2021_rows,
                 "recent_6_months": monthly_rows[-6:],
