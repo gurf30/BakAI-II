@@ -12,8 +12,12 @@
 
   const SpeechRecognitionCls = global.SpeechRecognition || global.webkitSpeechRecognition || null;
   const TTS_STORAGE_KEY = 'bakai_agent_auto_tts';
-  const STT_MODE_KEY = 'bakai_voice_stt_mode_v2'; // 'live' | 'ai'
+  const STT_MODE_KEY = 'bakai_voice_stt_mode_v3'; // 'ai' (default) | 'live'
   const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  const isTouchDevice = () => {
+    try { if (global.matchMedia && global.matchMedia('(pointer: coarse)').matches) return true; } catch (_) {}
+    return IS_MOBILE;
+  };
 
   let opts = {
     getFarmId: () => localStorage.getItem('bakai_active_farm') || '0320013',
@@ -23,7 +27,8 @@
 
   let callMode = false;
   let autoSpeak = localStorage.getItem(TTS_STORAGE_KEY) === '1';
-  let sttMode = localStorage.getItem(STT_MODE_KEY) || (SpeechRecognitionCls ? 'live' : 'ai');
+  let sttMode = localStorage.getItem(STT_MODE_KEY) || 'ai';
+  let autoSendOnTranscribe = false;
   let recState = 'idle'; // 'idle' | 'starting' | 'listening' | 'transcribing'
   let isSpeaking = false;
   let activeSpeechStop = null;
@@ -265,13 +270,18 @@
 
     const quickSendBtn = document.getElementById('bavQuickSendBtn');
     if (quickSendBtn) {
+      const isAiRec = (sttMode === 'ai' || !SpeechRecognitionCls) && recState === 'listening' && !callMode;
       const hasTxt = Boolean((livePreviewText || (document.getElementById('aiQuestion') && document.getElementById('aiQuestion').value) || '').trim());
-      quickSendBtn.style.display = (recState === 'listening' && !callMode && hasTxt) ? 'inline-flex' : 'none';
+      quickSendBtn.style.display = (isAiRec || (recState === 'listening' && !callMode && hasTxt)) ? 'inline-flex' : 'none';
+      quickSendBtn.textContent = isAiRec ? '➤ שלח' : '📤 שלח עכשיו';
+      quickSendBtn.title = isAiRec ? 'תמלל ושלח מיד ללא עצירה לבדיקה' : 'שלח כעת';
     }
 
     const cancelBtn = document.getElementById('bavCancelStatusBtn');
     if (cancelBtn) {
-      cancelBtn.textContent = (recState === 'listening' && !callMode) ? 'סיים' : 'עצור';
+      const isAiRec = (sttMode === 'ai' || !SpeechRecognitionCls) && recState === 'listening' && !callMode;
+      cancelBtn.textContent = isAiRec ? '⏹ עצור' : ((recState === 'listening' && !callMode) ? 'סיים' : 'עצור');
+      cancelBtn.title = isAiRec ? 'הפסק הקלטה והצג תמלול לעריכה לפני שליחה' : 'עצור';
     }
 
     const bar = document.getElementById('bavStatusBar');
@@ -432,7 +442,7 @@
     }
   }
 
-  function submitTranscribedQuestion(text) {
+  function submitTranscribedQuestion(text, forceSend = false) {
     const clean = String(text || '').trim();
     const inp = document.getElementById('aiQuestion');
     if (!clean || !inp) {
@@ -442,7 +452,7 @@
       return;
     }
     setInputLiveValue(clean);
-    if (callMode) {
+    if (callMode || forceSend) {
       if (typeof opts.onSendQuestion === 'function') opts.onSendQuestion();
       updateUi();
     } else {
@@ -728,8 +738,8 @@
             for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
             const rms = Math.sqrt(sum / buf.length);
             if (rms > 0.015) { speechHeard = true; lastVoiceAt = Date.now(); }
-            if (!pttHolding && Date.now() - startedAt > 1100) {
-              const limit = speechHeard ? 1100 : 3500;
+            if (callMode && !pttHolding && Date.now() - startedAt > 1100) {
+              const limit = speechHeard ? 1800 : 4000;
               if (Date.now() - lastVoiceAt >= limit) stopListening();
             }
           }, 120);
@@ -742,6 +752,8 @@
         if (maxDurationTimer) clearTimeout(maxDurationTimer);
         if (audioCtx) { try { audioCtx.close(); } catch {} audioCtx = null; }
         stream.getTracks().forEach((t) => t.stop());
+        const shouldAutoSend = autoSendOnTranscribe || callMode;
+        autoSendOnTranscribe = false;
         const recMime = (mediaRecorder && mediaRecorder.mimeType) || mime || 'audio/webm';
         const blob = new Blob(recChunks, { type: recMime });
         if (blob.size < 500 || (!speechHeard && audioCtx === null && blob.size < 900)) {
@@ -750,11 +762,15 @@
           return;
         }
         recState = 'transcribing';
-        updateUi();
+        updateUi(shouldAutoSend ? '⏳ מתמלל ושולח...' : '⏳ מתמלל הקלטה...');
         const reader = new FileReader();
         reader.onloadend = async () => {
           try {
             const farmId = opts.getFarmId();
+            const chatLangRaw = (localStorage.getItem('bakai_chat_lang') || 'auto').toLowerCase();
+            const effLang = (chatLangRaw === 'he' || chatLangRaw === 'en' || chatLangRaw === 'th')
+              ? chatLangRaw
+              : (localStorage.getItem('bakai_ui_lang') || 'he').toLowerCase();
             const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
             const timer = ctrl ? setTimeout(() => ctrl.abort(), 30000) : null;
             const res = await fetch(`/api/farms/${encodeURIComponent(farmId)}/chat/transcribe`, {
@@ -765,7 +781,7 @@
               body: JSON.stringify({
                 audio_base64: reader.result,
                 mime_type: blob.type || recMime,
-                lang: (localStorage.getItem('bakai_ui_lang') || 'he').toLowerCase(),
+                lang: effLang,
               }),
             });
             if (timer) clearTimeout(timer);
@@ -773,7 +789,7 @@
             recState = 'idle';
             updateUi();
             if (res.ok && data.text) {
-              submitTranscribedQuestion(joinInputParts(basePrefix, data.text));
+              submitTranscribedQuestion(joinInputParts(basePrefix, data.text), shouldAutoSend);
             } else if (res.ok && !data.text) {
               updateUi('לא זוהה דיבור ברור — נסה לדבר שוב');
             } else {
@@ -789,7 +805,7 @@
 
       recState = 'listening';
       mediaRecorder.start(300);
-      maxDurationTimer = setTimeout(() => { if (mediaRecorder && mediaRecorder.state === 'recording') stopListening(); }, 35000);
+      maxDurationTimer = setTimeout(() => { if (mediaRecorder && mediaRecorder.state === 'recording') stopListening(); }, 60000);
       updateUi();
       if (pttAbortOnRelease) { pttAbortOnRelease = false; setTimeout(stopListening, 120); }
     } catch (e) {
@@ -914,14 +930,21 @@
       `;
       inputBar.parentNode.insertBefore(statusBar, inputBar);
       statusBar.querySelector('#bavQuickSendBtn').addEventListener('click', () => {
+        if ((sttMode === 'ai' || !SpeechRecognitionCls) && mediaRecorder && mediaRecorder.state === 'recording') {
+          autoSendOnTranscribe = true;
+          stopListening();
+          return;
+        }
         flushDictationBeforeSend();
         if (typeof opts.onSendQuestion === 'function') opts.onSendQuestion();
         updateUi();
       });
       statusBar.querySelector('#bavCancelStatusBtn').addEventListener('click', () => {
         if (recState === 'listening' && !callMode) {
+          autoSendOnTranscribe = false;
           stopListening();
         } else {
+          autoSendOnTranscribe = false;
           callMode = false;
           stopListening();
           stopSpeaking();
@@ -943,7 +966,16 @@
 
       const sendBtn = document.getElementById('aiSendBtn');
       if (sendBtn) {
-        sendBtn.addEventListener('click', () => {
+        sendBtn.addEventListener('click', (ev) => {
+          if (isChatSendingBusy()) return;
+          if (recState === 'listening' && mediaRecorder && mediaRecorder.state === 'recording') {
+            ev.preventDefault();
+            ev.stopImmediatePropagation();
+            autoSendOnTranscribe = true;
+            stopListening();
+            if (autoSpeak || callMode) unlockTtsInGesture();
+            return;
+          }
           flushDictationBeforeSend();
           if (autoSpeak || callMode) unlockTtsInGesture();
         }, true);
@@ -952,6 +984,15 @@
       if (qInp) {
         qInp.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' && !e.shiftKey) {
+            if (isTouchDevice()) return;
+            if (recState === 'listening' && mediaRecorder && mediaRecorder.state === 'recording') {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              autoSendOnTranscribe = true;
+              stopListening();
+              if (autoSpeak || callMode) unlockTtsInGesture();
+              return;
+            }
             flushDictationBeforeSend();
             if (autoSpeak || callMode) unlockTtsInGesture();
           }
@@ -970,12 +1011,14 @@
     if (!msgEl) return;
     const actions = msgEl.querySelector('.msg-actions');
     if (!actions || actions.querySelector('[data-bav-speak]')) return;
+    const moreMenu = actions.querySelector('.bck-more-menu');
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'msg-action-btn';
+    btn.className = moreMenu ? 'bck-act-menu-item' : 'msg-action-btn';
     btn.setAttribute('data-bav-speak', '1');
     btn.textContent = '🔊 השמע';
     btn.addEventListener('click', () => {
+      if (moreMenu) moreMenu.classList.remove('open');
       unlockTtsInGesture();
       if (isSpeaking && btn.dataset.playing === '1') {
         btn.dataset.playing = '0';
@@ -986,7 +1029,11 @@
         speakText(rawText, { autoListenAfter: false });
       }
     });
-    actions.insertBefore(btn, actions.firstChild);
+    if (moreMenu) {
+      moreMenu.insertBefore(btn, moreMenu.firstChild);
+    } else {
+      actions.insertBefore(btn, actions.firstChild);
+    }
   }
 
   function onBotReply(rawText, msgEl) {

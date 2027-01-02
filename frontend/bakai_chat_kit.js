@@ -343,11 +343,207 @@
       .bck-toast {
         position: fixed; bottom: 82px; left: 50%; transform: translateX(-50%);
         z-index: 210; background: #1B365D; color: #fff; border-radius: 999px;
-        padding: 7px 16px; font-size: 13px; font-weight: 700;
+        padding: 8px 16px; font-size: 13px; font-weight: 700;
         box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
-        display: none; max-width: 90vw; text-align: center;
+        display: none; max-width: 92vw; text-align: center;
+        align-items: center; gap: 10px;
       }
-      .bck-toast.open { display: block; }
+      .bck-toast.open { display: inline-flex; }
+      .bck-toast-undo {
+        background: #fff; color: #1B365D; border: none; border-radius: 999px;
+        padding: 3px 11px; font-size: 12px; font-weight: 800; cursor: pointer;
+        font-family: inherit;
+      }
+      .bck-toast-undo:hover { background: #E7EEF6; }
+      /* Warm Claude x BakAI Portal aesthetic (preserving Heebo font) */
+      #aiDrawer { position: relative; background: #FAF9F7 !important; }
+      #aiDrawer .drawer-body { background: #FAF9F7; }
+      #aiDrawer .chat-messages { gap: 14px; }
+      #aiDrawer .msg {
+        border-radius: 16px; line-height: 1.7; font-size: 14.5px;
+      }
+      #aiDrawer .msg.user {
+        background: #EDF3FA; color: #162E50;
+        border: 1px solid #C9D8EB; border-radius: 16px 4px 16px 16px;
+        padding: 11px 15px; box-shadow: none;
+      }
+      #aiDrawer .msg.bot {
+        background: #FFFFFF; color: #1E242E;
+        border: 1px solid #E8ECEF; border-radius: 16px 16px 4px 16px;
+        padding: 14px 18px;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.035);
+      }
+      #aiDrawer .msg.bot p { margin: 0 0 8px; }
+      #aiDrawer .msg.bot p:last-of-type { margin-bottom: 0; }
+      #aiDrawer .msg.bot ul, #aiDrawer .msg.bot ol { margin: 6px 0 8px; padding-inline-start: 20px; }
+      #aiDrawer .msg.bot li { margin-bottom: 3px; }
+      #aiDrawer .msg.bot table {
+        width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13px;
+        border-radius: 10px; overflow: hidden; display: block; overflow-x: auto;
+      }
+      #aiDrawer .msg.bot th, #aiDrawer .msg.bot td {
+        border: none !important; border-bottom: 1px solid #E8EDF3 !important;
+        padding: 8px 11px !important; text-align: right; white-space: nowrap;
+      }
+      #aiDrawer .msg.bot th {
+        background: #F3F6FA; color: #1B365D; font-weight: 700;
+        border-bottom: 2px solid #D5DFEB !important;
+      }
+      #aiDrawer .msg.bot tr:hover td { background: #F9FBFD; }
+      #aiDrawer .msg.bot tbody tr:last-child td { border-bottom: none !important; }
+      #aiDrawer .chat-toolbar {
+        background: #F7F6F3; border-bottom: 1px solid #E4E1DA;
+        padding: 8px 14px; display: flex; align-items: center; gap: 7px; flex-wrap: nowrap;
+      }
+      #aiDrawer .chat-input-bar {
+        background: #F7F6F3; border-top: 1px solid #E4E1DA;
+        padding: 10px 14px; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+        display: flex; align-items: flex-end; gap: 8px;
+      }
+      #aiDrawer .chat-input-bar textarea, #aiDrawer .chat-input-bar input {
+        border: 1px solid #D2D8E0 !important; border-radius: 20px !important;
+        background: #FFFFFF; padding: 10px 14px !important;
+        transition: border-color 0.14s, box-shadow 0.14s;
+      }
+      #aiDrawer .chat-input-bar textarea:focus, #aiDrawer .chat-input-bar input:focus {
+        outline: none; border-color: #1B365D !important;
+        box-shadow: 0 0 0 3px rgba(27, 54, 93, 0.12);
+      }
+      #aiDrawer #aiSendBtn {
+        border-radius: 999px; min-height: 40px; min-width: 58px;
+        display: inline-flex; align-items: center; justify-content: center;
+      }
+      #aiDrawer #aiSendBtn.bck-stop-mode {
+        background: #DC2626 !important; border-color: #DC2626 !important; color: #fff !important;
+        min-width: 42px; padding: 0 12px; font-size: 16px;
+        box-shadow: 0 2px 8px rgba(220, 38, 38, 0.28);
+      }
+      #aiDrawer #aiSendBtn.bck-stop-mode:hover { background: #B91C1C !important; }
+      /* Sessions drawer button + slide-over panel */
+      .bck-sess-toggle-btn {
+        display: inline-flex; align-items: center; gap: 6px;
+        max-width: 240px; min-width: 0;
+        background: #fff; color: #1B365D; border: 1px solid #D2D8E0;
+        border-radius: 9px; padding: 6px 10px; font-size: 12.5px; font-weight: 700;
+        cursor: pointer; font-family: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .bck-sess-toggle-btn:hover { background: #EFF4FA; border-color: #B6C7DE; }
+      .bck-sess-toggle-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }
+      .bck-sessions-backdrop {
+        position: absolute; inset: 0; z-index: 60; background: rgba(15, 23, 42, 0.34);
+        display: none;
+      }
+      .bck-sessions-backdrop.open { display: block; }
+      .bck-sessions-panel {
+        position: absolute; top: 0; bottom: 0; right: 0; z-index: 65;
+        width: min(300px, 84%); background: #FAF9F7; border-left: 1px solid #DDD8CE;
+        box-shadow: -8px 0 28px rgba(15, 23, 42, 0.14);
+        display: flex; flex-direction: column;
+        transform: translateX(102%); transition: transform 0.2s ease;
+      }
+      .bck-sessions-panel.open { transform: translateX(0); }
+      .bck-sess-panel-hdr {
+        padding: 12px 14px 8px; display: flex; align-items: center; justify-content: space-between;
+        border-bottom: 1px solid #ECE8E0;
+      }
+      .bck-sess-panel-title { font-size: 14px; font-weight: 800; color: #1B365D; }
+      .bck-sess-close-btn {
+        background: transparent; border: none; color: #5A6B82; font-size: 17px;
+        font-weight: 800; cursor: pointer; padding: 2px 6px; border-radius: 6px;
+      }
+      .bck-sess-close-btn:hover { background: #EAE6DF; color: #1B365D; }
+      .bck-sess-new-btn {
+        margin: 10px 12px 6px; padding: 9px 12px; border-radius: 10px;
+        background: #1B365D; color: #fff; border: none; font-size: 13.5px; font-weight: 800;
+        cursor: pointer; font-family: inherit; display: flex; align-items: center; justify-content: center; gap: 6px;
+      }
+      .bck-sess-new-btn:hover { background: #102442; }
+      .bck-sess-sep { border: none; border-top: 1px solid #E2DDD3; margin: 6px 12px 4px; }
+      .bck-sess-list-lbl {
+        padding: 4px 14px 2px; font-size: 11px; font-weight: 800; color: #6B7280;
+      }
+      .bck-sess-list {
+        flex: 1; overflow-y: auto; padding: 4px 8px 14px; display: flex; flex-direction: column; gap: 3px;
+      }
+      .bck-sess-item {
+        width: 100%; text-align: right; background: transparent; border: 1px solid transparent;
+        border-radius: 10px; padding: 9px 10px; cursor: pointer; font-family: inherit;
+        display: flex; flex-direction: column; gap: 2px; color: #1E293B;
+      }
+      .bck-sess-item:hover { background: #EFECE6; }
+      .bck-sess-item.active { background: #E7EEF6; border-color: #B6C7DE; color: #1B365D; }
+      .bck-sess-item-title {
+        font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .bck-sess-item-meta { font-size: 11px; color: #64748B; font-variant-numeric: tabular-nums; }
+      .bck-sess-empty { padding: 18px 12px; font-size: 12.5px; color: #6B7280; text-align: center; }
+      /* Styled delete modal */
+      .bck-modal-backdrop {
+        position: fixed; inset: 0; z-index: 240; background: rgba(15, 23, 42, 0.45);
+        display: none; align-items: center; justify-content: center; padding: 18px;
+      }
+      .bck-modal-backdrop.open { display: flex; }
+      .bck-modal-card {
+        width: min(380px, 100%); background: #fff; border-radius: 16px;
+        border: 1px solid #E2E8F0; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+        padding: 20px; display: flex; flex-direction: column; gap: 12px; text-align: right;
+      }
+      .bck-modal-title { margin: 0; font-size: 16.5px; font-weight: 800; color: #0F172A; }
+      .bck-modal-desc { margin: 0; font-size: 13.5px; color: #475569; line-height: 1.5; overflow-wrap: anywhere; }
+      .bck-modal-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+      .bck-modal-cancel {
+        background: #F1F5F9; color: #334155; border: 1px solid #CBD5E1;
+        border-radius: 9px; padding: 8px 14px; font-size: 13px; font-weight: 700;
+        cursor: pointer; font-family: inherit;
+      }
+      .bck-modal-danger {
+        background: #DC2626; color: #fff; border: none;
+        border-radius: 9px; padding: 8px 16px; font-size: 13px; font-weight: 800;
+        cursor: pointer; font-family: inherit;
+      }
+      .bck-modal-danger:hover { background: #B91C1C; }
+      /* Compact 4-icon bot actions bar & popovers */
+      .msg-actions.bck-actions-compact {
+        display: flex; align-items: center; gap: 4px; margin-top: 10px;
+        padding-top: 7px; border-top: 1px solid #EEF1F5; position: relative;
+      }
+      .bck-icon-act {
+        width: 32px; height: 32px; border-radius: 8px; border: 1px solid transparent;
+        background: transparent; color: #5A6B82; display: inline-flex;
+        align-items: center; justify-content: center; cursor: pointer;
+        padding: 0; font-size: 15px; transition: background 0.14s, color 0.14s, border-color 0.14s;
+      }
+      .bck-icon-act:hover { background: #EFF4FA; color: #1B365D; border-color: #D6DFEA; }
+      .bck-icon-act.active { background: #E7EEF6; color: #1B365D; border-color: #B6C7DE; }
+      .bck-act-menu-wrap { position: relative; display: inline-flex; }
+      .bck-act-popover {
+        position: absolute; bottom: 38px; right: 0; min-width: 175px;
+        background: #fff; border: 1px solid #D6DFEA; border-radius: 12px;
+        box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16); padding: 5px;
+        display: none; flex-direction: column; gap: 2px; z-index: 50;
+      }
+      .msg.bot[dir="ltr"] .bck-act-popover { right: auto; left: 0; }
+      .bck-act-popover.open { display: flex; }
+      .bck-act-menu-item {
+        display: flex; align-items: center; gap: 8px; width: 100%;
+        background: transparent; border: none; border-radius: 8px;
+        padding: 8px 10px; font-size: 13px; font-weight: 600; color: #1E293B;
+        cursor: pointer; text-align: right; font-family: inherit; white-space: nowrap;
+      }
+      .bck-act-menu-item:hover { background: #EFF4FA; color: #1B365D; }
+      /* Continue context banner in draft new session */
+      .bck-continue-banner {
+        display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+        background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 12px;
+        padding: 10px 13px; font-size: 12.5px; color: #1E3A8A; line-height: 1.45;
+      }
+      .bck-continue-dismiss {
+        background: transparent; border: none; color: #1E3A8A; font-weight: 800;
+        cursor: pointer; font-size: 14px; padding: 0 4px; flex-shrink: 0;
+      }
+      .bck-stop-note {
+        margin-top: 6px; font-size: 12px; font-weight: 700; color: #64748B;
+      }
       #aiDrawer.bck-resizable {
         min-width: 320px; max-width: 96vw;
       }
@@ -399,8 +595,9 @@
       #aiDrawer.bck-floating .drawer-header { cursor: move; user-select: none; }
       .bck-del-sess-btn {
         background: #FEF2F2; color: #B91C1C; border: 1px solid #FECACA;
-        border-radius: 8px; padding: 5px 9px; font-size: 12px; font-weight: 700;
+        border-radius: 8px; padding: 5px 9px; font-size: 13px; font-weight: 700;
         cursor: pointer; font-family: inherit; flex: 0 0 auto;
+        margin-inline-start: auto;
         transition: background 0.14s, opacity 0.14s, transform 0.1s;
       }
       .bck-del-sess-btn:hover:not(:disabled) { background: #FEE2E2; }
@@ -691,7 +888,14 @@
     return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
-  function showToast(msg, ms) {
+  function isTouchMobile() {
+    try {
+      if (global.matchMedia && global.matchMedia('(pointer: coarse)').matches) return true;
+    } catch (_) {}
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  }
+
+  function showToast(msg, ms, optsToast) {
     injectCssOnce();
     let el = document.getElementById('bckToast');
     if (!el) {
@@ -700,7 +904,22 @@
       el.className = 'bck-toast';
       document.body.appendChild(el);
     }
-    el.textContent = msg;
+    el.innerHTML = '';
+    const txtSpan = document.createElement('span');
+    txtSpan.textContent = msg;
+    el.appendChild(txtSpan);
+    if (optsToast && optsToast.undoLabel && typeof optsToast.onUndo === 'function') {
+      const uBtn = document.createElement('button');
+      uBtn.type = 'button';
+      uBtn.className = 'bck-toast-undo';
+      uBtn.textContent = optsToast.undoLabel;
+      uBtn.addEventListener('click', () => {
+        el.classList.remove('open');
+        clearTimeout(el._t);
+        optsToast.onUndo();
+      });
+      el.appendChild(uBtn);
+    }
     el.classList.add('open');
     clearTimeout(el._t);
     el._t = setTimeout(() => el.classList.remove('open'), ms || 2400);
@@ -1206,9 +1425,57 @@
     let totalMsgCount = 0;
     let knownUpdatedAt = '';
     let isSending = false;
+    let isDraftNewSession = false;
+    let pendingContinueContext = null;
+    let cachedSessionsList = [];
+    let pendingDelete = null;
+    let activeAbortCtrl = null;
+    let userStoppedActive = false;
+    let _canSelectModel = false;
     let lastFarmId = opts.getFarmId();
     const brandingCache = {};
     let logoInputEl = null;
+
+    function closeAllActionMenus() {
+      document.querySelectorAll('#aiDrawer .bck-act-popover.open').forEach((m) => m.classList.remove('open'));
+      document.querySelectorAll('#aiDrawer .bck-icon-act.active').forEach((b) => b.classList.remove('active'));
+    }
+    if (!global.__bckActionMenuDocBound) {
+      global.__bckActionMenuDocBound = true;
+      document.addEventListener('click', (ev) => {
+        if (!ev.target || !ev.target.closest || !ev.target.closest('.bck-act-menu-wrap')) {
+          document.querySelectorAll('#aiDrawer .bck-act-popover.open').forEach((m) => m.classList.remove('open'));
+          document.querySelectorAll('#aiDrawer .bck-icon-act.active').forEach((b) => b.classList.remove('active'));
+        }
+      });
+      document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape') {
+          document.querySelectorAll('#aiDrawer .bck-act-popover.open').forEach((m) => m.classList.remove('open'));
+          document.querySelectorAll('#aiDrawer .bck-icon-act.active').forEach((b) => b.classList.remove('active'));
+          const p = document.getElementById('bckSessionsPanel');
+          const b = document.getElementById('bckSessionsBackdrop');
+          if (p) p.classList.remove('open');
+          if (b) b.classList.remove('open');
+          const m = document.getElementById('bckDeleteModal');
+          if (m) m.classList.remove('open');
+        }
+      });
+    }
+    global.addEventListener('beforeunload', () => {
+      if (pendingDelete) {
+        const pd = pendingDelete;
+        pendingDelete = null;
+        clearTimeout(pd.timerId);
+        try {
+          fetch(`/api/farms/${encodeURIComponent(pd.farmId)}/chat/sessions/${encodeURIComponent(pd.sid)}`, {
+            method: 'DELETE',
+            credentials: 'same-origin',
+            keepalive: true,
+            headers: opts.getAuthHeaders(),
+          });
+        } catch (_) {}
+      }
+    });
 
     function getFarmTheme(fid) {
       const id = String(fid || '').trim();
@@ -1451,18 +1718,39 @@
     }
 
     function bindBotActionsHtml(idx) {
-      const htmlBtn = opts.includeHtmlExport
-        ? `<button class="msg-action-btn" data-act="export" data-mode="html" data-idx="${idx}">🌐 HTML</button>`
+      const htmlItem = opts.includeHtmlExport
+        ? `<button type="button" class="bck-act-menu-item" data-act="export" data-mode="html" data-idx="${idx}">🌐 HTML</button>`
         : '';
-      const pdfLbl = opts.includeHtmlExport ? '🔗 פתח בחלון נפרד / PDF' : '🔗 PDF / דף';
+      const openWinItem = `<button type="button" class="bck-act-menu-item" data-act="export" data-mode="view" data-idx="${idx}">🔗 פתח בחלון נפרד</button>`;
       return `
-        <div class="msg-actions">
-          <button class="msg-action-btn" data-act="copy" data-idx="${idx}">📋 העתק</button>
-          <button class="msg-action-btn" data-act="whatsapp" data-idx="${idx}">📲 ווטסאפ</button>
-          <button class="msg-action-btn" data-act="export" data-mode="view" data-idx="${idx}">${pdfLbl}</button>
-          <button class="msg-action-btn" data-act="export" data-mode="docx" data-idx="${idx}">📄 Word</button>
-          ${htmlBtn}
-          <button class="msg-action-btn" data-act="export" data-mode="csv" data-idx="${idx}">📊 Excel</button>
+        <div class="msg-actions bck-actions-compact">
+          <button type="button" class="bck-icon-act" data-act="copy" data-idx="${idx}" title="העתק תשובה" aria-label="העתק תשובה">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </button>
+          <span class="bck-act-menu-wrap">
+            <button type="button" class="bck-icon-act" data-act="share-menu" data-idx="${idx}" title="שיתוף" aria-label="שיתוף">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+            </button>
+            <div class="bck-act-popover bck-share-menu">
+              <button type="button" class="bck-act-menu-item" data-act="whatsapp" data-idx="${idx}">📲 וואטסאפ</button>
+              <button type="button" class="bck-act-menu-item" data-act="export" data-mode="view" data-idx="${idx}">📄 שלח כ־PDF</button>
+              <button type="button" class="bck-act-menu-item" data-act="copy" data-idx="${idx}">📋 העתק</button>
+            </div>
+          </span>
+          <button type="button" class="bck-icon-act" data-act="continue-new" data-idx="${idx}" title="המשך לשיחה חדשה מהנקודה הזו" aria-label="המשך לשיחה חדשה">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="12" y1="8" x2="12" y2="14"/><line x1="9" y1="11" x2="15" y2="11"/></svg>
+          </button>
+          <span class="bck-act-menu-wrap">
+            <button type="button" class="bck-icon-act" data-act="more-menu" data-idx="${idx}" title="פעולות נוספות" aria-label="פעולות נוספות">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/></svg>
+            </button>
+            <div class="bck-act-popover bck-more-menu">
+              <button type="button" class="bck-act-menu-item" data-act="export" data-mode="docx" data-idx="${idx}">📄 Word</button>
+              <button type="button" class="bck-act-menu-item" data-act="export" data-mode="csv" data-idx="${idx}">📊 Excel</button>
+              ${htmlItem}
+              ${openWinItem}
+            </div>
+          </span>
         </div>`;
     }
 
@@ -1470,16 +1758,37 @@
       container.querySelectorAll('[data-act]').forEach((btn) => {
         if (btn.dataset.bckBound) return;
         btn.dataset.bckBound = '1';
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', (ev) => {
           const idx = Number(btn.dataset.idx);
           const raw = cache[idx] || '';
           const act = btn.dataset.act;
+          if (act === 'share-menu' || act === 'more-menu') {
+            ev.stopPropagation();
+            const wrap = btn.closest('.bck-act-menu-wrap');
+            const pop = wrap && wrap.querySelector('.bck-act-popover');
+            const wasOpen = pop && pop.classList.contains('open');
+            closeAllActionMenus();
+            if (pop && !wasOpen) {
+              pop.classList.add('open');
+              btn.classList.add('active');
+            }
+            return;
+          }
+          closeAllActionMenus();
           btn.classList.add('bck-clicked-pulse');
           setTimeout(() => btn.classList.remove('bck-clicked-pulse'), 320);
           if (act === 'copy') copyText(raw, btn, btn.dataset.raw === '1');
           else if (act === 'whatsapp') { showToast('פותח WhatsApp...'); shareWhatsApp(raw); }
           else if (act === 'export') exportMessage(raw, btn.dataset.mode, btn);
-          else if (act === 'retry') send(btn.dataset.retryQ || '');
+          else if (act === 'continue-new') {
+            const firstLine = String(raw || '').split('\n').map(x => x.trim().replace(/[#*`]/g, '')).find(Boolean) || '';
+            startNewSession({
+              continueCtx: {
+                excerpt: String(raw || '').slice(0, 2200),
+                preview: firstLine.slice(0, 90) || 'תשובה קודמת',
+              },
+            });
+          } else if (act === 'retry') send(btn.dataset.retryQ || '');
           else if (act === 'suggest') send(btn.dataset.suggestQ || '');
         });
       });
@@ -1795,7 +2104,8 @@
       refreshFarmIdentityBar(false);
       try {
         const data = await opts.fetchJson(`/api/farms/${farmId}/chat/sessions?days=0`);
-        const sessions = data.sessions || [];
+        const sessions = (data.sessions || []).filter(s => !(pendingDelete && pendingDelete.sid === s.session_id));
+        cachedSessionsList = sessions;
         const sel = document.getElementById('chatSessionSelect');
         if (sel) {
           sel.innerHTML = '<option value="">+ שיחה חדשה</option>' + sessions.map((s) => {
@@ -1804,6 +2114,14 @@
           }).join('');
         }
         let curId = getSessionId();
+        if (isDraftNewSession && !curId) {
+          if (sel) sel.value = '';
+          ensureSessionsDrawer();
+          renderSessionsDrawerList();
+          ensureSessionDeleteButton();
+          syncDeleteSessionBtnState();
+          return { sessions, currentId: '' };
+        }
         const exists = curId && sessions.some(s => s.session_id === curId);
         const top = sessions.find(s => Number(s.message_count || 0) > 0) || sessions[0] || null;
         if ((!curId || !exists) && sessions.length) {
@@ -1824,6 +2142,8 @@
           }
         }
         if (sel) sel.value = curId || '';
+        ensureSessionsDrawer();
+        renderSessionsDrawerList();
         ensureSessionDeleteButton();
         syncDeleteSessionBtnState();
         return { sessions, currentId: curId };
@@ -1833,9 +2153,9 @@
     }
 
     async function syncFromServer(forceReload) {
-      const { sessions, currentId } = await refreshSessions(true);
+      const { sessions, currentId } = await refreshSessions(!isDraftNewSession);
       if (!currentId) {
-        if (forceReload || loadedSessionId) await loadSession('');
+        if (!isDraftNewSession && (forceReload || loadedSessionId)) await loadSession('');
         return;
       }
       if (forceReload || loadedSessionId !== currentId) {
@@ -1849,9 +2169,114 @@
       }
     }
 
+    function openSessionsDrawer() {
+      ensureSessionsDrawer();
+      renderSessionsDrawerList();
+      const panel = document.getElementById('bckSessionsPanel');
+      const bd = document.getElementById('bckSessionsBackdrop');
+      if (panel) panel.classList.add('open');
+      if (bd) bd.classList.add('open');
+    }
+
+    function closeSessionsDrawer() {
+      const panel = document.getElementById('bckSessionsPanel');
+      const bd = document.getElementById('bckSessionsBackdrop');
+      if (panel) panel.classList.remove('open');
+      if (bd) bd.classList.remove('open');
+    }
+
+    function updateSessionToggleLabel() {
+      const lbl = document.getElementById('bckSessionsToggleLabel');
+      if (!lbl) return;
+      if (isDraftNewSession || !getSessionId()) {
+        lbl.textContent = 'שיחה חדשה';
+        return;
+      }
+      const cur = cachedSessionsList.find(s => s.session_id === getSessionId());
+      lbl.textContent = (cur && cur.title) ? cur.title : 'שיחות';
+    }
+
+    function renderSessionsDrawerList() {
+      updateSessionToggleLabel();
+      const listEl = document.getElementById('bckSessionsList');
+      if (!listEl) return;
+      const curId = getSessionId();
+      const visible = cachedSessionsList.filter(s => !(pendingDelete && pendingDelete.sid === s.session_id));
+      if (!visible.length) {
+        listEl.innerHTML = '<div class="bck-sess-empty">אין עדיין שיחות קודמות.</div>';
+        return;
+      }
+      listEl.innerHTML = visible.map((s) => {
+        const dt = String(s.updated_at || '').slice(0, 16).replace('T', ' ');
+        const actCls = (s.session_id === curId && !isDraftNewSession) ? ' active' : '';
+        return `<button type="button" class="bck-sess-item${actCls}" data-sid="${opts.esc(s.session_id)}">
+          <span class="bck-sess-item-title">${opts.esc(s.title || 'שיחה')}</span>
+          <span class="bck-sess-item-meta">${Number(s.message_count || 0)} הודעות · ${opts.esc(dt)}</span>
+        </button>`;
+      }).join('');
+      listEl.querySelectorAll('.bck-sess-item').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const sid = btn.getAttribute('data-sid') || '';
+          closeSessionsDrawer();
+          switchSession(sid);
+        });
+      });
+    }
+
+    function ensureSessionsDrawer() {
+      const drawer = document.getElementById('aiDrawer');
+      const toolbar = drawer && drawer.querySelector('.chat-toolbar');
+      const sel = document.getElementById('chatSessionSelect');
+      if (!drawer || !toolbar || !sel) return;
+      sel.style.display = 'none';
+      if (!document.getElementById('bckSessionsToggleBtn')) {
+        const tBtn = document.createElement('button');
+        tBtn.type = 'button';
+        tBtn.id = 'bckSessionsToggleBtn';
+        tBtn.className = 'bck-sess-toggle-btn';
+        tBtn.title = 'שיחות עבר';
+        tBtn.innerHTML = '<span>☰</span><span class="bck-sess-toggle-label" id="bckSessionsToggleLabel">שיחות</span>';
+        tBtn.addEventListener('click', openSessionsDrawer);
+        sel.insertAdjacentElement('afterend', tBtn);
+      }
+      if (!document.getElementById('bckSessionsBackdrop')) {
+        const bd = document.createElement('div');
+        bd.id = 'bckSessionsBackdrop';
+        bd.className = 'bck-sessions-backdrop';
+        bd.addEventListener('click', closeSessionsDrawer);
+        drawer.appendChild(bd);
+      }
+      if (!document.getElementById('bckSessionsPanel')) {
+        const panel = document.createElement('aside');
+        panel.id = 'bckSessionsPanel';
+        panel.className = 'bck-sessions-panel';
+        panel.setAttribute('aria-label', 'היסטוריית שיחות');
+        panel.innerHTML = `
+          <div class="bck-sess-panel-hdr">
+            <span class="bck-sess-panel-title">שיחות</span>
+            <button type="button" class="bck-sess-close-btn" id="bckSessionsCloseBtn" aria-label="סגור">✕</button>
+          </div>
+          <button type="button" class="bck-sess-new-btn" id="bckSessDrawerNewBtn">+ שיחה חדשה</button>
+          <hr class="bck-sess-sep" />
+          <div class="bck-sess-list-lbl">שיחות עבר</div>
+          <div class="bck-sess-list" id="bckSessionsList"></div>
+        `;
+        drawer.appendChild(panel);
+        panel.querySelector('#bckSessionsCloseBtn').addEventListener('click', closeSessionsDrawer);
+        panel.querySelector('#bckSessDrawerNewBtn').addEventListener('click', () => {
+          closeSessionsDrawer();
+          startNewSession();
+        });
+      }
+      updateSessionToggleLabel();
+    }
+
     async function switchSession(id) {
       const target = id || '';
+      isDraftNewSession = !target;
+      pendingContinueContext = null;
       setSessionId(target);
+      renderSessionsDrawerList();
       try {
         const data = await opts.fetchJson(`/api/farms/${opts.getFarmId()}/chat/sessions?days=0`);
         const top = (data.sessions || [])[0];
@@ -1860,26 +2285,49 @@
         setManualPick(false);
       }
       await loadSession(target);
+      syncDeleteSessionBtnState();
     }
 
-    async function startNewSession() {
-      setManualPick(false);
-      try {
-        const res = await opts.fetchJson(`/api/farms/${opts.getFarmId()}/chat/sessions`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title: 'שיחה חדשה' }),
-        });
-        const sid = res.session && res.session.session_id ? res.session.session_id : '';
-        setSessionId(sid);
-        await refreshSessions(false);
-        await loadSession(sid);
-      } catch (_) {
-        setSessionId('');
-        const sel = document.getElementById('chatSessionSelect');
-        if (sel) sel.value = '';
-        await loadSession('');
+    function startNewSession(optsArg) {
+      const continueCtx = (optsArg && optsArg.continueCtx) || null;
+      isDraftNewSession = true;
+      pendingContinueContext = continueCtx;
+      setManualPick(true);
+      setSessionId('');
+      loadedSessionId = '';
+      loadedMinSeq = 0;
+      loadedMaxSeq = 0;
+      loadedMsgCount = 0;
+      totalMsgCount = 0;
+      knownUpdatedAt = '';
+      closeSessionsDrawer();
+      const sel = document.getElementById('chatSessionSelect');
+      if (sel) sel.value = '';
+      const box = document.getElementById('chatMessages');
+      const drawer = document.getElementById('aiDrawer');
+      if (drawer) drawer.classList.toggle('bck-has-history', !!continueCtx);
+      if (box) {
+        if (continueCtx && continueCtx.excerpt) {
+          box.innerHTML = '';
+          const banner = document.createElement('div');
+          banner.className = 'bck-continue-banner';
+          banner.innerHTML = `<div><strong>↪️ ממשיך מתשובה קודמת:</strong> ${opts.esc(continueCtx.preview || '')}<div style="font-size:11.5px;opacity:0.85;margin-top:2px;">שאל שאלת המשך — ההקשר יעבור אוטומטית בהודעה הראשונה.</div></div><button type="button" class="bck-continue-dismiss" title="הסר הקשר">✕</button>`;
+          banner.querySelector('.bck-continue-dismiss').addEventListener('click', () => {
+            pendingContinueContext = null;
+            banner.remove();
+            if (drawer) drawer.classList.remove('bck-has-history');
+          });
+          box.appendChild(banner);
+        } else {
+          const emptyGreeting = (typeof opts.getEmptyGreeting === 'function')
+            ? opts.getEmptyGreeting()
+            : 'שלום! אני בקאי. שאל כל שאלה, צרף צילום מסך או תמונה — והשיחה מסונכרנת ברצף אינסופי בין המחשב לטלפון.';
+          box.innerHTML = `<div class="msg bot">${emptyGreeting}</div>`;
+        }
       }
+      updateMemoryInfo(0);
+      renderSessionsDrawerList();
+      syncDeleteSessionBtnState();
       const qEl = document.getElementById('aiQuestion');
       if (qEl) qEl.focus();
     }
@@ -1890,7 +2338,52 @@
       const sel = document.getElementById('chatSessionSelect');
       const sid = (sel && sel.value) || getSessionId() || '';
       btn.disabled = !sid;
-      btn.title = sid ? 'מחק את השיחה הנבחרת לצמיתות' : 'בחר שיחה קיימת למחיקה';
+      btn.title = sid ? 'מחק את השיחה הנבחרת' : 'אין שיחה שמורה למחיקה';
+    }
+
+    async function flushPendingDeleteNow() {
+      if (!pendingDelete) return;
+      const pd = pendingDelete;
+      pendingDelete = null;
+      clearTimeout(pd.timerId);
+      try {
+        await opts.fetchJson(`/api/farms/${encodeURIComponent(pd.farmId)}/chat/sessions/${encodeURIComponent(pd.sid)}`, {
+          method: 'DELETE',
+        });
+      } catch (_) {}
+    }
+
+    function showDeleteConfirmModal(title, onConfirm) {
+      let modal = document.getElementById('bckDeleteModal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'bckDeleteModal';
+        modal.className = 'bck-modal-backdrop';
+        modal.innerHTML = `
+          <div class="bck-modal-card" role="dialog" aria-modal="true" aria-labelledby="bckDelModalTitle">
+            <h3 class="bck-modal-title" id="bckDelModalTitle">מחיקת שיחה</h3>
+            <p class="bck-modal-desc" id="bckDelModalDesc"></p>
+            <div class="bck-modal-btns">
+              <button type="button" class="bck-modal-cancel" id="bckDelCancelBtn">ביטול</button>
+              <button type="button" class="bck-modal-danger" id="bckDelConfirmBtn">מחק שיחה</button>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(modal);
+        modal.addEventListener('click', (ev) => {
+          if (ev.target === modal) modal.classList.remove('open');
+        });
+      }
+      const desc = modal.querySelector('#bckDelModalDesc');
+      if (desc) desc.textContent = `האם אתה בטוח שברצונך למחוק את השיחה "${title || 'שיחה'}"?`;
+      const cancelBtn = modal.querySelector('#bckDelCancelBtn');
+      const confirmBtn = modal.querySelector('#bckDelConfirmBtn');
+      cancelBtn.onclick = () => modal.classList.remove('open');
+      confirmBtn.onclick = () => {
+        modal.classList.remove('open');
+        onConfirm();
+      };
+      modal.classList.add('open');
     }
 
     async function deleteCurrentSession(sessionIdOverride) {
@@ -1900,63 +2393,89 @@
         showToast('אין שיחה שמורה למחיקה');
         return;
       }
-      const ok = window.confirm('למחוק את השיחה הזו וכל ההודעות שבה לצמיתות?');
-      if (!ok) return;
-      const btn = document.getElementById('bckDeleteSessionBtn');
-      if (btn) btn.disabled = true;
-      showToast('⏳ מוחק שיחה...');
-      try {
-        await opts.fetchJson(`/api/farms/${opts.getFarmId()}/chat/sessions/${encodeURIComponent(sid)}`, {
-          method: 'DELETE',
-        });
-        if (getSessionId() === sid) {
-          setSessionId('');
-          setManualPick(false);
+      const sessObj = cachedSessionsList.find(s => s.session_id === sid);
+      const sessTitle = (sessObj && sessObj.title) ? sessObj.title : 'שיחה';
+      showDeleteConfirmModal(sessTitle, async () => {
+        if (pendingDelete && pendingDelete.sid !== sid) {
+          await flushPendingDeleteNow();
         }
-        loadedSessionId = '';
-        loadedMinSeq = 0;
-        loadedMaxSeq = 0;
-        loadedMsgCount = 0;
-        totalMsgCount = 0;
-        knownUpdatedAt = '';
-        const { currentId } = await refreshSessions(true);
-        await loadSession(currentId || '');
-        showToast('✓ השיחה נמחקה');
-      } catch (err) {
-        alert('שגיאה במחיקת שיחה: ' + (err && err.message ? err.message : err));
-      } finally {
+        const farmIdNow = opts.getFarmId();
+        const timerId = setTimeout(async () => {
+          if (!pendingDelete || pendingDelete.sid !== sid) return;
+          const pd = pendingDelete;
+          pendingDelete = null;
+          try {
+            await opts.fetchJson(`/api/farms/${encodeURIComponent(pd.farmId)}/chat/sessions/${encodeURIComponent(pd.sid)}`, {
+              method: 'DELETE',
+            });
+          } catch (err) {
+            showToast('שגיאה במחיקת שיחה: ' + (err && err.message ? err.message : err), 4000);
+            refreshSessions(false);
+          }
+        }, 6000);
+        pendingDelete = { sid, title: sessTitle, farmId: farmIdNow, timerId };
+
+        if (getSessionId() === sid) {
+          const next = cachedSessionsList.find(s => s.session_id !== sid);
+          if (next) {
+            isDraftNewSession = false;
+            setSessionId(next.session_id);
+            setManualPick(false);
+            await loadSession(next.session_id);
+          } else {
+            startNewSession();
+          }
+        }
+        renderSessionsDrawerList();
         syncDeleteSessionBtnState();
-      }
+        showToast('השיחה נמחקה', 6000, {
+          undoLabel: 'בטל (Undo)',
+          onUndo: async () => {
+            if (pendingDelete && pendingDelete.sid === sid) {
+              clearTimeout(pendingDelete.timerId);
+              pendingDelete = null;
+            }
+            isDraftNewSession = false;
+            setSessionId(sid);
+            await refreshSessions(false);
+            await loadSession(sid);
+            syncDeleteSessionBtnState();
+            showToast('✓ המחיקה בוטלה');
+          },
+        });
+      });
     }
 
     function ensureSessionDeleteButton() {
+      const toolbar = document.querySelector('#aiDrawer .chat-toolbar');
       const sel = document.getElementById('chatSessionSelect');
-      if (!sel || !sel.parentElement) return;
+      if (!toolbar || !sel) return;
       let btn = document.getElementById('bckDeleteSessionBtn');
       if (!btn) {
         btn = document.createElement('button');
         btn.type = 'button';
         btn.id = 'bckDeleteSessionBtn';
         btn.className = 'bck-del-sess-btn';
-        btn.textContent = window.innerWidth <= 760 ? '🗑️' : '🗑️ מחק';
+        btn.textContent = '🗑️';
         btn.title = 'מחק שיחה';
+        btn.setAttribute('aria-label', 'מחק שיחה');
         btn.addEventListener('click', () => deleteCurrentSession());
-        sel.insertAdjacentElement('afterend', btn);
       }
+      toolbar.appendChild(btn);
       if (!document.getElementById('bckMoreToolsBtn')) {
         const mBtn = document.createElement('button');
         mBtn.type = 'button';
         mBtn.id = 'bckMoreToolsBtn';
         mBtn.className = 'bck-tools-toggle-btn';
         mBtn.textContent = '⚙️';
-        mBtn.title = 'מודל AI והגדרות קול';
+        mBtn.title = 'הגדרות שיחה וקול';
         mBtn.addEventListener('click', () => {
           const drawer = document.getElementById('aiDrawer');
           if (!drawer) return;
           const on = drawer.classList.toggle('bck-tools-open');
           mBtn.classList.toggle('active', on);
         });
-        sel.parentElement.appendChild(mBtn);
+        btn.insertAdjacentElement('beforebegin', mBtn);
       }
       syncDeleteSessionBtnState();
     }
@@ -2125,6 +2644,7 @@
 
     let _providersLoaded = false;
     function getSelectedProvider() {
+      if (!_canSelectModel) return '';
       const sel = document.getElementById('bckProviderSelect');
       const v = sel ? String(sel.value || '').trim() : (localStorage.getItem('bakai_chat_provider') || '');
       return v || '';
@@ -2139,11 +2659,10 @@
     function applyInputLangDirection(langPref) {
       const inp = document.getElementById('aiQuestion');
       if (!inp) return;
-      const eff = langPref === 'en' ? 'en' : (langPref === 'th' ? 'th' : 'he');
       inp.dir = (langPref === 'en' || langPref === 'th') ? 'ltr' : 'auto';
-      if (langPref === 'en') inp.placeholder = 'Ask BakAI anything about the herd...';
-      else if (langPref === 'th') inp.placeholder = 'ถาม BakAI เกี่ยวกับฟาร์มโคนมได้เลย...';
-      else inp.placeholder = 'שאל את בקאי או בקש דוח (עברית / English / ไทย)...';
+      if (langPref === 'en') inp.placeholder = 'Ask BakAI...';
+      else if (langPref === 'th') inp.placeholder = 'ถาม BakAI...';
+      else inp.placeholder = 'שאל את בקאי...';
     }
 
     function ensureLangPicker() {
@@ -2154,7 +2673,7 @@
         lsel = document.createElement('select');
         lsel.id = 'bckLangSelect';
         lsel.title = 'בחירת שפת שיחה / Chat language / เลือกภาษา';
-        lsel.style.cssText = 'max-width:136px; font-size:12px; font-weight:700; border:1px solid #B6C7DE; border-radius:8px; padding:4px 6px; background:#fff; color:#1B365D;';
+        lsel.style.cssText = 'max-width:136px; font-size:12px; font-weight:700; border:1px solid #D2D8E0; border-radius:8px; padding:4px 6px; background:#fff; color:#1B365D; flex:0 0 auto;';
         lsel.innerHTML =
           '<option value="auto">🌐 זיהוי אוטומטי</option>' +
           '<option value="he">🇮🇱 עברית</option>' +
@@ -2167,31 +2686,40 @@
           localStorage.setItem('bakai_chat_lang', lsel.value || 'auto');
           applyInputLangDirection(lsel.value);
         });
-        toolbar.appendChild(lsel);
+        const delBtn = document.getElementById('bckDeleteSessionBtn');
+        if (delBtn && delBtn.parentElement === toolbar) toolbar.insertBefore(lsel, delBtn);
+        else toolbar.appendChild(lsel);
       }
     }
 
     async function ensureProviderPicker() {
       ensureLangPicker();
-      const toolbar = document.querySelector('#aiDrawer .chat-toolbar');
-      if (!toolbar) return;
-      let sel = document.getElementById('bckProviderSelect');
-      if (!sel) {
-        sel = document.createElement('select');
-        sel.id = 'bckProviderSelect';
-        sel.title = 'בחירת מנוע/מודל AI לצ׳אט (אוטומטי בוחר במודל החזק הזמין)';
-        sel.style.cssText = 'max-width:210px; font-size:12px;';
-        sel.innerHTML = '<option value="">🤖 אוטומטי (טוען...)</option>';
-        sel.addEventListener('change', () => {
-          localStorage.setItem('bakai_chat_provider', sel.value || '');
-        });
-        toolbar.appendChild(sel);
-      }
       if (_providersLoaded) return;
       _providersLoaded = true;
       try {
         const res = await opts.fetchJson('/api/chat/providers');
-        const list = (res && res.providers) || [];
+        _canSelectModel = !!(res && res.can_select_model === true);
+        const list = (res && Array.isArray(res.providers)) ? res.providers : [];
+        const existingSel = document.getElementById('bckProviderSelect');
+        if (!_canSelectModel || !list.length) {
+          if (existingSel) existingSel.remove();
+          return;
+        }
+        const toolbar = document.querySelector('#aiDrawer .chat-toolbar');
+        if (!toolbar) return;
+        let sel = existingSel;
+        if (!sel) {
+          sel = document.createElement('select');
+          sel.id = 'bckProviderSelect';
+          sel.title = 'בחירת מנוע/מודל AI לצ׳אט (מנהל-על בלבד)';
+          sel.style.cssText = 'max-width:200px; font-size:12px; flex:0 0 auto;';
+          sel.addEventListener('change', () => {
+            localStorage.setItem('bakai_chat_provider', sel.value || '');
+          });
+          const delBtn = document.getElementById('bckDeleteSessionBtn');
+          if (delBtn && delBtn.parentElement === toolbar) toolbar.insertBefore(sel, delBtn);
+          else toolbar.appendChild(sel);
+        }
         const activeFirst = list.find(p => p.configured);
         const autoLabel = activeFirst && activeFirst.default_model
           ? `🤖 אוטומטי (${activeFirst.default_model})`
@@ -2211,7 +2739,9 @@
         sel.innerHTML = optsHtml.join('');
         if (saved && list.some(p => p.id === saved && p.configured)) sel.value = saved;
         else sel.value = '';
-      } catch (_) {}
+      } catch (_) {
+        _canSelectModel = false;
+      }
     }
 
     async function ensureDrawerVersionPill() {
@@ -2274,7 +2804,39 @@
       wireActionButtons(bDiv);
     }
 
+    function setSendBtnStopMode(active) {
+      const btn = document.getElementById('aiSendBtn');
+      if (!btn) return;
+      if (active) {
+        if (!btn.dataset.origLabel) btn.dataset.origLabel = btn.textContent || 'שלח';
+        btn.disabled = false;
+        btn.classList.add('bck-stop-mode');
+        btn.textContent = '■';
+        btn.title = 'עצור עיבוד';
+        btn.setAttribute('aria-label', 'עצור עיבוד');
+      } else {
+        btn.classList.remove('bck-stop-mode');
+        btn.textContent = btn.dataset.origLabel || 'שלח';
+        btn.title = 'שלח';
+        btn.setAttribute('aria-label', 'שלח');
+        btn.disabled = false;
+      }
+    }
+
+    function stop() {
+      if (!isSending) return;
+      userStoppedActive = true;
+      if (activeAbortCtrl) {
+        try { activeAbortCtrl.abort(); } catch (_) {}
+      }
+      showToast('⏹ העיבוד נעצר');
+    }
+
     async function send(overrideQuestion) {
+      if (isSending) {
+        stop();
+        return;
+      }
       return sendWrapped(overrideQuestion);
     }
 
@@ -2292,6 +2854,8 @@
       if (!q && atts.length) q = 'נתח את התמונה / לכידת המסך המצורפת.';
 
       isSending = true;
+      userStoppedActive = false;
+      isDraftNewSession = false;
       global.__bakaiChatSending = true;
       setManualPick(false);
       if (!hasOverride) {
@@ -2299,7 +2863,7 @@
         input.style.height = 'auto';
         if (mgr) mgr.clear();
       }
-      btn.disabled = true;
+      setSendBtnStopMode(true);
 
       if (loadedMsgCount === 0 && box.querySelectorAll('.msg').length <= 1 && !box.querySelector('[data-seq]')) {
         box.innerHTML = '';
@@ -2475,8 +3039,10 @@
       }
 
       const streamAbortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      activeAbortCtrl = streamAbortCtrl;
       let streamIdleTimer = null;
       let streamMaxTimer = null;
+      let lastStreamText = '';
       const resetStreamIdle = () => {
         if (!streamAbortCtrl) return;
         if (streamIdleTimer) clearTimeout(streamIdleTimer);
@@ -2487,12 +3053,17 @@
         streamMaxTimer = setTimeout(() => streamAbortCtrl.abort(), 160000);
       }
       let handled = false;
+      const outAppCtx = pendingContinueContext && pendingContinueContext.excerpt
+        ? { continued_from_reply: pendingContinueContext.excerpt }
+        : undefined;
+      pendingContinueContext = null;
       const reqBody = JSON.stringify({
         question: q,
         session_id: activeSid || null,
         attachments: atts,
         studio_mode: !!opts.studioMode,
         provider: getSelectedProvider() || null,
+        app_context: outAppCtx,
         lang: getSelectedLang(),
       });
 
@@ -2554,6 +3125,7 @@
                 } else if (ev.type === 'chunk' && ev.text) {
                   isStreamingChunks = true;
                   streamText += String(ev.text);
+                  lastStreamText = streamText;
                   const cleanStream = streamText.replace(/<<<\s*SUGGESTIONS[\s\S]*$/i, '');
                   const el = bDiv.querySelector('div:last-child');
                   if (el && !bDiv.dataset.done) {
@@ -2578,9 +3150,26 @@
           }
         } catch (_) {}
 
+        if (userStoppedActive) {
+          handled = true;
+          bDiv.dataset.done = '1';
+          const partial = lastStreamText.replace(/<<<\s*SUGGESTIONS[\s\S]*$/i, '').trim();
+          const slot = bDiv.querySelector('.bck-live-slot') || bDiv.querySelector('div:last-child');
+          if (slot) {
+            if (partial) {
+              slot.innerHTML = (opts.renderBotMarkdown ? opts.renderBotMarkdown(partial) : opts.esc(partial)) +
+                '<div class="bck-stop-note">⏹ העיבוד נעצר לבקשתך.</div>';
+            } else {
+              slot.innerHTML = '<div class="bck-stop-note">⏹ העיבוד נעצר.</div>';
+            }
+          }
+          return;
+        }
+
         // Fallback path: fresh AbortController for synchronous JSON endpoint if streaming didn't complete
         if (!handled) {
           const askAbortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          activeAbortCtrl = askAbortCtrl;
           const askTimer = askAbortCtrl ? setTimeout(() => askAbortCtrl.abort(), 75000) : null;
           try {
             const res = await fetch(`/api/farms/${opts.getFarmId()}/ask`, {
@@ -2613,6 +3202,12 @@
           }
         }
 
+        if (!handled && userStoppedActive) {
+          handled = true;
+          bDiv.dataset.done = '1';
+          const slot = bDiv.querySelector('.bck-live-slot') || bDiv.querySelector('div:last-child');
+          if (slot) slot.innerHTML = '<div class="bck-stop-note">⏹ העיבוד נעצר.</div>';
+        }
         if (!handled) {
           liveStatusText = 'בודק השלמת תשובה מהשרת...';
           renderLiveWorkingState();
@@ -2652,9 +3247,10 @@
         cleanupWaitingVideo();
         if (streamIdleTimer) clearTimeout(streamIdleTimer);
         if (streamMaxTimer) clearTimeout(streamMaxTimer);
+        activeAbortCtrl = null;
         isSending = false;
         global.__bakaiChatSending = false;
-        btn.disabled = false;
+        setSendBtnStopMode(false);
         box.scrollTop = box.scrollHeight;
       }
     }
@@ -2663,10 +3259,10 @@
       try {
         await _sendInner(overrideQuestion);
       } finally {
+        activeAbortCtrl = null;
         isSending = false;
         global.__bakaiChatSending = false;
-        const sendBtn = document.getElementById('aiSendBtn');
-        if (sendBtn) sendBtn.disabled = false;
+        setSendBtnStopMode(false);
       }
     }
 
@@ -2674,6 +3270,7 @@
       open,
       close,
       send,
+      stop,
       refreshSessions,
       loadSession,
       switchSession,
@@ -2774,6 +3371,7 @@
   installKeyboardViewportFix();
 
   global.BakaiChatKit = {
+    isTouchMobile,
     copyText,
     shareWhatsApp,
     markdownToCleanText,

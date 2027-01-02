@@ -7,7 +7,41 @@
   let _cfg = null;
   let _open = false;
   let _sending = false;
+  let _abortCtrl = null;
+  let _userStopped = false;
   let _messages = []; // local view cache [{role, content, actions}]
+
+  function isTouchMobile() {
+    try { if (global.matchMedia && global.matchMedia('(pointer: coarse)').matches) return true; } catch (_) {}
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  }
+
+  function applyBacPlaceholder() {
+    const inp = document.getElementById('bacInput');
+    if (!inp) return;
+    const lp = String(localStorage.getItem('bakai_chat_lang') || 'auto').toLowerCase();
+    if (lp === 'en') { inp.placeholder = 'Ask BakAI...'; inp.dir = 'ltr'; }
+    else if (lp === 'th') { inp.placeholder = 'ถาม BakAI...'; inp.dir = 'ltr'; }
+    else { inp.placeholder = 'שאל את בקאי...'; inp.dir = 'auto'; }
+  }
+
+  function setBacSendStopMode(active) {
+    const btn = document.getElementById('bacSendBtn');
+    if (!btn) return;
+    if (active) {
+      btn.disabled = false;
+      btn.textContent = '■';
+      btn.title = 'עצור עיבוד';
+      btn.style.background = '#DC2626';
+      btn.style.borderColor = '#DC2626';
+    } else {
+      btn.disabled = false;
+      btn.textContent = 'שלח';
+      btn.title = 'שלח';
+      btn.style.background = '';
+      btn.style.borderColor = '';
+    }
+  }
 
   function esc(v) {
     return String(v == null ? '' : v)
@@ -543,7 +577,11 @@
   }
 
   async function sendQuestion(overrideText) {
-    if (_sending) return;
+    if (_sending) {
+      _userStopped = true;
+      if (_abortCtrl) { try { _abortCtrl.abort(); } catch (_) {} }
+      return;
+    }
     const inp = document.getElementById('bacInput');
     const sendBtn = document.getElementById('bacSendBtn');
     const box = document.getElementById('bacMsgs');
@@ -552,8 +590,10 @@
     if (!q) return;
 
     _sending = true;
+    _userStopped = false;
+    _abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     inp.value = '';
-    if (sendBtn) sendBtn.disabled = true;
+    setBacSendStopMode(true);
 
     appendMsg('user', q);
     const botDiv = document.createElement('div');
@@ -672,6 +712,7 @@
         const sRes = await fetch(`/api/farms/${encodeURIComponent(farmId)}/chat/stream`, {
           method: 'POST',
           credentials: 'same-origin',
+          signal: _abortCtrl ? _abortCtrl.signal : undefined,
           headers: getAuthHeaders({ 'Content-Type': 'application/json', 'Accept': 'text/event-stream' }),
           body: reqBody,
         });
@@ -714,10 +755,12 @@
       } catch (_) {}
 
       // Fallback: synchronous /chat endpoint
-      if (!donePayload) {
+      if (!donePayload && !_userStopped) {
+        _abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const res = await fetch(`/api/farms/${encodeURIComponent(farmId)}/chat`, {
           method: 'POST',
           credentials: 'same-origin',
+          signal: _abortCtrl ? _abortCtrl.signal : undefined,
           headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: reqBody,
         });
@@ -725,7 +768,9 @@
       }
 
       streamingStarted = true;
-      if (donePayload) {
+      if (_userStopped) {
+        botDiv.textContent = '⏹ העיבוד נעצר.';
+      } else if (donePayload) {
         if (donePayload.session_id) setSessionId(donePayload.session_id);
         const notes = await handleUiActions(donePayload.ui_actions || []);
         setBotDiv(botDiv, donePayload.answer || 'לא התקבלה תשובה.', notes, {
@@ -739,11 +784,12 @@
       }
     } catch (_) {
       streamingStarted = true;
-      botDiv.textContent = 'מצטער, אירעה שגיאת תקשורת. נא לנסות שוב.';
+      botDiv.textContent = _userStopped ? '⏹ העיבוד נעצר.' : 'מצטער, אירעה שגיאת תקשורת. נא לנסות שוב.';
     } finally {
       clearInterval(bacTick);
+      _abortCtrl = null;
       _sending = false;
-      if (sendBtn) sendBtn.disabled = false;
+      setBacSendStopMode(false);
       box.scrollTop = box.scrollHeight;
     }
   }
@@ -865,7 +911,7 @@
           <button type="button" class="bac-mic" id="bacMicBtn" title="דבר עם בקאי">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
           </button>
-          <textarea class="bac-input" id="bacInput" rows="1" placeholder="שאל את בקאי או בקש עדכון..."></textarea>
+          <textarea class="bac-input" id="bacInput" rows="1" placeholder="שאל את בקאי..."></textarea>
           <button type="button" class="bac-send" id="bacSendBtn">שלח</button>
         </div>
       `;
@@ -876,8 +922,10 @@
       if (bacLangSel) {
         const sv = localStorage.getItem('bakai_chat_lang') || 'auto';
         bacLangSel.value = (sv === 'he' || sv === 'en' || sv === 'th') ? sv : 'auto';
+        applyBacPlaceholder();
         bacLangSel.addEventListener('change', () => {
           localStorage.setItem('bakai_chat_lang', bacLangSel.value || 'auto');
+          applyBacPlaceholder();
         });
       }
       (async function fillBacVer() {
@@ -897,7 +945,7 @@
       dr.querySelector('#bacSendBtn').addEventListener('click', () => sendQuestion());
       dr.querySelector('#bacMicBtn').addEventListener('click', toggleDictation);
       dr.querySelector('#bacInput').addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.shiftKey) {
+        if (e.key === 'Enter' && !e.shiftKey && !isTouchMobile()) {
           e.preventDefault();
           sendQuestion();
         }

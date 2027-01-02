@@ -10,8 +10,8 @@
   <meta name="theme-color" content="#1B365D" />
   <script src="/static/bakai_app_fabs.js?v=4"></script>
   <script src="/static/bakai_pin_gate.js?v=5"></script>
-  <script src="/static/bakai_chat_kit.js?v=19"></script>
-  <script src="/static/bakai_agent_voice.js"></script>
+  <script src="/static/bakai_chat_kit.js?v=20"></script>
+  <script src="/static/bakai_agent_voice.js?v=7"></script>
   <script src="/static/bakai_lang_bar.js" defer></script>
   <script src="/static/bakai_pwa.js" defer></script>
   <style>
@@ -456,7 +456,7 @@
               <div id="chatMemoryInfo" style="display:none;"></div>
             </div>
             <div class="chat-input-bar">
-              <textarea id="aiQuestion" rows="1" placeholder="שאל על תקלה, בקש ניתוח שורש בקוד, הפעלת Triage או סגירת תקלות..." oninput="this.style.height='auto';this.style.height=Math.min(110,this.scrollHeight)+'px';" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendOpsQuestion();}"></textarea>
+              <textarea id="aiQuestion" rows="1" placeholder="שאל על תקלה, בקש ניתוח שורש בקוד, הפעלת Triage או סגירת תקלות..." oninput="this.style.height='auto';this.style.height=Math.min(110,this.scrollHeight)+'px';" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!(window.BakaiChatKit&&window.BakaiChatKit.isTouchMobile&&window.BakaiChatKit.isTouchMobile())){event.preventDefault();sendOpsQuestion();}"></textarea>
               <button type="button" class="btn btn-primary" id="aiSendBtn" onclick="sendOpsQuestion()">שלח</button>
             </div>
           </main>

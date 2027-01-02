@@ -14,8 +14,8 @@
   <script src="/static/bakai_pin_gate.js?v=5"></script>
   <script src="/static/bakai_version.js" defer></script>
   <script src="/static/bakai_pwa.js?v=2" defer></script>
-  <script src="/static/bakai_chat_kit.js?v=19"></script>
-  <script src="/static/bakai_agent_voice.js?v=5"></script>
+  <script src="/static/bakai_chat_kit.js?v=20"></script>
+  <script src="/static/bakai_agent_voice.js?v=7"></script>
   <style>
     :root {
       --bg: #F1F5F9;
@@ -219,7 +219,7 @@
           <div id="chatMemoryInfo" style="display:none;"></div>
         </div>
         <div class="chat-input-bar">
-          <textarea id="aiQuestion" rows="1" placeholder="פקודה או שאלה מערכתית / חוצת־רפתות לבקאי ראשי..." oninput="this.style.height='auto';this.style.height=Math.min(112,this.scrollHeight)+'px';" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAiQuestion();}"></textarea>
+          <textarea id="aiQuestion" rows="1" placeholder="פקודה או שאלה מערכתית / חוצת־רפתות לבקאי ראשי..." oninput="this.style.height='auto';this.style.height=Math.min(112,this.scrollHeight)+'px';" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!(window.BakaiChatKit&&window.BakaiChatKit.isTouchMobile&&window.BakaiChatKit.isTouchMobile())){event.preventDefault();sendAiQuestion();}"></textarea>
           <button type="button" class="btn btn-primary" id="aiSendBtn" onclick="sendAiQuestion()">שלח</button>
         </div>
       </main>

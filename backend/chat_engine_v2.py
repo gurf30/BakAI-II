@@ -1703,9 +1703,21 @@ def insem_override_bull(
 def _format_app_context_prompt(app_context: dict[str, Any] | None) -> str:
     if not isinstance(app_context, dict) or not app_context:
         return ""
+    continued_from = str(app_context.get("continued_from_reply") or "").strip()
     app = str(app_context.get("app") or "").strip().lower()
-    compact = json.dumps(app_context, ensure_ascii=False, default=str)[:2400]
-    lines = [f"=== הקשר אפליקציה פעיל כרגע בממשק ({app or 'app'}) ===", compact]
+    other_ctx = {k: v for k, v in app_context.items() if k != "continued_from_reply"}
+    lines: list[str] = []
+    if other_ctx and (app or len(other_ctx) > 0):
+        compact = json.dumps(other_ctx, ensure_ascii=False, default=str)[:2400]
+        lines.append(f"=== הקשר אפליקציה פעיל כרגע בממשק ({app or 'app'}) ===")
+        lines.append(compact)
+    if continued_from:
+        lines.append(
+            "=== המשך שיחה חדשה מתוך תשובה קודמת ===\n"
+            "המשתמש פתח שיחה חדשה ישירות מתוך התשובה הבאה ומבקש להמשיך מאותה נקודה "
+            "(השתמש בהקשר זה ישירות בלי לבקש שיחזור עליה):\n"
+            + continued_from[:2400]
+        )
     if app == "cowcard":
         lines.append(
             "המשתמש נמצא כעת בתוך כרטיס פרה. אם לא צוין מספר פרה אחר בשאלה — התייחס לפרה הפעילה שב־app_context. "

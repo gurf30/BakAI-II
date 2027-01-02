@@ -4650,10 +4650,17 @@ class AskRequest(BaseModel):
 
 @app.get("/api/chat/providers")
 def get_chat_providers(request: Request):
-    get_current_user(request)
+    user = get_current_user(request)
     from backend.chat_engine_v2 import get_configured_providers, resolve_active_chat_engine
 
-    return {"engine": resolve_active_chat_engine(), "providers": get_configured_providers()}
+    role = str((user or {}).get("role") or "")
+    can_select_model = role == "super_admin"
+    return {
+        "engine": resolve_active_chat_engine(),
+        "can_select_model": can_select_model,
+        "role": role,
+        "providers": get_configured_providers() if can_select_model else [],
+    }
 
 
 class FarmBrandingBody(BaseModel):
@@ -4833,6 +4840,11 @@ def transcribe_farm_chat_audio(farm_id: str, body: ChatTranscribeBody, request: 
     )
     prompt = (
         f"תמלל במדויק רק דיבור אנושי ברור בהקלטת האודיו של שיחה עם יועץ רפת חלב בשפה {lang_hint}. "
+        "סנן רעשי רקע של רפת, מכון חליבה, טרקטור, מאווררים או רוח. "
+        "זהה והאיית נכון מונחי רפת ובקאי נפוצים: בקאי (BakAI), נעה (NOA), אפימילק (Afimilk), קאטלאיי (CattleEye), "
+        "חמ\"מ (ECM), תחלובה, מבכירה, מבכירות, ימ\"ח (DIM), סומטיים / רת\"ס (SCC), קטוזיס, חמצת, אצירת שליה, "
+        "דלקת רחם, דלקת עטין, מוליכות, העלאת גרה, טילוף, נטלפה, יבשות, חולבות, יונקים, קולוסטרום, בריקס, "
+        "הזרעה, זרמה ממוינת, שידוך, שארות, המלטה, ייבוש, פרומפט. "
         "אל תמציא ואל תנחש מילים שלא נשמעו בבירור. "
         "אם ההקלטה שקטה או מכילה רק רעש רקע — החזר בדיוק: [SILENT]. "
         "החזר אך ורק את הטקסט המדובר הנקי ללא חותמות זמן, ללא גרשיים וללא הסברים."
@@ -4884,15 +4896,17 @@ def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
     try:
         eff_sid = _resolve_owned_chat_session(farm_id, user, req.session_id, req.question)
         own = chat_owner_from_user(user)
+        user_role_str = user.get("role") if isinstance(user, dict) else None
+        eff_provider = req.provider if user_role_str == "super_admin" else None
         result = ask_bakai_chat(
             question=req.question,
             farm_id=farm_id,
             session_id=eff_sid,
             channel=req.channel,
             attachments=atts,
-            user_role=user.get("role") if isinstance(user, dict) else None,
+            user_role=user_role_str,
             studio_mode=bool(req.studio_mode),
-            provider=req.provider,
+            provider=eff_provider,
             app_context=req.app_context,
             lang=req.lang,
             owner_key=own["owner_key"],
@@ -4923,6 +4937,8 @@ def ask_farm_agent_stream(farm_id: str, req: AskRequest, request: Request):
     _SENTINEL = object()
     eff_sid = _resolve_owned_chat_session(farm_id, user, req.session_id, req.question)
     own = chat_owner_from_user(user)
+    user_role_str = user.get("role") if isinstance(user, dict) else None
+    eff_provider = req.provider if user_role_str == "super_admin" else None
 
     def _worker() -> None:
         try:
@@ -4932,10 +4948,10 @@ def ask_farm_agent_stream(farm_id: str, req: AskRequest, request: Request):
                 session_id=eff_sid,
                 channel=req.channel,
                 attachments=atts,
-                user_role=user.get("role") if isinstance(user, dict) else None,
+                user_role=user_role_str,
                 studio_mode=bool(req.studio_mode),
                 on_event=lambda ev: ev_q.put(ev),
-                provider=req.provider,
+                provider=eff_provider,
                 app_context=req.app_context,
                 lang=req.lang,
                 owner_key=own["owner_key"],
@@ -5869,7 +5885,7 @@ def serve_treatments_spa(full_path: str = ""):
         html_txt = idx.read_text(encoding="utf-8")
         if "bakai_app_chat.js" not in html_txt and "</body>" in html_txt:
             chat_inj = (
-                '<script src="/static/bakai_app_chat.js?v=2"></script>'
+                '<script src="/static/bakai_app_chat.js?v=8"></script>'
                 '<script>(function(){if(!window.initBakaiAppChat)return;'
                 'function _fid(){try{var q=new URLSearchParams(location.search).get("farm")||"";if(q==="320013")q="0320013";return q||localStorage.getItem("bakai_active_farm")||"0320013";}catch(_){return "0320013";}}'
                 'window.initBakaiAppChat({'

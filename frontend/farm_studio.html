@@ -8,8 +8,8 @@
   <script src="/static/bakai_app_fabs.js?v=4"></script>
   <script src="/static/bakai_pin_gate.js?v=5"></script>
   <script src="/static/bakai_cowcard_modal.js?v=3"></script>
-  <script src="/static/bakai_agent_voice.js?v=5"></script>
-  <script src="/static/bakai_chat_kit.js?v=19"></script>
+  <script src="/static/bakai_agent_voice.js?v=7"></script>
+  <script src="/static/bakai_chat_kit.js?v=20"></script>
   <style>
     :root {
       --bg: #F4F7FC; --surface: #ffffff; --brand: #1B365D; --brand2: #2B4C7E; --cobalt: #2563EB;
@@ -99,7 +99,7 @@
           <div id="chatMemoryInfo" style="display:none;"></div>
         </div>
         <div class="chat-input-bar">
-          <textarea id="aiQuestion" rows="1" placeholder="כתוב כאן מה לבנות, לאחד או לתקן בדוחות ובטפסים..." oninput="this.style.height='auto';this.style.height=Math.min(112,this.scrollHeight)+'px';" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMsg();}"></textarea>
+          <textarea id="aiQuestion" rows="1" placeholder="כתוב כאן מה לבנות, לאחד או לתקן בדוחות ובטפסים..." oninput="this.style.height='auto';this.style.height=Math.min(112,this.scrollHeight)+'px';" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!(window.BakaiChatKit&&window.BakaiChatKit.isTouchMobile&&window.BakaiChatKit.isTouchMobile())){event.preventDefault();sendMsg();}"></textarea>
           <button type="button" class="btn btn-primary" id="aiSendBtn" onclick="sendMsg()">שלח</button>
         </div>
       </main>

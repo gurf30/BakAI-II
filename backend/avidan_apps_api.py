@@ -63,7 +63,7 @@ _AVIDAN_EMBED_GUARD_HTML = (
 
 
 _AVIDAN_APP_CHAT_HTML = (
-    '<script src="/static/bakai_app_chat.js?v=7"></script>'
+    '<script src="/static/bakai_app_chat.js?v=8"></script>'
     '<script id="avidanAppChatInitJs">(function(){'
     'function _boot(){'
     'try{'
