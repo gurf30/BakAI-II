@@ -3780,6 +3780,7 @@ def ask_bakai_chat(
     on_event: Any = None,
     provider: str | None = None,
     app_context: dict | None = None,
+    lang: str | None = None,
 ) -> dict:
     engine = os.getenv("BAKAI_CHAT_ENGINE", "v2").strip().lower()
     if engine != "v1":
@@ -3796,6 +3797,7 @@ def ask_bakai_chat(
             on_event=on_event,
             provider=provider,
             app_context=app_context,
+            lang=lang,
         )
     def _emit(ev: dict) -> None:
         if on_event:

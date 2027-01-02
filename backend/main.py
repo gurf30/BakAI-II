@@ -4641,6 +4641,7 @@ class AskRequest(BaseModel):
     studio_mode: bool = False
     provider: str | None = None
     app_context: dict | None = None
+    lang: str | None = None
 
 
 @app.get("/api/chat/providers")
@@ -4888,6 +4889,7 @@ def ask_farm_agent(farm_id: str, req: AskRequest, request: Request):
             studio_mode=bool(req.studio_mode),
             provider=req.provider,
             app_context=req.app_context,
+            lang=req.lang,
         )
         return {"farm_id": farm_id, "question": req.question, **result}
     except Exception as exc:
@@ -4928,6 +4930,7 @@ def ask_farm_agent_stream(farm_id: str, req: AskRequest, request: Request):
                 on_event=lambda ev: ev_q.put(ev),
                 provider=req.provider,
                 app_context=req.app_context,
+                lang=req.lang,
             )
             # Fallback done if ask_bakai_chat returned before emitting done
             if not isinstance(res, dict):

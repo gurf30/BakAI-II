@@ -544,6 +544,7 @@ def ask_bakai_chat_antigravity(
     on_event: Any = None,
     provider: str | None = None,
     app_context: dict[str, Any] | None = None,
+    lang: str | None = None,
     *,
     stateless: bool = False,
     allowed_tools: frozenset[str] | None = None,
@@ -582,6 +583,7 @@ def ask_bakai_chat_antigravity(
             on_event=on_event,
             provider="gemini",
             app_context=app_context,
+            lang=lang,
             stateless=stateless,
             allowed_tools=allowed_tools,
             deadline_sec=deadline_sec,
@@ -632,6 +634,7 @@ def ask_bakai_chat_antigravity(
             app_context=app_context,
             stateless=stateless,
             extra_system_instruction=extra_system_instruction,
+            lang=lang,
             summary_candidates=summary_candidates,
             on_emit=_emit,
         )
@@ -758,6 +761,7 @@ def ask_bakai_chat_antigravity(
             stateless=stateless,
             on_emit=_emit,
             extra_meta=extra_out or None,
+            lang=ctx.get("lang"),
         )
     finally:
         sem.release()

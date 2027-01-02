@@ -2062,6 +2062,48 @@ def execute_v2_tool_checked(
     return safe_res, res_json
 
 
+_SUPPORTED_CHAT_LANGS = ("he", "en", "th")
+
+
+def resolve_chat_language(lang_pref: str | None, q_text: str) -> str:
+    """Resolve response language ('he' | 'en' | 'th') from explicit selector or auto-detect from user text."""
+    pref = str(lang_pref or "").strip().lower()
+    if pref in _SUPPORTED_CHAT_LANGS:
+        return pref
+    txt = str(q_text or "")
+    thai_cnt = len(re.findall(r"[\u0E00-\u0E7F]", txt))
+    he_cnt = len(re.findall(r"[\u0590-\u05FF]", txt))
+    en_cnt = len(re.findall(r"[A-Za-z]", txt))
+    if thai_cnt >= 2 and thai_cnt >= he_cnt:
+        return "th"
+    if he_cnt >= 1 and he_cnt >= thai_cnt:
+        return "he"
+    if en_cnt >= 3 and he_cnt == 0 and thai_cnt == 0:
+        return "en"
+    return "he"
+
+
+def _build_language_instruction(eff_lang: str) -> str:
+    """Return explicit response-language directive for Hebrew, English, or Thai."""
+    if eff_lang == "en":
+        return (
+            "=== RESPONSE LANGUAGE: ENGLISH ===\n"
+            "• Reply clearly, concisely, and naturally in **English** (even though internal instructions and database fields are in Hebrew).\n"
+            "• Use accurate dairy terminology in English: 'lactation', 'rumination', 'hoof trimming', 'dry cows', 'heifers', 'calves', 'ECM'.\n"
+            "• Keep cow tags (`#1234`), dates, numeric values, and URLs exact. Keep proper farm/group/drug names clear (translate or append original Hebrew in parentheses only when helpful).\n"
+            "• Write any `<<<SUGGESTIONS>>>` button labels and prompts in **English**."
+        )
+    if eff_lang == "th":
+        return (
+            "=== ภาษาในการตอบ: ภาษาไทย (THAI) ===\n"
+            "• ตอบกลับเป็น **ภาษาไทย** ที่ชัดเจน สุภาพ เป็นธรรมชาติ และเข้าใจง่ายสำหรับคนงานฟาร์มโคนม (แม้คำสั่งและข้อมูลในฐานข้อมูลจะเป็นภาษาฮีบรู).\n"
+            "• ใช้คำศัพท์ฟาร์มโคนมภาษาไทยที่ถูกต้อง (เช่น รีดนม, ระยะให้นม, การเคี้ยวเอื้อง, แต่งกีบ, โคแห้ง, โคสาว, ลูกวัว) และ **ห้าม** ผสมตัวอักษรฮีบรูเข้าไปในคำภาษาไทยโดยเด็ดขาด.\n"
+            "• คงหมายเลขประจำตัวโค (`#1234`), วันที่, ตัวเลข และลิงก์ URL ให้ตรงตามข้อมูลจริง.\n"
+            "• เขียนปุ่มคำแนะนำเพิ่มเติมใน `<<<SUGGESTIONS>>>` เป็น **ภาษาไทย**."
+        )
+    return ""
+
+
 def init_v2_session_and_prompt(
     *,
     q_text: str,
@@ -2074,6 +2116,7 @@ def init_v2_session_and_prompt(
     app_context: dict[str, Any] | None,
     stateless: bool,
     extra_system_instruction: str | None,
+    lang: str | None = None,
     summary_candidates: list[tuple[str, str, str, str]] | None = None,
     on_emit: Any = None,
 ) -> dict[str, Any]:
@@ -2218,9 +2261,13 @@ def init_v2_session_and_prompt(
         sys_parts.append("הרשאת super_admin: ניתן לתשאל כל רפת (`farm_id` / `target_farm`), לשגר משימות מרחוק ולקרוא קוד בקאי-II.")
     elif user_role not in ("farm_admin",):
         sys_parts.append(
-            "משתמש צפייה/צוות (לא מנהל): נסח תשובות בשפה רפתנית פשוטה. אל תציג שמות טבלאות, עמודות, סטטוסים או קודי שגיאה באנגלית "
-            "(כגון `noa_treatment_outbox`, `pending`, `write_stage`) — תרגם אותם לעברית מובנת (למשל \"ממתין להזנה לנעה\", \"נכשל בהזנה\")."
+            "משתמש צפייה/צוות (לא מנהל): נסח תשובות בשפה רפתנית פשוטה. אל תציג שמות טבלאות, עמודות, סטטוסים או קודי שגיאה טכניים "
+            "(כגון `noa_treatment_outbox`, `pending`, `write_stage`) — תרגם אותם לשפת המשתמש המובנת."
         )
+    eff_lang = resolve_chat_language(lang, q_text)
+    lang_inst = _build_language_instruction(eff_lang)
+    if lang_inst:
+        sys_parts.append(lang_inst)
     if summary:
         sys_parts.append(f"סיכום מצטבר של השיחה המוקדמת:\n{summary}")
 
@@ -2264,6 +2311,7 @@ def init_v2_session_and_prompt(
         "system_prompt": "\n\n".join(sys_parts),
         "referenced_msgs_blob": referenced_msgs_blob,
         "recent_history_blob": recent_history_blob,
+        "lang": eff_lang,
     }
 
 
@@ -2286,6 +2334,7 @@ def finalize_v2_assistant_turn(
     stateless: bool,
     on_emit: Any = None,
     extra_meta: dict[str, Any] | None = None,
+    lang: str | None = None,
 ) -> dict[str, Any]:
     """Post-process, save assistant response to DB, emit chunks/done, and return API payload."""
     from backend.ai_agent import _get_conn
@@ -2346,6 +2395,7 @@ def finalize_v2_assistant_turn(
         "model": model_used,
         "verified": verified,
         "stateless": stateless,
+        "lang": lang or "he",
     }
     if extra_meta:
         out_payload.update(extra_meta)
@@ -2369,6 +2419,7 @@ def ask_bakai_chat_v2(
     on_event: Any = None,
     provider: str | None = None,
     app_context: dict[str, Any] | None = None,
+    lang: str | None = None,
     *,
     stateless: bool = False,
     allowed_tools: frozenset[str] | None = None,
@@ -2397,6 +2448,7 @@ def ask_bakai_chat_v2(
             on_event=on_event,
             provider=req_prov or "antigravity",
             app_context=app_context,
+            lang=lang,
             stateless=stateless,
             allowed_tools=allowed_tools,
             deadline_sec=deadline_sec,
@@ -2585,9 +2637,13 @@ def ask_bakai_chat_v2(
         sys_parts.append("הרשאת super_admin: ניתן לתשאל כל רפת (`farm_id` / `target_farm`), לשגר משימות מרחוק ולקרוא קוד בקאי-II.")
     elif user_role not in ("farm_admin",):
         sys_parts.append(
-            "משתמש צפייה/צוות (לא מנהל): נסח תשובות בשפה רפתנית פשוטה. אל תציג שמות טבלאות, עמודות, סטטוסים או קודי שגיאה באנגלית "
-            "(כגון `noa_treatment_outbox`, `pending`, `write_stage`) — תרגם אותם לעברית מובנת (למשל \"ממתין להזנה לנעה\", \"נכשל בהזנה\")."
+            "משתמש צפייה/צוות (לא מנהל): נסח תשובות בשפה רפתנית פשוטה. אל תציג שמות טבלאות, עמודות, סטטוסים או קודי שגיאה טכניים "
+            "(כגון `noa_treatment_outbox`, `pending`, `write_stage`) — תרגם אותם לשפת המשתמש המובנת."
         )
+    eff_lang = resolve_chat_language(lang, q_text)
+    lang_inst = _build_language_instruction(eff_lang)
+    if lang_inst:
+        sys_parts.append(lang_inst)
     if summary:
         sys_parts.append(f"סיכום מצטבר של השיחה המוקדמת:\n{summary}")
 
@@ -3099,6 +3155,7 @@ def ask_bakai_chat_v2(
         "model": model_used,
         "verified": critic_verified,
         "stateless": stateless,
+        "lang": resolve_chat_language(lang, q_text),
     }
     if on_event and answer_text and not recoverable:
         step = 120

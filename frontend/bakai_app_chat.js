@@ -431,8 +431,30 @@
     return div;
   }
 
+  function getSelectedLang() {
+    const sel = document.getElementById('bacLangSelect');
+    const v = sel ? String(sel.value || '').trim().toLowerCase() : (localStorage.getItem('bakai_chat_lang') || 'auto');
+    return (v === 'he' || v === 'en' || v === 'th') ? v : 'auto';
+  }
+  function detectLang(text, pref) {
+    if (typeof global.__bakaiDetectChatLang === 'function') return global.__bakaiDetectChatLang(text, pref);
+    const p = String(pref || '').trim().toLowerCase();
+    if (p === 'he' || p === 'en' || p === 'th') return p;
+    const s = String(text || '');
+    const th = (s.match(/[\u0E00-\u0E7F]/g) || []).length;
+    const he = (s.match(/[\u0590-\u05FF]/g) || []).length;
+    const en = (s.match(/[A-Za-z]/g) || []).length;
+    if (th >= 2 && th >= he) return 'th';
+    if (he >= 1 && he >= th) return 'he';
+    if (en >= 3 && he === 0 && th === 0) return 'en';
+    return 'he';
+  }
+
   function setBotDiv(div, content, actionNotes, meta) {
     const raw = String(content || '').replace(/<<<\s*SUGGESTIONS[\s\S]*$/i, '').trim();
+    const msgLang = (meta && meta.lang) || detectLang(raw, 'auto');
+    div.dir = (msgLang === 'en' || msgLang === 'th') ? 'ltr' : 'rtl';
+    div.style.textAlign = msgLang === 'he' ? 'right' : 'left';
     const actHtml = (actionNotes && actionNotes.length)
       ? `<div class="bac-actions-badge">✓ ${esc(actionNotes.join(' · '))}</div>`
       : '';
@@ -568,6 +590,7 @@
       question: q,
       session_id: sid || null,
       app_context: appContext,
+      lang: getSelectedLang(),
     });
 
     const t0 = Date.now();
@@ -595,8 +618,9 @@
     }
     const toBacObj = (v) => (v && typeof v === 'object') ? v : { text: String(v || '') };
     const buildBacDeck = () => {
+      const lp = getSelectedLang();
       if (typeof global.__bakaiBuildWaitingQuipDeck === 'function') {
-        return global.__bakaiBuildWaitingQuipDeck(q, farmId).map(toBacObj);
+        return global.__bakaiBuildWaitingQuipDeck(q, farmId, lp).map(toBacObj);
       }
       const ff = (Array.isArray(_bacDykCache[farmId]) ? _bacDykCache[farmId] : []).map(toBacObj);
       const fb = fallbackQuips.map(toBacObj);
@@ -708,6 +732,7 @@
           model: donePayload.model || '',
           verified: !!donePayload.verified,
           suggestions: Array.isArray(donePayload.suggestions) ? donePayload.suggestions : [],
+          lang: donePayload.lang || '',
         });
       } else {
         botDiv.textContent = 'מצטער, העיבוד נקטע זמנית. נא לנסות שוב.';
@@ -739,7 +764,8 @@
       return;
     }
     const rec = new SR();
-    rec.lang = 'he-IL';
+    const lp = getSelectedLang();
+    rec.lang = lp === 'en' ? 'en-US' : (lp === 'th' ? 'th-TH' : 'he-IL');
     rec.continuous = false;
     rec.interimResults = true;
     _rec = rec;
@@ -823,6 +849,12 @@
             <div class="bac-hdr-ctx" id="bacHdrCtx">טוען קונטקסט...</div>
           </div>
           <div class="bac-hdr-btns">
+            <select id="bacLangSelect" title="Language / שפה / ภาษา" style="font-size:11.5px;font-weight:800;border-radius:8px;border:1px solid rgba(255,255,255,0.3);background:rgba(255,255,255,0.16);color:#fff;padding:4px 5px;font-family:inherit;cursor:pointer;">
+              <option value="auto" style="color:#0F172A;">🌐 Auto</option>
+              <option value="he" style="color:#0F172A;">🇮🇱 עב</option>
+              <option value="en" style="color:#0F172A;">🇬🇧 EN</option>
+              <option value="th" style="color:#0F172A;">🇹🇭 ไทย</option>
+            </select>
             <button type="button" class="bac-hdr-btn" id="bacNewBtn" title="התחל שיחה חדשה באפליקציה">+ חדש</button>
             <button type="button" class="bac-hdr-btn" id="bacCloseBtn" aria-label="סגור">✕</button>
           </div>
@@ -840,6 +872,14 @@
       document.body.appendChild(dr);
 
       dr.querySelector('#bacCloseBtn').addEventListener('click', closeDrawer);
+      const bacLangSel = dr.querySelector('#bacLangSelect');
+      if (bacLangSel) {
+        const sv = localStorage.getItem('bakai_chat_lang') || 'auto';
+        bacLangSel.value = (sv === 'he' || sv === 'en' || sv === 'th') ? sv : 'auto';
+        bacLangSel.addEventListener('change', () => {
+          localStorage.setItem('bakai_chat_lang', bacLangSel.value || 'auto');
+        });
+      }
       (async function fillBacVer() {
         const el = document.getElementById('bacVersionPill');
         if (!el) return;

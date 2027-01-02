@@ -70,8 +70,47 @@
     '💡 הידעת? כ־87% מהחלב הם מים וכ־13% מוצקים יקרי ערך (שומן, חלבון קזאין ומי גבינה, לקטוז ומינרלים).'
   ];
 
-  function buildWaitingQuipDeck(questionText, farmId) {
+  function detectChatLangFromText(text, pref) {
+    const p = String(pref || '').trim().toLowerCase();
+    if (p === 'he' || p === 'en' || p === 'th') return p;
+    const s = String(text || '');
+    const thaiCnt = (s.match(/[\u0E00-\u0E7F]/g) || []).length;
+    const heCnt = (s.match(/[\u0590-\u05FF]/g) || []).length;
+    const enCnt = (s.match(/[A-Za-z]/g) || []).length;
+    if (thaiCnt >= 2 && thaiCnt >= heCnt) return 'th';
+    if (heCnt >= 1 && heCnt >= thaiCnt) return 'he';
+    if (enCnt >= 3 && heCnt === 0 && thaiCnt === 0) return 'en';
+    return 'he';
+  }
+  function dirForChatLang(lang) { return (lang === 'en' || lang === 'th') ? 'ltr' : 'rtl'; }
+  global.__bakaiDetectChatLang = detectChatLangFromText;
+  global.__bakaiDirForChatLang = dirForChatLang;
+
+  function buildWaitingQuipDeck(questionText, farmId, langPref) {
     const q = String(questionText || '').trim();
+    const effLang = detectChatLangFromText(q, langPref);
+    if (effLang === 'en') {
+      const toO = (t) => ({ text: t, cow_tag: null });
+      return [
+        toO('🤠 Great question — stepping into the data barn to check...'),
+        toO('💡 Did you know? Producing 1 liter of milk sends ~450 liters of blood through the cow’s udder!'),
+        toO('🔍 Cross-checking NOA, Afimilk, and herd records carefully...'),
+        toO('💡 Did you know? A healthy cow ruminates 7–9 hours a day and produces ~150 L of saliva daily.'),
+        toO('📊 Verifying every cow tag and date — zero guesswork here...'),
+        toO('🏁 Final stretch — putting together a clean, verified answer!')
+      ];
+    }
+    if (effLang === 'th') {
+      const toO = (t) => ({ text: t, cow_tag: null });
+      return [
+        toO('🤠 คำถามดีมาก — กำลังเข้าไปตรวจสอบข้อมูลในฟาร์ม...'),
+        toO('💡 รู้หรือไม่? การผลิตน้ำนม 1 ลิตร ต้องใช้เลือดไหลเวียนผ่านเต้านมประมาณ 450 ลิตร!'),
+        toO('🔍 กำลังเทียบข้อมูลจาก NOA และ Afimilk อย่างละเอียด...'),
+        toO('💡 รู้หรือไม่? โคนมที่สุขภาพดีจะเคี้ยวเอื้องประมาณ 7–9 ชั่วโมงต่อวัน'),
+        toO('📊 กำลังตรวจสอบหมายเลขโคและวันที่ทีละตัว ไม่มีการเดา...'),
+        toO('🏁 ใกล้เสร็จแล้ว — กำลังจัดทำคำตอบที่ชัดเจนให้คุณ!')
+      ];
+    }
     const toObj = (v) => (v && typeof v === 'object') ? v : { text: String(v || ''), cow_tag: null, has_video: false, video_url: null };
     const isShortAck = q.length <= 14 && !/[?？\d]/.test(q) && /^(תודה|מעולה|אחלה|יופי|הבנתי|בסדר|טוב|אוקיי|סבבה|תבורך)/.test(q);
     if (isShortAck) {
@@ -1553,7 +1592,10 @@
       const raw = String(content || '').replace(/<<<\s*SUGGESTIONS[\s\S]*$/i, '').trim();
       const idx = cache.push(raw) - 1;
       const badge = buildMsgBadgeHtml(msgNum, createdAt, meta);
+      const msgLang = (meta && meta.lang) || detectChatLangFromText(raw, 'auto');
       div.className = 'msg bot';
+      div.dir = dirForChatLang(msgLang);
+      div.style.textAlign = msgLang === 'he' ? 'right' : 'left';
       if (seq) div.dataset.seq = String(seq);
       div.innerHTML = badge + opts.renderBotMarkdown(raw) + buildSuggestionsHtml(meta) + bindBotActionsHtml(idx);
       enhanceInlineCattleEyeVideos(div);
@@ -2088,7 +2130,49 @@
       return v || '';
     }
 
+    function getSelectedLang() {
+      const sel = document.getElementById('bckLangSelect');
+      const v = sel ? String(sel.value || '').trim().toLowerCase() : (localStorage.getItem('bakai_chat_lang') || 'auto');
+      return (v === 'he' || v === 'en' || v === 'th') ? v : 'auto';
+    }
+
+    function applyInputLangDirection(langPref) {
+      const inp = document.getElementById('aiQuestion');
+      if (!inp) return;
+      const eff = langPref === 'en' ? 'en' : (langPref === 'th' ? 'th' : 'he');
+      inp.dir = (langPref === 'en' || langPref === 'th') ? 'ltr' : 'auto';
+      if (langPref === 'en') inp.placeholder = 'Ask BakAI anything about the herd...';
+      else if (langPref === 'th') inp.placeholder = 'ถาม BakAI เกี่ยวกับฟาร์มโคนมได้เลย...';
+      else inp.placeholder = 'שאל את בקאי או בקש דוח (עברית / English / ไทย)...';
+    }
+
+    function ensureLangPicker() {
+      const toolbar = document.querySelector('#aiDrawer .chat-toolbar');
+      if (!toolbar) return;
+      let lsel = document.getElementById('bckLangSelect');
+      if (!lsel) {
+        lsel = document.createElement('select');
+        lsel.id = 'bckLangSelect';
+        lsel.title = 'בחירת שפת שיחה / Chat language / เลือกภาษา';
+        lsel.style.cssText = 'max-width:136px; font-size:12px; font-weight:700; border:1px solid #B6C7DE; border-radius:8px; padding:4px 6px; background:#fff; color:#1B365D;';
+        lsel.innerHTML =
+          '<option value="auto">🌐 זיהוי אוטומטי</option>' +
+          '<option value="he">🇮🇱 עברית</option>' +
+          '<option value="en">🇬🇧 English</option>' +
+          '<option value="th">🇹🇭 ไทย</option>';
+        const saved = localStorage.getItem('bakai_chat_lang') || 'auto';
+        lsel.value = (saved === 'he' || saved === 'en' || saved === 'th') ? saved : 'auto';
+        applyInputLangDirection(lsel.value);
+        lsel.addEventListener('change', () => {
+          localStorage.setItem('bakai_chat_lang', lsel.value || 'auto');
+          applyInputLangDirection(lsel.value);
+        });
+        toolbar.appendChild(lsel);
+      }
+    }
+
     async function ensureProviderPicker() {
+      ensureLangPicker();
       const toolbar = document.querySelector('#aiDrawer .chat-toolbar');
       if (!toolbar) return;
       let sel = document.getElementById('bckProviderSelect');
@@ -2234,12 +2318,16 @@
       box.appendChild(bDiv);
       box.scrollTop = box.scrollHeight;
 
-      let liveStatusText = 'בודק נתונים ברפת...';
+      const langPref = getSelectedLang();
+      const effReqLang = detectChatLangFromText(q, langPref);
+      let liveStatusText = effReqLang === 'en'
+        ? 'Checking farm data...'
+        : (effReqLang === 'th' ? 'กำลังตรวจสอบข้อมูลฟาร์ม...' : 'בודק נתונים ברפת...');
       let statusStepCount = 1;
       let isStreamingChunks = false;
       const sendStartedAt = Date.now();
       const curFarmId = opts.getFarmId();
-      let quipDeck = buildWaitingQuipDeck(q, curFarmId);
+      let quipDeck = buildWaitingQuipDeck(q, curFarmId, langPref);
       let lastQuipIdx = -1;
       if (!Array.isArray(_dykFactsByFarm[curFarmId]) || !_dykFactsByFarm[curFarmId].length) {
         preloadFarmDidYouKnow(curFarmId, opts.fetchJson).then((facts) => {
@@ -2374,6 +2462,7 @@
           model: data.model || '',
           verified: !!data.verified,
           suggestions: Array.isArray(data.suggestions) ? data.suggestions : [],
+          lang: data.lang || '',
         });
         if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(ans, bDiv);
         loadedMsgCount += 2;
@@ -2404,6 +2493,7 @@
         attachments: atts,
         studio_mode: !!opts.studioMode,
         provider: getSelectedProvider() || null,
+        lang: getSelectedLang(),
       });
 
       try {
