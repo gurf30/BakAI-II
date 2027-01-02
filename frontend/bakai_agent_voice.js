@@ -50,7 +50,10 @@
   let livePreviewText = '';
 
   function getUiLangCode() {
-    const l = (localStorage.getItem('bakai_ui_lang') || 'he').toLowerCase();
+    const raw = (typeof global.getBakaiLang === 'function')
+      ? global.getBakaiLang()
+      : (localStorage.getItem('bakai_lang') || localStorage.getItem('bakai_ui_lang') || 'he');
+    const l = String(raw || 'he').toLowerCase();
     return { he: 'he-IL', en: 'en-US', th: 'th-TH', ml: 'ml-IN' }[l] || 'he-IL';
   }
 
@@ -767,10 +770,9 @@
         reader.onloadend = async () => {
           try {
             const farmId = opts.getFarmId();
-            const chatLangRaw = (localStorage.getItem('bakai_chat_lang') || 'auto').toLowerCase();
-            const effLang = (chatLangRaw === 'he' || chatLangRaw === 'en' || chatLangRaw === 'th')
-              ? chatLangRaw
-              : (localStorage.getItem('bakai_ui_lang') || 'he').toLowerCase();
+            const effLang = (typeof global.getBakaiLang === 'function')
+              ? global.getBakaiLang()
+              : String(localStorage.getItem('bakai_lang') || localStorage.getItem('bakai_ui_lang') || localStorage.getItem('bakai_chat_lang') || 'he').toLowerCase();
             const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
             const timer = ctrl ? setTimeout(() => ctrl.abort(), 30000) : null;
             const res = await fetch(`/api/farms/${encodeURIComponent(farmId)}/chat/transcribe`, {

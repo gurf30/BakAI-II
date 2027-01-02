@@ -2101,29 +2101,32 @@ def execute_v2_tool_checked(
     return safe_res, res_json
 
 
-_SUPPORTED_CHAT_LANGS = ("he", "en", "th")
+_SUPPORTED_CHAT_LANGS = ("he", "en", "th", "ml")
 
 
 def resolve_chat_language(lang_pref: str | None, q_text: str) -> str:
-    """Resolve response language ('he' | 'en' | 'th') from explicit selector or auto-detect from user text."""
+    """Resolve response language ('he' | 'en' | 'th' | 'ml') from explicit selector or auto-detect from user text."""
     pref = str(lang_pref or "").strip().lower()
     if pref in _SUPPORTED_CHAT_LANGS:
         return pref
     txt = str(q_text or "")
     thai_cnt = len(re.findall(r"[\u0E00-\u0E7F]", txt))
+    ml_cnt = len(re.findall(r"[\u0D00-\u0D7F]", txt))
     he_cnt = len(re.findall(r"[\u0590-\u05FF]", txt))
     en_cnt = len(re.findall(r"[A-Za-z]", txt))
-    if thai_cnt >= 2 and thai_cnt >= he_cnt:
+    if ml_cnt >= 2 and ml_cnt >= he_cnt and ml_cnt >= thai_cnt:
+        return "ml"
+    if thai_cnt >= 2 and thai_cnt >= he_cnt and thai_cnt >= ml_cnt:
         return "th"
-    if he_cnt >= 1 and he_cnt >= thai_cnt:
+    if he_cnt >= 1 and he_cnt >= thai_cnt and he_cnt >= ml_cnt:
         return "he"
-    if en_cnt >= 3 and he_cnt == 0 and thai_cnt == 0:
+    if en_cnt >= 3 and he_cnt == 0 and thai_cnt == 0 and ml_cnt == 0:
         return "en"
     return "he"
 
 
 def _build_language_instruction(eff_lang: str) -> str:
-    """Return explicit response-language directive for Hebrew, English, or Thai."""
+    """Return explicit response-language directive for Hebrew, English, Thai, or Malayalam."""
     if eff_lang == "en":
         return (
             "=== RESPONSE LANGUAGE: ENGLISH ===\n"
@@ -2139,6 +2142,14 @@ def _build_language_instruction(eff_lang: str) -> str:
             "• ใช้คำศัพท์ฟาร์มโคนมภาษาไทยที่ถูกต้อง (เช่น รีดนม, ระยะให้นม, การเคี้ยวเอื้อง, แต่งกีบ, โคแห้ง, โคสาว, ลูกวัว) และ **ห้าม** ผสมตัวอักษรฮีบรูเข้าไปในคำภาษาไทยโดยเด็ดขาด.\n"
             "• คงหมายเลขประจำตัวโค (`#1234`), วันที่, ตัวเลข และลิงก์ URL ให้ตรงตามข้อมูลจริง.\n"
             "• เขียนปุ่มคำแนะนำเพิ่มเติมใน `<<<SUGGESTIONS>>>` เป็น **ภาษาไทย**."
+        )
+    if eff_lang == "ml":
+        return (
+            "=== RESPONSE LANGUAGE: MALAYALAM (മലയാളം) ===\n"
+            "• Reply clearly, politely, and naturally in **Malayalam** (മലയാളം) for dairy farm workers (even though internal instructions and database fields are in Hebrew).\n"
+            "• Use clear Malayalam dairy terminology (ഉദാ. പശുക്കൾ, കറവ, അയവിറക്കൽ, കുളമ്പ് പരിചരണം, ഡ്രൈ പശുക്കൾ, കിടാരികൾ, കന്നുകുട്ടികൾ) and do NOT mix Hebrew words into Malayalam prose.\n"
+            "• Keep cow tags (`#1234`), dates, numeric values, and URLs exact.\n"
+            "• Write any `<<<SUGGESTIONS>>>` button labels and prompts in **Malayalam**."
         )
     return ""
 

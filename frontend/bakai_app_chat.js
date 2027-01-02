@@ -19,10 +19,11 @@
   function applyBacPlaceholder() {
     const inp = document.getElementById('bacInput');
     if (!inp) return;
-    const lp = String(localStorage.getItem('bakai_chat_lang') || 'auto').toLowerCase();
+    const lp = getSelectedLang();
     if (lp === 'en') { inp.placeholder = 'Ask BakAI...'; inp.dir = 'ltr'; }
     else if (lp === 'th') { inp.placeholder = 'ถาม BakAI...'; inp.dir = 'ltr'; }
-    else { inp.placeholder = 'שאל את בקאי...'; inp.dir = 'auto'; }
+    else if (lp === 'ml') { inp.placeholder = 'BakAI-യോട് ചോദിക്കുക...'; inp.dir = 'ltr'; }
+    else { inp.placeholder = 'שאל את בקאי...'; inp.dir = 'rtl'; }
   }
 
   function setBacSendStopMode(active) {
@@ -201,7 +202,7 @@
         display: flex; flex-direction: column;
         box-shadow: 8px 0 32px rgba(15,23,42,0.22);
         transform: translateX(-105%); transition: transform 0.22s ease;
-        direction: rtl; font-family: inherit;
+        direction: rtl; font-family: inherit; touch-action: manipulation;
       }
       .bac-drawer.open { transform: translateX(0); }
 
@@ -310,6 +311,7 @@
         font-size: 14.5px; font-family: inherit; outline: none; background: #F8FAFC;
       }
       .bac-input:focus { border-color: #2563EB; background: #fff; }
+      @media (max-width: 760px) { .bac-input { font-size: 16px !important; } }
       .bac-mic {
         width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0;
         border: 1.5px solid #B6C7DE; background: #fff; color: #1B365D;
@@ -466,28 +468,36 @@
   }
 
   function getSelectedLang() {
-    const sel = document.getElementById('bacLangSelect');
-    const v = sel ? String(sel.value || '').trim().toLowerCase() : (localStorage.getItem('bakai_chat_lang') || 'auto');
-    return (v === 'he' || v === 'en' || v === 'th') ? v : 'auto';
+    if (typeof global.getBakaiLang === 'function') return global.getBakaiLang();
+    const raw = String(
+      localStorage.getItem('bakai_lang') ||
+      localStorage.getItem('bakai_app_lang') ||
+      localStorage.getItem('bakai_ui_lang') ||
+      localStorage.getItem('bakai_chat_lang') ||
+      'he'
+    ).trim().toLowerCase();
+    return (raw === 'he' || raw === 'en' || raw === 'th' || raw === 'ml') ? raw : 'he';
   }
   function detectLang(text, pref) {
     if (typeof global.__bakaiDetectChatLang === 'function') return global.__bakaiDetectChatLang(text, pref);
     const p = String(pref || '').trim().toLowerCase();
-    if (p === 'he' || p === 'en' || p === 'th') return p;
+    if (p === 'he' || p === 'en' || p === 'th' || p === 'ml') return p;
     const s = String(text || '');
+    const ml = (s.match(/[\u0D00-\u0D7F]/g) || []).length;
     const th = (s.match(/[\u0E00-\u0E7F]/g) || []).length;
     const he = (s.match(/[\u0590-\u05FF]/g) || []).length;
     const en = (s.match(/[A-Za-z]/g) || []).length;
-    if (th >= 2 && th >= he) return 'th';
-    if (he >= 1 && he >= th) return 'he';
-    if (en >= 3 && he === 0 && th === 0) return 'en';
+    if (ml >= 2 && ml >= he && ml >= th) return 'ml';
+    if (th >= 2 && th >= he && th >= ml) return 'th';
+    if (he >= 1 && he >= th && he >= ml) return 'he';
+    if (en >= 3 && he === 0 && th === 0 && ml === 0) return 'en';
     return 'he';
   }
 
   function setBotDiv(div, content, actionNotes, meta) {
     const raw = String(content || '').replace(/<<<\s*SUGGESTIONS[\s\S]*$/i, '').trim();
     const msgLang = (meta && meta.lang) || detectLang(raw, 'auto');
-    div.dir = (msgLang === 'en' || msgLang === 'th') ? 'ltr' : 'rtl';
+    div.dir = (msgLang === 'en' || msgLang === 'th' || msgLang === 'ml') ? 'ltr' : 'rtl';
     div.style.textAlign = msgLang === 'he' ? 'right' : 'left';
     const actHtml = (actionNotes && actionNotes.length)
       ? `<div class="bac-actions-badge">✓ ${esc(actionNotes.join(' · '))}</div>`
@@ -553,7 +563,7 @@
       'שלום! אני בקאי בקונטקסט של המסך הפתוח — אפשר לשאול אותי שאלות הבהרה, לחפש פרות או לבקש עדכונים ישירות כאן.';
     box.innerHTML = '';
     const div = document.createElement('div');
-    div.className = 'bac-msg bot';
+    div.className = 'bac-msg bot bac-welcome-msg';
     div.innerHTML = renderMd(welcome);
     box.appendChild(div);
   }
@@ -811,7 +821,7 @@
     }
     const rec = new SR();
     const lp = getSelectedLang();
-    rec.lang = lp === 'en' ? 'en-US' : (lp === 'th' ? 'th-TH' : 'he-IL');
+    rec.lang = lp === 'en' ? 'en-US' : (lp === 'th' ? 'th-TH' : (lp === 'ml' ? 'ml-IN' : 'he-IL'));
     rec.continuous = false;
     rec.interimResults = true;
     _rec = rec;
@@ -894,13 +904,8 @@
             <div class="bac-hdr-title" id="bacHdrTitle">${esc((_cfg && _cfg.title) || 'בקאי · עוזר חכם')} <span id="bacVersionPill" dir="ltr" style="font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:999px;background:rgba(255,255,255,0.2);color:#fff;margin-right:6px;"></span></div>
             <div class="bac-hdr-ctx" id="bacHdrCtx">טוען קונטקסט...</div>
           </div>
-          <div class="bac-hdr-btns">
-            <select id="bacLangSelect" title="Language / שפה / ภาษา" style="font-size:11.5px;font-weight:800;border-radius:8px;border:1px solid rgba(255,255,255,0.3);background:rgba(255,255,255,0.16);color:#fff;padding:4px 5px;font-family:inherit;cursor:pointer;">
-              <option value="auto" style="color:#0F172A;">🌐 Auto</option>
-              <option value="he" style="color:#0F172A;">🇮🇱 עב</option>
-              <option value="en" style="color:#0F172A;">🇬🇧 EN</option>
-              <option value="th" style="color:#0F172A;">🇹🇭 ไทย</option>
-            </select>
+          <div class="bac-hdr-btns" id="bacHdrBtns">
+            <span id="bacLangBarHost" class="notranslate"></span>
             <button type="button" class="bac-hdr-btn" id="bacNewBtn" title="התחל שיחה חדשה באפליקציה">+ חדש</button>
             <button type="button" class="bac-hdr-btn" id="bacCloseBtn" aria-label="סגור">✕</button>
           </div>
@@ -918,16 +923,43 @@
       document.body.appendChild(dr);
 
       dr.querySelector('#bacCloseBtn').addEventListener('click', closeDrawer);
-      const bacLangSel = dr.querySelector('#bacLangSelect');
-      if (bacLangSel) {
-        const sv = localStorage.getItem('bakai_chat_lang') || 'auto';
-        bacLangSel.value = (sv === 'he' || sv === 'en' || sv === 'th') ? sv : 'auto';
-        applyBacPlaceholder();
-        bacLangSel.addEventListener('change', () => {
-          localStorage.setItem('bakai_chat_lang', bacLangSel.value || 'auto');
-          applyBacPlaceholder();
-        });
+      const bacLangHost = dr.querySelector('#bacLangBarHost');
+      if (bacLangHost) {
+        if (typeof global.mountBakaiLangBar === 'function') {
+          global.mountBakaiLangBar(bacLangHost, null);
+        } else {
+          // Compact BakAI 4-language bar fallback when bakai_lang_bar.js is not loaded (e.g. React build)
+          const opts = [
+            { c: 'he', l: 'עב' }, { c: 'en', l: 'EN' }, { c: 'th', l: 'ไทย' }, { c: 'ml', l: 'മ' },
+          ];
+          const bar = document.createElement('div');
+          bar.className = 'bakai-lang-bar notranslate';
+          bar.dir = 'ltr';
+          bar.style.cssText = 'display:inline-flex;align-items:center;gap:2px;background:rgba(255,255,255,0.16);border:1px solid rgba(255,255,255,0.28);border-radius:8px;padding:2px;';
+          bar.innerHTML = opts.map(o => `<button type="button" class="bakai-lang-btn" data-lang="${o.c}" style="border:none;background:transparent;color:#fff;font-size:10.5px;font-weight:800;padding:3px 5px;border-radius:5px;cursor:pointer;">${o.l}</button>`).join('');
+          const syncBtns = (cur) => bar.querySelectorAll('.bakai-lang-btn').forEach(b => {
+            const act = b.dataset.lang === cur;
+            b.style.background = act ? '#fff' : 'transparent';
+            b.style.color = act ? '#1B365D' : '#fff';
+          });
+          syncBtns(getSelectedLang());
+          bar.querySelectorAll('.bakai-lang-btn').forEach(b => b.addEventListener('click', () => {
+            const code = b.dataset.lang || 'he';
+            try {
+              localStorage.setItem('bakai_lang', code);
+              localStorage.setItem('bakai_app_lang', code);
+              localStorage.setItem('bakai_ui_lang', code);
+              localStorage.setItem('bakai_chat_lang', code);
+            } catch (_) {}
+            syncBtns(code);
+            applyBacPlaceholder();
+            global.dispatchEvent(new CustomEvent('bakai-lang-change', { detail: { lang: code } }));
+          }));
+          bacLangHost.appendChild(bar);
+        }
       }
+      applyBacPlaceholder();
+      global.addEventListener('bakai-lang-change', () => applyBacPlaceholder());
       (async function fillBacVer() {
         const el = document.getElementById('bacVersionPill');
         if (!el) return;

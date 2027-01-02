@@ -7,6 +7,24 @@
     { code: 'en', idx: 1, label: 'EN', dir: 'ltr' },
     { code: 'th', idx: 2, label: 'ไทย', dir: 'ltr' },
     { code: 'ml', idx: 3, label: 'മ', dir: 'ltr' },
+    {
+      re: /(\d+)\s*הודעות\s*·\s*רצף אינסופי/g,
+      en: '$1 messages · continuous thread',
+      th: '$1 ข้อความ · ต่อเนื่อง',
+      ml: '$1 സന്ദേശങ്ങൾ · തുടർച്ചയായത്',
+    },
+    {
+      re: /(\d+)\s*הודעות/g,
+      en: '$1 msgs',
+      th: '$1 ข้อความ',
+      ml: '$1 സന്ദേശങ്ങൾ',
+    },
+    {
+      re: /משק\s+(\S+)/g,
+      en: 'Farm $1',
+      th: 'ฟาร์ม $1',
+      ml: 'ഫാം $1',
+    },
   ];
 
   // Dictionary sorted longest-key-first at runtime for clean substring replacement
@@ -299,6 +317,89 @@
     'רענן': { en: 'Refresh', th: 'รีเฟรช', ml: 'പുതുക്കുക' },
     'אבטחה וניהול גישה': { en: 'Security & Access', th: 'ความปลอดภัยและการเข้าถึง', ml: 'സുരക്ഷയും ആക്‌സസും' },
     'אבטחה': { en: 'Security', th: 'ความปลอดภัย', ml: 'സുരക്ഷ' },
+
+    // Chat window headers, menus, buttons, chips, drawers & voice UI
+    'BakAI — יועץ העדר האישי': { en: 'BakAI — Personal Herd Advisor', th: 'BakAI — ที่ปรึกษาฝูงโคส่วนตัว', ml: 'BakAI — പേഴ്സണൽ ഹെർഡ് അഡ്വൈസർ' },
+    'שיחה אינסופית בחלון נפרד · מסונכרנת בזמן אמת': { en: 'Continuous chat in standalone window · Live sync', th: 'แชทต่อเนื่องในหน้าต่างแยก · ซิงค์แบบเรียลไทม์', ml: 'തത്സമയ സിങ്ക് ഉള്ള തുടർച്ചയായ ചാറ്റ്' },
+    'שיחה אינסופית מסונכרנת בין מכשירים': { en: 'Continuous cross-device synced chat', th: 'แชทต่อเนื่องซิงค์ข้ามอุปกรณ์', ml: 'ഉപകരണങ്ങളിലുടനീളം സിങ്ക് ചെയ്ത ചാറ്റ്' },
+    'בקאי ראשי — כל הרפתות (בקרת ענן)': { en: 'BakAI Main — All Farms (Cloud Control)', th: 'BakAI Main — ฟาร์มทั้งหมด (ควบคุมคลาวด์)', ml: 'BakAI Main — എല്ലാ ഫാമുകളും' },
+    'מצב תפעול ענן חוצה־רפתות · גישה ישירה לכל הרפתות הפעילות': { en: 'Cross-farm cloud ops · Direct access to all active farms', th: 'โหมดปฏิบัติการคลาวด์ข้ามฟาร์ม · เข้าถึงทุกฟาร์มที่ใช้งาน', ml: 'ക്രോസ്-ഫാം ക്ലൗഡ് ഓപ്പറേഷൻ മോഡ്' },
+    'כללי ותפעולי — כל המערכת והרפתות': { en: 'General & Ops — System & All Farms', th: 'ทั่วไปและปฏิบัติการ — ทั้งระบบและทุกฟาร์ม', ml: 'പൊതുവായതും എല്ലാ ഫാമുകളും' },
+    'כל הרפתות (בקאי ראשי)': { en: 'All Farms (BakAI Main)', th: 'ฟาร์มทั้งหมด (BakAI Main)', ml: 'എല്ലാ ഫാമുകളും (BakAI Main)' },
+    'העדר וכל המערכת': { en: 'Herd & System', th: 'ฝูงโคและระบบ', ml: 'ഹെർഡും സിസ്റ്റവും' },
+    'צ׳אט בקאי ראשי': { en: 'BakAI Main Chat', th: 'แชท BakAI Main', ml: 'BakAI Main ചാറ്റ്' },
+    'רפתות, כיסוי ותפעול': { en: 'Farms, Coverage & Ops', th: 'ฟาร์ม ความครอบคลุม และการดำเนินงาน', ml: 'ഫാമുകളും കവറേജും' },
+    'רפתות וקודים': { en: 'Farms & Codes', th: 'ฟาร์มและรหัสผ่าน', ml: 'ഫാമുകളും കോഡുകളും' },
+    'מוניטור רפתות': { en: 'Fleet Monitor', th: 'มอนิเตอร์ฟาร์ม', ml: 'ഫ്ലീറ്റ് മോണിറ്റർ' },
+    'פתח פורטל': { en: 'Portal', th: 'เปิดพอร์ทัล', ml: 'പോർട്ടൽ തുറക്കുക' },
+    'ניהול-על מבודד': { en: 'Isolated Super-Admin', th: 'ผู้ดูแลสูงสุดแบบแยกส่วน', ml: 'സൂപ്പർ അഡ്മിൻ' },
+    'מחובר בענן · שליטה חוצת־רפתות': { en: 'Cloud Connected · Cross-Farm Control', th: 'เชื่อมต่อคลาวด์ · ควบคุมข้ามฟาร์ม', ml: 'ക്ലൗഡ് കണക്റ്റഡ്' },
+    'התנתק': { en: 'Log Out', th: 'ออกจากระบบ', ml: 'ലോഗൗട്ട്' },
+    'שלום! אני בקאי. שאל כל שאלה על העדר — החלון ניתן להזזה ולשינוי גודל בחופשיות ומסתנכרן עם הפורטל הראשי.': { en: 'Hello! I am BakAI. Ask any question about your herd — messages sync automatically with the main portal.', th: 'สวัสดี! ฉันคือ BakAI ถามคำถามเกี่ยวกับฝูงโคได้เลย — แชทซิงค์กับพอร์ทัลหลักอัตโนมัติ', ml: 'ഹലോ! ഞാൻ BakAI ആണ്. ഫാമിനെക്കുറിച്ച് എന്തും ചോദിക്കാം — ഇത് പ്രധാന പോർട്ടലുമായി സിങ്ക് ചെയ്യുന്നു.' },
+    'שלום! אני בקאי. שאל כל שאלה, צרף צילום מסך או תמונה — והשיחה מסונכרנת ברצף אינסופי בין המחשב לטלפון.': { en: 'Hello! I am BakAI. Ask any question or attach a photo/screenshot — synced seamlessly across desktop and mobile.', th: 'สวัสดี! ฉันคือ BakAI ถามคำถามหรือแนบรูปภาพ/ภาพหน้าจอได้ — ซิงค์ต่อเนื่องระหว่างคอมพิวเตอร์และมือถือ', ml: 'ഹലോ! ഞാൻ BakAI ആണ്. എന്തും ചോദിക്കാം അല്ലെങ്കിൽ ചിത്രം അറ്റാച്ച് ചെയ്യാം.' },
+    'שלום! אני בקאי. אפשר לשאול אותי כל שאלה על מצב העדר, קבוצות, חמ"מ, טיפולים או נתונים מ-2021.': { en: 'Hello! I am BakAI. Ask me anything about herd status, groups, ECM, treatments, or data since 2021.', th: 'สวัสดี! ฉันคือ BakAI ถามได้ทุกเรื่องเกี่ยวกับฝูงโค กลุ่ม น้ำนม การรักษา หรือข้อมูลตั้งแต่ปี 2021', ml: 'ഹലോ! ഞാൻ BakAI ആണ്. ഫാം, ഗ്രൂപ്പുകൾ, ECM, ചികിത്സകൾ എന്നിവയെക്കുറിച്ച് ചോദിക്കാം.' },
+    'מתחיל שיחה חדשה. במה אוכל לעזור?': { en: 'Starting a new conversation. How can I help?', th: 'เริ่มบทสนทนาใหม่ มีอะไรให้ช่วยไหม?', ml: 'പുതിയ ചാറ്റ് തുടങ്ങുന്നു. എങ്ങനെ സഹായിക്കാം?' },
+    'אין עדיין שיחות קודמות.': { en: 'No previous conversations yet.', th: 'ยังไม่มีประวัติการสนทนา', ml: 'മുൻ ചാറ്റുകൾ ഒന്നുമില്ല.' },
+    'האם אתה בטוח שברצונך למחוק את השיחה': { en: 'Are you sure you want to delete the conversation', th: 'คุณแน่ใจหรือไม่ว่าต้องการลบบทสนทนา', ml: 'ഈ സംഭാഷണം ഇല്ലാതാക്കണമെന്ന് ഉറപ്പാണോ' },
+    'מה דורש תשומת לב היום?': { en: 'What needs attention today?', th: 'วันนี้อะไรต้องดูแลเป็นพิเศษ?', ml: 'ഇന്ന് ശ്രദ്ധിക്കേണ്ട കാര്യങ്ങൾ എന്തൊക്കെ?' },
+    'סיכום קבוצות וחמ"מ': { en: 'Groups & Weekly ECM Summary', th: 'สรุปกลุ่มและค่าเฉลี่ยน้ำนม (ECM)', ml: 'ഗ്രൂപ്പുകളും പ്രതിവാര ECM സംഗ്രഹവും' },
+    'יציאות והמלטות מ-2021': { en: 'Exits & Calvings Since 2021', th: 'การคัดออกและคลอดลูกตั้งแต่ 2021', ml: '2021 മുതലുള്ള പ്രസവങ്ങളും പുറത്താക്കലുകളും' },
+    'טיפולים וזימוני רופא': { en: 'Treatments & Vet Visits', th: 'การรักษาและคิวตรวจสัตวแพทย์', ml: 'ചികിത്സകളും വെറ്റ് സന്ദർശനങ്ങളും' },
+    'שיחה חדשה...': { en: 'New conversation...', th: 'การสนทนาใหม่...', ml: 'പുതിയ സംഭാഷണം...' },
+    '+ שיחה חדשה': { en: '+ New Chat', th: '+ แชทใหม่', ml: '+ പുതിയ ചാറ്റ്' },
+    'שיחה חדשה': { en: 'New Chat', th: 'แชทใหม่', ml: 'പുതിയ ചാറ്റ്' },
+    'שיחות עבר': { en: 'Past Chats', th: 'ประวัติแชท', ml: 'മുൻ ചാറ്റുകൾ' },
+    'מחיקת שיחה': { en: 'Delete Chat', th: 'ลบบทสนทนา', ml: 'സംഭാഷണം നീക്കം ചെയ്യുക' },
+    'מחק שיחה': { en: 'Delete', th: 'ลบ', ml: 'നീക്കം ചെയ്യുക' },
+    'בטל (Undo)': { en: 'Undo', th: 'เลิกทำ', ml: 'പഴയപടിയാക്കുക' },
+    'השיחה נמחקה': { en: 'Conversation deleted', th: 'ลบการสนทนาแล้ว', ml: 'സംഭാഷണം നീക്കം ചെയ്തു' },
+    'שאל את בקאי...': { en: 'Ask BakAI...', th: 'ถาม BakAI...', ml: 'BakAI-യോട് ചോദിക്കുക...' },
+    'חלון נפרד': { en: 'Pop Out', th: 'แยกหน้าต่าง', ml: 'പുതിയ വിൻഡോ' },
+    'חלון צף': { en: 'Float Window', th: 'หน้าต่างลอย', ml: 'ഫ്ലോട്ട് വിൻഡോ' },
+    'עגן בצד': { en: 'Dock Side', th: 'ตรึงด้านข้าง', ml: 'സൈഡിൽ ഉറപ്പിക്കുക' },
+    'הקראה אוטומטית': { en: 'Auto Read', th: 'อ่านออกเสียงอัตโนมัติ', ml: 'ഓട്ടോ വായന' },
+    'הקראה: פעיל': { en: 'Voice: On', th: 'เสียง: เปิด', ml: 'ശബ്ദം: ഓൺ' },
+    'הקראה: כבוי': { en: 'Voice: Off', th: 'เสียง: ปิด', ml: 'ശബ്ദം: ഓഫ്' },
+    'תמלול: AI': { en: 'Dictation: AI', th: 'ถอดเสียง: AI', ml: 'ഡിക്റ്റേഷൻ: AI' },
+    'תמלול: חי': { en: 'Dictation: Live', th: 'ถอดเสียง: สด', ml: 'ഡിക്റ്റേഷൻ: ലൈവ്' },
+    'התחל שיחה קולית': { en: 'Start Voice Call', th: 'เริ่มโทรคุยด้วยเสียง', ml: 'വോയ്‌സ് കോൾ തുടങ്ങുക' },
+    'שיחה קולית פעילה (לחץ לסיום)': { en: 'Voice Call Active (Click to End)', th: 'กำลังสนทนาด้วยเสียง (กดเพื่อวางสาย)', ml: 'വോയ്‌സ് കോൾ സജീവമാണ്' },
+    'המשך בשיחה חדשה': { en: 'Continue in New Chat', th: 'ต่อในแชทใหม่', ml: 'പുതിയ ചാറ്റിൽ തുടരുക' },
+    'הדפסה / שמירה': { en: 'Print / Save', th: 'พิมพ์ / บันทึก', ml: 'പ്രിന്റ് / സേവ്' },
+    'הורד HTML': { en: 'Download HTML', th: 'ดาวน์โหลด HTML', ml: 'HTML ഡൗൺലോഡ്' },
+    'שמור כדוח': { en: 'Save as Report', th: 'บันทึกเป็นรายงาน', ml: 'റിപ്പോർട്ടായി സേവ് ചെയ്യുക' },
+    'ייצא Word': { en: 'Export Word', th: 'ส่งออก Word', ml: 'Word എക്സ്പോർട്ട്' },
+    'ייצא Excel': { en: 'Export Excel', th: 'ส่งออก Excel', ml: 'Excel എക്സ്പോർട്ട്' },
+    'טען הודעות קודמות': { en: 'Load Older Messages', th: 'โหลดข้อความเก่ากว่า', ml: 'പഴയ സന്ദേശങ്ങൾ ലോഡ് ചെയ്യുക' },
+    'המשך מומלץ בלחיצה:': { en: 'Suggested follow-ups:', th: 'คำถามแนะนำถัดไป:', ml: 'തുടർ ചോദ്യങ്ങൾ:' },
+    'נגן סרטון': { en: 'Play Video', th: 'เล่นวิดีโอ', ml: 'വീഡിയോ പ്ലേ ചെയ്യുക' },
+    'מסך מלא': { en: 'Full Screen', th: 'เต็มจอ', ml: 'ഫുൾ സ്ക്രീൻ' },
+    'שלח את השאלה שוב': { en: 'Resend Question', th: 'ส่งคำถามอีกครั้ง', ml: 'വീണ്ടും അയയ്ക്കുക' },
+    'העיבוד נעצר לבקשתך.': { en: 'Processing stopped as requested.', th: 'หยุดการประมวลผลตามคำขอแล้ว', ml: 'അഭ്യർത്ഥന പ്രകാരം നിർത്തി.' },
+    'העיבוד נעצר.': { en: 'Processing stopped.', th: 'หยุดการประมวลผลแล้ว', ml: 'നിർത്തി.' },
+    'בחר תמונה...': { en: 'Choose Image...', th: 'เลือกรูปภาพ...', ml: 'ചിത്രം തിരഞ്ഞെടുക്കുക...' },
+    'הדבק מהלוח (Ctrl+V)': { en: 'Paste Image (Ctrl+V)', th: 'วางรูปจากคลิปบอร์ด', ml: 'പേസ്റ്റ് ചെയ്യുക' },
+    'צלם מסך / תמונה': { en: 'Capture Screen / Photo', th: 'จับภาพหน้าจอ / ถ่ายรูป', ml: 'സ്ക്രീൻഷോട്ട് / ഫോട്ടോ' },
+    'סמל/לוגו רפת': { en: 'Farm Logo', th: 'โลโก้ฟาร์ม', ml: 'ഫാം ലോഗോ' },
+    'שנה סמל': { en: 'Change Logo', th: 'เปลี่ยนโลโก้', ml: 'ലോഗോ മാറ്റുക' },
+    'כניסה לצ\'אט BakAI': { en: 'Sign in to BakAI Chat', th: 'เข้าสู่ระบบ BakAI แชท', ml: 'BakAI ചാറ്റിലേക്ക് ലോഗിൻ ചെയ്യുക' },
+    'כניסה לצ\'אט': { en: 'Enter Chat', th: 'เข้าสู่แชท', ml: 'ചാറ്റിൽ പ്രവേശിക്കുക' },
+    'ברוך הבא לצ\'אט של בקאי-2': { en: 'Welcome to BakAI-2 Chat', th: 'ยินดีต้อนรับสู่แชท BakAI-2', ml: 'BakAI-2 ചാറ്റിലേക്ക് സ്വാഗതം' },
+    'לפני שמתחילים, איך קוראים לך?': { en: 'Before we start, what is your name?', th: 'ก่อนเริ่มใช้งาน คุณชื่ออะไร?', ml: 'തുടങ്ങുന്നതിന് മുമ്പ്, നിങ്ങളുടെ പേര് എന്താണ്?' },
+    'הקלד את השם שלך (לדוגמה: דני כהן)': { en: 'Enter your name', th: 'พิมพ์ชื่อของคุณ', ml: 'നിങ്ങളുടെ പേര് നൽകുക' },
+    'כניסה לצ\'אט ←': { en: 'Enter Chat →', th: 'เข้าสู่แชท →', ml: 'പ്രവേശിക്കുക →' },
+    'בקאי · עוזר חכם': { en: 'BakAI · Smart Assistant', th: 'BakAI · ผู้ช่วยอัจฉริยะ', ml: 'BakAI · സ്മാർട്ട് അസിസ്റ്റന്റ്' },
+    'טוען קונטקסט...': { en: 'Loading context...', th: 'กำลังโหลดบริบท...', ml: 'കോണ്ടക്സ്റ്റ് ലോഡ് ചെയ്യുന്നു...' },
+    'התחל שיחה חדשה באפליקציה': { en: 'Start new app chat', th: 'เริ่มแชทใหม่ในแอป', ml: 'പുതിയ ആപ്പ് ചാറ്റ് തുടങ്ങുക' },
+    'שלח עכשיו': { en: 'Send Now', th: 'ส่งทันที', ml: 'ഇപ്പോൾ അയയ്ക്കുക' },
+    'שיחות': { en: 'Chats', th: 'แชท', ml: 'ചാറ്റുകൾ' },
+    'שתף': { en: 'Share', th: 'แชร์', ml: 'പങ്കിടുക' },
+    'העתק': { en: 'Copy', th: 'คัดลอก', ml: 'പകർത്തുക' },
+    'ווטסאפ': { en: 'WhatsApp', th: 'WhatsApp', ml: 'WhatsApp' },
+    'חדש': { en: 'New', th: 'ใหม่', ml: 'പുതിയത്' },
+    'שלח': { en: 'Send', th: 'ส่ง', ml: 'അയയ്ക്കുക' },
+    'עצור': { en: 'Stop', th: 'หยุด', ml: 'നിർത്തുക' },
+    'סיים': { en: 'Done', th: 'เสร็จสิ้น', ml: 'പൂർത്തിയാക്കുക' },
   };
 
   const DICT_KEYS = Object.keys(DICT).sort((a, b) => b.length - a.length);
@@ -388,6 +489,24 @@
       th: '$1 ตัว',
       ml: '$1 പശുക്കൾ',
     },
+    {
+      re: /(\d+)\s*הודעות\s*·\s*רצף אינסופי/g,
+      en: '$1 messages · continuous thread',
+      th: '$1 ข้อความ · ต่อเนื่อง',
+      ml: '$1 സന്ദേശങ്ങൾ · തുടർച്ചയായത്',
+    },
+    {
+      re: /(\d+)\s*הודעות/g,
+      en: '$1 msgs',
+      th: '$1 ข้อความ',
+      ml: '$1 സന്ദേശങ്ങൾ',
+    },
+    {
+      re: /משק\s+(\S+)/g,
+      en: 'Farm $1',
+      th: 'ฟาร์ม $1',
+      ml: 'ഫാം $1',
+    },
   ];
   const ORIG_TEXT = new WeakMap();
   const ORIG_ATTR = new WeakMap();
@@ -408,6 +527,7 @@
       return normalizeLang(
         localStorage.getItem('bakai_lang') ||
         localStorage.getItem('bakai_app_lang') ||
+        localStorage.getItem('bakai_ui_lang') ||
         localStorage.getItem('app_lang') ||
         'he'
       );
@@ -448,7 +568,13 @@
         const p = node.parentElement;
         if (!p) continue;
         const tag = p.tagName;
-        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || p.closest('.bakai-lang-bar')) continue;
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || p.closest('.bakai-lang-bar') || p.closest('.lang-switcher')) continue;
+        // Preserve live conversation message bodies while still translating buttons, headers, badges, and welcome prompts
+        if (
+          p.closest('.msg') &&
+          !p.closest('.msg-actions, .bck-user-actions, .bck-act-popover, .bck-suggest-lbl, .bck-retry-wrap, .bck-stop-note, .bck-load-older-wrap, .bck-lazy-vid-btn, .msg-num-badge, .bck-welcome-msg')
+        ) continue;
+        if (p.closest('.bac-msg') && !p.closest('.bac-msg-tools, .bac-welcome-msg')) continue;
         const cur = node.nodeValue;
         if (!cur || !cur.trim()) continue;
         if (!ORIG_TEXT.has(node)) {
@@ -461,7 +587,7 @@
         }
       }
 
-      document.querySelectorAll('input[placeholder]').forEach(el => {
+      document.querySelectorAll('input[placeholder], textarea[placeholder]').forEach(el => {
         if (!ORIG_ATTR.has(el)) ORIG_ATTR.set(el, el.getAttribute('placeholder'));
         const orig = ORIG_ATTR.get(el);
         const nextPh = lang === 'he' ? orig : translateString(orig, lang);
@@ -499,6 +625,11 @@
       }
       .bakai-lang-btn:hover { background: rgba(37,99,235,0.12); }
       .bakai-lang-btn.active { background: #1B365D; color: #ffffff; }
+      @media (max-width: 760px) {
+        .bakai-lang-bar { padding: 2px; gap: 1px; }
+        .bakai-lang-bar svg { width: 12px; height: 12px; margin: 0 2px; }
+        .bakai-lang-btn { font-size: 10.5px; padding: 4px 5px; }
+      }
       @media print { .bakai-lang-bar { display: none !important; } }
     `;
     document.head.appendChild(st);
@@ -518,6 +649,8 @@
     try {
       localStorage.setItem('bakai_lang', code);
       localStorage.setItem('bakai_app_lang', code);
+      localStorage.setItem('bakai_ui_lang', code);
+      localStorage.setItem('bakai_chat_lang', code);
       localStorage.setItem('app_lang', String(opt.idx));
       localStorage.setItem('bakai_inj_lang', code);
     } catch {}
@@ -525,6 +658,45 @@
     // Reset cached originals if needed? Keep WeakMap on existing nodes; new nodes record fresh Hebrew!
     translateDom(code);
     window.dispatchEvent(new CustomEvent('bakai-lang-change', { detail: { lang: code } }));
+  }
+
+  function createBarElement() {
+    ensureStyles();
+    const bar = document.createElement('div');
+    bar.className = 'bakai-lang-bar notranslate no-print';
+    bar.setAttribute('translate', 'no');
+    bar.setAttribute('dir', 'ltr');
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Language selector');
+    bar.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>' +
+      OPTIONS.map(o => `<button type="button" translate="no" class="bakai-lang-btn notranslate" data-lang="${o.code}">${o.label}</button>`).join('');
+
+    bar.querySelectorAll('.bakai-lang-btn').forEach(btn => {
+      btn.addEventListener('click', function () {
+        setLang(this.dataset.lang);
+      });
+    });
+    const cur = getLang();
+    bar.querySelectorAll('.bakai-lang-btn').forEach(btn => {
+      const act = btn.dataset.lang === cur;
+      btn.classList.toggle('active', act);
+      btn.setAttribute('aria-pressed', act ? 'true' : 'false');
+    });
+    return bar;
+  }
+
+  function ensureObserver() {
+    if (_observer || !document.body) return;
+    let timer = null;
+    _observer = new MutationObserver(() => {
+      if (_applying) return;
+      const l = getLang();
+      if (l === 'he') return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => translateDom(getLang()), 20);
+    });
+    _observer.observe(document.body, { childList: true, subtree: true });
   }
 
   function mountBar() {
@@ -541,21 +713,7 @@
       document.querySelector('.topbar > div:last-child');
     if (!host) return;
 
-    const bar = document.createElement('div');
-    bar.className = 'bakai-lang-bar notranslate no-print';
-    bar.setAttribute('translate', 'no');
-    bar.setAttribute('dir', 'ltr');
-    bar.setAttribute('role', 'group');
-    bar.setAttribute('aria-label', 'Language selector');
-    bar.innerHTML =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>' +
-      OPTIONS.map(o => `<button type="button" translate="no" class="bakai-lang-btn notranslate" data-lang="${o.code}">${o.label}</button>`).join('');
-
-    bar.querySelectorAll('.bakai-lang-btn').forEach(btn => {
-      btn.addEventListener('click', function () {
-        setLang(this.dataset.lang);
-      });
-    });
+    const bar = createBarElement();
 
     // Place right after font-btns if present, otherwise first inside host tools
     const fontBtns = host.querySelector('.font-btns');
@@ -566,22 +724,25 @@
     const cur = getLang();
     updateButtons(cur);
     if (cur !== 'he') translateDom(cur);
-
-    if (!_observer) {
-      let timer = null;
-      _observer = new MutationObserver(() => {
-        if (_applying) return;
-        const l = getLang();
-        if (l === 'he') return;
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => translateDom(getLang()), 20);
-      });
-      _observer.observe(document.body, { childList: true, subtree: true });
-    }
+    ensureObserver();
   }
 
   window.getBakaiLang = getLang;
   window.setBakaiLang = setLang;
+  window.createBakaiLangBarElement = createBarElement;
+  window.mountBakaiLangBar = function (hostEl, beforeEl) {
+    if (!hostEl) return null;
+    ensureStyles();
+    let bar = hostEl.querySelector('.bakai-lang-bar');
+    if (!bar) {
+      bar = createBarElement();
+      if (beforeEl && beforeEl.parentElement === hostEl) hostEl.insertBefore(bar, beforeEl);
+      else hostEl.insertBefore(bar, hostEl.firstChild);
+    }
+    updateButtons(getLang());
+    ensureObserver();
+    return bar;
+  };
   window.translateBakaiDom = function () { translateDom(getLang()); };
   window.trBakaiText = function (str) { return translateString(String(str || ''), getLang()); };
 

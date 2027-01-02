@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
   <title>BakAI-II | צ׳אט חכם</title>
   <link rel="icon" type="image/png" sizes="192x192" href="/logo-192.png?v=4" />
   <link rel="icon" type="image/png" sizes="512x512" href="/logo-512.png?v=4" />
@@ -32,7 +32,7 @@
       --mint-border: #BAE0C8;
     }
     * { box-sizing: border-box; }
-    html, body { height: 100%; margin: 0; padding: 0; }
+    html, body { height: 100%; margin: 0; padding: 0; touch-action: manipulation; }
     body {
       font-family: 'Heebo', system-ui, -apple-system, sans-serif;
       background: var(--bg);
@@ -89,7 +89,7 @@
     }
     .chat-toolbar select {
       flex: 1; min-width: 180px; padding: 7px 10px; border: 1px solid #cbd5e1;
-      border-radius: 8px; font-size: 13px; direction: rtl; font-family: inherit;
+      border-radius: 8px; font-size: 13px; direction: inherit; font-family: inherit;
     }
     .starter-chips {
       padding: 8px 16px; border-bottom: 1px solid var(--border);
@@ -109,7 +109,7 @@
     .msg.user { background: #EDF3FA; color: #162E50; border: 1px solid #C9D8EB; border-radius: 16px 4px 16px 16px; align-self: flex-start; font-weight: 600; }
     .msg.bot { background: #fff; color: var(--text); border: 1px solid #E8ECEF; border-radius: 16px 16px 4px 16px; align-self: flex-end; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.035); }
     .msg.bot table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13px; display: block; overflow-x: auto; }
-    .msg.bot th, .msg.bot td { border: none; border-bottom: 1px solid #E8EDF3; padding: 8px 11px; text-align: right; white-space: nowrap; }
+    .msg.bot th, .msg.bot td { border: none; border-bottom: 1px solid #E8EDF3; padding: 8px 11px; text-align: start; white-space: nowrap; }
     .msg.bot th { background: #F3F6FA; color: var(--brand); border-bottom: 2px solid #D5DFEB; }
     .msg-num-badge { display: inline-block; font-size: 11px; font-weight: 800; color: var(--muted); background: #f8fafc; border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; margin-bottom: 5px; direction: ltr; }
     .chat-report-link { display: inline-flex; align-items: center; gap: 5px; background: var(--accent-bg); color: var(--brand); border: 1px solid var(--accent-border); border-radius: 8px; padding: 4px 10px; margin: 3px 2px; font-size: 13px; font-weight: 700; text-decoration: none; }
@@ -124,7 +124,7 @@
     }
     .chat-input-bar input, .chat-input-bar textarea {
       flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #cbd5e1;
-      border-radius: 8px; font-size: 14px; direction: rtl; font-family: inherit;
+      border-radius: 8px; font-size: 14px; direction: inherit; font-family: inherit;
       resize: none; overflow-y: auto; min-height: 42px; max-height: 112px; line-height: 1.4;
     }
     .login-overlay {
@@ -142,7 +142,7 @@
       .topbar {
         padding: 5px 10px;
         gap: 6px;
-        flex-wrap: nowrap;
+        flex-wrap: wrap;
         min-height: 40px;
       }
       .brand { gap: 6px; flex: 1 1 auto; min-width: 0; }
@@ -151,16 +151,18 @@
       #fleetMonitorBtn { display: none !important; }
       .brand h1 { font-size: 13.5px; line-height: 1.2; }
       .bakai-ver-pill { font-size: 9.5px !important; padding: 1px 6px !important; margin-right: 4px !important; }
-      .topbar-actions { gap: 5px; flex-wrap: nowrap; flex-shrink: 0; }
-      .farm-select { max-width: 118px; padding: 4px 6px; font-size: 11.5px; }
+      .topbar-actions { gap: 5px; flex-wrap: wrap; max-width: 100%; }
+      .farm-select { max-width: 112px; padding: 4px 6px; font-size: 16px; }
       #portalBackLink { padding: 4px 8px; font-size: 12px; white-space: nowrap; }
+      .chat-input-bar input, .chat-input-bar textarea, .chat-toolbar select { font-size: 16px !important; }
     }
   </style>
   <script src="/static/bakai_pin_gate.js?v=5"></script>
   <script src="/static/bakai_version.js" defer></script>
-  <script src="/static/bakai_chat_kit.js?v=20"></script>
+  <script src="/static/bakai_lang_bar.js?v=4" defer></script>
+  <script src="/static/bakai_chat_kit.js?v=21"></script>
   <script src="/static/bakai_cowcard_modal.js?v=3"></script>
-  <script src="/static/bakai_agent_voice.js?v=7"></script>
+  <script src="/static/bakai_agent_voice.js?v=8"></script>
 </head>
 <body>
   <div class="login-overlay hidden" id="loginOverlay">
@@ -195,6 +197,7 @@
       </div>
     </div>
     <div class="topbar-actions">
+      <div id="bakaiLangBarHost" class="notranslate"></div>
       <select id="farmSwitcher" class="farm-select" style="display:none;" onchange="switchFarm(this.value)"></select>
       <a class="btn" id="fleetMonitorBtn" href="/app/security/?tab=fleet" style="display:none;">📡 מוניטור רפתות</a>
       <a class="btn" id="portalBackLink" href="/">🏠 פתח פורטל</a>
@@ -216,7 +219,7 @@
     </div>
     <div class="drawer-body">
       <div class="chat-messages" id="chatMessages">
-        <div class="msg bot">שלום! אני בקאי. שאל כל שאלה על העדר — החלון ניתן להזזה ולשינוי גודל בחופשיות ומסתנכרן עם הפורטל הראשי.</div>
+        <div class="msg bot bck-welcome-msg">שלום! אני בקאי. שאל כל שאלה על העדר — החלון ניתן להזזה ולשינוי גודל בחופשיות ומסתנכרן עם הפורטל הראשי.</div>
       </div>
     </div>
     <div class="chat-input-bar">
@@ -420,20 +423,95 @@ function getChatCtrl() {
 function updateFarmTitle() {
   const isSuper = authState.user && authState.user.role === 'super_admin';
   const f = (authState.farms || []).find(x => x.farm_id === FARM_ID);
-  const name = f ? f.farm_name : `משק ${FARM_ID}`;
+  const rawName = f ? f.farm_name : `משק ${FARM_ID}`;
+  const tr = (s) => (window.trBakaiText ? window.trBakaiText(s) : s);
+  const name = tr(rawName);
   if (isSuper && _fleetScope) {
-    document.getElementById('topbarTitle').textContent = '👑 בקאי ראשי — כל הרפתות (בקרת ענן)';
-    document.title = 'BakAI Main | כל הרפתות';
+    document.getElementById('topbarTitle').textContent = tr('👑 בקאי ראשי — כל הרפתות (בקרת ענן)');
+    document.title = 'BakAI Main | ' + tr('כל הרפתות');
     const mem = document.getElementById('chatMemoryInfo');
-    if (mem) mem.textContent = 'מצב תפעול ענן חוצה־רפתות · גישה ישירה לכל הרפתות הפעילות';
+    if (mem) mem.textContent = tr('מצב תפעול ענן חוצה־רפתות · גישה ישירה לכל הרפתות הפעילות');
   } else {
     document.getElementById('topbarTitle').textContent = `BakAI — ${name} (${FARM_ID})`;
     document.title = `BakAI Chat | ${name} (${FARM_ID})`;
     const mem = document.getElementById('chatMemoryInfo');
-    if (mem) mem.textContent = 'שיחה אינסופית בחלון נפרד · מסונכרנת בזמן אמת';
+    if (mem) mem.textContent = tr('שיחה אינסופית בחלון נפרד · מסונכרנת בזמן אמת');
   }
   document.getElementById('portalBackLink').href = `/?farm=${encodeURIComponent(FARM_ID)}`;
 }
+const STARTER_CHIPS_LOCALIZED = {
+  he: {
+    farm: [
+      { label: 'מה דורש תשומת לב היום?', prompt: 'בוקר טוב, מה המצב בעדר היום ומה דורש תשומת לב?' },
+      { label: 'סיכום קבוצות וחמ"מ', prompt: 'תן לי סיכום קבוצות עם חמ"מ שבועי' },
+      { label: 'יציאות והמלטות מ-2021', prompt: 'תן לי נתוני יציאות, תמותה והמלטות שנתיים החל מ-2021' },
+      { label: 'טיפולים וזימוני רופא', prompt: 'אילו פרות טופלו השבוע או ממתינות לרופא?' },
+    ],
+    super: [
+      { label: '📡 מצב כל הרפתות ותקלות', prompt: 'בדוק בזמן אמת את מצב כל הרפתות הפעילות (גורפינקל ואבידן): חיישנים, נעה, ICBA, דופק קצה ותקלות פתוחות' },
+      { label: '📊 כיסוי וחורים (גורפינקל + אבידן)', prompt: 'הרץ סקירת כיסוי וחורים מלאה לשתי הרפתות (גורפינקל ואבידן) ופרט איפה חסרים חודשים או ימים' },
+      { label: '🖥️ לוגים מתחנת אבידן', prompt: 'משוך את הלוגים ומצב המשימות המתוזמנות מתחנת הקצה של רפת אבידן' },
+      { label: '🚨 חריגות היום (כל הרפתות)', prompt: 'מה דורש תשומת לב דחופה היום ברפת גורפינקל וברפת אבידן?' },
+    ],
+  },
+  en: {
+    farm: [
+      { label: 'What needs attention today?', prompt: 'Good morning, what is the herd status today and what needs attention?' },
+      { label: 'Groups & Weekly ECM', prompt: 'Give me a summary of groups with weekly ECM' },
+      { label: 'Exits & Calvings since 2021', prompt: 'Give me yearly exits, mortality, and calving stats starting from 2021' },
+      { label: 'Treatments & Vet Queue', prompt: 'Which cows were treated this week or are waiting for the vet?' },
+    ],
+    super: [
+      { label: '📡 All Farms & Open Alerts', prompt: 'Check real-time status of all active farms (Gurfinkel & Avidan): sensors, NOA, ICBA, edge heartbeat, and open incidents' },
+      { label: '📊 Coverage & Gaps', prompt: 'Run a full data coverage and gap check for both farms (Gurfinkel & Avidan)' },
+      { label: '🖥️ Avidan Edge Station Logs', prompt: 'Fetch recent logs and scheduled tasks status from Avidan farm edge PC' },
+      { label: '🚨 Urgent Today (All Farms)', prompt: 'What needs urgent attention today at Gurfinkel and Avidan farms?' },
+    ],
+  },
+  th: {
+    farm: [
+      { label: 'วันนี้อะไรต้องดูแลเป็นพิเศษ?', prompt: 'สวัสดีตอนเช้า วันนี้สถานการณ์ฝูงโคเป็นอย่างไรและมีอะไรต้องดูแลเป็นพิเศษ?' },
+      { label: 'สรุปกลุ่มและน้ำนม (ECM)', prompt: 'ขอสรุปกลุ่มโคพร้อมค่าเฉลี่ยน้ำนม ECM รายสัปดาห์' },
+      { label: 'คัดออกและคลอดลูกตั้งแต่ 2021', prompt: 'ขอข้อมูลการคัดออก การตาย และการคลอดลูกรายปีตั้งแต่ปี 2021' },
+      { label: 'การรักษาและคิวสัตวแพทย์', prompt: 'มีโคตัวไหนได้รับการรักษาในสัปดาห์นี้หรือกำลังรอสัตวแพทย์บ้าง?' },
+    ],
+    super: [
+      { label: '📡 สถานะทุกฟาร์มและปัญหา', prompt: 'ตรวจสอบสถานะสดของทุกฟาร์ม (Gurfinkel และ Avidan): เซ็นเซอร์ NOA ICBA และปัญหาที่เปิดอยู่' },
+      { label: '📊 ตรวจสอบความครบถ้วนของข้อมูล', prompt: 'ตรวจสอบความครบถ้วนและช่องว่างของข้อมูลทั้งสองฟาร์ม' },
+      { label: '🖥️ บันทึกระบบฟาร์ม Avidan', prompt: 'ดึงบันทึกและสถานะงานที่ตั้งเวลาไว้จากเครื่องฟาร์ม Avidan' },
+      { label: '🚨 เรื่องเร่งด่วนวันนี้ (ทุกฟาร์ม)', prompt: 'วันนี้มีอะไรต้องดูแลด่วนในฟาร์ม Gurfinkel และ Avidan บ้าง?' },
+    ],
+  },
+  ml: {
+    farm: [
+      { label: 'ഇന്ന് ശ്രദ്ധിക്കേണ്ട കാര്യങ്ങൾ?', prompt: 'ഇന്ന് ഫാമിലെ സ്ഥിതി എന്താണ്, ഏതെല്ലാം പശുക്കളെ പ്രത്യേകം ശ്രദ്ധിക്കണം?' },
+      { label: 'ഗ്രൂപ്പുകളും ECM സംഗ്രഹവും', prompt: 'ഗ്രൂപ്പുകളുടെയും പ്രതിവാര ECM-ന്റെയും സംഗ്രഹം നൽകുക' },
+      { label: '2021 മുതലുള്ള പ്രസവങ്ങളും പുറത്താക്കലുകളും', prompt: '2021 മുതലുള്ള വാർഷിക പ്രസവ, മരണ, പുറത്താക്കൽ കണക്കുകൾ നൽകുക' },
+      { label: 'ചികിത്സകളും വെറ്റ് ക്യൂവും', prompt: 'ഈ ആഴ്ച ചികിത്സിച്ച അല്ലെങ്കിൽ ഡോക്ടറെ കാത്തിരിക്കുന്ന പശുക്കൾ ഏതെല്ലാം?' },
+    ],
+    super: [
+      { label: '📡 എല്ലാ ഫാമുകളുടെയും നില', prompt: 'എല്ലാ സജീവ ഫാമുകളുടെയും (Gurfinkel, Avidan) തത്സമയ നിലയും അലർട്ടുകളും പരിശോധിക്കുക' },
+      { label: '📊 ഡാറ്റ കവറേജ് പരിശോധന', prompt: 'രണ്ട് ഫാമുകളുടെയും ഡാറ്റ കവറേജും വിടവുകളും പരിശോധിക്കുക' },
+      { label: '🖥️ Avidan സ്റ്റേഷൻ ലോഗുകൾ', prompt: 'Avidan ഫാം എഡ്ജ് പിസിയിൽ നിന്നുള്ള ലോഗുകളും ടാസ്ക് നിലയും കാണിക്കുക' },
+      { label: '🚨 ഇന്നത്തെ അടിയന്തര കാര്യങ്ങൾ', prompt: 'ഇന്ന് Gurfinkel, Avidan ഫാമുകളിൽ അടിയന്തരമായി ശ്രദ്ധിക്കേണ്ട കാര്യങ്ങൾ എന്തൊക്കെ?' },
+    ],
+  },
+};
+function renderStarterChips() {
+  const chipsBox = document.getElementById('starterChipsBox');
+  if (!chipsBox) return;
+  const isSuper = !!(authState.user && authState.user.role === 'super_admin');
+  const lang = (window.getBakaiLang ? window.getBakaiLang() : 'he') || 'he';
+  const pack = STARTER_CHIPS_LOCALIZED[lang] || STARTER_CHIPS_LOCALIZED.he;
+  const list = isSuper ? pack.super : pack.farm;
+  chipsBox.innerHTML = list.map((c) =>
+    `<button type="button" class="starter-chip" data-prompt="${esc(c.prompt)}" onclick="askStarter(this.dataset.prompt)">${esc(c.label)}</button>`
+  ).join('');
+}
+window.addEventListener('bakai-lang-change', () => {
+  updateFarmTitle();
+  renderStarterChips();
+});
 function applyAuthUi(data) {
   authState = { user: data.user, farms: data.farms || [] };
   const validFarmIds = authState.farms.map(f => f.farm_id);
@@ -469,17 +547,7 @@ function applyAuthUi(data) {
   } else {
     switcher.style.display = 'none';
   }
-  const chipsBox = document.getElementById('starterChipsBox');
-  if (chipsBox) {
-    if (isSuper) {
-      chipsBox.innerHTML = `
-        <button class="starter-chip" onclick="askStarter('בדוק בזמן אמת את מצב כל הרפתות הפעילות (גורפינקל ואבידן): חיישנים, נעה, ICBA, דופק קצה ותקלות פתוחות')">📡 מצב כל הרפתות ותקלות</button>
-        <button class="starter-chip" onclick="askStarter('הרץ סקירת כיסוי וחורים מלאה לשתי הרפתות (גורפינקל ואבידן) ופרט איפה חסרים חודשים או ימים')">📊 כיסוי וחורים (גורפינקל + אבידן)</button>
-        <button class="starter-chip" onclick="askStarter('משוך את הלוגים ומצב המשימות המתוזמנות מתחנת הקצה של רפת אבידן')">🖥️ לוגים מתחנת אבידן</button>
-        <button class="starter-chip" onclick="askStarter('מה דורש תשומת לב דחופה היום ברפת גורפינקל וברפת אבידן?')">🚨 חריגות היום (כל הרפתות)</button>
-      `;
-    }
-  }
+  renderStarterChips();
   updateFarmTitle();
   return true;
 }

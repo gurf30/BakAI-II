@@ -72,23 +72,35 @@
 
   function detectChatLangFromText(text, pref) {
     const p = String(pref || '').trim().toLowerCase();
-    if (p === 'he' || p === 'en' || p === 'th') return p;
+    if (p === 'he' || p === 'en' || p === 'th' || p === 'ml') return p;
     const s = String(text || '');
+    const mlCnt = (s.match(/[\u0D00-\u0D7F]/g) || []).length;
     const thaiCnt = (s.match(/[\u0E00-\u0E7F]/g) || []).length;
     const heCnt = (s.match(/[\u0590-\u05FF]/g) || []).length;
     const enCnt = (s.match(/[A-Za-z]/g) || []).length;
-    if (thaiCnt >= 2 && thaiCnt >= heCnt) return 'th';
-    if (heCnt >= 1 && heCnt >= thaiCnt) return 'he';
-    if (enCnt >= 3 && heCnt === 0 && thaiCnt === 0) return 'en';
+    if (mlCnt >= 2 && mlCnt >= heCnt && mlCnt >= thaiCnt) return 'ml';
+    if (thaiCnt >= 2 && thaiCnt >= heCnt && thaiCnt >= mlCnt) return 'th';
+    if (heCnt >= 1 && heCnt >= thaiCnt && heCnt >= mlCnt) return 'he';
+    if (enCnt >= 3 && heCnt === 0 && thaiCnt === 0 && mlCnt === 0) return 'en';
     return 'he';
   }
-  function dirForChatLang(lang) { return (lang === 'en' || lang === 'th') ? 'ltr' : 'rtl'; }
+  function dirForChatLang(lang) { return (lang === 'en' || lang === 'th' || lang === 'ml') ? 'ltr' : 'rtl'; }
   global.__bakaiDetectChatLang = detectChatLangFromText;
   global.__bakaiDirForChatLang = dirForChatLang;
 
   function buildWaitingQuipDeck(questionText, farmId, langPref) {
     const q = String(questionText || '').trim();
     const effLang = detectChatLangFromText(q, langPref);
+    if (effLang === 'ml') {
+      const toO = (t) => ({ text: t, cow_tag: null });
+      return [
+        toO('🤠 നല്ല ചോദ്യം — ഫാം ഡാറ്റ പരിശോധിക്കുന്നു...'),
+        toO('💡 അറിയാമോ? 1 ലിറ്റർ പാൽ ഉത്പാദിപ്പിക്കാൻ ഏകദേശം 450 ലിറ്റർ രക്തം അകിടിലൂടെ ഒഴുകുന്നു!'),
+        toO('🔍 NOA, Afimilk വിവരങ്ങൾ കൃത്യമായി ഒത്തുനോക്കുന്നു...'),
+        toO('📊 ഓരോ പശുവിന്റെയും നമ്പറും തീയതിയും പരിശോധിക്കുന്നു...'),
+        toO('🏁 ഉടൻ മറുപടി തയ്യാറാകും!')
+      ];
+    }
     if (effLang === 'en') {
       const toO = (t) => ({ text: t, cow_tag: null });
       return [
@@ -356,7 +368,7 @@
       }
       .bck-toast-undo:hover { background: #E7EEF6; }
       /* Warm Claude x BakAI Portal aesthetic (preserving Heebo font) */
-      #aiDrawer { position: relative; background: #FAF9F7 !important; }
+      #aiDrawer { position: relative; background: #FAF9F7 !important; touch-action: manipulation; }
       #aiDrawer .drawer-body { background: #FAF9F7; }
       #aiDrawer .chat-messages { gap: 14px; }
       #aiDrawer .msg {
@@ -383,7 +395,7 @@
       }
       #aiDrawer .msg.bot th, #aiDrawer .msg.bot td {
         border: none !important; border-bottom: 1px solid #E8EDF3 !important;
-        padding: 8px 11px !important; text-align: right; white-space: nowrap;
+        padding: 8px 11px !important; text-align: start; white-space: nowrap;
       }
       #aiDrawer .msg.bot th {
         background: #F3F6FA; color: #1B365D; font-weight: 700;
@@ -441,7 +453,12 @@
         display: flex; flex-direction: column;
         transform: translateX(102%); transition: transform 0.2s ease;
       }
-      .bck-sessions-panel.open { transform: translateX(0); }
+      html[dir="ltr"] .bck-sessions-panel {
+        right: auto; left: 0; border-left: none; border-right: 1px solid #DDD8CE;
+        box-shadow: 8px 0 28px rgba(15, 23, 42, 0.14);
+        transform: translateX(-102%);
+      }
+      .bck-sessions-panel.open, html[dir="ltr"] .bck-sessions-panel.open { transform: translateX(0); }
       .bck-sess-panel-hdr {
         padding: 12px 14px 8px; display: flex; align-items: center; justify-content: space-between;
         border-bottom: 1px solid #ECE8E0;
@@ -849,7 +866,8 @@
           padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)) !important;
           gap: 5px !important;
         }
-        #aiDrawer .chat-input-bar textarea { min-height: 36px !important; padding: 6px 9px !important; font-size: 14px !important; }
+        #aiDrawer .chat-input-bar textarea { min-height: 38px !important; padding: 7px 10px !important; font-size: 16px !important; }
+        #aiDrawer .chat-input-bar input, #aiDrawer .chat-toolbar select { font-size: 16px !important; }
         #aiDrawer .bck-attach-btn { width: 36px !important; height: 36px !important; }
         #aiDrawer #aiSendBtn { padding: 7px 11px !important; font-size: 13px !important; }
         /* Keyboard-aware sizing: drawer follows the visible viewport so the input bar never hides behind the on-screen keyboard */
@@ -1992,7 +2010,7 @@
         ? opts.getEmptyGreeting()
         : 'שלום! אני בקאי. שאל כל שאלה, צרף צילום מסך או תמונה — והשיחה מסונכרנת ברצף אינסופי בין המחשב לטלפון.';
       if (!sessionId) {
-        box.innerHTML = `<div class="msg bot">${emptyGreeting}</div>`;
+        box.innerHTML = `<div class="msg bot bck-welcome-msg">${emptyGreeting}</div>`;
         updateMemoryInfo(0);
         syncDeleteSessionBtnState();
         return;
@@ -2004,7 +2022,7 @@
         knownUpdatedAt = (data.session && data.session.updated_at) || knownUpdatedAt;
         box.innerHTML = '';
         if (!msgs.length) {
-          box.innerHTML = `<div class="msg bot">${emptyGreeting}</div>`;
+          box.innerHTML = `<div class="msg bot bck-welcome-msg">${emptyGreeting}</div>`;
           updateMemoryInfo(0);
           return;
         }
@@ -2023,7 +2041,7 @@
         setSessionId('');
         setManualPick(false);
         loadedSessionId = '';
-        box.innerHTML = '<div class="msg bot">מתחיל שיחה חדשה. במה אוכל לעזור?</div>';
+        box.innerHTML = '<div class="msg bot bck-welcome-msg">מתחיל שיחה חדשה. במה אוכל לעזור?</div>';
         updateMemoryInfo(0);
       }
     }
@@ -2319,10 +2337,7 @@
           });
           box.appendChild(banner);
         } else {
-          const emptyGreeting = (typeof opts.getEmptyGreeting === 'function')
-            ? opts.getEmptyGreeting()
-            : 'שלום! אני בקאי. שאל כל שאלה, צרף צילום מסך או תמונה — והשיחה מסונכרנת ברצף אינסופי בין המחשב לטלפון.';
-          box.innerHTML = `<div class="msg bot">${emptyGreeting}</div>`;
+          box.innerHTML = `<div class="msg bot bck-welcome-msg">${emptyGreeting}</div>`;
         }
       }
       updateMemoryInfo(0);
@@ -2651,44 +2666,48 @@
     }
 
     function getSelectedLang() {
-      const sel = document.getElementById('bckLangSelect');
-      const v = sel ? String(sel.value || '').trim().toLowerCase() : (localStorage.getItem('bakai_chat_lang') || 'auto');
-      return (v === 'he' || v === 'en' || v === 'th') ? v : 'auto';
+      if (typeof global.getBakaiLang === 'function') return global.getBakaiLang();
+      const raw = String(
+        localStorage.getItem('bakai_lang') ||
+        localStorage.getItem('bakai_app_lang') ||
+        localStorage.getItem('bakai_ui_lang') ||
+        localStorage.getItem('bakai_chat_lang') ||
+        'he'
+      ).trim().toLowerCase();
+      return (raw === 'he' || raw === 'en' || raw === 'th' || raw === 'ml') ? raw : 'he';
     }
 
     function applyInputLangDirection(langPref) {
       const inp = document.getElementById('aiQuestion');
       if (!inp) return;
-      inp.dir = (langPref === 'en' || langPref === 'th') ? 'ltr' : 'auto';
+      const isLtr = (langPref === 'en' || langPref === 'th' || langPref === 'ml');
+      inp.dir = isLtr ? 'ltr' : 'rtl';
       if (langPref === 'en') inp.placeholder = 'Ask BakAI...';
       else if (langPref === 'th') inp.placeholder = 'ถาม BakAI...';
+      else if (langPref === 'ml') inp.placeholder = 'BakAI-യോട് ചോദിക്കുക...';
       else inp.placeholder = 'שאל את בקאי...';
     }
 
+    let _langEventWired = false;
     function ensureLangPicker() {
-      const toolbar = document.querySelector('#aiDrawer .chat-toolbar');
-      if (!toolbar) return;
-      let lsel = document.getElementById('bckLangSelect');
-      if (!lsel) {
-        lsel = document.createElement('select');
-        lsel.id = 'bckLangSelect';
-        lsel.title = 'בחירת שפת שיחה / Chat language / เลือกภาษา';
-        lsel.style.cssText = 'max-width:136px; font-size:12px; font-weight:700; border:1px solid #D2D8E0; border-radius:8px; padding:4px 6px; background:#fff; color:#1B365D; flex:0 0 auto;';
-        lsel.innerHTML =
-          '<option value="auto">🌐 זיהוי אוטומטי</option>' +
-          '<option value="he">🇮🇱 עברית</option>' +
-          '<option value="en">🇬🇧 English</option>' +
-          '<option value="th">🇹🇭 ไทย</option>';
-        const saved = localStorage.getItem('bakai_chat_lang') || 'auto';
-        lsel.value = (saved === 'he' || saved === 'en' || saved === 'th') ? saved : 'auto';
-        applyInputLangDirection(lsel.value);
-        lsel.addEventListener('change', () => {
-          localStorage.setItem('bakai_chat_lang', lsel.value || 'auto');
-          applyInputLangDirection(lsel.value);
+      const oldSel = document.getElementById('bckLangSelect');
+      if (oldSel) oldSel.remove();
+      const curLang = getSelectedLang();
+      applyInputLangDirection(curLang);
+      const drawer = document.getElementById('aiDrawer');
+      if (drawer && !opts.standaloneWindow && drawer.dataset.standalone !== '1') {
+        const hdr = drawer.querySelector('.drawer-header');
+        const host = document.getElementById('bakaiLangBarHost') || (hdr && hdr.lastElementChild);
+        if (host && typeof global.mountBakaiLangBar === 'function') {
+          global.mountBakaiLangBar(host, host.firstElementChild || null);
+        }
+      }
+      if (!_langEventWired) {
+        _langEventWired = true;
+        global.addEventListener('bakai-lang-change', (ev) => {
+          const l = (ev && ev.detail && ev.detail.lang) || getSelectedLang();
+          applyInputLangDirection(l);
         });
-        const delBtn = document.getElementById('bckDeleteSessionBtn');
-        if (delBtn && delBtn.parentElement === toolbar) toolbar.insertBefore(lsel, delBtn);
-        else toolbar.appendChild(lsel);
       }
     }
 
@@ -2886,7 +2905,7 @@
       const effReqLang = detectChatLangFromText(q, langPref);
       let liveStatusText = effReqLang === 'en'
         ? 'Checking farm data...'
-        : (effReqLang === 'th' ? 'กำลังตรวจสอบข้อมูลฟาร์ม...' : 'בודק נתונים ברפת...');
+        : (effReqLang === 'th' ? 'กำลังตรวจสอบข้อมูลฟาร์ม...' : (effReqLang === 'ml' ? 'ഫാം ഡാറ്റ പരിശോധിക്കുന്നു...' : 'בודק נתונים ברפת...'));
       let statusStepCount = 1;
       let isStreamingChunks = false;
       const sendStartedAt = Date.now();
@@ -2898,7 +2917,7 @@
           if (facts && facts.length && lastQuipIdx <= 0) {
             const firstKept = quipDeck[0];
             const firstTxt = firstKept && firstKept.text;
-            const rebuilt = buildWaitingQuipDeck(q, curFarmId);
+            const rebuilt = buildWaitingQuipDeck(q, curFarmId, langPref);
             quipDeck = firstKept ? [firstKept, ...rebuilt.filter(x => x.text !== firstTxt)] : rebuilt;
           }
         });
