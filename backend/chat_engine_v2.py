@@ -18,6 +18,7 @@ Capabilities:
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
 import os
@@ -478,10 +479,39 @@ def _load_farm_memory_context(farm_id: str) -> str:
     return "\n\n".join(blocks)
 
 
+def _is_antigravity_sdk_installed() -> bool:
+    try:
+        return importlib.util.find_spec("google.antigravity") is not None
+    except Exception:
+        return False
+
+
+def _is_antigravity_sdk_ready() -> bool:
+    return _is_antigravity_sdk_installed() and bool((os.getenv("GEMINI_API_KEY") or "").strip())
+
+
 def get_configured_providers() -> list[dict[str, Any]]:
     """Return status of supported AI chat providers (without exposing API keys)."""
     active_pref = (os.getenv("BAKAI_CHAT_PROVIDER") or "auto").strip().lower()
+    active_engine = (os.getenv("BAKAI_CHAT_ENGINE") or "v2").strip().lower()
     out: list[dict[str, Any]] = []
+    if _is_antigravity_sdk_installed():
+        ag_ready = _is_antigravity_sdk_ready()
+        ag_neon = (os.getenv("ANTIGRAVITY_CHAT_MODEL") or "gemini-4-neon").strip()
+        out.append({
+            "id": "antigravity",
+            "label": "Antigravity SDK (Neon)",
+            "configured": ag_ready,
+            "default_model": ag_neon,
+            "selected_by_env": active_engine == "antigravity" or active_pref in ("antigravity", "antigravity_neon"),
+        })
+        out.append({
+            "id": "antigravity_fast",
+            "label": "Antigravity SDK (Fast)",
+            "configured": ag_ready,
+            "default_model": "gemini-4-hydrogen",
+            "selected_by_env": active_pref in ("antigravity_fast", "antigravity_hydrogen"),
+        })
     for pid in _AUTO_PROVIDER_ORDER:
         spec = _PROVIDER_SPECS[pid]
         has_key = bool((os.getenv(spec["env_key"]) or "").strip())
@@ -1755,6 +1785,505 @@ EXTERNAL_READONLY_TOOL_ALLOWLIST: frozenset[str] = frozenset({
 })
 
 
+def build_v2_tool_bundle(
+    farm_id: str,
+    user_role: str | None,
+    is_main_global: bool,
+    allowed_tools: frozenset[str] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any], set[str], set[str]]:
+    """Build filtered tool declarations, callable map, read-set, and write-set for a farm/role context."""
+    from backend.ai_agent import (
+        TOOL_DECLARATIONS,
+        TOOLS_MAP,
+        _ACTION_TOOLS,
+        _READ_DATA_TOOLS,
+        _SUPER_ADMIN_TOOL_DECLS,
+    )
+    from backend.avidan_apps_api import run_avidan_generate_move_batch
+    from backend.chat_vet_tools import analyze_cow_health_and_fpr, check_farm_data_freshness
+    from backend.repro_analytics import analyze_reproduction_and_calving_stats
+    from backend.research_engine import fetch_web_page, web_search
+
+    raw_decls = list(TOOL_DECLARATIONS[0]["functionDeclarations"]) + _V2_EXTRA_TOOL_DECLS
+    if user_role == "super_admin" and allowed_tools is None:
+        raw_decls = raw_decls + list(_SUPER_ADMIN_TOOL_DECLS)
+    raw_decls = _filter_v2_tool_declarations(raw_decls, str(farm_id), str(user_role or ""), is_main_global)
+    if allowed_tools is not None:
+        raw_decls = [d for d in raw_decls if d.get("name") in allowed_tools]
+
+    def _tool_generate_avidan_move_batch(
+        kind: str = "dry",
+        publish: bool = True,
+        sections: list[str] | None = None,
+        exclude_cows: list[str] | None = None,
+        group_adjustments: dict[str, int] | None = None,
+        respect_dry_cap: bool = True,
+        batch_id: str | None = None,
+        farm_id: str = "155100",
+    ) -> dict[str, Any]:
+        if str(farm_id).strip() != "155100":
+            return {"error": "כלי יצירת אצוות ההעברות זמין לרפת אבידן (155100) בלבד."}
+        return run_avidan_generate_move_batch(
+            kind=kind,
+            dry_run=(not bool(publish)),
+            batch_id=batch_id,
+            replace_existing=True,
+            sections=sections,
+            exclude_cows=exclude_cows,
+            group_adjustments=group_adjustments,
+            respect_dry_cap=bool(respect_dry_cap),
+        )
+
+    local_tools = dict(TOOLS_MAP)
+    local_tools["get_farm_schema"] = get_farm_schema
+    local_tools["get_herd_yield_and_pregnancy"] = get_herd_yield_and_pregnancy
+    local_tools["check_farm_data_freshness"] = check_farm_data_freshness
+    local_tools["analyze_cow_health_and_fpr"] = analyze_cow_health_and_fpr
+    local_tools["analyze_reproduction_and_calving_stats"] = analyze_reproduction_and_calving_stats
+    local_tools["generate_avidan_move_batch"] = _tool_generate_avidan_move_batch
+    local_tools["search_chat_memory"] = search_chat_memory
+    local_tools["save_farm_knowledge"] = save_farm_knowledge
+    local_tools["recall_farm_knowledge"] = recall_farm_knowledge
+    local_tools["ui_navigate_cow"] = ui_navigate_cow
+    local_tools["get_cow_mating_explanation"] = get_cow_mating_explanation
+    local_tools["insem_add_cow"] = insem_add_cow
+    local_tools["insem_remove_cow"] = insem_remove_cow
+    local_tools["insem_override_bull"] = insem_override_bull
+    local_tools["web_search"] = web_search
+    local_tools["fetch_web_page"] = fetch_web_page
+    local_tools["run_farm_read_sql"] = _run_sql_with_column_hints
+
+    v2_read_tools = set(_READ_DATA_TOOLS) | {
+        "get_farm_schema",
+        "get_herd_yield_and_pregnancy",
+        "check_farm_data_freshness",
+        "analyze_cow_health_and_fpr",
+        "analyze_reproduction_and_calving_stats",
+        "generate_avidan_move_batch",
+        "search_chat_memory",
+        "recall_farm_knowledge",
+        "get_cow_mating_explanation",
+        "web_search",
+        "fetch_web_page",
+        "search_animals",
+        "get_daily_tasks",
+        "get_cattleeye_lameness_and_bcs",
+        "get_afimilk_live_alerts",
+        "list_reference_tables",
+        "lookup_reference_table",
+        "get_milk_drop_alerts",
+        "list_farm_custom_apps",
+        "get_farm_custom_app",
+        "get_farm_app_settings",
+        "get_avidan_reports_data",
+        "list_farm_access_codes",
+    }
+    v2_write_action_tools = set(_ACTION_TOOLS) | _INSEM_MUTATION_TOOLS | {
+        "create_report_document",
+        "save_farm_knowledge",
+        "manage_noa_research_preset",
+        "ui_navigate_cow",
+        "create_farm_login_link",
+        "generate_avidan_move_batch",
+    }
+    return raw_decls, local_tools, v2_read_tools, v2_write_action_tools
+
+
+def execute_v2_tool_checked(
+    fn_name: str,
+    fn_args: dict[str, Any],
+    *,
+    farm_id: str,
+    user_role: str | None,
+    is_main_global: bool,
+    allowed_tools: frozenset[str] | None,
+    local_tools: dict[str, Any],
+    v2_write_action_tools: set[str],
+    tools_used: list[str],
+    successful_writes: list[str],
+    ui_actions: list[dict[str, Any]],
+    observed_tool_chunks: list[str],
+    seen_calls: set[tuple[str, str]] | None = None,
+    on_status: Any = None,
+) -> tuple[dict[str, Any] | Any, str]:
+    """Execute one BakAI tool with identical role, farm-isolation, dedup, and audit tracking."""
+    from backend.ai_agent import (
+        _FARM_BUILDER_ADMIN_TOOLS,
+        _SUPER_ADMIN_ONLY_TOOLS,
+        _TOOL_STATUS_LABELS,
+        _json_safe,
+    )
+
+    clean_args = dict(fn_args or {})
+    _missing_main_farm = False
+    if user_role == "super_admin":
+        req_farm = clean_args.get("farm_id") or clean_args.get("target_farm")
+        if fn_name not in _SUPER_ADMIN_ONLY_TOOLS:
+            if req_farm and str(req_farm).upper() != "MAIN":
+                try:
+                    from backend.cloud_ops import resolve_target_farm
+
+                    clean_args["farm_id"] = resolve_target_farm(
+                        str(req_farm),
+                        default_farm_id=("0320013" if is_main_global else farm_id),
+                    )
+                except Exception:
+                    if is_main_global:
+                        _missing_main_farm = True
+                    else:
+                        clean_args["farm_id"] = farm_id
+            elif is_main_global:
+                _missing_main_farm = True
+            else:
+                clean_args["farm_id"] = farm_id
+        elif not is_main_global and not clean_args.get("farm_id"):
+            clean_args["farm_id"] = farm_id
+    else:
+        clean_args["farm_id"] = farm_id
+
+    if allowed_tools is not None and fn_name not in allowed_tools:
+        result: Any = {"error": "כלי זה אינו מותר בממשק שירות לקריאה בלבד."}
+    elif fn_name in _SUPER_ADMIN_ONLY_TOOLS and user_role != "super_admin":
+        result = {"error": "Tool restricted to super_admin"}
+    elif fn_name in _FARM_BUILDER_ADMIN_TOOLS and user_role not in ("farm_admin", "super_admin"):
+        _role_he = {
+            "farm_viewer_ai": "צפייה וצ'אט בלבד",
+            "farm_worker": "עובד רפת",
+        }.get(str(user_role or ""), str(user_role or "לא מזוהה"))
+        result = {"error": (
+            f"פעולה זו מותרת למנהל הרפת בלבד. המשתמש המחובר כרגע במכשיר זה הוא בהרשאת '{_role_he}' "
+            "(ככל הנראה נפתח במכשיר קישור התחברות של משתמש אחר, וההתחברות הוחלפה). "
+            "יש להתחבר מחדש במכשיר עם קוד המנהל ואז לחזור על הבקשה."
+        )}
+    elif fn_name in _INSEM_MUTATION_TOOLS and user_role == "farm_viewer_ai":
+        result = {"error": "משתמש צפייה בלבד אינו מורשה לשנות את תור המזריע."}
+    elif fn_name == "generate_avidan_move_batch" and user_role not in ("farm_admin", "super_admin"):
+        result = {"error": "יצירת אצוות העברות מותרת למנהל הרפת בלבד."}
+    elif _missing_main_farm:
+        result = {"error": "במצב MAIN יש לציין farm_id (למשל '0320013' או '155100')."}
+    else:
+        sig = (fn_name, json.dumps(clean_args, sort_keys=True, ensure_ascii=False, default=str))
+        if seen_calls is not None and sig in seen_calls:
+            result = {"notice": "כלי זה כבר רץ עם אותם פרמטרים. השתמש בנתונים שכבר חזרו וענה כעת."}
+        else:
+            if seen_calls is not None:
+                seen_calls.add(sig)
+            tools_used.append(fn_name)
+            if on_status:
+                label = _V2_TOOL_LABELS.get(fn_name) or _TOOL_STATUS_LABELS.get(fn_name, "בודק נתונים במערכת...")
+                on_status(label)
+            fn = local_tools.get(fn_name)
+            if fn is None:
+                result = {"error": f"Unknown tool: {fn_name}"}
+            else:
+                try:
+                    if fn_name in ("save_farm_custom_app", "rollback_farm_custom_app", "update_farm_app_settings", "rollback_farm_app_settings", "insem_add_cow"):
+                        clean_args.setdefault("_actor_label", "סוכן הרפת")
+                    result = fn(**clean_args)
+                except Exception as exc:
+                    logger.warning("V2 tool %s failed on farm %s: %s", fn_name, farm_id, exc)
+                    result = {"error": str(exc)}
+
+    safe_res = _json_safe(result)
+    if fn_name in v2_write_action_tools and isinstance(safe_res, dict) and not safe_res.get("error") and safe_res.get("ok", True) is not False:
+        successful_writes.append(fn_name)
+    if isinstance(safe_res, dict) and isinstance(safe_res.get("ui_action"), dict):
+        act = safe_res["ui_action"]
+        if act not in ui_actions:
+            ui_actions.append(act)
+    res_json = json.dumps(safe_res, ensure_ascii=False, default=str)
+    observed_tool_chunks.append(res_json[:24000])
+    if len(res_json) > 36000:
+        res_json = res_json[:36000] + ' ...[truncated]"}'
+    return safe_res, res_json
+
+
+def init_v2_session_and_prompt(
+    *,
+    q_text: str,
+    clean_atts: list[dict],
+    farm_id: str,
+    session_id: str | None,
+    channel: str,
+    user_role: str | None,
+    studio_mode: bool,
+    app_context: dict[str, Any] | None,
+    stateless: bool,
+    extra_system_instruction: str | None,
+    summary_candidates: list[tuple[str, str, str, str]] | None = None,
+    on_emit: Any = None,
+) -> dict[str, Any]:
+    """Open/create session, save user turn, and construct canonical farm prompt & history context."""
+    from backend.ai_agent import BAKAI_MAIN_GLOBAL_INSTRUCTION, _get_conn, ensure_chat_schema
+
+    is_main_global = str(farm_id).upper() == "MAIN"
+    farm_label = "כל המערכת והרפתות (מצב תפעולי — MAIN)" if is_main_global else f"משק {farm_id}"
+    all_msgs: list[dict[str, Any]] = []
+    recent_msgs: list[dict[str, Any]] = []
+    summary: str | None = None
+    user_seq: int | None = None
+    user_created_at: str | None = None
+
+    if stateless:
+        session_id = None
+        if not is_main_global:
+            conn = _get_conn()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT farm_name FROM farms WHERE farm_id = %s", (farm_id,))
+                    frow = cur.fetchone()
+                    if frow and frow.get("farm_name"):
+                        farm_label = f"{frow['farm_name']} (משק {farm_id})"
+            except Exception:
+                pass
+            finally:
+                conn.close()
+    else:
+        conn = _get_conn()
+        try:
+            ensure_chat_schema(conn)
+            ensure_farm_memory_schema(conn)
+            with conn.cursor() as cur:
+                if not is_main_global:
+                    try:
+                        cur.execute("SELECT farm_name FROM farms WHERE farm_id = %s", (farm_id,))
+                        frow = cur.fetchone()
+                        if frow and frow.get("farm_name"):
+                            farm_label = f"{frow['farm_name']} (משק {farm_id})"
+                    except Exception:
+                        pass
+                if session_id:
+                    cur.execute(
+                        "SELECT session_id::text AS session_id, title, summary, summarized_count FROM chat_sessions WHERE session_id = %s::uuid AND farm_id = %s",
+                        (session_id, farm_id),
+                    )
+                    sess = cur.fetchone()
+                    if not sess:
+                        session_id = None
+                if not session_id:
+                    cur.execute(
+                        "INSERT INTO chat_sessions (farm_id, title) VALUES (%s, %s) RETURNING session_id::text AS session_id, title, summary, summarized_count",
+                        (farm_id, (q_text[:60] or "שיחה חדשה")),
+                    )
+                    sess = cur.fetchone()
+                    session_id = sess["session_id"]
+                    conn.commit()
+
+                cur.execute(
+                    "SELECT role, content, tool_calls, created_at FROM chat_messages WHERE session_id = %s::uuid ORDER BY seq ASC, created_at ASC",
+                    (session_id,),
+                )
+                all_msgs = [dict(r) for r in cur.fetchall()]
+
+                summary = sess["summary"]
+                summarized_count = sess["summarized_count"] or 0
+                if (
+                    summary_candidates
+                    and len(all_msgs) > V2_MAX_HISTORY_MESSAGES
+                    and (len(all_msgs) - V2_MAX_HISTORY_MESSAGES) >= (summarized_count + 6)
+                ):
+                    older = all_msgs[:-V2_MAX_HISTORY_MESSAGES]
+                    new_summary = _refresh_summary_v2(summary_candidates, older[summarized_count:], summary)
+                    if new_summary:
+                        summary = new_summary
+                        summarized_count = len(older)
+                        cur.execute(
+                            "UPDATE chat_sessions SET summary = %s, summarized_count = %s WHERE session_id = %s::uuid",
+                            (summary, summarized_count, session_id),
+                        )
+                        conn.commit()
+
+                cur.execute(
+                    "INSERT INTO chat_messages (session_id, role, content, attachments) VALUES (%s::uuid, 'user', %s, %s) RETURNING seq, created_at",
+                    (session_id, q_text, Json(clean_atts) if clean_atts else None),
+                )
+                _u_row = cur.fetchone()
+                user_seq = int(_u_row["seq"])
+                user_created_at = _u_row["created_at"].isoformat() if isinstance(_u_row.get("created_at"), datetime) else None
+                cur.execute(
+                    "UPDATE chat_sessions SET title = COALESCE(NULLIF(title, ''), %s), updated_at = NOW() WHERE session_id = %s::uuid",
+                    (q_text[:60], session_id),
+                )
+                conn.commit()
+                recent_msgs = all_msgs[-V2_MAX_HISTORY_MESSAGES:]
+        finally:
+            conn.close()
+
+        if on_emit:
+            on_emit({
+                "type": "session",
+                "session_id": session_id,
+                "user_seq": user_seq,
+                "user_created_at": user_created_at,
+            })
+
+    if is_main_global:
+        sys_parts = [BAKAI_MAIN_GLOBAL_INSTRUCTION, _SCHEMA_CHEATSHEET]
+    else:
+        sys_parts = [_V2_FARM_PROMPT.replace("{farm_label}", farm_label), _SCHEMA_CHEATSHEET]
+    sys_parts.append(f"הזמן הנוכחי: {datetime.now().strftime('%Y-%m-%d %H:%M')}.")
+
+    if not stateless:
+        preloaded_mem = _load_farm_memory_context("GLOBAL" if is_main_global else farm_id)
+        if preloaded_mem:
+            sys_parts.append(preloaded_mem)
+    if extra_system_instruction:
+        sys_parts.append(extra_system_instruction)
+
+    if str(farm_id) == "155100":
+        sys_parts.append(
+            "רפת אבידן (155100): דוחות שקילות, ADG, קולוסטרום והעברות קיימים במסד (טבלאות `avidan_*`). השתמש בכלי נתוני אבידן או SQL לפני תשובה.\n"
+            "• **העברות קבוצות ויבשות באבידן (חובה!):** כללי ההעברה של יובל כבר מוטמעים במנוע (`5->6` מ־250 ימי הריון, `5ב->5` מ־220 י', `7->6` מ־253 י', `7->5` ב־249–255 י' עד 4, `8->7` הרות, `9->8` מ־11.5 ח', `10->9` מ־8 ח', `12->10` מ־4 ח', `14->12` מ־65 י', `15->14` מ־14 י', תקרת 25 ביבשות 6/5/5ב). **לעולם אל תבקש מיובל להקליד אותם מחדש אלא אם ביקש לשנות כלל!**\n"
+            "• כשיובל מבקש להכין דוח/משימת העברת יבשות או עגלות — **הפעל ישירות את `generate_avidan_move_batch`** (עם `publish=True`, `sections`, `exclude_cows`, `group_adjustments` לפי דבריו) והחזר את `worker_url` שחזר מהכלי (`/app/avidan/dry-move-form?b=...` או `/app/avidan/move-forms?kind=calf&b=...`). **אסור בהחלט** לעטוף את `/app/avidan/move-forms` ב־`save_farm_custom_app` (זה מציג אצוות ישנות מימים קודמים!), ואסור להבטיח שידור העברות קבוצות לנעה.\n"
+            "לשינוי הגדרות מיידי באפליקציות אבידן (`update_farm_app_settings`), השתמש במפתחות המדויקים:\n"
+            "• `avidan_calf_view`: `title`, `subtitle`, `visible_columns`, `extra_columns`, `hidden_columns`, `column_labels`, `thresholds.serum_brix_min`, `thresholds.colostrum_delay_max_min`\n"
+            "• `avidan_adg`: `title`, `thresholds.target_adg_lo`, `thresholds.target_adg_hi`, `thresholds.heavy_birth_kg`\n"
+            "• `avidan_colostrum`: `title`, `thresholds.good_brix`, `thresholds.serum_brix_min`\n"
+            "• `avidan_dry_move`: `dry_group_cap`, `rules` (`g5_to_6_min/max`, `g5b_to_5_min/max`, `g7_to_6_min/max`, `g7_to_5_min/max/max_batch`, `g9_to_8_months`, `g10_to_9_months`, `g12_to_10_months`, `g14_to_12_days`, `g15_to_14_days`)."
+        )
+    if studio_mode:
+        sys_parts.append(
+            "מצב סטודיו פעיל: בעת בניית/עדכון דף מותאם, בדוק `list_farm_custom_apps` ושמור דרך `save_farm_custom_app` והחזר `/app/custom/{farm_id}/{slug}`."
+        )
+    ctx_block = _format_app_context_prompt(app_context)
+    if ctx_block:
+        sys_parts.append(ctx_block)
+    if (channel or "").strip().lower() == "whatsapp":
+        sys_parts.append("ערוץ WhatsApp: ענה בבולטים קצרים (*כותרת:* ערך) בלי טבלאות רחבות.")
+    if user_role == "super_admin":
+        sys_parts.append("הרשאת super_admin: ניתן לתשאל כל רפת (`farm_id` / `target_farm`), לשגר משימות מרחוק ולקרוא קוד בקאי-II.")
+    if summary:
+        sys_parts.append(f"סיכום מצטבר של השיחה המוקדמת:\n{summary}")
+
+    referenced_msgs_blob = ""
+    ref_nums = [int(m) for m in re.findall(r"(?:הודעה|מספר|תשובה)\s*#?(\d{1,4})\b", q_text)]
+    if ref_nums and all_msgs:
+        ref_lines: list[str] = []
+        seen_idx: set[int] = set()
+        for rn in ref_nums[:4]:
+            if 1 <= rn <= len(all_msgs) and rn not in seen_idx:
+                seen_idx.add(rn)
+                rm = all_msgs[rn - 1]
+                r_lbl = "משתמש" if rm.get("role") == "user" else "בקאי"
+                ref_lines.append(f"[הודעה #{rn} · {r_lbl}]:\n{str(rm.get('content') or '')[:2000]}")
+        if ref_lines:
+            referenced_msgs_blob = "\n\n".join(ref_lines)
+            sys_parts.append("=== הודעות ספציפיות מהשיחה שהמשתמש הפנה אליהן ===\n" + referenced_msgs_blob)
+
+    recent_base_idx = max(0, len(all_msgs) - len(recent_msgs))
+    recent_history_lines: list[str] = []
+    for i, rm in enumerate(recent_msgs[-10:]):
+        msg_num = recent_base_idx + (len(recent_msgs) - min(len(recent_msgs), 10)) + i + 1
+        r_lbl = "משתמש" if rm.get("role") == "user" else "בקאי"
+        snippet = str(rm.get("content") or "").strip()[:1200]
+        if rm.get("role") != "user":
+            trace = _format_tool_trace_hebrew(rm.get("tool_calls"))
+            if trace:
+                snippet = f"{snippet} {trace}".strip()
+        recent_history_lines.append(f"[#{msg_num} · {r_lbl}]: {snippet}")
+    recent_history_blob = "\n".join(recent_history_lines)
+
+    return {
+        "session_id": session_id,
+        "farm_label": farm_label,
+        "is_main_global": is_main_global,
+        "all_msgs": all_msgs,
+        "recent_msgs": recent_msgs,
+        "summary": summary,
+        "user_seq": user_seq,
+        "user_created_at": user_created_at,
+        "system_prompt": "\n\n".join(sys_parts),
+        "referenced_msgs_blob": referenced_msgs_blob,
+        "recent_history_blob": recent_history_blob,
+    }
+
+
+def finalize_v2_assistant_turn(
+    *,
+    farm_id: str,
+    question: str,
+    q_text: str,
+    session_id: str | None,
+    user_seq: int | None,
+    user_created_at: str | None,
+    answer_text: str,
+    tools_used: list[str],
+    ui_actions: list[dict[str, Any]],
+    recoverable: bool,
+    engine_name: str,
+    provider_used: str | None,
+    model_used: str | None,
+    verified: bool,
+    stateless: bool,
+    on_emit: Any = None,
+    extra_meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Post-process, save assistant response to DB, emit chunks/done, and return API payload."""
+    from backend.ai_agent import _get_conn
+
+    if not recoverable and answer_text:
+        answer_text = _postprocess_answer(answer_text, farm_id, q_text, tools_used, allow_side_effects=(not stateless))
+
+    bot_seq: int | None = None
+    bot_created_at: str | None = None
+    msg_count = 0
+    title_out = q_text[:60]
+
+    if not stateless and session_id:
+        conn = _get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO chat_messages (session_id, role, content, tool_calls) VALUES (%s::uuid, 'assistant', %s, %s) RETURNING seq, created_at",
+                    (session_id, answer_text, Json(tools_used) if tools_used else None),
+                )
+                _b_row = cur.fetchone()
+                bot_seq = int(_b_row["seq"])
+                bot_created_at = _b_row["created_at"].isoformat() if isinstance(_b_row.get("created_at"), datetime) else None
+                cur.execute(
+                    "UPDATE chat_sessions SET title = COALESCE(NULLIF(title, ''), %s), updated_at = NOW() WHERE session_id = %s::uuid",
+                    (q_text[:60], session_id),
+                )
+                cur.execute("SELECT COUNT(*) AS cnt FROM chat_messages WHERE session_id = %s::uuid", (session_id,))
+                msg_count = cur.fetchone()["cnt"]
+                cur.execute("SELECT title FROM chat_sessions WHERE session_id = %s::uuid", (session_id,))
+                title_row = cur.fetchone()
+                if title_row and title_row.get("title"):
+                    title_out = title_row["title"]
+            conn.commit()
+        finally:
+            conn.close()
+
+    out_payload: dict[str, Any] = {
+        "session_id": session_id,
+        "title": title_out,
+        "answer": answer_text,
+        "tools_used": tools_used,
+        "ui_actions": [] if stateless else ui_actions,
+        "message_count": msg_count,
+        "user_seq": user_seq,
+        "user_created_at": user_created_at,
+        "seq": bot_seq,
+        "created_at": bot_created_at,
+        "recoverable": recoverable,
+        "retry_question": q_text if recoverable else None,
+        "engine": engine_name,
+        "provider": provider_used,
+        "model": model_used,
+        "verified": verified,
+        "stateless": stateless,
+    }
+    if extra_meta:
+        out_payload.update(extra_meta)
+    if on_emit:
+        if answer_text and not recoverable:
+            step = 120
+            for i in range(0, len(answer_text), step):
+                on_emit({"type": "chunk", "text": answer_text[i:i + step]})
+        on_emit({"type": "done", "payload": {"farm_id": farm_id, "question": question, **out_payload}})
+    return out_payload
+
+
 def ask_bakai_chat_v2(
     question: str,
     farm_id: str = "0320013",
@@ -1772,7 +2301,31 @@ def ask_bakai_chat_v2(
     deadline_sec: float | None = None,
     extra_system_instruction: str | None = None,
 ) -> dict[str, Any]:
-    """Modular, multi-provider (Grok / Muse / Gemini) BakAI-II chat orchestrator with infinite memory."""
+    """Modular, multi-provider (Grok / Muse / Gemini / Antigravity SDK) BakAI-II chat orchestrator."""
+    req_prov = str(provider or "").strip().lower()
+    env_engine = os.getenv("BAKAI_CHAT_ENGINE", "v2").strip().lower()
+    if req_prov in ("antigravity", "antigravity_neon", "antigravity_fast", "antigravity_hydrogen") or (
+        not req_prov and env_engine == "antigravity"
+    ):
+        from backend.chat_engine_antigravity import ask_bakai_chat_antigravity
+
+        return ask_bakai_chat_antigravity(
+            question=question,
+            farm_id=farm_id,
+            session_id=session_id,
+            channel=channel,
+            attachments=attachments,
+            user_role=user_role,
+            studio_mode=studio_mode,
+            on_event=on_event,
+            provider=req_prov or "antigravity",
+            app_context=app_context,
+            stateless=stateless,
+            allowed_tools=allowed_tools,
+            deadline_sec=deadline_sec,
+            extra_system_instruction=extra_system_instruction,
+        )
+
     from backend.ai_agent import (
         BAKAI_MAIN_GLOBAL_INSTRUCTION,
         TOOL_DECLARATIONS,
