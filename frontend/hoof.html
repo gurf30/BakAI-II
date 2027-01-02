@@ -160,7 +160,7 @@
           </div>
           <div id="hoofLangBarMount"></div>
           <button type="button" class="btn btn-soft" id="shareBtn" onclick="openShareDialog()" style="padding:5px 9px;font-size:12px;">🔗 שיתוף למטלף</button>
-          <a class="btn" id="ceFullReportLink" href="#" target="_blank" rel="noopener" style="padding:5px 9px;font-size:12px;">📊 CattleEye ↗</a>
+          <a class="btn hidden" id="ceFullReportLink" href="#" target="_blank" rel="noopener" style="padding:5px 9px;font-size:12px;">📊 CattleEye ↗</a>
         </div>
       </div>
       <nav class="stepper-bar" id="navTabs">
@@ -169,7 +169,7 @@
         <button type="button" class="step-pill" data-tab="rounds" onclick="switchTab('rounds')">📋 סבב טילוף</button>
         <button type="button" class="step-pill" data-tab="followup" onclick="switchTab('followup')">🔁 מעקבים</button>
         <button type="button" class="step-pill" data-tab="done" onclick="switchTab('done')">✅ היסטוריה ונעה</button>
-        <button type="button" class="step-pill" data-tab="rules" onclick="switchTab('rules')">⚙️ חוקי תור</button>
+        <button type="button" class="step-pill hidden" data-tab="rules" onclick="switchTab('rules')">⚙️ חוקי תור</button>
       </nav>
     </div>
   </header>
@@ -181,18 +181,18 @@
     <section id="tab-queue">
       <div class="hero-card">
         <div>
-          <div style="font-size:17px;font-weight:900;">תור טילוף יומי מ־CattleEye ודרישות הרפת</div>
+          <div id="hoofHeroTitle" style="font-size:17px;font-weight:900;">תור טילוף יומי ודרישות הרפת</div>
           <div style="font-size:12px;opacity:0.9;margin-top:2px;" id="queueMetaLine">טוען נתונים חיים מהעדר...</div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="btn" onclick="materializeAllCattleEye()" style="background:rgba(255,255,255,0.16);color:#fff;border-color:rgba(255,255,255,0.35);">✨ הוסף את כל מומלצות CattleEye לתור</button>
+          <button type="button" class="btn hidden" id="hoofMaterializeCeBtn" onclick="materializeAllCattleEye()" style="background:rgba(255,255,255,0.16);color:#fff;border-color:rgba(255,255,255,0.35);">✨ הוסף את כל מומלצות CattleEye לתור</button>
           <button type="button" class="btn btn-mint" onclick="switchTab('new')">➕ דרישה ידנית</button>
         </div>
       </div>
 
       <div class="kpi-strip" id="queueKpis">
         <div class="kpi-box"><div class="lbl">בתור פתוח (דחופות)</div><div class="val" id="kpiOpen">—</div></div>
-        <div class="kpi-box"><div class="lbl">מומלצות CattleEye נוספות</div><div class="val" id="kpiCeCands">—</div></div>
+        <div class="kpi-box hidden" id="kpiCeCandsBox"><div class="lbl">מומלצות CattleEye נוספות</div><div class="val" id="kpiCeCands">—</div></div>
         <div class="kpi-box"><div class="lbl">במעקב חוזר</div><div class="val" id="kpiFollowups">—</div></div>
         <div class="kpi-box"><div class="lbl">בוצעו (היסטוריה)</div><div class="val" id="kpiDone">—</div></div>
       </div>
@@ -382,6 +382,27 @@ let queueView = localStorage.getItem('hoofQueueView') || 'compact';
 let queueSort = { key: null, dir: 1 };
 let queueData = { tasks: [], cattleeye_candidates: [], stats: {}, rules: {} };
 let diagnosesCatalog = { items: [], groups: [] };
+let FARM_HAS_CATTLEEYE = false;
+
+function applyCattleEyeVisibility() {
+  const hasCe = !!FARM_HAS_CATTLEEYE;
+  const ceLink = document.getElementById('ceFullReportLink');
+  if (ceLink) ceLink.classList.toggle('hidden', !hasCe);
+  const matBtn = document.getElementById('hoofMaterializeCeBtn');
+  if (matBtn) matBtn.classList.toggle('hidden', !hasCe);
+  const ceKpi = document.getElementById('kpiCeCandsBox');
+  if (ceKpi) ceKpi.classList.toggle('hidden', !hasCe);
+  const heroTitle = document.getElementById('hoofHeroTitle');
+  if (heroTitle) heroTitle.textContent = hasCe ? 'תור טילוף יומי מ־CattleEye ודרישות הרפת' : 'תור טילוף יומי ודרישות הרפת';
+  const rulesTab = document.querySelector('#navTabs button[data-tab="rules"]');
+  if (rulesTab) rulesTab.classList.toggle('hidden', SHARE_TOKEN ? true : !hasCe);
+  const reasonHost = document.getElementById('newReasonPills');
+  if (reasonHost) {
+    reasonHost.querySelectorAll('button').forEach((b) => {
+      if (b.textContent.trim() === 'מקאטלאיי') b.classList.toggle('hidden', !hasCe);
+    });
+  }
+}
 let pickerData = { animals: [], in_queue: [] };
 let pickerSelected = new Set();
 let newReasonType = '';
@@ -465,6 +486,8 @@ function switchFarm(newFarmId) {
   if (!newFarmId || newFarmId === FARM_ID) return;
   FARM_ID = newFarmId;
   localStorage.setItem('bakai_active_farm', FARM_ID);
+  FARM_HAS_CATTLEEYE = false;
+  applyCattleEyeVisibility();
   updateTopMeta();
   diagnosesCatalog = { items: [], groups: [] };
   loadTabData(activeTab);
@@ -788,14 +811,16 @@ function openCowVideo(tag) {
 async function loadQueue() {
   try {
     queueData = await fetchJson(`/api/farms/${FARM_ID}/hoof/queue`);
+    FARM_HAS_CATTLEEYE = Boolean(queueData.has_cattleeye || queueData.as_of_date);
+    applyCattleEyeVisibility();
     const st = queueData.stats || {};
     document.getElementById('kpiOpen').textContent = `${st.open_tasks_count || 0} (${(queueData.tasks || []).filter(t => t.urgency === 'דחוף').length} דחוף)`;
     document.getElementById('kpiCeCands').textContent = fmtNum(st.candidates_count || 0, 0);
     document.getElementById('kpiFollowups').textContent = fmtNum(st.followups_count || 0, 0);
     document.getElementById('kpiDone').textContent = fmtNum(st.done_count || 0, 0);
-    document.getElementById('queueMetaLine').textContent = queueData.as_of_date
-      ? `תאריך CattleEye אחרון: ${queueData.as_of_date} · נתונים חיים מ-BakAI-II`
-      : 'אין נתוני CattleEye לרפת זו — ניתן להוסיף פרות בדרישה ידנית או בסבב טילוף';
+    document.getElementById('queueMetaLine').textContent = FARM_HAS_CATTLEEYE
+      ? (queueData.as_of_date ? `תאריך CattleEye אחרון: ${queueData.as_of_date} · נתונים חיים מ-BakAI-II` : 'ניהול תור טילוף ודרישות הרפת')
+      : 'ניהול תור טילוף, סבבים ודרישות הרפת';
     renderQueue();
   } catch (err) {
     document.getElementById('queueListMount').innerHTML = `<div class="empty-state">שגיאה בטעינה: ${esc(err.message)}</div>`;
@@ -860,7 +885,7 @@ function renderQueue() {
           <td>${renderLastLamenessHtml(item.last_lameness_treatment)}</td>
           <td class="no-print"><div style="display:inline-flex;gap:4px;align-items:center;flex-wrap:nowrap;">
             ${btn}
-            <button type="button" class="btn" style="padding:4px 8px;font-size:12px;" onclick="openCowVideo('${esc(item.cow_number)}')" title="וידאו CattleEye">🎬</button>
+            ${FARM_HAS_CATTLEEYE ? `<button type="button" class="btn" style="padding:4px 8px;font-size:12px;" onclick="openCowVideo('${esc(item.cow_number)}')" title="וידאו CattleEye">🎬</button>` : ''}
             ${item._kind === 'task' ? `<button type="button" class="btn btn-danger" style="padding:4px 8px;font-size:12px;" onclick="deleteTask('${esc(item.id)}')" title="בטל משימה">🗑️</button>` : ''}
           </div></td>
         </tr>`;
@@ -895,7 +920,7 @@ function renderQueue() {
       ${item.last_lameness_treatment ? `<div style="font-size:11.5px;">${renderLastLamenessHtml(item.last_lameness_treatment)}</div>` : ''}
       <div style="display:flex;gap:6px;align-items:center;">
         ${actionBtn}
-        <button type="button" class="btn" onclick="openCowVideo('${esc(item.cow_number)}')" title="וידאו CattleEye">🎬</button>
+        ${FARM_HAS_CATTLEEYE ? `<button type="button" class="btn" onclick="openCowVideo('${esc(item.cow_number)}')" title="וידאו CattleEye">🎬</button>` : ''}
         ${item._kind === 'task' ? `<button type="button" class="btn btn-danger" onclick="deleteTask('${esc(item.id)}')" title="בטל משימה">🗑️</button>` : ''}
       </div>
     </div>`;
@@ -1103,7 +1128,7 @@ function renderTaskModalBody() {
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
       <div style="font-size:13px;"><b>סיבה:</b> ${esc(t.request_reason || t.source || '—')} · <b>ניידות:</b> ${t.mobility_score != null ? fmtNum(t.mobility_score, 0) : '—'} ${renderSparklineSvg(s.mobilityHistory, t)}</div>
       <div style="display:flex;gap:6px;">
-        <button type="button" class="btn btn-soft" onclick="openCowVideo('${esc(t.cow_number)}')" style="padding:4px 9px;font-size:12px;">🎬 וידאו CattleEye</button>
+        ${FARM_HAS_CATTLEEYE ? `<button type="button" class="btn btn-soft" onclick="openCowVideo('${esc(t.cow_number)}')" style="padding:4px 9px;font-size:12px;">🎬 וידאו CattleEye</button>` : ''}
         <button type="button" class="btn btn-soft" onclick="openCowPopup('${esc(t.cow_number)}')" style="padding:4px 9px;font-size:12px;">🐄 כרטיס פרה</button>
       </div>
     </div>
@@ -1576,11 +1601,17 @@ window.addEventListener('DOMContentLoaded', async () => {
         if (cow) return `קונטקסט חי: טילוף פרה #${cow} · רפת ${FARM_ID}`;
         return `קונטקסט חי: טילוף (${activeTab || 'queue'} · ${qCnt} בתור) · רפת ${FARM_ID}`;
       },
-      getQuickPrompts: () => [
-        'מי הפרות עם הצליעה החמורה ביותר ב-CattleEye שעדיין לא בתור טילוף?',
-        'מה הממצאים הנפוצים ביותר בטילוף ב-3 החודשים האחרונים?',
-        'אילו פרות יבשות או לפני ייבוש טרם נטלפו?',
-      ],
+      getQuickPrompts: () => FARM_HAS_CATTLEEYE
+        ? [
+            'מי הפרות עם הצליעה החמורה ביותר ב-CattleEye שעדיין לא בתור טילוף?',
+            'מה הממצאים הנפוצים ביותר בטילוף ב-3 החודשים האחרונים?',
+            'אילו פרות יבשות או לפני ייבוש טרם נטלפו?',
+          ]
+        : [
+            'אילו פרות ממתינות בתור הטילוף היום?',
+            'מה הממצאים הנפוצים ביותר בטילוף ב-3 החודשים האחרונים?',
+            'אילו פרות יבשות או לפני ייבוש טרם נטלפו?',
+          ],
     });
   }
   if (SHARE_TOKEN) {

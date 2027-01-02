@@ -40,6 +40,53 @@ def _norm_farm_id(farm_id: str) -> str:
     return "0320013" if s == "320013" else s
 
 
+def farm_has_cattleeye(farm_id: str, cur=None) -> bool:
+    """Return True only if the farm has an active CattleEye integration or recorded observations."""
+    fid = _norm_farm_id(farm_id)
+    has_integ = False
+    try:
+        from backend.auth import get_core_conn
+
+        with get_core_conn() as cconn:
+            with cconn.cursor() as ccur:
+                ccur.execute(
+                    "SELECT to_regclass('public.cattleeye_farm_integrations') AS reg"
+                )
+                reg = (ccur.fetchone() or {}).get("reg")
+                if reg:
+                    ccur.execute(
+                        """
+                        SELECT 1
+                        FROM cattleeye_farm_integrations
+                        WHERE farm_id = %s
+                          AND (
+                              COALESCE(cattleeye_farm, '') <> ''
+                              OR COALESCE(access_token, '') <> ''
+                              OR COALESCE(refresh_token, '') <> ''
+                          )
+                        LIMIT 1
+                        """,
+                        (fid,),
+                    )
+                    has_integ = bool(ccur.fetchone())
+    except Exception:
+        has_integ = False
+
+    if has_integ:
+        return True
+
+    if cur is not None:
+        try:
+            cur.execute("SELECT to_regclass('public.cattleeye_observations') AS reg")
+            if (cur.fetchone() or {}).get("reg"):
+                cur.execute("SELECT 1 FROM cattleeye_observations LIMIT 1")
+                if cur.fetchone():
+                    return True
+        except Exception:
+            pass
+    return False
+
+
 def _seal_secret(farm_id: str, plain: str) -> str:
     if not plain:
         return ""

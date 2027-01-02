@@ -844,9 +844,13 @@ def get_hoof_queue(farm_id: str, request: Request):
             """,
             (farm_id,),
         )
+        from backend.cattleeye_client import farm_has_cattleeye
+
         cnts = cur.fetchone() or {}
+        has_ce = bool(ce.get("as_of_date")) or farm_has_cattleeye(farm_id, cur)
         return {
             "farm_id": farm_id,
+            "has_cattleeye": has_ce,
             "as_of_date": ce.get("as_of_date"),
             "rules": rules,
             "tasks": tasks,

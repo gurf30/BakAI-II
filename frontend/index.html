@@ -1112,8 +1112,8 @@
       </div>
     </div>
 
-    <!-- Lameness Traffic Light (CattleEye) -->
-    <div class="mastitis-tl-card" id="lamenessTrafficCard" style="margin-top:12px;">
+    <!-- Lameness Traffic Light (CattleEye — shown only for farms with CattleEye) -->
+    <div class="mastitis-tl-card" id="lamenessTrafficCard" style="margin-top:12px;display:none;">
       <div class="tl-hdr">
         <div class="tl-hdr-title">
           <h3>🦴 רמזור צליעות (CattleEye)</h3>
@@ -1746,7 +1746,7 @@ const BAKAI_APPS_CATALOG = [
   { key: 'milk-tests', i18n: 'tab_milk_tests', name: 'בדיקות היריון בחלב', desc: 'דגימות חלב, סריקה ומועצת החלב', icon: '/app/milk-tests/icon-192.png?v=5', path: '/app/milk-tests/', installable: true },
   { key: 'noa-outbox', name: 'הזנה לנעה', desc: 'ממתינים לדיווח בנעה', icon: '/app/noa-outbox/icon-192.png?v=4', path: '/app/noa-outbox/', installable: true, badgeId: 'gridNoaBadge' },
   { key: 'cowcard', i18n: 'tab_cowcard', name: 'כרטיס פרה', desc: 'איתור מהיר והיסטוריה', icon: '/app/cowcard/icon-192.png?v=4', path: '/app/cowcard/', installable: true },
-  { key: 'hoof', i18n: 'tab_hoof', name: 'טילוף ומעקב', desc: 'תור טילוף, 4 רגליים, סבבים ו־CattleEye', icon: '/app/hoof/icon-192.png?v=4', path: '/app/hoof/', installable: true },
+  { key: 'hoof', i18n: 'tab_hoof', name: 'טילוף ומעקב', desc: 'תור טילוף, 4 רגליים, סבבים ו־CattleEye', descNoCe: 'תור טילוף, 4 רגליים וסבבי עדר', icon: '/app/hoof/icon-192.png?v=4', path: '/app/hoof/', installable: true },
   { key: 'treatments-manage', name: 'ניהול טיפולים', desc: 'פרוטוקולים ותרופות', icon: '/app/treatments/icon-192.png?v=4', path: '/app/treatments/manage', installable: true, adminOnly: true, desktopOnly: true },
   { key: 'studio', name: 'סטודיו דוחות ודשבורדים', desc: 'בניית טפסים ודפי פתיחה בצ׳אט', icon: '/logo-192.png?v=4', path: '/app/studio/', installable: false, adminOnly: true },
   { key: 'security', name: 'אבטחה וקודים', desc: 'קודי גישה לעובדים', icon: '/logo-192.png?v=4', path: '/app/security/', installable: true, adminOnly: true },
@@ -1785,7 +1785,7 @@ function renderHomeAppsGrid() {
       ${badgeHtml}
       <div class="app-tile-icon"><img src="${esc(a.icon)}" alt="${esc(label)}" loading="lazy"></div>
       <div class="app-tile-name"${i18nAttr}>${esc(label)}</div>
-      <div class="app-tile-desc">${esc(a.desc)}</div>
+      <div class="app-tile-desc">${esc((window.__farmHasCattleEye === false && a.descNoCe) ? a.descNoCe : a.desc)}</div>
     </a>`;
   }).join('');
 
@@ -2243,6 +2243,10 @@ function resetDashboardDomForFarm() {
   setTxt('tlRedCount', '—'); setTxt('tlRedPct', '—'); setTxt('tlRedStats', 'טוען...');
   setTxt('tlYellowCount', '—'); setTxt('tlYellowPct', '—'); setTxt('tlYellowStats', 'טוען...');
   setTxt('tlGreenCount', '—'); setTxt('tlGreenPct', '—'); setTxt('tlGreenStats', 'טוען...');
+  const ltlCard = document.getElementById('lamenessTrafficCard');
+  if (ltlCard) ltlCard.style.display = 'none';
+  window.__farmHasCattleEye = undefined;
+  _lamenessTrafficState.data = null;
   setTxt('ltlSummaryBadge', 'טוען...'); setTxt('ltlFreshnessMeta', 'טוען...');
   setTxt('ltlRedWorsenCount', '—'); setTxt('ltlRedWorsenPct', '—'); setTxt('ltlRedWorsenStats', 'טוען...');
   setTxt('ltlRedStableCount', '—'); setTxt('ltlRedStablePct', '—'); setTxt('ltlRedStableStats', 'טוען...');
@@ -2387,13 +2391,26 @@ async function loadDashboard(forceReloadAnimals = false) {
         if (el) el.textContent = 'לא נטען — לחץ נסה שוב למעלה';
       });
     }
-    if (lamenessData && lamenessData.tiers) {
+    const ltlCardEl = document.getElementById('lamenessTrafficCard');
+    const summaryNoCe = summaryData && summaryData.has_cattleeye === false;
+    const ceSupported = !summaryNoCe && (
+      (lamenessData && (lamenessData.has_cattleeye === true || Number(lamenessData.total_observed || 0) > 0))
+      || (summaryData && summaryData.has_cattleeye === true)
+    );
+    if (!ceSupported && (!lamenessRes || lamenessRes.ok)) {
+      _lamenessTrafficState.data = null;
+      if (ltlCardEl) ltlCardEl.style.display = 'none';
+    } else if (lamenessData && lamenessData.tiers) {
       renderLamenessTrafficLight(lamenessData);
-    } else if (nextCache.lamenessData && nextCache.lamenessData.tiers) {
+    } else if (nextCache.lamenessData && nextCache.lamenessData.tiers && !summaryNoCe) {
       renderLamenessTrafficLight(nextCache.lamenessData);
       const fm = document.getElementById('ltlFreshnessMeta');
       if (fm) fm.textContent += ' · מוצג מטמון שמור (שגיאה בעדכון חי)';
+    } else if (summaryNoCe) {
+      _lamenessTrafficState.data = null;
+      if (ltlCardEl) ltlCardEl.style.display = 'none';
     } else {
+      if (ltlCardEl) ltlCardEl.style.display = '';
       _lamenessTrafficState.data = null;
       const errTxt = (lamenessRes && !lamenessRes.ok && lamenessRes.error) ? esc(lamenessRes.error) : 'לא התקבלו נתונים';
       document.getElementById('ltlSummaryBadge').innerHTML =
@@ -2542,6 +2559,15 @@ function _renderMilkEcmMiniChart(series) {
 
 function renderSummary(data) {
   window._latestSummaryData = data;
+  if (data && typeof data.has_cattleeye === 'boolean') {
+    const prevCe = window.__farmHasCattleEye;
+    window.__farmHasCattleEye = data.has_cattleeye;
+    if (prevCe !== data.has_cattleeye) renderHomeAppsGrid();
+    if (!data.has_cattleeye) {
+      const ltlCard = document.getElementById('lamenessTrafficCard');
+      if (ltlCard) ltlCard.style.display = 'none';
+    }
+  }
   const k = data.kpis || {};
   const groups = data.groups || [];
   const active = Number(k.active_cows || 0);
@@ -3926,8 +3952,15 @@ function renderMastitisModalTable() {
 let _lamenessTrafficState = { data: null, activeTier: 'red_worsening' };
 
 function renderLamenessTrafficLight(data) {
-  _lamenessTrafficState.data = data || null;
-  if (!data || !data.tiers) return;
+  const cardEl = document.getElementById('lamenessTrafficCard');
+  const hasCe = Boolean(data && (data.has_cattleeye === true || Number(data.total_observed || 0) > 0));
+  if (!data || !data.tiers || !hasCe || window.__farmHasCattleEye === false) {
+    _lamenessTrafficState.data = null;
+    if (cardEl) cardEl.style.display = 'none';
+    return;
+  }
+  if (cardEl) cardEl.style.display = '';
+  _lamenessTrafficState.data = data;
   const tiers = data.tiers;
   const rw = tiers.red_worsening || { count: 0, pct: 0, stats: {}, cows: [] };
   const rs = tiers.red_stable || { count: 0, pct: 0, stats: {}, cows: [] };

@@ -154,11 +154,39 @@ function Get-TreatFocusInfo {
   return [pscustomobject]@{ Handle = $h; Id = $id; Class = $cls; Text = $txt; Digits = ($txt -replace '[^0-9]', '') }
 }
 
-function Step-ToTreatCtrlId([int]$TargetId, [int]$MaxTabs = 14) {
+function Step-ToTreatCtrlId([int]$TargetId, [int]$MaxTabs = 16) {
+  $seen = New-Object System.Collections.Generic.List[string]
   for ($i = 0; $i -lt $MaxTabs; $i++) {
     $info = Get-TreatFocusInfo
-    if ($info -and $info.Id -eq $TargetId) { return $info }
+    if ($info) {
+      if ($info.Id -eq $TargetId) { return $info }
+      $seen.Add(($info.Class + ":" + $info.Id))
+    }
     Send "{TAB}" 180
+  }
+  # Fallback: walk backwards with Shift+TAB in case PowerBuilder opened focus further down the form
+  for ($j = 0; $j -lt $MaxTabs; $j++) {
+    Send "+{TAB}" 180
+    $info = Get-TreatFocusInfo
+    if ($info) {
+      if ($info.Id -eq $TargetId) { return $info }
+      $seen.Add(("S:" + $info.Class + ":" + $info.Id))
+    }
+  }
+  # Final fallback: focus target control ID directly inside the active inner window if present
+  try {
+    foreach ($iw in @(Get-NoaInnerList $p)) {
+      $cand = [BkTreatUi]::FindChildById([IntPtr]$iw, $TargetId)
+      if (Test-Handle $cand) {
+        [void][NOACore]::FocusIt($cand)
+        Wait-Pump 120
+        $info = Get-TreatFocusInfo
+        if ($info -and $info.Id -eq $TargetId) { return $info }
+      }
+    }
+  } catch {}
+  if ($seen.Count -gt 0) {
+    Log ("Step-ToTreatCtrlId($TargetId) not reached; seen=" + (($seen | Select-Object -Unique) -join ','))
   }
   return $null
 }
@@ -259,6 +287,9 @@ try {
   }
 
   $mainH = Get-NoaMainHandle $p
+  # Always maximize NOA main window so MDI form 10252 never opens clipped in a small corner
+  [void][NOACore]::ShowWindow($mainH, 3)
+  Start-Sleep -Milliseconds 180
   $herdWin = [IntPtr]::Zero
   $herdTitle = ""
   $cowSearchPbdw = [IntPtr]::Zero

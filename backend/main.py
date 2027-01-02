@@ -1771,8 +1771,11 @@ def get_herd_group_summary(farm_id: str, request: Request):
                 daily_sorted.pop()
         daily_milk_series = daily_sorted[-7:]
 
+        from backend.cattleeye_client import farm_has_cattleeye
+
         return {
             "farm_id": farm_id,
+            "has_cattleeye": farm_has_cattleeye(farm_id, cur),
             "kpis": kpis,
             "groups": groups,
             "group_types_summary": group_types_summary,
@@ -4428,8 +4431,11 @@ def get_lameness_traffic_light(farm_id: str, request: Request):
             }
 
         if not as_of_str:
+            from backend.cattleeye_client import farm_has_cattleeye
+
             payload = {
                 "farm_id": farm_id,
+                "has_cattleeye": farm_has_cattleeye(farm_id, cur),
                 "as_of_date": None,
                 "total_observed": 0,
                 "red_total": 0,
@@ -4571,6 +4577,7 @@ def get_lameness_traffic_light(farm_id: str, request: Request):
         red_total = tiers_out["red"]["count"]
         payload = {
             "farm_id": farm_id,
+            "has_cattleeye": True,
             "as_of_date": as_of_str,
             "total_observed": total_observed,
             "red_total": red_total,

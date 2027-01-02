@@ -514,15 +514,31 @@ def _reconcile_recent_unreported(cur, farm_id: str, days: int = 7) -> dict[str, 
         diags = vc.get("diagnoses_json") or []
         treats = vc.get("treatments_json") or []
         diag_name = ", ".join(str(x) for x in diags if x) or None
+        first_diag = str(diags[0] or "").strip() if diags else ""
+        mapped_diag_code = None
+        if first_diag in ("נבדקה", "בסדר"):
+            mapped_diag_code = 499
+        elif first_diag:
+            cur.execute(
+                """
+                SELECT item_code FROM farm_reference_rows
+                WHERE table_key = 'diagnoses' AND TRIM(item_name) = %s AND item_code ~ '^[0-9]+$'
+                LIMIT 1
+                """,
+                (first_diag,),
+            )
+            d_hit = cur.fetchone()
+            if d_hit:
+                mapped_diag_code = int(d_hit["item_code"])
         first_t = treats[0] if treats and isinstance(treats[0], dict) else {}
         cur.execute("""
             INSERT INTO noa_vet_outbox (
                 farm_id, cow_visit_id, cow_number, visit_date, event_kind,
-                diag_name, treat_name, drug_name, vet_bcs, notes, status
-            ) VALUES (%s, %s::uuid, %s, %s, 'vet_exam', %s, %s, %s, %s, %s, 'pending');
+                diag_name, noa_diag_code, treat_name, drug_name, vet_bcs, notes, status
+            ) VALUES (%s, %s::uuid, %s, %s, 'vet_exam', %s, %s, %s, %s, %s, %s, 'pending');
         """, (
             farm_id, vc["cow_visit_id"], vc["cow_number"], vc["visit_date"],
-            diag_name, first_t.get("treatment"), first_t.get("drug"),
+            diag_name, mapped_diag_code, first_t.get("treatment"), first_t.get("drug"),
             vc.get("vet_bcs"), vc.get("vet_notes"),
         ))
         added["vet"] += 1
