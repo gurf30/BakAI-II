@@ -266,7 +266,7 @@ class DeviceRenameRequest(BaseModel):
 
 
 @app.get("/health")
-def healthcheck():
+async def healthcheck():
     return {"status": "ok"}
 
 
@@ -4349,9 +4349,9 @@ class AskRequest(BaseModel):
 @app.get("/api/chat/providers")
 def get_chat_providers(request: Request):
     get_current_user(request)
-    from backend.chat_engine_v2 import get_configured_providers
+    from backend.chat_engine_v2 import get_configured_providers, resolve_active_chat_engine
 
-    return {"engine": os.getenv("BAKAI_CHAT_ENGINE", "v2"), "providers": get_configured_providers()}
+    return {"engine": resolve_active_chat_engine(), "providers": get_configured_providers()}
 
 
 class FarmBrandingBody(BaseModel):

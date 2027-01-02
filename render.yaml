@@ -13,3 +13,7 @@ services:
         generateValue: true
       - key: AGENT_API_KEY
         generateValue: true
+      - key: BAKAI_CHAT_ENGINE
+        value: antigravity
+      - key: ANTIGRAVITY_THINKING_LEVEL
+        value: MEDIUM

@@ -490,10 +490,18 @@ def _is_antigravity_sdk_ready() -> bool:
     return _is_antigravity_sdk_installed() and bool((os.getenv("GEMINI_API_KEY") or "").strip())
 
 
+def resolve_active_chat_engine() -> str:
+    """Return active default chat engine ('antigravity' when ready unless overridden by BAKAI_CHAT_ENGINE)."""
+    raw = (os.getenv("BAKAI_CHAT_ENGINE") or "").strip().lower()
+    if raw in ("v1", "v2", "antigravity"):
+        return raw
+    return "antigravity" if _is_antigravity_sdk_ready() else "v2"
+
+
 def get_configured_providers() -> list[dict[str, Any]]:
     """Return status of supported AI chat providers (without exposing API keys)."""
     active_pref = (os.getenv("BAKAI_CHAT_PROVIDER") or "auto").strip().lower()
-    active_engine = (os.getenv("BAKAI_CHAT_ENGINE") or "v2").strip().lower()
+    active_engine = resolve_active_chat_engine()
     out: list[dict[str, Any]] = []
     if _is_antigravity_sdk_installed():
         ag_ready = _is_antigravity_sdk_ready()
@@ -2300,12 +2308,15 @@ def ask_bakai_chat_v2(
     allowed_tools: frozenset[str] | None = None,
     deadline_sec: float | None = None,
     extra_system_instruction: str | None = None,
+    _force_native_v2: bool = False,
+    _prebuilt_ctx: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Modular, multi-provider (Grok / Muse / Gemini / Antigravity SDK) BakAI-II chat orchestrator."""
     req_prov = str(provider or "").strip().lower()
-    env_engine = os.getenv("BAKAI_CHAT_ENGINE", "v2").strip().lower()
-    if req_prov in ("antigravity", "antigravity_neon", "antigravity_fast", "antigravity_hydrogen") or (
-        not req_prov and env_engine == "antigravity"
+    env_engine = resolve_active_chat_engine()
+    if not _force_native_v2 and (
+        req_prov in ("antigravity", "antigravity_neon", "antigravity_fast", "antigravity_hydrogen")
+        or (not req_prov and env_engine == "antigravity")
     ):
         from backend.chat_engine_antigravity import ask_bakai_chat_antigravity
 
@@ -2374,7 +2385,15 @@ def ask_bakai_chat_v2(
     user_seq: int | None = None
     user_created_at: str | None = None
 
-    if stateless:
+    if _prebuilt_ctx is not None:
+        session_id = _prebuilt_ctx["session_id"]
+        farm_label = _prebuilt_ctx["farm_label"]
+        all_msgs = list(_prebuilt_ctx["all_msgs"])
+        recent_msgs = list(_prebuilt_ctx["recent_msgs"])
+        summary = _prebuilt_ctx["summary"]
+        user_seq = _prebuilt_ctx["user_seq"]
+        user_created_at = _prebuilt_ctx["user_created_at"]
+    elif stateless:
         session_id = None
         if not is_main_global:
             conn = _get_conn()
