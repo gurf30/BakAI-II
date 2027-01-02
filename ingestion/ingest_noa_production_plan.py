@@ -33,7 +33,47 @@ DEFAULT_TIER_A_BY_YEAR: dict[int, float] = {
     2025: 0.03,
     2026: 0.01,
     2027: 0.04,
+    2028: 0.04,
 }
+
+# Official Israel Dairy Board (halavi.org.il) monthly quota allocation keys (% of annual quota)
+DAIRY_BOARD_MONTHLY_KEYS: dict[int, list[float]] = {
+    2025: [8.460, 7.730, 8.870, 8.680, 9.070, 8.480, 8.370, 8.030, 7.660, 8.050, 8.000, 8.600],
+    2026: [8.438, 7.790, 8.802, 8.660, 8.980, 8.456, 8.358, 8.056, 7.727, 8.106, 8.029, 8.598],
+    2027: [8.431, 7.869, 8.747, 8.600, 8.901, 8.446, 8.362, 8.100, 7.815, 8.115, 8.077, 8.539],
+}
+
+
+def get_dairy_board_monthly_key(plan_year: int) -> list[float]:
+    if plan_year in DAIRY_BOARD_MONTHLY_KEYS:
+        return list(DAIRY_BOARD_MONTHLY_KEYS[plan_year])
+    if plan_year < 2025:
+        return list(DAIRY_BOARD_MONTHLY_KEYS[2025])
+    return list(DAIRY_BOARD_MONTHLY_KEYS[2027])
+
+
+def allocate_annual_quota_by_law(
+    annual_quota_l: float,
+    plan_year: int,
+    custom_weights_pct: list[float] | None = None,
+) -> list[float]:
+    """Allocate annual quota across 12 months by Israel Dairy Board monthly keys (exact integer sum)."""
+    total = max(0, int(round(float(annual_quota_l or 0))))
+    if total == 0:
+        return [0.0] * 12
+    weights = list(custom_weights_pct) if (custom_weights_pct and len(custom_weights_pct) == 12) else get_dairy_board_monthly_key(plan_year)
+    w_sum = sum(float(x or 0) for x in weights)
+    if w_sum <= 0:
+        weights = get_dairy_board_monthly_key(plan_year)
+        w_sum = sum(weights)
+    exact = [total * (float(w) / w_sum) for w in weights]
+    floored = [int(x) for x in exact]
+    rem = total - sum(floored)
+    if rem > 0:
+        order = sorted(range(12), key=lambda i: exact[i] - floored[i], reverse=True)
+        for i in order[:rem]:
+            floored[i] += 1
+    return [float(x) for x in floored]
 
 # Row metadata matching NOA Production Plan export (#1..#31)
 NOA_ROW_DEFS: list[dict[str, Any]] = [
@@ -41,11 +81,11 @@ NOA_ROW_DEFS: list[dict[str, Any]] = [
     {"id": 2, "key": "cows_start", "label": "פרות בתחילת חודש", "kind": "calc", "unit": "head", "summary_mode": "avg_int"},
     {"id": 3, "key": "cows_end", "label": "פרות בסוף חודש", "kind": "calc", "unit": "head", "summary_mode": "avg_int"},
     {"id": 4, "key": "dry_start", "label": "יבשות בתחילת חודש", "kind": "calc", "unit": "head", "summary_mode": "avg_int"},
-    {"id": 5, "key": "calv_cows", "label": "המלטות פרות", "kind": "input", "unit": "head", "summary_mode": "sum"},
-    {"id": 6, "key": "calv_heifers", "label": "המלטות עגלות", "kind": "input", "unit": "head", "summary_mode": "sum"},
+    {"id": 5, "key": "calv_cows", "label": "המלטות פרות (מהריונות)", "kind": "calc", "unit": "head", "summary_mode": "sum"},
+    {"id": 6, "key": "calv_heifers", "label": "המלטות עגלות (מהריונות+רכש)", "kind": "calc", "unit": "head", "summary_mode": "sum"},
     {"id": 7, "key": "buy_heifers", "label": "קניית עגלות הרות", "kind": "input", "unit": "head", "summary_mode": "sum"},
     {"id": 8, "key": "buy_cows", "label": "קניית פרות", "kind": "input", "unit": "head", "summary_mode": "sum"},
-    {"id": 9, "key": "dry_offs", "label": "יבושים", "kind": "input", "unit": "head", "summary_mode": "sum"},
+    {"id": 9, "key": "dry_offs", "label": "יבושים (מחושב לפני המלטה)", "kind": "calc", "unit": "head", "summary_mode": "sum"},
     {"id": 10, "key": "exit_heifers", "label": "יציאת עגלות הרות", "kind": "input", "unit": "head", "summary_mode": "sum"},
     {"id": 11, "key": "exit_cows", "label": "יציאת פרות", "kind": "input", "unit": "head", "summary_mode": "sum"},
     {"id": 12, "key": "fatten_out", "label": "פרות פיטום שיצאו", "kind": "input", "unit": "head", "summary_mode": "sum"},
@@ -63,7 +103,7 @@ NOA_ROW_DEFS: list[dict[str, Any]] = [
     {"id": 24, "key": "monthly_prod_l", "label": "ייצור חודשי בליטר", "kind": "calc", "unit": "int", "summary_mode": "sum"},
     {"id": 25, "key": "internal_l", "label": "ייצור פנימי בליטר", "kind": "input", "unit": "int", "summary_mode": "sum"},
     {"id": 26, "key": "monthly_mkt_l", "label": "שיווק חודשי בליטר", "kind": "calc", "unit": "int", "summary_mode": "sum"},
-    {"id": 27, "key": "monthly_quota_l", "label": "מיכסה חודשית בליטר", "kind": "input", "unit": "int", "summary_mode": "sum"},
+    {"id": 27, "key": "monthly_quota_l", "label": "מיכסה חודשית בליטר (מועצה)", "kind": "calc", "unit": "int", "summary_mode": "sum"},
     {"id": 28, "key": "monthly_diff_l", "label": "חריגה חודשית בליטר", "kind": "calc", "unit": "int", "summary_mode": "sum"},
     {"id": 29, "key": "cum_diff_l", "label": "חריגה חודשית מצטברת", "kind": "calc", "unit": "int", "summary_mode": "last"},
     {"id": 30, "key": "monthly_diff_pct", "label": "אחוז חריגה חודשית", "kind": "calc", "unit": "pct1", "summary_mode": "none"},
@@ -219,9 +259,20 @@ def parse_noa_production_plan_xlsx(path: Path) -> dict[str, Any]:
             m_end_actual = m_end_raw
         avg_m_adj[i] = round(avg_m_xl[i] - ((m_s[i] + m_end_actual) / 2.0), 3)
 
+    net_ex_11 = max(ec[11] - fo[11], 0.0) + tf[11]
+    base_dec_m = round(m_s[11] + cc[11] + ch[11] + bc[11] - dr[11] - net_ex_11, 1)
+    base_dec_d = round(d_s[11] + dr[11] - cc[11], 1)
+
     general_params = {
         "plan_year": plan_year,
         "annual_quota_l": annual_quota,
+        "quota_auto_mode": True,
+        "quota_monthly_weights_pct": get_dairy_board_monthly_key(plan_year),
+        "calvings_auto_from_preg": True,
+        "gestation_mode": "9m",
+        "include_pending_insems": True,
+        "pending_conception_rate_pct": 40.0,
+        "chain_years": True,
         "tier_a_pct": DEFAULT_TIER_A_BY_YEAR.get(plan_year, 0.04),
         "winter_to_summer_bonus_nis": 0.60,
         "summer_transfer_cap_pct": 0.30,
@@ -234,12 +285,16 @@ def parse_noa_production_plan_xlsx(path: Path) -> dict[str, Any]:
         "milk_density": 1.032,
         "exclude_january_2027": (plan_year >= 2027),
         "heifer_purchase_preg_days": 180,
-        "apply_heifer_purchase_calving": False,
+        "apply_heifer_purchase_calving": True,
         "annual_yield_improvement_pct": 5.0,
         "planned_cull_pct": cull_pct,
         "initial_milking_start": int(round(monthly_rows["milking_start"]["months"][0])),
         "initial_dry_start": int(round(monthly_rows["dry_start"]["months"][0])),
         "initial_heifers_start": round(float(monthly_rows.get("avg_heifers", {}).get("months", [0.0])[0]), 1),
+        "noa_anchor_milking_start": int(round(monthly_rows["milking_start"]["months"][0])),
+        "noa_anchor_dry_start": int(round(monthly_rows["dry_start"]["months"][0])),
+        "noa_baseline_dec_milking": base_dec_m,
+        "noa_baseline_dec_dry": base_dec_d,
         "cal_m_step_adj": m_step_adj,
         "cal_d_step_adj": d_step_adj,
         "cal_avg_m_adj": avg_m_adj,

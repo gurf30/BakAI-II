@@ -120,7 +120,6 @@
     .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
     .btn-mint { background: var(--mint); color: #fff; border-color: var(--mint); }
     .btn-warn { background: #FEF3C7; color: #92400E; border-color: #FCD34D; }
-    .btn-danger { background: var(--danger-bg); color: var(--danger-txt); border-color: var(--danger-border); }
     select, input[type="number"], input[type="text"] {
       border: 1px solid #CBD5E1;
       border-radius: 8px;
@@ -130,9 +129,7 @@
       background: #fff;
       color: var(--text);
     }
-    .main-wrap {
-      padding: 12px 12px 84px;
-    }
+    .main-wrap { padding: 12px 12px 92px; }
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -157,6 +154,32 @@
       align-items: center;
       gap: 6px;
     }
+    /* Multi-year continuity strip */
+    .chain-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .chain-card {
+      background: #fff;
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      padding: 9px 11px;
+      cursor: pointer;
+      transition: border-color 0.12s, box-shadow 0.12s;
+      text-align: right;
+    }
+    .chain-card:hover { border-color: #93C5FD; }
+    .chain-card.active {
+      border-color: var(--mint);
+      background: #F0F6FF;
+      box-shadow: 0 2px 10px rgba(37, 99, 235, 0.14);
+    }
+    .chain-yr { font-size: 15px; font-weight: 900; color: var(--primary); display: flex; justify-content: space-between; align-items: center; }
+    .chain-meta { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+    .chain-link-pill { font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: #DCFCE7; color: #166534; }
+
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
@@ -214,6 +237,25 @@
       color: var(--primary);
       cursor: pointer;
     }
+    .quota-inp-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #fff;
+      border: 1.5px solid #2563EB;
+      border-radius: 9px;
+      padding: 4px 8px;
+      font-weight: 800;
+      font-size: 12px;
+      color: var(--primary);
+    }
+    .quota-inp-box input {
+      width: 108px;
+      font-weight: 900;
+      font-size: 13.5px;
+      border: 1px solid #CBD5E1;
+      text-align: center;
+    }
     .legend-bar {
       display: flex;
       align-items: center;
@@ -232,7 +274,6 @@
       margin-left: 4px;
     }
 
-    /* NOA Faithful Spreadsheet Grid */
     .plan-wrap {
       overflow-x: auto;
       border: 1px solid #9BB1CC;
@@ -260,7 +301,7 @@
     }
     table.noa-grid th.col-num { width: 32px; }
     table.noa-grid th.col-topic {
-      min-width: 175px;
+      min-width: 195px;
       text-align: right;
       padding-right: 8px;
       position: sticky;
@@ -298,6 +339,14 @@
       background: var(--noa-calc);
       font-weight: 600;
     }
+    table.noa-grid td.cell-preg-link {
+      cursor: pointer;
+      text-decoration: underline dotted #2563EB;
+      text-underline-offset: 2px;
+      color: #1E3A8A;
+      font-weight: 800;
+    }
+    table.noa-grid td.cell-preg-link:hover { background: #DBEAFE !important; }
     table.noa-grid td.cell-sum {
       background: var(--noa-sum) !important;
       font-weight: 900;
@@ -356,7 +405,7 @@
 
     .bottom-split {
       display: grid;
-      grid-template-columns: 320px 1fr;
+      grid-template-columns: 340px 1fr;
       gap: 12px;
       align-items: start;
     }
@@ -373,7 +422,7 @@
       border-bottom: 1px solid #E2E8F0;
     }
     .gen-tbl td.lbl { color: var(--primary); font-weight: 700; }
-    .gen-tbl td.val input { width: 88px; text-align: center; font-weight: 800; background: var(--noa-calc); }
+    .gen-tbl td.val input, .gen-tbl td.val select { width: 96px; text-align: center; font-weight: 800; background: var(--noa-calc); }
     .season-tbl th {
       background: var(--noa-hdr-bg);
       color: var(--noa-hdr-txt);
@@ -428,6 +477,26 @@
       padding: 0;
       font-family: inherit;
     }
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      z-index: 80;
+    }
+    .modal-bg.open { display: flex; }
+    .modal-box {
+      background: #fff;
+      border-radius: 16px;
+      max-width: 640px;
+      width: 100%;
+      padding: 16px;
+      max-height: 86vh;
+      overflow: auto;
+    }
     .toast-bar {
       position: fixed;
       bottom: 76px;
@@ -451,7 +520,7 @@
         <div class="brand-grp">
           <a href="/" class="btn" title="חזרה לפורטל הראשי">🏠 פורטל</a>
           <img src="/logo-192.png?v=4" alt="BakAI-II" class="logo-img" />
-          <span class="app-title">תוכנית ייצור ומכסה — סימולטור מועצת החלב</span>
+          <span class="app-title">תוכנית ייצור ומכסה — רציפות והריונות</span>
           <span class="farm-pill" id="farmPill">טוען...</span>
         </div>
         <div class="toolbar">
@@ -461,6 +530,7 @@
           <label style="font-weight:800;font-size:12px;">תרחיש:
             <select id="scenSel" onchange="changeYearOrScenario()"></select>
           </label>
+          <button class="btn btn-warn" onclick="rollback2026Reality()">⏪ גלגל 2026 מהאמת ← 2027</button>
           <button class="btn btn-mint" onclick="saveScenarioPrompt()">💾 שמור סימולציה</button>
           <button class="btn" onclick="resetToNoa()">↩️ שחזר נעה</button>
           <button class="btn btn-primary" id="syncBtn" onclick="triggerRobotSync()">🤖 סנכרן מנעה</button>
@@ -473,36 +543,58 @@
   </header>
 
   <main class="main-wrap" id="appRoot">
+    <div class="chain-strip" id="chainStrip"></div>
+
     <div class="kpi-grid" id="kpiGrid"></div>
 
     <div class="alerts-stack" id="alertsStack"></div>
 
     <div class="sim-strip">
-      <span style="font-weight:900;color:var(--primary);font-size:13px;">⚙️ כלי סימולציה מהירה:</span>
-      <label class="sim-chk" title="עגלות שנקנות בעתיד מונחות כ-180 ימי הריון ולכן ממליטות כ-100 ימים (~3 חודשים) לאחר הקנייה">
-        <input type="checkbox" id="chkHeiferCalv" onchange="toggleHeiferPurchaseCalving()" />
-        קניית עגלות (<input type="number" id="inpPregDays" value="180" min="60" max="270" style="width:54px;padding:2px 4px;" onchange="updateParamAndSim('heifer_purchase_preg_days', Number(this.value))" /> ימי הריון) ← המלטה אוטומטית
+      <div class="quota-inp-box">
+        <span>📜 מכסה שנתית (<span id="lblQuotaYr">2027</span>):</span>
+        <input type="number" id="inpAnnualQuota" step="1000" onchange="onAnnualQuotaInput(this.value)" />
+        <span>ליטר</span>
+      </div>
+      <label class="sim-chk" title="חישוב אוטומטי של המכסה החודשית מתוך המכסה השנתית לפי מקדמי מועצת החלב">
+        <input type="checkbox" id="chkQuotaAuto" checked onchange="toggleQuotaAuto(this.checked)" />
+        פירוק חודשי לפי חוקי מועצת החלב
       </label>
-      <label class="sim-chk" title="חוק 2027: חודש ינואר מוחרג לתשלום 100% ממחיר המטרה, ושיווק החורף של חורף 1 נמדד בפברואר–אפריל">
+      <label class="sim-chk" title="עדכון דצמבר של כל שנה מזין אוטומטית את ינואר של השנה הבאה">
+        <input type="checkbox" id="chkChainYears" checked onchange="toggleChainYears(this.checked)" />
+        🔗 רציפות בין-שנתית
+      </label>
+      <label class="sim-chk" title="שורות המלטות (#5, #6) ויבושים (#9) מחושבות אוטומטית מתאריך ההזרעה + 9 חודשים">
+        <input type="checkbox" id="chkPregCalc" checked onchange="updateParamAndSim('calvings_auto_from_preg', this.checked)" />
+        🤰 המלטות מהריונות (הזרעה +
+        <select id="selGestMode" onchange="updateParamAndSim('gestation_mode', this.value)" style="padding:2px 4px;font-size:11.5px;">
+          <option value="9m">9 חודשים</option>
+          <option value="280d">280 ימים</option>
+        </select>)
+      </label>
+      <label class="sim-chk" title="עגלות שנקנות בעתיד מונחות כ-180 ימי הריון ולכן ממליטות כ-100 ימים (~3 חודשים) לאחר הקנייה">
+        <input type="checkbox" id="chkHeiferCalv" checked onchange="toggleHeiferPurchaseCalving()" />
+        רכש עגלות (<input type="number" id="inpPregDays" value="180" min="60" max="270" style="width:52px;padding:2px 4px;" onchange="updateParamAndSim('heifer_purchase_preg_days', Number(this.value))" /> י׳ הריון)
+      </label>
+      <label class="sim-chk">
         <input type="checkbox" id="chkExclJan" onchange="updateParamAndSim('exclude_january_2027', this.checked)" />
-        החרגת ינואר 2027 (חוק 2027)
+        החרגת ינואר 2027
       </label>
       <label class="sim-chk">
         <input type="checkbox" id="chkShowActuals" checked onchange="renderMainGrid()" />
-        הצג שורות ביצוע בפועל + צפי עדר חי
+        שורות אמת וחי
       </label>
-      <button class="btn btn-warn" id="btnApplyLiveCalv" onclick="applyLiveExpectedCalvings()">🐄 טען המלטות צפויות ממצב העדר (BakAI)</button>
-      <button class="btn btn-warn" id="btnApplyYoY5" onclick="applyYoY5Yield()">📈 עדכן תנובה: ביצוע אשתקד + <span id="lblImpPct">5</span>% שיפור שנתי</button>
+      <button class="btn btn-warn" onclick="applyYoY5Yield()">📈 תנובה: אשתקד + <span id="lblImpPct">5</span>%</button>
+      <button class="btn" id="btnResetSimDeltas" style="display:none;" onclick="clearSimDeltas()">🧹 אפס הדמיות ייבוש</button>
     </div>
 
     <div class="card">
       <div class="sec-hdr">
         <div class="sec-title">📊 תכנון לפי חודשים <span id="planMetaTxt" style="font-size:12px;font-weight:600;color:var(--muted);"></span></div>
         <div class="legend-bar">
-          <span><span class="leg-swatch" style="background:#fff;"></span>שדה קלט (ניתן לעריכה)</span>
-          <span><span class="leg-swatch" style="background:#FEFCE8;"></span>מחושב אוטומטית (נעה)</span>
-          <span><span class="leg-swatch" style="background:#FFF04B;"></span>סיכום שנתי</span>
-          <span><span class="leg-swatch" style="background:#F0F9FF;"></span>ביצוע בפועל / עדר חי</span>
+          <span><span class="leg-swatch" style="background:#fff;"></span>שדה קלט</span>
+          <span><span class="leg-swatch" style="background:#FEFCE8;"></span>מחושב אוטומטית (כולל המלטות מהריונות ומכסה חוקית)</span>
+          <span><span class="leg-swatch" style="background:#FFF04B;"></span>סיכום</span>
+          <span><span class="leg-swatch" style="background:#F0F9FF;"></span>ביצוע בפועל</span>
         </div>
       </div>
       <div class="plan-wrap">
@@ -525,7 +617,7 @@
       <div class="card">
         <div class="sec-hdr">
           <div class="sec-title">🌤️ סיכום לפי עונות (בליטר ובש״ח)</div>
-          <span style="font-size:11.5px;color:var(--muted);">כולל קנסות חורף/קיץ ומענק 60 אג'</span>
+          <span style="font-size:11.5px;color:var(--muted);">כולל קנסות חורף/קיץ ומענק 60 אג׳</span>
         </div>
         <div style="overflow-x:auto;">
           <table class="season-tbl" id="seasonTbl"></table>
@@ -535,12 +627,22 @@
 
     <div class="card">
       <div class="sec-hdr">
-        <div class="sec-title">🎯 המלצות פעולה חכמות מהעדר האמיתי להשגת מענק 60 אג' ומניעת קנסות</div>
-        <span style="font-size:12px;color:var(--muted);">לחיצה על מספר פרה פותחת את כרטיס הפרה; לחיצה על "סמלץ" מדמה הקדמת ייבוש/הוצאה בטבלה</span>
+        <div class="sec-title">🎯 המלצות פעולה חכמות מהעדר האמיתי להשגת מענק 60 אג׳ ומניעת קנסות</div>
+        <span style="font-size:12px;color:var(--muted);">לחיצה על תא המלטה בטבלה מציגה רשימת פרות והזרעות; לחיצה על "סמלץ" מדמה השפעה מיידית</span>
       </div>
       <div class="rec-grid" id="recGrid"></div>
     </div>
   </main>
+
+  <div class="modal-bg" id="pregModal" onclick="if(event.target===this)this.classList.remove('open')">
+    <div class="modal-box">
+      <div class="sec-hdr">
+        <div class="sec-title" id="pregModalTitle">פירוט המלטות</div>
+        <button class="btn" onclick="document.getElementById('pregModal').classList.remove('open')">✕ סגור</button>
+      </div>
+      <div id="pregModalBody"></div>
+    </div>
+  </div>
 
   <div class="toast-bar" id="toastBar"></div>
 
@@ -558,6 +660,9 @@
       generalParams: {},
       seasonalSummary: {},
       alerts: [],
+      chainCards: [],
+      chainPlansCompact: {},
+      calvingDetails: [],
       actualInputs: Array(12).fill(''),
       editedKeys: new Set(),
       simTimer: null,
@@ -612,15 +717,16 @@
         state.generalParams = structuredClone(data.general_params);
         state.seasonalSummary = structuredClone(data.seasonal_summary);
         state.alerts = structuredClone(data.alerts || []);
+        state.chainCards = structuredClone(data.chain_cards || []);
+        state.chainPlansCompact = structuredClone(data.chain_plans_compact || {});
+        state.calvingDetails = structuredClone(data.calving_details || []);
         state.editedKeys.clear();
 
-        // Populate selectors
         const ySel = document.getElementById('yearSel');
         ySel.innerHTML = (data.years || []).map(y => `<option value="${y}"${y === state.year ? ' selected' : ''}>${y}</option>`).join('');
         const sSel = document.getElementById('scenSel');
         sSel.innerHTML = (data.scenarios || []).map(s => `<option value="${s.scenario_key}"${s.scenario_key === state.scenario ? ' selected' : ''}>${s.scenario_label}</option>`).join('');
 
-        // Pre-fill actualInputs
         const actMonths = (data.actuals && data.actuals.months) || [];
         state.actualInputs = actMonths.map(m => (m.official_marketed_l != null ? String(m.official_marketed_l) : ''));
 
@@ -635,11 +741,34 @@
     function changeYearOrScenario() {
       const y = Number(document.getElementById('yearSel').value);
       const s = document.getElementById('scenSel').value;
-      loadBootstrap(y, y !== state.year ? 'noa_latest' : s);
+      if (y !== state.year && state.chainPlansCompact[String(y)]) {
+        switchToChainedYear(y);
+      } else {
+        loadBootstrap(y, y !== state.year ? 'noa_latest' : s);
+      }
+    }
+
+    function switchToChainedYear(yr) {
+      // Save current edits into chainPlansCompact before switching year so multi-year continuity holds!
+      state.chainPlansCompact[String(state.year)] = {
+        monthly_rows: structuredClone(state.monthlyRows),
+        general_params: structuredClone(state.generalParams),
+      };
+      const targetPlan = state.chainPlansCompact[String(yr)];
+      if (!targetPlan) {
+        loadBootstrap(yr, 'noa_latest');
+        return;
+      }
+      state.year = yr;
+      state.monthlyRows = structuredClone(targetPlan.monthly_rows);
+      state.generalParams = structuredClone(targetPlan.general_params);
+      document.getElementById('yearSel').value = String(yr);
+      runSimulationNow();
     }
 
     function renderAll() {
       syncControlsFromParams();
+      renderChainStrip();
       renderKpis();
       renderAlerts();
       renderMainGrid();
@@ -650,16 +779,28 @@
 
     function syncControlsFromParams() {
       const gp = state.generalParams || {};
-      document.getElementById('chkHeiferCalv').checked = Boolean(gp.apply_heifer_purchase_calving);
+      document.getElementById('lblQuotaYr').textContent = state.year;
+      document.getElementById('inpAnnualQuota').value = Math.round(Number(gp.annual_quota_l || 0));
+      document.getElementById('chkQuotaAuto').checked = gp.quota_auto_mode !== false;
+      document.getElementById('chkChainYears').checked = gp.chain_years !== false;
+      document.getElementById('chkPregCalc').checked = gp.calvings_auto_from_preg !== false;
+      document.getElementById('selGestMode').value = gp.gestation_mode || '9m';
+      document.getElementById('chkHeiferCalv').checked = gp.apply_heifer_purchase_calving !== false;
       document.getElementById('inpPregDays').value = Number(gp.heifer_purchase_preg_days || 180);
       const exclEl = document.getElementById('chkExclJan');
       exclEl.checked = Boolean(gp.exclude_january_2027);
       exclEl.disabled = state.year < 2027;
       document.getElementById('lblImpPct').textContent = Number(gp.annual_yield_improvement_pct ?? 5);
+      const hasSimDry = Array.isArray(gp.sim_dry_delta) && gp.sim_dry_delta.some(x => x !== 0);
+      document.getElementById('btnResetSimDeltas').style.display = hasSimDry ? 'inline-flex' : 'none';
     }
 
     async function runSimulationNow() {
       try {
+        state.chainPlansCompact[String(state.year)] = {
+          monthly_rows: state.monthlyRows,
+          general_params: state.generalParams,
+        };
         const res = await apiFetch('/simulate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -667,12 +808,17 @@
             plan_year: state.year,
             monthly_rows: state.monthlyRows,
             general_params: state.generalParams,
+            chain_plans: state.chainPlansCompact,
+            chain_years: state.generalParams.chain_years !== false,
           }),
         });
         state.monthlyRows = res.monthly_rows;
         state.generalParams = res.general_params;
         state.seasonalSummary = res.seasonal_summary;
         state.alerts = res.alerts || [];
+        state.chainCards = res.chain_cards || state.chainCards;
+        state.chainPlansCompact = res.chain_plans_compact || state.chainPlansCompact;
+        state.calvingDetails = res.calving_details || state.calvingDetails;
         renderAll();
       } catch (e) {
         toast('שגיאת חישוב: ' + e.message);
@@ -689,7 +835,28 @@
       if (Number.isNaN(v)) return;
       state.monthlyRows[key].months[mIdx] = v;
       state.editedKeys.add(`${key}:${mIdx}`);
+      if (key === 'monthly_quota_l') {
+        state.generalParams.quota_auto_mode = false;
+      }
       scheduleSimulation();
+    }
+
+    function onAnnualQuotaInput(raw) {
+      const v = Number(raw);
+      if (Number.isNaN(v) || v < 0) return;
+      state.generalParams.annual_quota_l = Math.round(v);
+      state.generalParams.quota_auto_mode = true;
+      runSimulationNow();
+    }
+
+    function toggleQuotaAuto(checked) {
+      state.generalParams.quota_auto_mode = checked;
+      runSimulationNow();
+    }
+
+    function toggleChainYears(checked) {
+      state.generalParams.chain_years = checked;
+      runSimulationNow();
     }
 
     function updateParamAndSim(paramKey, val) {
@@ -704,21 +871,31 @@
       runSimulationNow();
     }
 
-    function applyLiveExpectedCalvings() {
-      const live = state.bootstrap?.live_herd?.expected_2027_months;
-      if (!live) return toast('אין נתוני עדר חיים להטענה');
-      const mNow = new Date().getMonth(); // current month index if current year
-      for (let i = 0; i < 12; i++) {
-        if (state.year === new Date().getFullYear() && i < mNow) continue;
-        state.monthlyRows.calv_cows.months[i] = live.calv_cows[i] || 0;
-        state.monthlyRows.calv_heifers.months[i] = live.calv_heifers[i] || 0;
-        state.monthlyRows.dry_offs.months[i] = live.dry_offs[i] || 0;
-        state.editedKeys.add(`calv_cows:${i}`);
-        state.editedKeys.add(`calv_heifers:${i}`);
-        state.editedKeys.add(`dry_offs:${i}`);
-      }
-      toast('נטענו המלטות ויבושים צפויים ממצב העדר האמיתי (BakAI)');
+    function clearSimDeltas() {
+      state.generalParams.sim_dry_delta = Array(12).fill(0);
       runSimulationNow();
+      toast('אופסו הדמיות הייבוש המוקדם');
+    }
+
+    async function rollback2026Reality() {
+      try {
+        toast('טוען נתוני אמת של 2026 ומגלגל ל-2027...');
+        const res = await apiFetch('/rollback-reality?year=2026', { method: 'POST' });
+        state.year = 2026;
+        state.monthlyRows = res.monthly_rows;
+        state.generalParams = res.general_params;
+        state.seasonalSummary = res.seasonal_summary;
+        state.alerts = res.alerts || [];
+        state.chainCards = res.chain_cards || [];
+        state.chainPlansCompact = res.chain_plans_compact || {};
+        state.calvingDetails = res.calving_details || [];
+        document.getElementById('yearSel').value = '2026';
+        document.getElementById('planMetaTxt').textContent = '(2026 — אמת בפועל מהרפת ← מועבר ברציפות ל-2027)';
+        renderAll();
+        toast('שנת 2026 שוחזרה מנתוני האמת והועברה ברציפות ל-2027 ו-2028!');
+      } catch (e) {
+        toast('שגיאה בשחזור 2026: ' + e.message);
+      }
     }
 
     function applyYoY5Yield() {
@@ -738,6 +915,24 @@
       runSimulationNow();
     }
 
+    function renderChainStrip() {
+      const box = document.getElementById('chainStrip');
+      if (!state.chainCards || !state.chainCards.length) { box.innerHTML = ''; return; }
+      box.innerHTML = state.chainCards.map(c => `
+        <div class="chain-card ${c.year === state.year ? 'active' : ''}" onclick="switchToChainedYear(${c.year})">
+          <div class="chain-yr">
+            <span>שנת ${c.year}</span>
+            ${c.chained_from_prev ? '<span class="chain-link-pill">🔗 רציף משנה קודמת</span>' : '<span style="font-size:10px;color:var(--muted);">בסיס</span>'}
+          </div>
+          <div class="chain-meta">
+            מכסה: <b>${fmtInt(c.annual_quota_l)}</b> · שיווק: <b>${fmtInt(c.annual_mkt_l)} ל׳</b><br/>
+            פרות ינו׳: <b>${c.cows_start_jan}</b> → סוף דצמ׳: <b>${c.cows_end_dec}</b> (${c.milking_end_dec} חול׳ + ${c.dry_end_dec} יב׳)<br/>
+            נטו מועצה: <b class="${c.net_impact_nis >= 0 ? 'pos-txt' : 'neg-txt'}">${c.net_impact_nis >= 0 ? '+' : ''}${fmtInt(c.net_impact_nis)} ₪</b>
+          </div>
+        </div>
+      `).join('');
+    }
+
     function renderKpis() {
       const fin = state.seasonalSummary.financial || {};
       const adj = state.seasonalSummary.adjusted || {};
@@ -754,7 +949,7 @@
         <div class="kpi-card">
           <div class="kpi-lbl">מכסה שנתית (${state.year})</div>
           <div class="kpi-val">${fmtInt(totQuota)} ל׳</div>
-          <div class="kpi-sub">תנובה לפרה: ${fmtInt(state.generalParams.annual_yield_per_cow_l)} ל׳</div>
+          <div class="kpi-sub">תנובה לפרה: ${fmtInt(state.generalParams.annual_yield_per_cow_l)} ל׳ · ינו׳: ${state.generalParams.initial_milking_start} חול׳ + ${state.generalParams.initial_dry_start} יב׳</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-lbl">שיווק מתוכנן שנתי</div>
@@ -775,8 +970,7 @@
     }
 
     function renderAlerts() {
-      const box = document.getElementById('alertsStack');
-      box.innerHTML = (state.alerts || []).map(a => `
+      document.getElementById('alertsStack').innerHTML = (state.alerts || []).map(a => `
         <div class="alert-box ${a.severity}">
           <div class="alert-title">${a.season} — ${a.title}</div>
           <div class="alert-detail">${a.detail}</div>
@@ -789,10 +983,9 @@
       const gp = state.generalParams || {};
       const tierPct = Number(gp.tier_a_pct ?? 0.04) * 100;
       const exclJan = Boolean(gp.exclude_january_2027) && state.year >= 2027;
-      if (exclJan && m === 1) return `<span class="tier-badge t-w100">ינו' 100%</span>`;
+      if (exclJan && m === 1) return `<span class="tier-badge t-w100">ינו׳ 100%</span>`;
 
       const pct = Number(state.monthlyRows.monthly_diff_pct?.months?.[mIdx] || 0);
-      const cumPct = Number(state.monthlyRows.cum_diff_pct?.months?.[mIdx] || 0);
       const isSummer = (m >= 5 && m <= 10);
 
       if (isSummer) {
@@ -809,13 +1002,42 @@
       }
     }
 
+    function openPregDetailsModal(mIdx, filterKind) {
+      const mName = state.bootstrap.month_names[mIdx];
+      const list = (state.calvingDetails?.[mIdx] || []).filter(x => !filterKind || x.kind === filterKind);
+      const titleKind = filterKind === 'heifer' ? 'המלטות עגלות' : 'המלטות פרות';
+      document.getElementById('pregModalTitle').textContent = `${titleKind} בחודש ${mName} ${state.year} (${list.length} רשומות הריון/רכש)`;
+      if (!list.length) {
+        document.getElementById('pregModalBody').innerHTML = '<p style="color:var(--muted);">אין פרות/עגלות מאומתות להמלטה בחודש זה (לחודשים מעבר ל-9 חודשים מהיום נעשה שימוש בתחזית פתוחה אם הופעלה).</p>';
+      } else {
+        document.getElementById('pregModalBody').innerHTML = `
+          <table class="rec-tbl">
+            <thead><tr><th>פרה/עגלה</th><th>קבוצה</th><th>תחלובה</th><th>תאריך הזרעה</th><th>המלטה (+9 ח׳)</th><th>מקור</th></tr></thead>
+            <tbody>
+              ${list.map(x => `
+                <tr>
+                  <td>${String(x.farm_tag).startsWith('רכש') ? `<b>${x.farm_tag}</b>` : `<button class="cow-link" onclick="window.openCowCardModal && openCowCardModal('${FARM_ID}', '${x.farm_tag}')">#${x.farm_tag}</button>`}</td>
+                  <td>${x.group_name || ''}</td>
+                  <td>${x.lactation}</td>
+                  <td dir="ltr">${x.insem_date || ''}</td>
+                  <td dir="ltr"><b>${x.due_date || ''}</b></td>
+                  <td>${x.source === 'confirmed_preg' ? '✅ הריון מאומת' : (x.source === 'pending_insem' ? '⏳ הזרעה ממתינה (40%)' : '🛒 רכש עגלות 180 י׳')}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>`;
+      }
+      document.getElementById('pregModal').classList.add('open');
+    }
+
     function renderMainGrid() {
       const tbl = document.getElementById('noaGridTbl');
       const months = state.bootstrap.month_names;
       const defs = state.bootstrap.row_defs;
       const showAct = document.getElementById('chkShowActuals').checked;
       const actMonths = state.bootstrap?.actuals?.months || [];
-      const liveExp = state.bootstrap?.live_herd?.expected_2027_months || {};
+      const quotaAuto = state.generalParams.quota_auto_mode !== false;
+      const pregAuto = state.generalParams.calvings_auto_from_preg !== false;
 
       let html = `<thead><tr>
         <th class="col-num">#</th>
@@ -826,7 +1048,11 @@
 
       for (const def of defs) {
         const row = state.monthlyRows[def.key] || { months: Array(12).fill(0), summary: 0 };
-        const isInp = def.kind === 'input';
+        // monthly_quota_l becomes editable only if quota_auto_mode is false; calv_cows/calv_heifers only if pregAuto is false
+        let isInp = def.kind === 'input';
+        if (def.key === 'monthly_quota_l' && !quotaAuto) isInp = true;
+        if ((def.key === 'calv_cows' || def.key === 'calv_heifers' || def.key === 'dry_offs') && !pregAuto) isInp = true;
+
         html += `<tr class="${isInp ? 'row-input' : 'row-calc'}">
           <td class="cell-num">${def.id}</td>
           <td class="cell-topic">${def.label}</td>`;
@@ -844,13 +1070,14 @@
             else if (def.unit === 'float1') txt = fmtNum(val, 1);
             else if (def.unit === 'float2') txt = fmtNum(val, 2);
             else if (def.unit === 'pct1') txt = val === 0 ? '' : `${Number(val).toFixed(1)}%`;
-            const cls = (def.key === 'monthly_diff_l' || def.key === 'cum_diff_l' || def.key === 'monthly_diff_pct' || def.key === 'cum_diff_pct')
-              ? (val < 0 ? ' neg-txt' : (val > 0 ? ' pos-txt' : '')) : '';
-            html += `<td class="cell-val${cls}">${txt}</td>`;
+            const isDiff = (def.key === 'monthly_diff_l' || def.key === 'cum_diff_l' || def.key === 'monthly_diff_pct' || def.key === 'cum_diff_pct');
+            const diffCls = isDiff ? (val < 0 ? ' neg-txt' : (val > 0 ? ' pos-txt' : '')) : '';
+            const hasPregLink = !isInp && (def.key === 'calv_cows' || def.key === 'calv_heifers') && (state.calvingDetails?.[i]?.length > 0);
+            const clickAttr = hasPregLink ? ` onclick="openPregDetailsModal(${i}, '${def.key === 'calv_heifers' ? 'heifer' : 'cow'}')"` : '';
+            html += `<td class="cell-val${diffCls}${hasPregLink ? ' cell-preg-link' : ''}"${clickAttr} title="${hasPregLink ? 'לחץ לפירוט פרות והזרעות (+9 חודשים)' : ''}">${txt}</td>`;
           }
         }
 
-        // Summary column
         let sumTxt = '';
         if (row.summary !== null && row.summary !== undefined) {
           if (def.unit === 'head' || def.unit === 'int') sumTxt = row.summary === 0 ? '' : fmtInt(row.summary);
@@ -861,16 +1088,14 @@
         html += `<td class="cell-sum">${sumTxt}</td></tr>`;
       }
 
-      // Monthly Tier Alert Row
       html += `<tr class="row-tier">
         <td class="cell-num">⚖️</td>
         <td class="cell-topic">מדרגת תמחור חודשית</td>
         ${Array.from({ length: 12 }, (_, i) => `<td class="cell-val">${getMonthTierBadge(i)}</td>`).join('')}
-        <td class="cell-sum">2027</td>
+        <td class="cell-sum">${state.year}</td>
       </tr>`;
 
       if (showAct) {
-        // Actuals row (editable Dairy Board actuals)
         let totOff = 0;
         let totDaily = 0;
         html += `<tr class="row-actual">
@@ -883,7 +1108,6 @@
         }
         html += `<td class="cell-sum">${totOff > 0 ? fmtInt(totOff) : '—'}</td></tr>`;
 
-        // Daily farm milk from NOA Daily Milk (/1.032)
         html += `<tr class="row-actual">
           <td class="cell-num">🥛</td>
           <td class="cell-topic">ייצור ברפת חי (נעה יומי ÷ 1.032)</td>`;
@@ -893,19 +1117,6 @@
           html += `<td class="cell-val">${est ? fmtInt(est) : '—'}</td>`;
         }
         html += `<td class="cell-sum">${totDaily > 0 ? fmtInt(totDaily) : '—'}</td></tr>`;
-
-        // Live expected calvings comparison
-        if (liveExp.calv_cows) {
-          const lc = liveExp.calv_cows;
-          const lh = liveExp.calv_heifers || Array(12).fill(0);
-          const totLiveCalv = lc.reduce((a, b) => a + b, 0) + lh.reduce((a, b) => a + b, 0);
-          html += `<tr class="row-actual">
-            <td class="cell-num">🐄</td>
-            <td class="cell-topic">המלטות צפויות חי (פרות+עגלות)</td>
-            ${lc.map((c, i) => `<td class="cell-val">${c + (lh[i] || 0)} <span style="font-size:10px;color:var(--muted);">(${c}+${lh[i] || 0})</span></td>`).join('')}
-            <td class="cell-sum">${totLiveCalv}</td>
-          </tr>`;
-        }
       }
 
       html += `</tbody>`;
@@ -921,15 +1132,17 @@
     function renderGeneralPanel() {
       const gp = state.generalParams || {};
       const rows = [
+        { k: 'annual_quota_l', lbl: 'מכסה שנתית בליטר (קלט):', val: Math.round(Number(gp.annual_quota_l || 0)), step: '1000' },
         { k: 'annual_yield_per_cow_l', lbl: 'תנובה שנתית לפרה בליטר:', val: fmtInt(gp.annual_yield_per_cow_l), readonly: true },
         { k: 'planned_cull_pct', lbl: 'אחוז יציאה מתוכנן (%):', val: gp.planned_cull_pct ?? 18, readonly: true },
         { k: 'year_cum_excess_pct', lbl: 'אחוז חריגה מצטברת (%):', val: gp.year_cum_excess_pct ?? 0, readonly: true },
-        { k: 'tier_a_pct', lbl: "תקרת חריג א' (% ממכסה):", val: Number(((gp.tier_a_pct ?? 0.04) * 100).toFixed(1)), onChange: v => updateParamAndSim('tier_a_pct', Number(v) / 100) },
-        { k: 'target_price_nis', lbl: 'מחיר מטרה בשער משק (₪/ל׳):', val: gp.target_price_nis ?? 2.2672, step: '0.0001', onChange: v => updateParamAndSim('target_price_nis', Number(v)) },
-        { k: 'winter_to_summer_bonus_nis', lbl: "מענק קיץ להפרש חורף 1 (₪):", val: gp.winter_to_summer_bonus_nis ?? 0.60, step: '0.05', onChange: v => updateParamAndSim('winter_to_summer_bonus_nis', Number(v)) },
-        { k: 'winter_tier_b_rate', lbl: 'שיעור מקדמת חורף ב׳:', val: gp.winter_tier_b_rate ?? 0.40, step: '0.05', onChange: v => updateParamAndSim('winter_tier_b_rate', Number(v)) },
-        { k: 'summer_tier_b_rate', lbl: 'שיעור חריג ב׳ בקיץ:', val: gp.summer_tier_b_rate ?? 0.80, step: '0.05', onChange: v => updateParamAndSim('summer_tier_b_rate', Number(v)) },
-        { k: 'annual_yield_improvement_pct', lbl: 'שיפור תנובה שנתי (%):', val: gp.annual_yield_improvement_pct ?? 5, step: '0.5', onChange: v => updateParamAndSim('annual_yield_improvement_pct', Number(v)) },
+        { k: 'pending_conception_rate_pct', lbl: 'שיעור התעברות להזרעות ממתינות (%):', val: gp.pending_conception_rate_pct ?? 40, step: '5' },
+        { k: 'tier_a_pct', lbl: "תקרת חריג א' (% ממכסה):", val: Number(((gp.tier_a_pct ?? 0.04) * 100).toFixed(1)), step: '0.5' },
+        { k: 'target_price_nis', lbl: 'מחיר מטרה בשער משק (₪/ל׳):', val: gp.target_price_nis ?? 2.2672, step: '0.0001' },
+        { k: 'winter_to_summer_bonus_nis', lbl: "מענק קיץ להפרש חורף 1 (₪):", val: gp.winter_to_summer_bonus_nis ?? 0.60, step: '0.05' },
+        { k: 'winter_tier_b_rate', lbl: 'שיעור מקדמת חורף ב׳:', val: gp.winter_tier_b_rate ?? 0.40, step: '0.05' },
+        { k: 'summer_tier_b_rate', lbl: 'שיעור חריג ב׳ בקיץ:', val: gp.summer_tier_b_rate ?? 0.80, step: '0.05' },
+        { k: 'annual_yield_improvement_pct', lbl: 'שיפור תנובה שנתי (%):', val: gp.annual_yield_improvement_pct ?? 5, step: '0.5' },
       ];
       document.getElementById('generalTbl').innerHTML = rows.map(r => `
         <tr>
@@ -948,6 +1161,7 @@
       const v = Number(inp.value);
       if (Number.isNaN(v)) return;
       if (k === 'tier_a_pct') updateParamAndSim('tier_a_pct', v / 100);
+      else if (k === 'annual_quota_l') onAnnualQuotaInput(v);
       else updateParamAndSim(k, v);
     }
 
@@ -1031,8 +1245,8 @@
         state.editedKeys.add(`exit_cows:${monthIdx}`);
         toast(`הודמה יציאת ${count} פרות בחודש ${state.bootstrap.month_names[monthIdx]}`);
       } else if (type === 'dry') {
-        state.monthlyRows.dry_offs.months[monthIdx] = (state.monthlyRows.dry_offs.months[monthIdx] || 0) + count;
-        state.editedKeys.add(`dry_offs:${monthIdx}`);
+        if (!Array.isArray(state.generalParams.sim_dry_delta)) state.generalParams.sim_dry_delta = Array(12).fill(0);
+        state.generalParams.sim_dry_delta[monthIdx] = (state.generalParams.sim_dry_delta[monthIdx] || 0) + count;
         toast(`הודמה הקדמת ${count} ייבוש בחודש ${state.bootstrap.month_names[monthIdx]}`);
       }
       runSimulationNow();
