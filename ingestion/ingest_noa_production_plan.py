@@ -10,7 +10,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-import openpyxl
+import polars as pl
 from psycopg2.extras import Json
 
 HEBREW_MONTHS = [
@@ -138,10 +138,16 @@ def _file_sha256(path: Path) -> str:
 
 def parse_noa_production_plan_xlsx(path: Path) -> dict[str, Any]:
     """Parse an exported NOA Production Plan Excel sheet into structured JSON."""
-    wb = openpyxl.load_workbook(path, data_only=True)
-    ws = wb.active
+    frame = pl.read_excel(path, has_header=False)
+    if frame.height < 5 or frame.width < 14:
+        raise ValueError(f"Workbook {path.name} is empty or has unexpected dimensions ({frame.height}x{frame.width})")
 
-    title = str(ws.cell(1, 1).value or "").strip()
+    title = ""
+    for r_idx in range(min(3, frame.height)):
+        c0 = str(frame.row(r_idx)[0] or "").strip()
+        if "תוכנית" in c0 or "תכנית" in c0 or re.search(r"\b20\d{2}\b", c0):
+            title = c0
+            break
     year_match = re.search(r"\b(20\d{2})\b", title) or re.search(r"_(20\d{2})_", path.name)
     if not year_match:
         raise ValueError(f"Could not detect plan year from title={title!r} / file={path.name}")
@@ -156,24 +162,25 @@ def parse_noa_production_plan_xlsx(path: Path) -> dict[str, Any]:
             report_date_iso = None
 
     monthly_rows: dict[str, dict[str, Any]] = {}
-    for r in range(4, ws.max_row + 1):
-        raw_id = ws.cell(r, 1).value
+    for r_idx in range(frame.height):
+        row_vals = frame.row(r_idx)
+        raw_id = row_vals[0]
         if raw_id is None:
             continue
         try:
-            rid = int(float(raw_id))
+            rid = int(float(str(raw_id).strip()))
         except Exception:
             continue
         key = ROW_KEY_BY_ID.get(rid)
         if not key:
             continue
-        months = [_num(ws.cell(r, c).value) for c in range(3, 15)]
-        summary_val = ws.cell(r, 15).value
+        months = [_num(row_vals[c] if c < len(row_vals) else None) for c in range(2, 14)]
+        summary_val = row_vals[14] if len(row_vals) > 14 else None
         monthly_rows[key] = {
             "id": rid,
-            "label": str(ws.cell(r, 2).value or "").strip(),
+            "label": str(row_vals[1] or "").strip(),
             "months": months,
-            "summary": None if summary_val is None else _num(summary_val),
+            "summary": None if summary_val is None or str(summary_val).strip() == "" else _num(summary_val),
         }
 
     if "monthly_quota_l" not in monthly_rows or "milking_start" not in monthly_rows:
