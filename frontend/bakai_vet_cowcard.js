@@ -765,11 +765,18 @@
         prodMeta = built.meta;
       }
 
+      const snap = c.snapshot || {};
+      const hasMilkData = allMilkRows.length > 0
+        || reviews.length > 0
+        || lacSummary.length > 0
+        || Number(snap.lactation || 0) > 0
+        || (c.last_daily_yield != null && Number(c.last_daily_yield) > 0);
       const filteredEvents = st.histFilter === 'all'
         ? allEvents
         : allEvents.filter((ev) => eventMatchesLayer(ev, st.histFilter));
 
       host.innerHTML = `
+        ${hasMilkData ? `
         <div class="bvc-section-card">
           <div class="bvc-toolbar">
             <strong style="font-size:14px;color:#1B365D;">📈 ייצור, חמ״מ, מוצקים ואירועים בריאותיים וגניקולוגיים</strong>
@@ -788,7 +795,7 @@
             <button type="button" class="bvc-btn ${st.evLayer === 'gynecology' ? 'active' : ''}" data-bvc-layer="gynecology">גניקולוגיה</button>
           </div>
           <div id="bvcMilkPlotHost">${prodBody}</div>
-        </div>
+        </div>` : ''}
 
         <div id="${rumContainerId}"></div>
         <div id="${ceContainerId}"></div>

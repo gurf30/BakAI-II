@@ -153,6 +153,38 @@
     });
   }
 
+  function renderCowHeroHtml(c, opts = {}) {
+    injectCssOnce();
+    const cow = c || {};
+    const tag = cow.farm_tag || '—';
+    const grp = cow.current_group || 'ללא קבוצה';
+    const breed = cow.breed_label || cow.breed || '—';
+    const sire = cow.sire_name
+      ? `${cow.sire_name}${cow.sire_id ? ` (#${cow.sire_id})` : ''}`
+      : (cow.sire_id ? `#${cow.sire_id}` : '—');
+    const damTag = cow.dam_farm_tag || '';
+    const damText = cow.dam_name || (damTag ? `#${damTag}` : (cow.dam_gov_id || '—'));
+    let damHtml = `<strong>${esc(damText)}</strong>`;
+    if (damTag) {
+      if (opts.damAction === 'openCowCard') {
+        damHtml = `<button type="button" onclick="openCowCard('${esc(damTag)}')">${esc(damText)}</button>`;
+      } else if (opts.farmId) {
+        damHtml = `<a href="/app/cowcard/?farm=${encodeURIComponent(opts.farmId)}&cow=${encodeURIComponent(damTag)}">${esc(damText)}</a>`;
+      }
+    }
+    return `
+      <div class="bck-cow-hero">
+        <span class="bck-cow-hero-num">פרה #${esc(tag)}</span>
+        <span class="bck-cow-hero-grp">קבוצה: ${esc(grp)}</span>
+        <div class="bck-cow-hero-meta">
+          <span>גזע: <strong>${esc(breed)}</strong></span>
+          <span>אב: <strong>${esc(sire)}</strong></span>
+          <span>אם: ${damHtml}</span>
+        </div>
+      </div>
+    `;
+  }
+
   function buildEventPinsSvg(visEvents, xAtDate, padT, pH, pinAttr = 'data-bck-ev-idx', pillTopY = 3) {
     const groupsByDate = new Map();
     (visEvents || []).forEach((ev, idx) => {
@@ -302,6 +334,16 @@
       .bck-cow-hero-grp {
         background: rgba(255, 255, 255, 0.18); color: #fff; border: 1px solid rgba(255, 255, 255, 0.34);
         padding: 4px 11px; border-radius: 999px; font-size: 13.5px; font-weight: 800;
+      }
+      .bck-cow-hero-meta {
+        display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+        font-size: 12.5px; font-weight: 700; color: #E2E8F0;
+        padding-inline-start: 6px; border-inline-start: 1px solid rgba(255, 255, 255, 0.25);
+      }
+      .bck-cow-hero-meta strong { color: #fff; }
+      .bck-cow-hero-meta a, .bck-cow-hero-meta button {
+        color: #93C5FD; font-weight: 800; text-decoration: underline; background: none;
+        border: none; padding: 0; cursor: pointer; font-family: inherit; font-size: inherit;
       }
       @media (max-width: 560px) {
         .bck-lact-summary { grid-template-columns: 1fr; }
@@ -1457,12 +1499,24 @@
     if (!host || !opts.cowData) return;
     const cowData = opts.cowData;
     const c = cowData.cow || {};
+    const s = c.snapshot || {};
     const farmTag = c.farm_tag || '';
     const allRows = buildMilkSeriesRows(cowData);
     const lacSummary = cowData.lactation_milk_summary || [];
-    const latestLacStr = lacSummary.length ? String(lacSummary[0].lactation) : 'ALL';
     const chartEvents = cowData.chart_events || [];
     const reviews = cowData.milk_reviews || [];
+    const hasMilkData = allRows.length > 0
+      || reviews.length > 0
+      || lacSummary.length > 0
+      || Number(s.lactation || 0) > 0
+      || (c.last_daily_yield != null && Number(c.last_daily_yield) > 0);
+    if (!hasMilkData) {
+      host.innerHTML = '';
+      host.style.display = 'none';
+      return { openZoomModal: () => {}, redraw: () => {} };
+    }
+    host.style.display = '';
+    const latestLacStr = lacSummary.length ? String(lacSummary[0].lactation) : 'ALL';
 
     const st = {
       range: opts.defaultRange || 'LAC',
@@ -1784,6 +1838,7 @@
     buildEventPinsSvg,
     bindEventPinClicks,
     renderAfimilkLactationKpiHtml,
+    renderCowHeroHtml,
     attachInteractiveChart,
     ensureZoomModal,
     createSliceState,

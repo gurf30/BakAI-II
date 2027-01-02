@@ -435,6 +435,16 @@
     const vetBcsHist = Array.isArray(opts.vetBcsHistory) ? opts.vetBcsHistory : [];
     const chartEvents = Array.isArray(opts.chartEvents) ? opts.chartEvents : [];
 
+    const hasCattleEye = Boolean(
+      ceSum && (ceSum.latest_date != null || ceSum.latest_mobility != null || ceSum.latest_bcs != null)
+    ) || ceHist.length > 0;
+    if (!hasCattleEye) {
+      host.innerHTML = '';
+      host.style.display = 'none';
+      return;
+    }
+    host.style.display = '';
+
     const state = {
       range: opts.defaultRange || 'ALL', // '10' | '14' | '30' | 'ALL'
       view: 'chart', // 'chart' | 'table'
@@ -452,7 +462,6 @@
     }
 
     function draw() {
-      const suppressHeaderLinks = Boolean(opts.hideHeaderLinks) || Boolean(document.querySelector('[data-ce-topbar-links="1"]'));
       const ceAsc = [...ceHist].sort((a, b) => String(a.observed_date_il).localeCompare(String(b.observed_date_il)));
       const { axisStart, axisEnd } = getWindowBounds(state.range);
       const cePts = ceAsc.filter((p) => String(p.observed_date_il) >= axisStart);
@@ -534,7 +543,8 @@
               <button type="button" class="milk-tab-btn ${state.range === 'ALL' ? 'active' : ''}" data-bce-range="ALL">90י׳</button>
               <button type="button" class="milk-tab-btn ${state.view === 'chart' ? 'active' : ''}" data-bce-view="chart">📈 גרפים</button>
               <button type="button" class="milk-tab-btn ${state.view === 'table' ? 'active' : ''}" data-bce-view="table">📋 טבלה</button>
-              ${!suppressHeaderLinks ? `<button type="button" class="bce-btn bce-btn-video" id="bceCardVidBtn">🎬 וידאו אחרון</button><a class="bce-btn" href="${esc(drillLamenessUrl(farmId))}" target="_blank" rel="noopener">🦶 דוח צליעות</a>` : ''}
+              <button type="button" class="bce-btn bce-btn-video" id="bceCardVidBtn">🎬 וידאו אחרון</button>
+              <a class="bce-btn" href="${esc(drillLamenessUrl(farmId))}" target="_blank" rel="noopener">🦶 דוח צליעות</a>
             </div>
           </div>
           ${(ceSum || latestVetBcs) ? `

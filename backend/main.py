@@ -2909,6 +2909,142 @@ def _build_animal_card_data(cur, farm_id: str, farm_tag: str, light: bool = Fals
             except Exception:
                 genetics_mating = None
 
+        # Populate Sire Name, Dam Name/Tag, and Breed reliably for card header (works even for young calves & light=True)
+        try:
+            sire_id = None
+            sire_name = None
+            dam_gov_id = str(cow_dict.get("dam_gov_id") or "").strip() or None
+            dam_farm_tag = None
+            dam_name = None
+            dam_breed = None
+            calving_sire_breed = None
+
+            if isinstance(genetics_mating, dict) and isinstance(genetics_mating.get("pedigree"), dict):
+                gm_ped = genetics_mating["pedigree"]
+                sire_id = str(gm_ped.get("sire_id") or "").strip() or None
+                sire_name = str(gm_ped.get("sire_name") or "").strip() or None
+                dam_gov_id = dam_gov_id or (str(gm_ped.get("dam_gov_id") or "").strip() or None)
+
+            if not sire_name or not dam_gov_id:
+                cur.execute("""
+                    SELECT cow_name, sire_id, sire_name, dam_gov_id
+                    FROM cow_pedigree_merits
+                    WHERE (farm_id = %s OR farm_id IS NULL)
+                      AND (farm_tag = %s OR (%s <> '' AND gov_id = %s))
+                    ORDER BY (NULLIF(sire_name, '') IS NOT NULL) DESC, updated_at DESC
+                    LIMIT 1
+                """, (farm_id, tag, str(cow_dict.get("gov_id") or ""), str(cow_dict.get("gov_id") or "")))
+                ped_r = cur.fetchone()
+                if ped_r:
+                    sire_id = sire_id or (str(ped_r.get("sire_id") or "").strip() or None)
+                    sire_name = sire_name or (str(ped_r.get("sire_name") or "").strip() or None)
+                    dam_gov_id = dam_gov_id or (str(ped_r.get("dam_gov_id") or "").strip() or None)
+
+            if dam_gov_id:
+                cur.execute("""
+                    SELECT animal_uuid::text AS animal_uuid, farm_tag, gov_id, breed
+                    FROM animals
+                    WHERE gov_id = %s OR farm_tag = %s
+                    ORDER BY (gov_id = %s) DESC, updated_at DESC
+                    LIMIT 1
+                """, (dam_gov_id, dam_gov_id, dam_gov_id))
+                dm = cur.fetchone()
+                if dm:
+                    dam_farm_tag = str(dm.get("farm_tag") or "").strip() or None
+                    dam_breed = str(dm.get("breed") or "").strip() or None
+                    if not sire_name:
+                        cur.execute("""
+                            SELECT payload->'fields'->>'שם אב' AS s_name,
+                                   payload->'fields'->>'מספר אב' AS s_id
+                            FROM events_ledger
+                            WHERE animal_uuid = %s::uuid AND event_category = 'CALVING'
+                              AND (payload->'fields'->>'זיהוי ולד1' = %s OR payload->'fields'->>'זיהוי ולד 2' = %s)
+                            ORDER BY (NULLIF(payload->'fields'->>'שם אב', '') IS NOT NULL) DESC, event_date DESC
+                            LIMIT 1
+                        """, (dm["animal_uuid"], tag, tag))
+                        cev = cur.fetchone()
+                        if cev:
+                            sire_name = str(cev.get("s_name") or "").strip() or sire_name
+                            sire_id = str(cev.get("s_id") or "").strip() or sire_id
+                        if not sire_name and cow_dict.get("birth_date"):
+                            cur.execute("""
+                                SELECT payload->'fields'->>'שם פר' AS s_name,
+                                       payload->'fields'->>'מספר פר' AS s_id,
+                                       payload->'fields'->>'גזע' AS s_breed
+                                FROM events_ledger
+                                WHERE animal_uuid = %s::uuid AND event_category = 'INSEM'
+                                  AND source_system = 'NOA_EVENTS'
+                                  AND event_date::date BETWEEN (%s::date - INTERVAL '305 days') AND (%s::date - INTERVAL '255 days')
+                                ORDER BY ABS((event_date::date - %s::date) + 280) ASC
+                                LIMIT 1
+                            """, (dm["animal_uuid"], cow_dict["birth_date"], cow_dict["birth_date"], cow_dict["birth_date"]))
+                            iev = cur.fetchone()
+                            if iev:
+                                sire_name = str(iev.get("s_name") or "").strip() or sire_name
+                                sire_id = str(iev.get("s_id") or "").strip() or sire_id
+                                calving_sire_breed = str(iev.get("s_breed") or "").strip() or None
+
+            if not dam_farm_tag:
+                cur.execute("""
+                    SELECT a_dam.farm_tag, a_dam.gov_id, a_dam.breed,
+                           e.payload->'fields'->>'שם אב' AS s_name,
+                           e.payload->'fields'->>'מספר אב' AS s_id
+                    FROM events_ledger e
+                    JOIN animals a_dam ON a_dam.animal_uuid = e.animal_uuid
+                    WHERE e.event_category = 'CALVING'
+                      AND (e.payload->'fields'->>'זיהוי ולד1' = %s OR e.payload->'fields'->>'זיהוי ולד 2' = %s)
+                    ORDER BY e.event_date DESC
+                    LIMIT 1
+                """, (tag, tag))
+                ce_dam = cur.fetchone()
+                if ce_dam:
+                    dam_farm_tag = str(ce_dam.get("farm_tag") or "").strip() or None
+                    dam_gov_id = dam_gov_id or (str(ce_dam.get("gov_id") or "").strip() or None)
+                    dam_breed = dam_breed or (str(ce_dam.get("breed") or "").strip() or None)
+                    sire_name = sire_name or (str(ce_dam.get("s_name") or "").strip() or None)
+                    sire_id = sire_id or (str(ce_dam.get("s_id") or "").strip() or None)
+
+            if dam_farm_tag or dam_gov_id:
+                cur.execute("""
+                    SELECT NULLIF(TRIM(cow_name), '') AS dam_nm
+                    FROM cow_pedigree_merits
+                    WHERE (farm_id = %s OR farm_id IS NULL)
+                      AND (farm_tag = %s OR (%s <> '' AND gov_id = %s))
+                    LIMIT 1
+                """, (farm_id, dam_farm_tag or "", dam_gov_id or "", dam_gov_id or ""))
+                dm_ped = cur.fetchone()
+                if dm_ped and dm_ped.get("dam_nm"):
+                    dam_name = str(dm_ped["dam_nm"]).strip()
+
+            if not calving_sire_breed and (sire_id or sire_name):
+                cur.execute("""
+                    SELECT is_beef, raw_payload->>'breed' AS bull_breed
+                    FROM bull_catalog
+                    WHERE (farm_id = %s OR farm_id IS NULL)
+                      AND ((%s <> '' AND bull_id = %s) OR (%s <> '' AND TRIM(bull_name) = TRIM(%s)))
+                    ORDER BY (farm_id = %s) DESC, updated_at DESC
+                    LIMIT 1
+                """, (farm_id, sire_id or "", sire_id or "", sire_name or "", sire_name or "", farm_id))
+                bc = cur.fetchone()
+                if bc:
+                    calving_sire_breed = str(bc.get("bull_breed") or "").strip() or ("בשר" if bc.get("is_beef") else "הולשטיין")
+
+            raw_breed = str(cow_dict.get("breed") or "").strip() or None
+            if calving_sire_breed and (not raw_breed or raw_breed == "חלב"):
+                breed_label = calving_sire_breed
+            else:
+                breed_label = raw_breed or dam_breed
+
+            cow_dict["sire_id"] = sire_id
+            cow_dict["sire_name"] = sire_name
+            cow_dict["dam_gov_id"] = dam_gov_id
+            cow_dict["dam_farm_tag"] = dam_farm_tag
+            cow_dict["dam_name"] = dam_name or (f"#{dam_farm_tag}" if dam_farm_tag else dam_gov_id)
+            cow_dict["breed_label"] = breed_label
+        except Exception:
+            cur.connection.rollback()
+            cow_dict.setdefault("breed_label", cow_dict.get("breed"))
+
         card_resp = {
             "farm_id": farm_id,
             "cow": cow_dict,

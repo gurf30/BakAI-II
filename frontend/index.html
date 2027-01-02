@@ -9,11 +9,11 @@
 <link rel="apple-touch-icon" href="/logo-512.png?v=4">
 <script src="/static/bakai_app_fabs.js?v=4"></script>
 <script src="/static/bakai_pin_gate.js?v=4"></script>
-<script src="/static/bakai_chart_kit.js?v=6"></script>
+<script src="/static/bakai_chart_kit.js?v=7"></script>
 <script src="/static/bakai_print_kit.js?v=1" defer></script>
 <script src="/static/bakai_pwa.js?v=2" defer></script>
 <script src="/static/bakai_herd_table.js?v=2" defer></script>
-<script src="/static/bakai_cattleeye_card.js?v=5" defer></script>
+<script src="/static/bakai_cattleeye_card.js?v=6" defer></script>
 <script src="/static/bakai_agent_voice.js?v=6" defer></script>
 <script src="/static/bakai_chat_kit.js?v=14" defer></script>
 <meta name="theme-color" content="#1B365D">
@@ -3118,14 +3118,10 @@ async function openCowCard(farmTag) {
     body.innerHTML = `
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:6px;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <div class="bck-cow-hero">
-            <span class="bck-cow-hero-num">פרה #${esc(tag)}</span>
-            <span class="bck-cow-hero-grp">קבוצה: ${esc(c.current_group || 'ללא קבוצה')}</span>
-          </div>
+          ${window.BakaiChartKit ? window.BakaiChartKit.renderCowHeroHtml({ ...c, farm_tag: tag }, { farmId: FARM_ID, damAction: 'openCowCard' }) : `<div class="bck-cow-hero"><span class="bck-cow-hero-num">פרה #${esc(tag)}</span><span class="bck-cow-hero-grp">קבוצה: ${esc(c.current_group || 'ללא קבוצה')}</span></div>`}
           ${c.marked_for_exit ? '<span class="badge badge-warn">מסומנת ליציאה</span>' : ''}
           <a class="panel-detail-link" href="/app/cowcard/?farm=${encodeURIComponent(FARM_ID)}&cow=${encodeURIComponent(tag)}">🐄 פתח כרטיס מלא</a>
         </div>
-        ${window.BakaiCattleEye ? window.BakaiCattleEye.renderTopBarLinks(FARM_ID, tag) : ''}
       </div>
       <div class="cow-stats-grid">
         <div class="stat-tile"><div class="lbl">מספר ממשלתי</div><div class="val">${esc(c.gov_id || '—')}</div></div>
@@ -3169,7 +3165,6 @@ async function openCowCard(farmTag) {
         summary: data.cattleeye_summary || null,
         vetBcsHistory: data.vet_bcs_history || [],
         chartEvents: data.chart_events || [],
-        hideHeaderLinks: true,
       });
     }
   }
