@@ -196,6 +196,16 @@
         cursor: pointer; font-family: inherit; white-space: nowrap;
       }
       .bac-qchip:hover { background: #E2ECF8; }
+      .bac-suggest-wrap {
+        margin-top: 8px; padding-top: 7px; border-top: 1px dashed #CBD5E1;
+        display: flex; flex-wrap: wrap; gap: 6px;
+      }
+      .bac-suggest-chip {
+        background: #EFF6FF; color: #1E3A8A; border: 1.5px solid #93C5FD;
+        border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 800;
+        cursor: pointer; font-family: inherit; text-align: right;
+      }
+      .bac-suggest-chip:hover { background: #DBEAFE; }
 
       .bac-msgs {
         flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px;
@@ -371,6 +381,15 @@
         window.open('https://wa.me/?text=' + encodeURIComponent(rawText), '_blank', 'noopener');
       });
     }
+    el.querySelectorAll('[data-bac-suggest]').forEach((sb) => {
+      if (sb.dataset.wired) return;
+      sb.dataset.wired = '1';
+      sb.addEventListener('click', () => {
+        pulseBacEl(sb);
+        const sq = sb.getAttribute('data-bac-suggest') || '';
+        if (sq) sendQuestion(sq);
+      });
+    });
   }
 
   function appendMsg(role, content, actionNotes) {
@@ -389,15 +408,24 @@
   }
 
   function setBotDiv(div, content, actionNotes, meta) {
-    const raw = String(content || '');
+    const raw = String(content || '').replace(/<<<\s*SUGGESTIONS[\s\S]*$/i, '').trim();
     const actHtml = (actionNotes && actionNotes.length)
       ? `<div class="bac-actions-badge">✓ ${esc(actionNotes.join(' · '))}</div>`
       : '';
     const modelMeta = (meta && meta.model)
       ? `<div class="bac-actions-badge" dir="ltr" style="background:#EFF4FA;color:#1B365D;">🤖 ${esc(meta.model)}${meta.verified ? ' · ✓ מאומת' : ''}</div>`
       : '';
+    const sugList = (meta && Array.isArray(meta.suggestions)) ? meta.suggestions : [];
+    const sugHtml = sugList.length
+      ? `<div class="bac-suggest-wrap">${sugList.slice(0, 3).map(s => {
+          const lbl = esc(String((s && s.label) || '').trim());
+          const prm = esc(String((s && s.prompt) || (s && s.label) || '').trim());
+          return (lbl && prm) ? `<button type="button" class="bac-suggest-chip" data-bac-suggest="${prm}">${lbl}</button>` : '';
+        }).join('')}</div>`
+      : '';
     div.innerHTML =
       renderMd(raw) +
+      sugHtml +
       actHtml +
       modelMeta +
       `<div class="bac-msg-tools">
@@ -580,6 +608,7 @@
         setBotDiv(botDiv, donePayload.answer || 'לא התקבלה תשובה.', notes, {
           model: donePayload.model || '',
           verified: !!donePayload.verified,
+          suggestions: Array.isArray(donePayload.suggestions) ? donePayload.suggestions : [],
         });
       } else {
         botDiv.textContent = 'מצטער, העיבוד נקטע זמנית. נא לנסות שוב.';

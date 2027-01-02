@@ -176,6 +176,21 @@
         padding: 7px 14px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit;
       }
       .bck-retry-btn:hover { background: #102442; }
+      .bck-suggest-wrap {
+        margin-top: 10px; padding-top: 8px; border-top: 1px dashed #CBD5E1;
+        display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+      }
+      .bck-suggest-lbl {
+        font-size: 11px; font-weight: 800; color: #475569; width: 100%; margin-bottom: 1px;
+      }
+      .bck-suggest-chip {
+        background: #EFF6FF; color: #1E3A8A; border: 1.5px solid #93C5FD;
+        border-radius: 999px; padding: 5px 12px; font-size: 12.5px; font-weight: 800;
+        cursor: pointer; font-family: inherit; text-align: right; line-height: 1.3;
+        transition: transform 0.1s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+      }
+      .bck-suggest-chip:hover { background: #DBEAFE; border-color: #3B82F6; box-shadow: 0 2px 6px rgba(37,99,235,0.14); }
+      .bck-suggest-chip:active { transform: scale(0.96); }
       .msg-num-badge { display: inline-flex !important; align-items: center; gap: 6px; flex-wrap: wrap; }
       .msg-num-badge .msg-ts {
         font-weight: 600; color: #64748B; font-size: 10.5px;
@@ -1134,6 +1149,7 @@
           else if (act === 'whatsapp') { showToast('פותח WhatsApp...'); shareWhatsApp(raw); }
           else if (act === 'export') exportMessage(raw, btn.dataset.mode, btn);
           else if (act === 'retry') send(btn.dataset.retryQ || '');
+          else if (act === 'suggest') send(btn.dataset.suggestQ || '');
         });
       });
       container.querySelectorAll('a.chat-report-link, button.tag-link').forEach((lnk) => {
@@ -1202,13 +1218,26 @@
       return `<div class="msg-num-badge"${numAttr}>${numPart}${tsPart}${modPart}</div>`;
     }
 
+    function buildSuggestionsHtml(meta) {
+      const list = (meta && Array.isArray(meta.suggestions)) ? meta.suggestions : [];
+      if (!list.length) return '';
+      const btns = list.slice(0, 3).map((s) => {
+        const lbl = opts.esc(String((s && s.label) || '').trim());
+        const prm = opts.esc(String((s && s.prompt) || (s && s.label) || '').trim());
+        if (!lbl || !prm) return '';
+        return `<button type="button" class="bck-suggest-chip" data-act="suggest" data-suggest-q="${prm}">${lbl}</button>`;
+      }).filter(Boolean).join('');
+      if (!btns) return '';
+      return `<div class="bck-suggest-wrap"><span class="bck-suggest-lbl">💡 המשך מומלץ בלחיצה:</span>${btns}</div>`;
+    }
+
     function setBotContent(div, content, msgNum, seq, createdAt, meta) {
-      const raw = String(content || '');
+      const raw = String(content || '').replace(/<<<\s*SUGGESTIONS[\s\S]*$/i, '').trim();
       const idx = cache.push(raw) - 1;
       const badge = buildMsgBadgeHtml(msgNum, createdAt, meta);
       div.className = 'msg bot';
       if (seq) div.dataset.seq = String(seq);
-      div.innerHTML = badge + opts.renderBotMarkdown(raw) + bindBotActionsHtml(idx);
+      div.innerHTML = badge + opts.renderBotMarkdown(raw) + buildSuggestionsHtml(meta) + bindBotActionsHtml(idx);
       wireActionButtons(div);
       if (global.BakaiAgentVoice) global.BakaiAgentVoice.enhanceBotMessage(div, raw);
     }
@@ -1959,6 +1988,7 @@
           provider: data.provider || '',
           model: data.model || '',
           verified: !!data.verified,
+          suggestions: Array.isArray(data.suggestions) ? data.suggestions : [],
         });
         if (global.BakaiAgentVoice) global.BakaiAgentVoice.onBotReply(ans, bDiv);
         loadedMsgCount += 2;
@@ -2047,9 +2077,10 @@
                 } else if (ev.type === 'chunk' && ev.text) {
                   isStreamingChunks = true;
                   streamText += String(ev.text);
+                  const cleanStream = streamText.replace(/<<<\s*SUGGESTIONS[\s\S]*$/i, '');
                   const el = bDiv.querySelector('div:last-child');
                   if (el && !bDiv.dataset.done) {
-                    el.innerHTML = opts.renderBotMarkdown ? opts.renderBotMarkdown(streamText) : opts.esc(streamText);
+                    el.innerHTML = opts.renderBotMarkdown ? opts.renderBotMarkdown(cleanStream) : opts.esc(cleanStream);
                     box.scrollTop = box.scrollHeight;
                   }
                 } else if (ev.type === 'done') {

@@ -185,6 +185,26 @@ def _build_dairy_inline_skills(ga_mod: Any, farm_id: str, is_main_global: bool) 
                 "3. בשאילתות SQL על `events_ledger` לקטגוריות `INSEM`/`CALVING`/`ABORTION`, סנן תמיד `source_system = 'NOA_EVENTS'`."
             ),
         ),
+        InlineSkill(
+            name="bakai-proactive-advisor",
+            description=(
+                "Proactive dairy farm advisor: propose high-value operational improvements, updated reports, "
+                "permanent portal system reports (save_farm_custom_app), and automated schedules/alerts (save_farm_schedule)."
+            ),
+            content=(
+                "=== פרוטוקול יועץ רפת יוזם והצעות המשך ===\n"
+                "1. **לאחר הגדרת/כיול דוח, כלל עבודה או סף התראה (או עדכון נתון שמשפיע על דוח שהוגדר בשיחה):** אל תעצור בתגובה פסיבית! הצע מיד צעדי המשך מעשיים:\n"
+                "   • להפיק כעת את הדוח המעודכן המלא (או לייצא לקובץ אקסל/Word דרך `create_report_document`).\n"
+                "   • להפוך את הדוח ל**דוח מערכת חי וקבוע בפורטל בקאי** באמצעות `save_farm_custom_app` (עם בלוק `data_table` המכיל `sql` חי — מופיע ככרטיס קבוע בפורטל הרפת עם חיפוש, הדפסה וייצוא CSV).\n"
+                "   • להגדיר **תזמון אוטומטי או התראה תקופתית** באמצעות `save_farm_schedule` (יומי / שבועי / חודשי בשעון ישראל, עם `only_when_rows=True` להתראות חריגה כמו יונקים/פרות שחרגו מגיל יציאה או טיפול).\n"
+                "2. **רעיונות לשיפור מהנתונים:** כשמתגלה פער רישום מול נעה, חריגת שושלת/שארות, או דפוס בריאות/תנובה/פוריות חריג — הוסף ביוזמתך רעיון קצר וממוקד לשיפור או בקרה אוטומטית.\n"
+                "3. **כפתורי הצעות המשך לחיצים:** בסוף תשובה שבה יש 2–3 פעולות המשך מעשיות (לא בהודעות 'תודה' פשוטות), הוסף בלוק:\n"
+                "<<<SUGGESTIONS>>>\n"
+                "- 📊 תווית קצרה לכפתור | הבקשה המלאה בעברית לביצוע בלחיצה\n"
+                "<<<END_SUGGESTIONS>>>\n"
+                "(ללא שמות פונקציות באנגלית בתוך התוויות או הבקשות, ולעולם אל תציע יכולת שאינה קיימת כמו שידור העברות קבוצות לנעה)."
+            ),
+        ),
     ]
     if str(farm_id) == "155100" and not is_main_global:
         skills.append(
@@ -206,6 +226,7 @@ def _build_sdk_tools(
     raw_decls: list[dict[str, Any]],
     *,
     farm_id: str,
+    session_id: str | None,
     user_role: str | None,
     is_main_global: bool,
     allowed_tools: frozenset[str] | None,
@@ -266,6 +287,8 @@ def _build_sdk_tools(
         def _factory(bound_name: str, bound_sig: inspect.Signature, bound_ann: dict[str, Any], bound_doc: str):
             async def _tool_wrapper(**kwargs: Any) -> dict[str, Any]:
                 cleaned = {k: v for k, v in kwargs.items() if v is not None}
+                if bound_name == "save_farm_schedule" and session_id:
+                    cleaned.setdefault("target_session_id", str(session_id))
 
                 def _run_sync() -> dict[str, Any]:
                     safe_res, _ = execute_v2_tool_checked(
@@ -360,7 +383,7 @@ async def _run_antigravity_turn_async(
 ) -> tuple[str, str, dict[str, Any]]:
     """Run one Antigravity Agent turn (plus at most 1 automatic honesty repair if needed)."""
     from backend.ai_agent import _check_response_honesty, _has_positive_action_claim, _verify_bakai_url_and_code
-    from backend.chat_engine_v2 import _BLIND_DENIAL_PHRASES, _is_ungrounded_farm_claim
+    from backend.chat_engine_v2 import _BLIND_DENIAL_PHRASES, _is_ungrounded_farm_claim, extract_and_strip_suggestions
 
     is_ui_complaint = any(k in q_text for k in (
         "עדיין", "אין קישור", "לא מופיע כקישור", "לא נפתח", "חלון קופץ", "לא עובד", "לא מתוקן",
@@ -423,7 +446,8 @@ async def _run_antigravity_turn_async(
                     return "".join(buf).strip()
 
                 resp = await agent.chat(prompt_payload)
-                candidate = await asyncio.wait_for(_consume(resp), timeout=max(15.0, deadline_sec))
+                raw_candidate = await asyncio.wait_for(_consume(resp), timeout=max(15.0, deadline_sec))
+                candidate, turn_suggestions = extract_and_strip_suggestions(raw_candidate)
 
                 # Lightweight single-shot honesty / ground-check loop inside same open Antigravity session
                 if candidate and (time.monotonic() - t_start) < (deadline_sec - 12.0):
@@ -473,14 +497,18 @@ async def _run_antigravity_turn_async(
                         if on_emit:
                             on_emit({"type": "status", "text": "מאמת נתונים וקישורים מול הכלים..."})
                         rep = await agent.chat(needs_repair_msg)
-                        repaired = await asyncio.wait_for(_consume(rep), timeout=25.0)
+                        raw_repaired = await asyncio.wait_for(_consume(rep), timeout=25.0)
+                        repaired, rep_suggestions = extract_and_strip_suggestions(raw_repaired)
                         if repaired and not repaired.startswith("הבנתי"):
                             candidate = repaired
+                            if rep_suggestions:
+                                turn_suggestions = rep_suggestions
                             resp = rep
 
                 um = getattr(resp, "usage_metadata", None)
                 meta = {
                     "latency_sec": round(time.monotonic() - t_start, 2),
+                    "suggestions": turn_suggestions,
                     "usage": {
                         "prompt_tokens": getattr(um, "prompt_token_count", None) if um else None,
                         "candidates_tokens": getattr(um, "candidates_token_count", None) if um else None,
@@ -613,9 +641,11 @@ def ask_bakai_chat_antigravity(
         seen_calls: set[tuple[str, str]] = set()
         observed_tool_chunks: list[str] = []
 
+        eff_session_id = ctx["session_id"]
         sdk_tools = _build_sdk_tools(
             raw_decls,
             farm_id=farm_id,
+            session_id=eff_session_id,
             user_role=user_role,
             is_main_global=is_main_global,
             allowed_tools=allowed_tools,
@@ -629,7 +659,6 @@ def ask_bakai_chat_antigravity(
             on_emit=_emit,
         )
 
-        eff_session_id = ctx["session_id"]
         temp_conv_id = eff_session_id if (eff_session_id and len(eff_session_id) >= 32) else str(uuid.uuid4())
         save_dir = os.path.join(tempfile.gettempdir(), "bakai_antigravity_sessions", f"farm_{farm_id}")
         os.makedirs(save_dir, exist_ok=True)
@@ -696,6 +725,13 @@ def ask_bakai_chat_antigravity(
                 except Exception:
                     pass
 
+        ag_suggestions = [] if (channel or "").strip().lower() == "whatsapp" else list(ag_meta.pop("suggestions", None) or [])
+        extra_out: dict[str, Any] = {}
+        if ag_meta:
+            extra_out["antigravity_meta"] = ag_meta
+        if ag_suggestions:
+            extra_out["suggestions"] = ag_suggestions
+
         return finalize_v2_assistant_turn(
             farm_id=farm_id,
             question=question,
@@ -713,7 +749,7 @@ def ask_bakai_chat_antigravity(
             verified=(not recoverable),
             stateless=stateless,
             on_emit=_emit,
-            extra_meta={"antigravity_meta": ag_meta} if ag_meta else None,
+            extra_meta=extra_out or None,
         )
     finally:
         sem.release()

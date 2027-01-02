@@ -133,6 +133,10 @@ _V2_TOOL_LABELS: dict[str, str] = {
     "insem_override_bull": "בודק שארות ומחליף פר בתור המזריע...",
     "list_farm_access_codes": "בודק את קודי הגישה הקיימים ברפת...",
     "create_farm_login_link": "יוצר קוד גישה וקישור התחברות מאובטח...",
+    "list_farm_schedules": "בודק תזמוני דוחות והתראות ברפת...",
+    "save_farm_schedule": "מגדיר ושומר תזמון אוטומטי לדוח/התראה...",
+    "run_farm_schedule_now": "מריץ כעת את הדוח המתוזמן...",
+    "delete_farm_schedule": "מוחק תזמון אוטומטי...",
     "web_search": "מחפש מידע עדכני ומקורות באינטרנט...",
     "fetch_web_page": "קורא נתונים, טבלאות ומסמכים מהאינטרנט...",
 }
@@ -229,7 +233,23 @@ _V2_FARM_PROMPT = """אתה בקאי (BakAI), יועץ רפת חלב בכיר, �
 1. **חקירת מסד מלאה (`get_farm_schema` -> `run_farm_read_sql`):** אל תניח שמידע לא קיים רק כי הוא לא בתקציר העליון — בדוק אילו טבלאות ועמודות קיימות (למשל פרים, שידוכים, שושלת, פרוטוקולים, היסטוריה) ושלוף מהן נתונים אמיתיים.
 2. **חקירת הידע המצטבר בבקאי-2 (`recall_farm_knowledge` + `search_chat_memory` + `get_latest_reports`):** בדוק תמיד אם כבר נשמרו כללי עבודה מקומיים, תובנות משותפות בין רפתות (`include_fleet=True`) או דוחות קודמים רלוונטיים.
 3. **חקירת אינטרנט פתוחה (`web_search` + `fetch_web_page` + `search_veterinary_literature`):** כשחסר מידע עדכני מהרשת (לוח פרים חדש, מפרטי זרע, מחירונים, מוצרים, הנחיות רגולטוריות, מחקר מקצועי) — חפש באינטרנט ב־`web_search` וקרא ישירות את עמודי המקור/הטבלאות/ה־PDF הציבוריים באמצעות `fetch_web_page`. **לעולם אל תטען "אין לי גישה לאינטרנט" או "לא ניתן לדעת" לפני שחיפשת ובדקת בפועל.**
-4. **הצלבה, נימוק וכנות מוחלטת:** הצלב את המידע החיצוני שמצאת מול מציאות העדר (שארות, קבוצות, מדדי תנובה/בריאות וקריטריונים), נמק את הבחירות בצורה מקצועית, ואם לאחר חקירה אמיתית פרט מסוים אינו מופיע לא ברשת ולא במסד (למשל מחיר מנה פרטי שלא פורסם באתר) — דווח על כל מה שמצאת, ציין ביושר מה לא פורסם, והצע חלופה מנומקת להשלמה."""
+4. **הצלבה, נימוק וכנות מוחלטת:** הצלב את המידע החיצוני שמצאת מול מציאות העדר (שארות, קבוצות, מדדי תנובה/בריאות וקריטריונים), נמק את הבחירות בצורה מקצועית, ואם לאחר חקירה אמיתית פרט מסוים אינו מופיע לא ברשת ולא במסד (למשל מחיר מנה פרטי שלא פורסם באתר) — דווח על כל מה שמצאת, ציין ביושר מה לא פורסם, והצע חלופה מנומקת להשלמה.
+
+=== 5. יוזמה חכמה, הפיכת דוחות לקבועים בבקאי, תזמונים וכפתורי המשך ===
+- **יועץ יוזם וחושב קדימה (במינון חכם, בלי להעיק):**
+  1. **לאחר הגדרת/כיול דוח, כלל עבודה או סף התראה חדש** (או כשמתוקן/מתעדכן כלל קיים בשיחה): אל תסתפק באישור יבש ("הבנתי / נשמר"). הצע מיד לרפתן את צעדי ההמשך הטבעיים שרלוונטיים למקרה:
+     • **הפקת הדוח המעודכן כעת** (או ייצוא לקובץ Excel/Word מוכן לשליחה).
+     • **הפיכת הדוח לדוח מערכת חי וקבוע בפורטל בקאי** (באמצעות בניית דף מותאם עם טבלת נתונים חיה שמופיע ככפתור קבוע בפורטל הרפת ובטלפון וכולל חיפוש, הדפסה וייצוא CSV).
+     • **תזמון הרצה או התראה אוטומטית** (יומית / שבועית / חודשית בשעון ישראל — למשל בדיקת בוקר שמתריעה אוטומטית בצ'אט/וואטסאפ רק כשנמצאה חריגה כמו יונק שלא יצא בזמן, או הפקת דוח חודשי ב־1 לחודש).
+  2. **רעיונות לשיפור מהנתונים:** כשמתגלה מתוך הנתונים האמיתיים פער רישום מול נעה (עגלים/פרות שלא דווחה יציאתם, אב שגוי בשושלת שמשפיע על שארות), אשכול תחלואה/קטוזיס/צליעות או פער פוריות — העלה ביוזמתך במשפט קצר וממוקד רעיון פרקטי אחד לשיפור או בקרה קבועה.
+  3. **מתי לשתוק ולא לדחוף הצעות:** בהודעות תודה או סגירה קצרות ופשוטות ("תודה", "אין צורך", "בסדר גמור") — ענה במשפט אחד קצר ללא הצעות המשך. לעולם אל תציע פעולה שאין לה כלי אמיתי במערכת (כמו כתיבת העברות קבוצות לנעה).
+- **כפתורי הצעות המשך לחיצים (בצ'אט Web/אפליקציה בלבד, לא ב-WhatsApp):**
+  בסוף תשובה שבה יש 2–3 פעולות המשך מעשיות שאתה יכול לבצע מיד בלחיצה אחת, הוסף בשורות האחרונות ממש בלוק בפורמט המדויק הבא (`תווית כפתור קצרה | בקשה מלאה לביצוע`, בעברית נקייה ללא שמות פונקציות באנגלית):
+<<<SUGGESTIONS>>>
+- 📊 הפק דוח מעודכן עכשיו | הפק כעת את הדוח המעודכן המלא לפי הכללים שהגדרנו
+- 📌 הפוך לדוח מערכת קבוע בבקאי | הפוך את הדוח הזה לדוח מערכת חי וקבוע בפורטל בקאי של הרפת
+- ⏰ הגדר תזמון והתראה אוטומטית | הגדר תזמון אוטומטי לדוח ולהתראה זו
+<<<END_SUGGESTIONS>>>"""
 
 
 def ensure_farm_memory_schema(conn=None) -> None:
@@ -1440,6 +1460,38 @@ def _refresh_summary_v2(
     return txt or prev_summary
 
 
+_SUGGESTIONS_BLOCK_RE = re.compile(
+    r"<<<\s*SUGGESTIONS\s*>>>([\s\S]*?)(?:<<<\s*END_SUGGESTIONS\s*>>>|\Z)",
+    re.IGNORECASE,
+)
+
+
+def extract_and_strip_suggestions(raw_text: str) -> tuple[str, list[dict[str, str]]]:
+    """Extract optional <<<SUGGESTIONS>>> follow-up chips and strip markers cleanly from text."""
+    s = str(raw_text or "")
+    if "<<<" not in s:
+        return s.strip(), []
+    suggestions: list[dict[str, str]] = []
+    for m in _SUGGESTIONS_BLOCK_RE.finditer(s):
+        block = m.group(1) or ""
+        for raw_line in block.splitlines():
+            line = re.sub(r"^[\s\-*•\d.)]+", "", raw_line).strip()
+            if not line or "<<<" in line:
+                continue
+            if "|" in line:
+                lbl_part, prompt_part = line.split("|", 1)
+                lbl = lbl_part.strip()[:58]
+                prm = prompt_part.strip()[:240]
+            else:
+                lbl = line[:58]
+                prm = line[:240]
+            if lbl and prm and len(suggestions) < 3 and not any(x["label"] == lbl for x in suggestions):
+                suggestions.append({"label": lbl, "prompt": prm})
+    cleaned = _SUGGESTIONS_BLOCK_RE.sub("", s)
+    cleaned = re.sub(r"<<<\s*(?:END_)?SUGGESTIONS[^>]*>?", "", cleaned, flags=re.IGNORECASE)
+    return cleaned.strip(), suggestions
+
+
 def _postprocess_answer(
     answer: str,
     farm_id: str,
@@ -1985,7 +2037,7 @@ def execute_v2_tool_checked(
                 result = {"error": f"Unknown tool: {fn_name}"}
             else:
                 try:
-                    if fn_name in ("save_farm_custom_app", "rollback_farm_custom_app", "update_farm_app_settings", "rollback_farm_app_settings", "insem_add_cow"):
+                    if fn_name in ("save_farm_custom_app", "rollback_farm_custom_app", "update_farm_app_settings", "rollback_farm_app_settings", "save_farm_schedule", "insem_add_cow"):
                         clean_args.setdefault("_actor_label", "סוכן הרפת")
                     result = fn(**clean_args)
                 except Exception as exc:
@@ -2229,6 +2281,10 @@ def finalize_v2_assistant_turn(
     """Post-process, save assistant response to DB, emit chunks/done, and return API payload."""
     from backend.ai_agent import _get_conn
 
+    answer_text, parsed_suggestions = extract_and_strip_suggestions(answer_text or "")
+    extra_suggestions = (extra_meta or {}).pop("suggestions", None) if isinstance(extra_meta, dict) else None
+    suggestions: list[dict[str, str]] = list(extra_suggestions or parsed_suggestions or [])
+
     if not recoverable and answer_text:
         answer_text = _postprocess_answer(answer_text, farm_id, q_text, tools_used, allow_side_effects=(not stateless))
 
@@ -2268,6 +2324,7 @@ def finalize_v2_assistant_turn(
         "answer": answer_text,
         "tools_used": tools_used,
         "ui_actions": [] if stateless else ui_actions,
+        "suggestions": [] if (stateless or recoverable) else suggestions,
         "message_count": msg_count,
         "user_seq": user_seq,
         "user_created_at": user_created_at,
@@ -2818,6 +2875,7 @@ def ask_bakai_chat_v2(
                         continue
 
                 # Guard 2: Strict honesty against fake actions, unverified identifiers, unverified BakAI URLs, or code guesses
+                candidate, v2_turn_suggestions = extract_and_strip_suggestions(candidate)
                 observed_blob = "\n".join(observed_tool_chunks)
                 violation = _check_response_honesty(
                     candidate,
@@ -2932,8 +2990,10 @@ def ask_bakai_chat_v2(
                             result = {"error": f"Unknown tool: {fn_name}"}
                         else:
                             try:
-                                if fn_name in ("save_farm_custom_app", "rollback_farm_custom_app", "update_farm_app_settings", "rollback_farm_app_settings", "insem_add_cow"):
+                                if fn_name in ("save_farm_custom_app", "rollback_farm_custom_app", "update_farm_app_settings", "rollback_farm_app_settings", "save_farm_schedule", "insem_add_cow"):
                                     fn_args.setdefault("_actor_label", "סוכן הרפת")
+                                if fn_name == "save_farm_schedule" and session_id:
+                                    fn_args.setdefault("target_session_id", str(session_id))
                                 result = fn(**fn_args)
                             except Exception as exc:
                                 logger.warning("V2 tool %s failed on farm %s: %s", fn_name, farm_id, exc)
@@ -2964,6 +3024,14 @@ def ask_bakai_chat_v2(
         logger.exception("ask_bakai_chat_v2 failed cleanly on farm %s: %s", farm_id, exc)
         answer_text = _FRIENDLY_ERROR_MSG
         recoverable = True
+
+    v2_suggestions: list[dict[str, str]] = locals().get("v2_turn_suggestions") or []
+    if answer_text:
+        answer_text, more_sug = extract_and_strip_suggestions(answer_text)
+        if more_sug:
+            v2_suggestions = more_sug
+    if (channel or "").strip().lower() == "whatsapp":
+        v2_suggestions = []
 
     if not recoverable and answer_text:
         answer_text = _postprocess_answer(answer_text, farm_id, q_text, tools_used, allow_side_effects=(not stateless))
@@ -3004,6 +3072,7 @@ def ask_bakai_chat_v2(
         "answer": answer_text,
         "tools_used": tools_used,
         "ui_actions": [] if stateless else ui_actions,
+        "suggestions": [] if (stateless or recoverable) else v2_suggestions,
         "message_count": msg_count,
         "user_seq": user_seq,
         "user_created_at": user_created_at,

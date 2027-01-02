@@ -1532,6 +1532,75 @@ def rollback_farm_app_settings(
     )
 
 
+def list_farm_schedules(farm_id: str = "0320013") -> dict:
+    """List scheduled reports and proactive alerts configured for this farm."""
+    from backend.farm_schedules import list_farm_schedules_core
+
+    return list_farm_schedules_core(farm_id=farm_id)
+
+
+def save_farm_schedule(
+    title: str,
+    sql_query: str,
+    schedule_type: str = "weekly",
+    time_il: str = "07:30",
+    days_of_week: str = "0",
+    day_of_month: int = 1,
+    job_kind: str = "report",
+    alert_sql_query: str = "",
+    alert_title: str = "",
+    only_when_rows: bool = False,
+    custom_app_slug: str = "",
+    notify_chat: bool = True,
+    notify_whatsapp: bool = False,
+    job_id: str = "",
+    target_session_id: str = "",
+    enabled: bool = True,
+    farm_id: str = "0320013",
+    _actor_label: str = "סוכן הרפת",
+) -> dict:
+    """Create or update an automated scheduled farm report or anomaly alert."""
+    from backend.farm_schedules import save_farm_schedule_core
+
+    return save_farm_schedule_core(
+        title=title,
+        sql_query=sql_query,
+        schedule_type=schedule_type,
+        time_il=time_il,
+        days_of_week=days_of_week,
+        day_of_month=day_of_month,
+        job_kind=job_kind,
+        alert_sql_query=alert_sql_query,
+        alert_title=alert_title,
+        only_when_rows=only_when_rows,
+        custom_app_slug=custom_app_slug,
+        notify_chat=notify_chat,
+        notify_whatsapp=notify_whatsapp,
+        job_id=job_id,
+        target_session_id=target_session_id,
+        enabled=enabled,
+        farm_id=farm_id,
+        _actor_label=_actor_label,
+    )
+
+
+def run_farm_schedule_now(job_id: str, farm_id: str = "0320013") -> dict:
+    """Execute a saved farm scheduled report/alert immediately and post output."""
+    from backend.farm_schedules import execute_scheduled_job, list_farm_schedules_core
+
+    existing = list_farm_schedules_core(farm_id=farm_id)
+    if not any(s.get("job_id") == str(job_id).strip() for s in existing.get("schedules", [])):
+        return {"ok": False, "error": "התזמון המבוקש לא נמצא ברפת זו."}
+    return execute_scheduled_job(str(job_id).strip(), manual=True)
+
+
+def delete_farm_schedule(job_id: str, farm_id: str = "0320013") -> dict:
+    """Delete a scheduled report or alert belonging to this farm."""
+    from backend.farm_schedules import delete_farm_schedule_core
+
+    return delete_farm_schedule_core(job_id=job_id, farm_id=farm_id)
+
+
 def report_farm_issue_to_main(
     summary: str,
     details: str = "",
@@ -2005,6 +2074,10 @@ TOOLS_MAP.update({
     "get_farm_app_settings": get_farm_app_settings,
     "update_farm_app_settings": update_farm_app_settings,
     "rollback_farm_app_settings": rollback_farm_app_settings,
+    "list_farm_schedules": list_farm_schedules,
+    "save_farm_schedule": save_farm_schedule,
+    "run_farm_schedule_now": run_farm_schedule_now,
+    "delete_farm_schedule": delete_farm_schedule,
     "report_farm_issue_to_main": report_farm_issue_to_main,
 })
 try:
@@ -2611,6 +2684,71 @@ TOOL_DECLARATIONS = [{
             },
         },
         {
+            "name": "list_farm_schedules",
+            "description": "מציג את כל תזמוני הדוחות וההתראות האוטומטיות המוגדרים ברפת (כולל מועד ריצה הבא וזמינות שליחה ל-WhatsApp).",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "farm_id": {"type": "STRING"},
+                },
+            },
+        },
+        {
+            "name": "save_farm_schedule",
+            "description": (
+                "יוצר או מעדכן תזמון אוטומטי קבוע לדוח או התראת חריגים של הרפת (יומי / שבועי / חודשי לפי שעון ישראל). "
+                "מריץ אוטומטית שאילתת SQL מאומתת (sql_query) פלוס שאילתת התראה אופציונלית (alert_sql_query), "
+                "שומר דוח ושולח לצ'אט של הרפת (וגם ל-WhatsApp אם מחובר ברפת ו-notify_whatsapp=true). "
+                "במצב התראה בלבד הגדר only_when_rows=true כדי לשלוח הודעה רק כשנמצאו חריגות."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "title": {"type": "STRING", "description": "כותרת ברורה בעברית לדוח/ההתראה המתוזמנת."},
+                    "sql_query": {"type": "STRING", "description": "שאילתת SELECT תקינה ומאומתת עבור הדוח או ההתראה."},
+                    "schedule_type": {"type": "STRING", "description": "'daily' (יומי), 'weekly' (שבועי), או 'monthly' (חודשי)."},
+                    "time_il": {"type": "STRING", "description": "שעת הרצה בשעון ישראל HH:MM (למשל '07:30' או '08:00')."},
+                    "days_of_week": {"type": "STRING", "description": "לתזמון שבועי: ימים מופרדים בפסיק (0=א', 1=ב', ..., 6=שבת, או 'א,ד')."},
+                    "day_of_month": {"type": "INTEGER", "description": "לתזמון חודשי: יום בחודש 1..28 (למשל 1 לתחילת חודש)."},
+                    "job_kind": {"type": "STRING", "description": "'report' או 'alert'."},
+                    "alert_sql_query": {"type": "STRING", "description": "אופציונלי: שאילתת SELECT נוספת לבדיקת חריגות/התראות במקביל לדוח הראשי."},
+                    "alert_title": {"type": "STRING", "description": "אופציונלי: כותרת לסעיף ההתראה (למשל 'יונקים במצבה שטרם דווחה יציאתם')."},
+                    "only_when_rows": {"type": "BOOLEAN", "description": "אם true — ישלח הודעה רק כאשר נמצאה לפחות רשומה/חריגה אחת."},
+                    "custom_app_slug": {"type": "STRING", "description": "אופציונלי: slug של הדוח הקבוע בפורטל (/app/custom/{farm_id}/{slug}) לצירוף קישור ישיר."},
+                    "notify_chat": {"type": "BOOLEAN", "description": "ברירת מחדל true — פרסום התוצאה בשיחת הצ'אט ובארכיון הדוחות."},
+                    "notify_whatsapp": {"type": "BOOLEAN", "description": "שליחה גם ל-WhatsApp של מנהל הרפת (אם ערוץ WhatsApp מחובר ברפת)."},
+                    "job_id": {"type": "STRING", "description": "אופציונלי: UUID לעדכון תזמון קיים במקום יצירת חדש."},
+                    "enabled": {"type": "BOOLEAN", "description": "ברירת מחדל true."},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["title", "sql_query", "schedule_type", "time_il"],
+            },
+        },
+        {
+            "name": "run_farm_schedule_now",
+            "description": "מריץ מיד תזמון דוח/התראה שמור (לפי job_id) לבדיקה או להפקה מיידית.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "job_id": {"type": "STRING", "description": "UUID של התזמון."},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["job_id"],
+            },
+        },
+        {
+            "name": "delete_farm_schedule",
+            "description": "מוחק/מבטל תזמון דוח או התראה אוטומטית ברפת לפי job_id.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "job_id": {"type": "STRING", "description": "UUID של התזמון למחיקה."},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["job_id"],
+            },
+        },
+        {
             "name": "get_farm_app_settings",
             "description": "קורא הגדרות דינמיות של אפליקציות/דוחות ברפת (עמודות מוצגות/מוסתרות, ספי צבע והתרעה, תקרת יבשות/קבוצות, כותרות). השאר app_key ריק לקבלת כל ההגדרות.",
             "parameters": {
@@ -2863,6 +3001,7 @@ _READ_DATA_TOOLS = {
     "list_farm_custom_apps",
     "get_farm_custom_app",
     "get_farm_app_settings",
+    "list_farm_schedules",
     "list_farm_access_codes",
 }
 _ACTION_TOOLS = {
@@ -2875,6 +3014,9 @@ _ACTION_TOOLS = {
     "delete_farm_custom_app",
     "update_farm_app_settings",
     "rollback_farm_app_settings",
+    "save_farm_schedule",
+    "run_farm_schedule_now",
+    "delete_farm_schedule",
     "update_report_document",
     "report_farm_issue_to_main",
     "create_farm_login_link",
@@ -2885,6 +3027,9 @@ _FARM_BUILDER_ADMIN_TOOLS = {
     "delete_farm_custom_app",
     "update_farm_app_settings",
     "rollback_farm_app_settings",
+    "save_farm_schedule",
+    "run_farm_schedule_now",
+    "delete_farm_schedule",
     "update_report_document",
     "list_farm_access_codes",
     "create_farm_login_link",
@@ -3429,6 +3574,10 @@ _TOOL_STATUS_LABELS: dict[str, str] = {
     "save_farm_custom_app": "בונה ושומר דף מותאם לרפת...",
     "rollback_farm_custom_app": "משחזר גרסה קודמת של הדף...",
     "delete_farm_custom_app": "מוחק דף מותאם...",
+    "list_farm_schedules": "בודק תזמוני דוחות והתראות ברפת...",
+    "save_farm_schedule": "מגדיר ושומר תזמון אוטומטי לדוח/התראה...",
+    "run_farm_schedule_now": "מריץ כעת את הדוח המתוזמן...",
+    "delete_farm_schedule": "מוחק תזמון אוטומטי...",
     "get_farm_app_settings": "קורא הגדרות דינמיות של אפליקציות הרפת...",
     "update_farm_app_settings": "מעדכן מיידית הגדרות דוח ואפליקציה לרפת...",
     "rollback_farm_app_settings": "משחזר גרסה קודמת של הגדרות האפליקציה...",
