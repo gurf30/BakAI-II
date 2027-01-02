@@ -55,6 +55,7 @@ $CattleEyeBcsWeeklyScript = Join-Path $RepoRoot "edge_agent\robot_runner\Run-Cat
 $BackendScript = Join-Path $RepoRoot "backend\run_backend_silent.py"
 $JobRunnerScript = Join-Path $RepoRoot "edge_agent\Edge_JobRunner.ps1"
 $AutoUpdateScript = Join-Path $RepoRoot "edge_agent\AutoUpdate-BakAI2.ps1"
+$HiddenVbs = Join-Path $RepoRoot "edge_agent\Run-HiddenPowerShell.vbs"
 
 if (-not (Test-Path -LiteralPath $DailyScript)) {
     throw "Missing daily export script: $DailyScript"
@@ -112,11 +113,27 @@ $Principal = New-ScheduledTaskPrincipal `
     -LogonType Interactive `
     -RunLevel Limited
 
+function New-SilentPsTaskAction {
+    param(
+        [Parameter(Mandatory = $true)][string]$PsArguments,
+        [Parameter(Mandatory = $true)][string]$WorkingDirectory
+    )
+    if (Test-Path -LiteralPath $HiddenVbs) {
+        return New-ScheduledTaskAction `
+            -Execute "wscript.exe" `
+            -Argument "//B //Nologo `"$HiddenVbs`" $PsArguments" `
+            -WorkingDirectory $WorkingDirectory
+    }
+    return New-ScheduledTaskAction `
+        -Execute "powershell.exe" `
+        -Argument $PsArguments `
+        -WorkingDirectory $WorkingDirectory
+}
+
 # 1. Daily NOA Exports (requires interactive desktop session for NOA + Excel GUI)
 $DailyCmd = "& { & '$DailyScript' -ConfigPath '$ConfigPath' *>> '$DailyLog'; exit `$LASTEXITCODE }"
-$DailyAction = New-ScheduledTaskAction `
-    -Execute "powershell.exe" `
-    -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"$DailyCmd`"" `
+$DailyAction = New-SilentPsTaskAction `
+    -PsArguments "-NoProfile -ExecutionPolicy Bypass -Command `"$DailyCmd`"" `
     -WorkingDirectory (Split-Path -Parent $DailyScript)
 
 $DailyTrigger = New-ScheduledTaskTrigger -Daily -At $parsedDailyTime.ToString("HH:mm")
@@ -197,9 +214,8 @@ if ($SkipBackend) {
 # 4. Intra-week Vet Visit Detail Watcher (checks every N hours for new/changed vet visits)
 # Note: Run-VetVisitSync.ps1 writes its own log file; outer redirection would lock the same file.
 $VetWatchCmd = "& { & '$VetSyncScript' -ConfigPath '$ConfigPath'; exit `$LASTEXITCODE }"
-$VetWatchAction = New-ScheduledTaskAction `
-    -Execute "powershell.exe" `
-    -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"$VetWatchCmd`"" `
+$VetWatchAction = New-SilentPsTaskAction `
+    -PsArguments "-NoProfile -ExecutionPolicy Bypass -Command `"$VetWatchCmd`"" `
     -WorkingDirectory (Split-Path -Parent $VetSyncScript)
 
 $vetAnchor = (Get-Date).Date.AddHours(8).AddMinutes(30)
@@ -228,9 +244,8 @@ Register-ScheduledTask `
 # 5. Weekly Full Herd (All Cattle: Active + Exited + Pension) on Sundays at 05:30
 $HerdAllLog = Join-Path $LogDir "herd_all_weekly.log"
 $HerdAllCmd = "& { & '$HerdAllScript' -ConfigPath '$ConfigPath' *>> '$HerdAllLog'; exit `$LASTEXITCODE }"
-$HerdAllAction = New-ScheduledTaskAction `
-    -Execute "powershell.exe" `
-    -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"$HerdAllCmd`"" `
+$HerdAllAction = New-SilentPsTaskAction `
+    -PsArguments "-NoProfile -ExecutionPolicy Bypass -Command `"$HerdAllCmd`"" `
     -WorkingDirectory (Split-Path -Parent $HerdAllScript)
 
 $HerdAllTrigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At "05:30"
@@ -254,9 +269,8 @@ Register-ScheduledTask `
 if (Test-Path -LiteralPath $EstimatesScript) {
     $EstimatesLog = Join-Path $LogDir "estimates_export.log"
     $EstimatesCmd = "& { & '$EstimatesScript' -Only both -ConfigPath '$ConfigPath' *>> '$EstimatesLog'; exit `$LASTEXITCODE }"
-    $EstimatesAction = New-ScheduledTaskAction `
-        -Execute "powershell.exe" `
-        -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"$EstimatesCmd`"" `
+    $EstimatesAction = New-SilentPsTaskAction `
+        -PsArguments "-NoProfile -ExecutionPolicy Bypass -Command `"$EstimatesCmd`"" `
         -WorkingDirectory (Split-Path -Parent $EstimatesScript)
 
     $EstimatesTrigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday,Wednesday -At "05:05"
@@ -279,9 +293,8 @@ if (Test-Path -LiteralPath $EstimatesScript) {
 
 # 6. Rolling W234 Milk Review Detail Sync at 07:10 (outside 05:50-06:20 and :25-:35)
 $MilkReviewCmd = "& { & '$MilkReviewSyncScript' -ConfigPath '$ConfigPath'; exit `$LASTEXITCODE }"
-$MilkReviewAction = New-ScheduledTaskAction `
-    -Execute "powershell.exe" `
-    -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"$MilkReviewCmd`"" `
+$MilkReviewAction = New-SilentPsTaskAction `
+    -PsArguments "-NoProfile -ExecutionPolicy Bypass -Command `"$MilkReviewCmd`"" `
     -WorkingDirectory (Split-Path -Parent $MilkReviewSyncScript)
 
 $MilkReviewTrigger = New-ScheduledTaskTrigger -Daily -At "07:10"
@@ -330,9 +343,8 @@ Register-ScheduledTask `
 if (Test-Path -LiteralPath $CattleEyeBcsWeeklyScript) {
     $CeBcsLog = Join-Path $LogDir "cattleeye_bcs_weekly.log"
     $CeBcsCmd = "& { & '$CattleEyeBcsWeeklyScript' -ConfigPath '$ConfigPath' *>> '$CeBcsLog'; exit `$LASTEXITCODE }"
-    $CeBcsAction = New-ScheduledTaskAction `
-        -Execute "powershell.exe" `
-        -Argument "-NoProfile -STA -ExecutionPolicy Bypass -Command `"$CeBcsCmd`"" `
+    $CeBcsAction = New-SilentPsTaskAction `
+        -PsArguments "-NoProfile -STA -ExecutionPolicy Bypass -Command `"$CeBcsCmd`"" `
         -WorkingDirectory (Split-Path -Parent $CattleEyeBcsWeeklyScript)
 
     $CeBcsTrigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At "04:15"
@@ -355,9 +367,8 @@ if (Test-Path -LiteralPath $CattleEyeBcsWeeklyScript) {
 
 # 8. Interactive Remote JobRunner (hidden desktop session polling /api/robot/jobs/next every 10s)
 if (Test-Path -LiteralPath $JobRunnerScript) {
-    $JobRunnerAction = New-ScheduledTaskAction `
-        -Execute "powershell.exe" `
-        -Argument "-NoProfile -WindowStyle Hidden -STA -ExecutionPolicy Bypass -File `"$JobRunnerScript`" -ConfigPath `"$ConfigPath`"" `
+    $JobRunnerAction = New-SilentPsTaskAction `
+        -PsArguments "-NoProfile -WindowStyle Hidden -STA -ExecutionPolicy Bypass -File `"$JobRunnerScript`" -ConfigPath `"$ConfigPath`"" `
         -WorkingDirectory $RepoRoot
 
     $JobRunnerLogon = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
@@ -389,9 +400,8 @@ if (Test-Path -LiteralPath $JobRunnerScript) {
 # 9. Automatic Safe Git Sync every 6 hours (03:15, 09:15, 15:15, 21:15) so fixes propagate to all farms
 if (Test-Path -LiteralPath $AutoUpdateScript) {
     $AutoUpdateLog = Join-Path $LogDir "autoupdate.log"
-    $AutoUpdateAction = New-ScheduledTaskAction `
-        -Execute "powershell.exe" `
-        -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$AutoUpdateScript`" -RepoRoot `"$RepoRoot`" -ConfigPath `"$ConfigPath`" -LogFile `"$AutoUpdateLog`"" `
+    $AutoUpdateAction = New-SilentPsTaskAction `
+        -PsArguments "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$AutoUpdateScript`" -RepoRoot `"$RepoRoot`" -ConfigPath `"$ConfigPath`" -LogFile `"$AutoUpdateLog`"" `
         -WorkingDirectory $RepoRoot
 
     $auAnchor = (Get-Date).Date.AddHours(3).AddMinutes(15)
@@ -423,9 +433,8 @@ if (Test-Path -LiteralPath $AutoUpdateScript) {
 if (Test-Path -LiteralPath $RuminationHourlyScript) {
     $RuminationHourlyLog = Join-Path $LogDir "afimilk_rumination_hourly.log"
     $RuminationHourlyCmd = "& { & '$RuminationHourlyScript' -FromAlerts -ConfigPath '$ConfigPath' *>> '$RuminationHourlyLog'; exit `$LASTEXITCODE }"
-    $RuminationHourlyAction = New-ScheduledTaskAction `
-        -Execute "powershell.exe" `
-        -Argument "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"$RuminationHourlyCmd`"" `
+    $RuminationHourlyAction = New-SilentPsTaskAction `
+        -PsArguments "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"$RuminationHourlyCmd`"" `
         -WorkingDirectory (Split-Path -Parent $RuminationHourlyScript)
 
     $rumAnchor = (Get-Date).Date.AddHours((Get-Date).Hour).AddHours(1).AddMinutes(12)

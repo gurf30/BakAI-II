@@ -93,6 +93,18 @@ function Resolve-BakaiPaths {
     return $noaExport
 }
 
+function New-BakaiHiddenPsAction {
+    param(
+        [Parameter(Mandatory = $true)][string]$PsArguments,
+        [Parameter(Mandatory = $true)][string]$WorkingDirectory
+    )
+    $hiddenVbs = Join-Path (Get-BakaiRepoRoot) "edge_agent\Run-HiddenPowerShell.vbs"
+    if (Test-Path -LiteralPath $hiddenVbs) {
+        return New-ScheduledTaskAction -Execute "wscript.exe" -Argument "//B //Nologo `"$hiddenVbs`" $PsArguments" -WorkingDirectory $WorkingDirectory
+    }
+    return New-ScheduledTaskAction -Execute "powershell.exe" -Argument $PsArguments -WorkingDirectory $WorkingDirectory
+}
+
 function Register-BakaiResumeTask {
     param(
         [Parameter(Mandatory = $true)][string]$TaskName,
@@ -126,7 +138,7 @@ function Register-BakaiResumeTask {
         $cfgFlag = if (-not [string]::IsNullOrWhiteSpace($script:BakaiConfigPath)) { "-ConfigPath `"$($script:BakaiConfigPath)`" " } else { "" }
         $psArgs = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$waiterScript`" -TaskName `"$TaskName`" -ScriptPath `"$ScriptPath`" -ScriptArgsBase64 `"$argsB64`" -IdleMinutes $waitIdleMins ${jobFlag}${cfgFlag}${staFlag}".Trim()
 
-        $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $psArgs -WorkingDirectory (Split-Path -Parent $ScriptPath)
+        $action = New-BakaiHiddenPsAction -PsArguments $psArgs -WorkingDirectory (Split-Path -Parent $ScriptPath)
         $trigger = New-ScheduledTaskTrigger -Once -At $runAt
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 48)
         $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
