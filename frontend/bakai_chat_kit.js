@@ -1899,8 +1899,8 @@
       const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
       async function recoverSavedReply(sid, afterSeq) {
         if (!sid) return null;
-        for (let attempt = 0; attempt < 5; attempt++) {
-          if (attempt > 0) await sleepMs(1500);
+        for (let attempt = 0; attempt < 10; attempt++) {
+          if (attempt > 0) await sleepMs(2000);
           try {
             const sd = await opts.fetchJson(
               `/api/farms/${opts.getFarmId()}/chat/sessions/${encodeURIComponent(sid)}?days=0&limit=40&after_seq=${Number(afterSeq || 0)}`
@@ -1970,8 +1970,18 @@
         }
       }
 
-      const abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const reqTimer = abortCtrl ? setTimeout(() => abortCtrl.abort(), 82000) : null;
+      const streamAbortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      let streamIdleTimer = null;
+      let streamMaxTimer = null;
+      const resetStreamIdle = () => {
+        if (!streamAbortCtrl) return;
+        if (streamIdleTimer) clearTimeout(streamIdleTimer);
+        streamIdleTimer = setTimeout(() => streamAbortCtrl.abort(), 45000);
+      };
+      if (streamAbortCtrl) {
+        resetStreamIdle();
+        streamMaxTimer = setTimeout(() => streamAbortCtrl.abort(), 160000);
+      }
       let handled = false;
       const reqBody = JSON.stringify({
         question: q,
@@ -1987,7 +1997,7 @@
           const sRes = await fetch(`/api/farms/${opts.getFarmId()}/chat/stream`, {
             method: 'POST',
             credentials: 'same-origin',
-            signal: abortCtrl ? abortCtrl.signal : undefined,
+            signal: streamAbortCtrl ? streamAbortCtrl.signal : undefined,
             headers: opts.getAuthHeaders({ 'Content-Type': 'application/json', 'Accept': 'text/event-stream' }),
             body: reqBody,
           });
@@ -2005,6 +2015,7 @@
             while (true) {
               const { value, done } = await reader.read();
               if (done) break;
+              resetStreamIdle();
               buf += decoder.decode(value, { stream: true });
               const frames = buf.split('\n\n');
               buf = frames.pop() || '';
@@ -2059,13 +2070,15 @@
           }
         } catch (_) {}
 
-        // Fallback path: standard synchronous JSON endpoint if streaming didn't complete
+        // Fallback path: fresh AbortController for synchronous JSON endpoint if streaming didn't complete
         if (!handled) {
+          const askAbortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const askTimer = askAbortCtrl ? setTimeout(() => askAbortCtrl.abort(), 75000) : null;
           try {
             const res = await fetch(`/api/farms/${opts.getFarmId()}/ask`, {
               method: 'POST',
               credentials: 'same-origin',
-              signal: abortCtrl ? abortCtrl.signal : undefined,
+              signal: askAbortCtrl ? askAbortCtrl.signal : undefined,
               headers: opts.getAuthHeaders({ 'Content-Type': 'application/json' }),
               body: reqBody,
             });
@@ -2086,7 +2099,10 @@
               handled = true;
               return;
             }
-          } catch (_) {}
+          } catch (_) {
+          } finally {
+            if (askTimer) clearTimeout(askTimer);
+          }
         }
 
         if (!handled) {
@@ -2125,7 +2141,8 @@
         }
       } finally {
         clearInterval(waitTickId);
-        if (reqTimer) clearTimeout(reqTimer);
+        if (streamIdleTimer) clearTimeout(streamIdleTimer);
+        if (streamMaxTimer) clearTimeout(streamMaxTimer);
         isSending = false;
         global.__bakaiChatSending = false;
         btn.disabled = false;

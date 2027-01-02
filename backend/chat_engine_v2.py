@@ -505,20 +505,20 @@ def get_configured_providers() -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     if _is_antigravity_sdk_installed():
         ag_ready = _is_antigravity_sdk_ready()
-        ag_neon = (os.getenv("ANTIGRAVITY_CHAT_MODEL") or "gemini-4-neon").strip()
+        ag_default = (os.getenv("ANTIGRAVITY_CHAT_MODEL") or "gemini-4-hydrogen").strip()
         out.append({
             "id": "antigravity",
-            "label": "Antigravity SDK (Neon)",
+            "label": "Antigravity SDK (Hydrogen)",
             "configured": ag_ready,
-            "default_model": ag_neon,
-            "selected_by_env": active_engine == "antigravity" or active_pref in ("antigravity", "antigravity_neon"),
+            "default_model": ag_default,
+            "selected_by_env": active_engine == "antigravity" or active_pref in ("antigravity", "antigravity_fast", "antigravity_hydrogen"),
         })
         out.append({
-            "id": "antigravity_fast",
-            "label": "Antigravity SDK (Fast)",
+            "id": "antigravity_neon",
+            "label": "Antigravity SDK (Neon Deep)",
             "configured": ag_ready,
-            "default_model": "gemini-4-hydrogen",
-            "selected_by_env": active_pref in ("antigravity_fast", "antigravity_hydrogen"),
+            "default_model": "gemini-4-neon",
+            "selected_by_env": active_pref in ("antigravity_neon",),
         })
     for pid in _AUTO_PROVIDER_ORDER:
         spec = _PROVIDER_SPECS[pid]

@@ -30,9 +30,9 @@ from typing import Any
 
 logger = logging.getLogger("bakai.chat_antigravity")
 
-_DEFAULT_AG_MODEL = "gemini-4-neon"
-_FALLBACK_AG_MODEL = "gemini-4-hydrogen"
-_AG_TIMEOUT_SEC = 115.0
+_DEFAULT_AG_MODEL = "gemini-4-hydrogen"
+_FALLBACK_AG_MODEL = "gemini-4-neon"
+_AG_TIMEOUT_SEC = 75.0
 _AG_MIN_FREE_MB = 135.0
 _AG_SEMAPHORE_LOCK = threading.Lock()
 _AG_SEMAPHORE: threading.BoundedSemaphore | None = None
@@ -151,9 +151,10 @@ def _build_dairy_inline_skills(ga_mod: Any, farm_id: str, is_main_global: bool) 
             content=(
                 "=== פרוטוקול חקירה ואימות נתונים ===\n"
                 "1. בכל שאלה על מבנה טבלאות/עמודות או לוחות פרים/פרוטוקולים: הפעל תחילה `get_farm_schema` ואז `run_farm_read_sql`.\n"
-                "2. בדוק ידע מצטבר ודוחות קודמים דרך `recall_farm_knowledge`, `search_chat_memory`, ו־`get_latest_reports`.\n"
-                "3. כשחסר מידע חיצוני (לוח פרים חדש משיאון, תקנים, תרופות, הזנה) — הפעל `web_search` ו־`fetch_web_page` לפני כל תשובה.\n"
-                "4. לעולם אל תמציא מספרי פרות, כמויות, תאריכים או קישורי BakAI-II. להפקת קישור כניסה/כרטיס פרה/אפליקציה הפעל `create_farm_login_link`."
+                "2. העדף שאילתת SQL מאוחדת אחת או שתיים (`JOIN` / `CTE`) במקום ריבוי שאילתות קטנות; טבלת `events_ledger` קטגוריית `EXIT` כוללת יעדי יציאה ותעודות משלוח (`payload->'fields'->>'יעד'`), ו־`cow_pedigree_merits` / `bull_catalog` כוללים פרטי אב וגזע.\n"
+                "3. בדוק ידע מצטבר ודוחות קודמים דרך `recall_farm_knowledge`, `search_chat_memory`, ו־`get_latest_reports`.\n"
+                "4. כשחסר מידע חיצוני (לוח פרים חדש משיאון, תקנים, תרופות, הזנה) — הפעל `web_search` ו־`fetch_web_page` לפני כל תשובה.\n"
+                "5. לעולם אל תמציא מספרי פרות, כמויות, תאריכים או קישורי BakAI-II. להפקת קישור כניסה/כרטיס פרה/אפליקציה הפעל `create_farm_login_link`."
             ),
         ),
         InlineSkill(
@@ -641,10 +642,12 @@ def ask_bakai_chat_antigravity(
 
         req_prov = str(provider or "antigravity").strip().lower()
         env_model = (os.getenv("ANTIGRAVITY_CHAT_MODEL") or _DEFAULT_AG_MODEL).strip()
-        if req_prov in ("antigravity_fast", "antigravity_hydrogen"):
-            model_candidates = [_FALLBACK_AG_MODEL]
+        if req_prov in ("antigravity_neon", "neon"):
+            model_candidates = ["gemini-4-neon", "gemini-4-hydrogen"]
+        elif req_prov in ("antigravity_fast", "antigravity_hydrogen"):
+            model_candidates = ["gemini-4-hydrogen"]
         else:
-            model_candidates = [env_model] + ([_FALLBACK_AG_MODEL] if env_model != _FALLBACK_AG_MODEL else [])
+            model_candidates = [env_model] + (["gemini-4-neon"] if env_model != "gemini-4-neon" else [])
 
         prompt_payload = _build_multimodal_prompt(ga_mod, q_text, clean_atts)
         inline_skills = _build_dairy_inline_skills(ga_mod, farm_id, is_main_global)
