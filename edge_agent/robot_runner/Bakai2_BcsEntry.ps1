@@ -191,7 +191,7 @@ function Get-W1ClipboardSessions($procObj, [IntPtr]$mainH, [IntPtr]$w1Grid, [int
   [void][BkBcsUi]::PostMessage($rbClip, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
   $null = Wait-Pump 120
   [void][BkBcsUi]::PostMessage($btnOk, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
-  $null = Wait-Until -TimeoutMs 5000 -Why "close W1 export dialog" -Condition { (Get-NoaTopWindows $procObj).Count -eq 0 }
+  $null = Wait-Until -TimeoutMs 5000 -Why "close W1 export dialog" -Condition { (@(Get-NoaTopWindows $procObj) -notcontains $expDlg) }
   $null = Wait-Pump 550
   # NOA sometimes shows an async BKR9930 info popup right after Ctrl+E Clipboard export
   foreach ($dPost in @(Get-NoaTopWindows $procObj)) {
@@ -205,7 +205,11 @@ function Get-W1ClipboardSessions($procObj, [IntPtr]$mainH, [IntPtr]$w1Grid, [int
   }
 
   $clip = ""
-  try { $clip = [string](Invoke-StaAction { [System.Windows.Forms.Clipboard]::GetText() }) } catch { $clip = "" }
+  for ($cw = 0; $cw -lt 6; $cw++) {
+    try { $clip = [string](Invoke-StaAction { [System.Windows.Forms.Clipboard]::GetText() }) } catch { $clip = "" }
+    if (-not [string]::IsNullOrWhiteSpace($clip) -and $clip -ne "__BK_EMPTY__") { break }
+    $null = Wait-Pump 150
+  }
   if ([string]::IsNullOrWhiteSpace($clip) -or $clip -eq "__BK_EMPTY__") { return @() }
 
   $lines = @($clip -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
@@ -731,12 +735,33 @@ try {
       Log ("Creating new 10031 BCS session: date=$targetCompact mode='$targetMode' eval='$targetEval'")
       $btnAdd = [BkBcsUi]::FindChildById($w1, 1012)
       if (-not (Test-Handle $btnAdd)) { throw "W1 Add button (id=1012) not found" }
-      # Click row 0 first so Add inserts near the top, then compute exact Y from the focused new cell
+      # Dismiss any delayed BKR9930 popup before creating a new row
+      foreach ($dPreAdd in @(Get-NoaTopWindows $p)) {
+        $tPreAdd = Get-NoaTitle $dPreAdd
+        Log ("Pre-Add 10031 popup '$tPreAdd' - dismissing")
+        $bOkPA = [BkBcsUi]::FindChildById($dPreAdd, 1018)
+        if (-not (Test-Handle $bOkPA)) { $bOkPA = [BkBcsUi]::FindButton($dPreAdd, $T_ISHUR) }
+        if (Test-Handle $bOkPA) { [void][BkBcsUi]::PostMessage($bOkPA, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+        else { [void][BkBcsUi]::PostMessage($dPreAdd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+        Wait-Pump 160
+      }
+      # Scroll W1 to top & click row 0 first so Add inserts near the top, then wait for date cell focus
+      [void][BkBcsUi]::PostMessage($w1Grid, 0x0115, [IntPtr]6, [IntPtr]::Zero)
+      Wait-Pump 100
       [BkBcsUi]::PostClickClient($w1Grid, 90, 28)
       Wait-Pump 120
       Mark-OwnInput 1500
       [void][BkBcsUi]::PostMessage($btnAdd, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
-      Wait-Pump 400
+      $null = Wait-Until -TimeoutMs 3500 -Why "new 10031 row focus (id=13)" -Condition {
+        foreach ($dMidAdd in @(Get-NoaTopWindows $p)) {
+          $bOkMA = [BkBcsUi]::FindChildById($dMidAdd, 1018)
+          if (-not (Test-Handle $bOkMA)) { $bOkMA = [BkBcsUi]::FindButton($dMidAdd, $T_ISHUR) }
+          if (Test-Handle $bOkMA) { [void][BkBcsUi]::PostMessage($bOkMA, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); Wait-Pump 100 }
+        }
+        $fchk = Get-FocusInfo
+        ($fchk -and $fchk.Id -eq 13 -and [BkBcsUi]::IsChild($w1, $fchk.Handle))
+      }
+      Wait-Pump 150
 
       $w1GridRect = [BkBcsUi]::RectOf($w1Grid)
       $fNew = [NOACore]::FocusedHandle()
@@ -747,13 +772,19 @@ try {
 
       $todayCompact = (Get-Date).ToString("ddMMyy")
       if ($targetCompact -ne $todayCompact) {
+        Phys-Key 0x24
+        Wait-Pump 50
         Send-BcsNumericKeys $targetCompact
         Wait-Pump 150
         $gotDNew = ([NOACore]::Text($w1H13)) -replace '[^0-9]', ''
         if ($gotDNew -ne $targetCompact) {
-          Log ("Date readback retry: got '$gotDNew', selecting date cell with Ctrl+A")
-          Ctrl-Phys-Key 0x41
-          Wait-Pump 100
+          Log ("Date readback retry: got '$gotDNew', refocusing w1H13 + Home")
+          [BkBcsUi]::PostClickClient($w1Grid, [Math]::Max(20, ($w1GridRect.R - $w1GridRect.L) - 50), $newRowY)
+          Wait-Pump 120
+          [void][BkBcsUi]::SendMessage($w1H13, 0x00B1, [IntPtr]0, [IntPtr]-1)
+          Wait-Pump 60
+          Phys-Key 0x24
+          Wait-Pump 60
           Send-BcsNumericKeys $targetCompact
           Wait-Pump 150
           $gotDNew = ([NOACore]::Text($w1H13)) -replace '[^0-9]', ''
@@ -960,7 +991,10 @@ try {
                   $bscore = [string]$br.bcs_score
                   $rowPos = $offset + ($batch.Count - $idx)
                   Set-Stage $rowPos $grpRows.Count ("BCS " + $bcow + " -> " + $bscore)
-                  Wait-Pump 50
+                  $null = Wait-Until -TimeoutMs 500 -Why "bulk 1030 reverse cell settle" -Condition {
+                    $ftB = Get-FocusInfo
+                    ($ftB -and $ftB.Id -eq 11 -and $ftB.ParentId -eq 1006 -and [BkBcsUi]::IsChild($w2, $ftB.Handle))
+                  }
                   $focB = Get-FocusInfo
                   $cellTxt = if ($focB -and (Test-Handle $focB.Handle)) { ([BkField]::WmText($focB.Handle)).Trim() } else { "" }
                   if (-not $focB -or $focB.Id -ne 11 -or $focB.ParentId -ne 1006 -or $cellTxt -ne '0') {
@@ -1038,13 +1072,17 @@ try {
             $ft = Get-FocusInfo
             ($ft -and $ft.Id -eq 10 -and [BkBcsUi]::IsChild($cDlg, $ft.Handle))
           }
-          if ([BkBcsUi]::GetForegroundWindow() -ne $cDlg) {
-            $null = Front-Win $cDlg
-            Wait-Pump 180
-          } else {
-            Wait-Pump 120
-          }
+          Wait-Pump 80
           $fPick0 = Get-FocusInfo
+          if (-not $fPick0 -or -not [BkBcsUi]::IsChild($cDlg, $fPick0.Handle) -or $fPick0.Id -ne 10) {
+            $dw1007 = [BkBcsUi]::FindChildById($cDlg, 1007)
+            if (Test-Handle $dw1007) {
+              $rDw = [BkBcsUi]::RectOf($dw1007)
+              [BkBcsUi]::PostClickClient($dw1007, [Math]::Max(20, [int](($rDw.R - $rDw.L) * 0.45)), [Math]::Max(15, [int](($rDw.B - $rDw.T) * 0.65)))
+              Wait-Pump 120
+            }
+            $fPick0 = Get-FocusInfo
+          }
           if (-not $fPick0 -or -not [BkBcsUi]::IsChild($cDlg, $fPick0.Handle) -or $fPick0.Id -ne 10) {
             throw ("Picker Edit focus (10) not ready for cow $cow (got id=$($fPick0.Id))")
           }
@@ -1112,7 +1150,22 @@ try {
             }
           }
 
-          # Ensure focus is on W2's דרוג column (Edit id=11 inside W2's pbdw 1006, never W1!)
+          # Ensure focus is on W2's דרוג column (Edit id=11 inside W2's pbdw 1006, confirming any late BKR1923!)
+          $null = Wait-Until -TimeoutMs 1500 -Why "W2 score cell focus ($cow)" -Condition {
+            foreach ($dLate in @(Get-NoaTopWindows $p)) {
+              $tLate = Get-NoaTitle $dLate
+              if ($tLate -match 'BKR1923|BKR9930') {
+                Log ("Cow $cow late dialog ($tLate) - confirming OK")
+                $bOkL = [BkBcsUi]::FindChildById($dLate, 1018)
+                if (-not (Test-Handle $bOkL)) { $bOkL = [BkBcsUi]::FindButton($dLate, $T_ISHUR) }
+                if (Test-Handle $bOkL) { [void][BkBcsUi]::PostMessage($bOkL, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+                else { [void][BkBcsUi]::PostMessage($dLate, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+                Wait-Pump 150
+              }
+            }
+            $ftW2 = Get-FocusInfo
+            ($ftW2 -and [BkBcsUi]::IsChild($w2, $ftW2.Handle) -and $ftW2.Id -eq 11 -and $ftW2.ParentId -eq 1006)
+          }
           $focScore = Get-FocusInfo
           if (-not $focScore -or -not [BkBcsUi]::IsChild($w2, $focScore.Handle) -or $focScore.Id -ne 11 -or $focScore.ParentId -ne 1006) {
             if ($focScore -and [BkBcsUi]::IsChild($w2, $focScore.Handle)) {
@@ -1189,11 +1242,8 @@ try {
 } catch {
   Log ("STOPPED: " + $_.Exception.Message)
   if ($exitCode -eq 0) { $exitCode = 1 }
-  $errRows = @($saveSentRows | Where-Object { -not $processed.Contains($_.outbox_id) })
-  if ($errRows.Count -gt 0) {
-    Send-BcsReportBatch $errRows "save_attempted" $_.Exception.Message
-    foreach ($sr in $errRows) { [void]$processed.Add($sr.outbox_id) }
-  }
+  # Do NOT mark unsaved $saveSentRows as save_attempted (Save-W2ChunkAndVerify handles its own errors);
+  # let finally release all uncommitted rows as prepared_no_save -> pending so recovery retries them cleanly.
 } finally {
   $remRows = @($rows | Where-Object { -not $processed.Contains($_.outbox_id) })
   if ($remRows.Count -gt 0) {

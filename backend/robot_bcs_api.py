@@ -266,7 +266,7 @@ def sync_cattleeye_bcs_to_outbox(
                   AND NULLIF(TRIM(COALESCE(e.payload->'fields'->>'מצב גופני', '')), '') IS NOT NULL)
           );
         """,
-        (dedup_since, target_date),
+        (dedup_since, dedup_until),
     )
     noa_existing = {_digits(r["cow_number"]) for r in cur.fetchall() if _digits(r.get("cow_number"))}
 
