@@ -1028,6 +1028,16 @@ def report_client_error(req: ClientErrorReportRequest, request: Request, x_api_k
     trusted_agent = is_trusted_local_or_agent_request(request, x_api_key, req.farm_id)
     if not user and not trusted_agent:
         raise HTTPException(status_code=401, detail="Authentication required")
+    ep = str(req.endpoint or "").strip()
+    ec = str(req.error_code or "").strip()
+    em = str(req.error_message or "").strip()
+    if str(req.source or "").strip().lower() == "frontend":
+        is_get = ep.upper().startswith("GET ") or " " not in ep
+        is_bg_poll = "/state-version" in ep
+        is_net_blip = ec in ("TypeError", "NETWORK_ERR", "AbortError") or em in ("Failed to fetch", "Load failed", "Network error")
+        is_deploy_proxy = ec in ("HTTP_502", "HTTP_503", "HTTP_504") or em in ("HTTP 502", "HTTP 503", "HTTP 504")
+        if (is_get and is_net_blip) or (is_bg_poll and (is_net_blip or is_deploy_proxy)):
+            return {"ok": True, "ignored": "transient_frontend_network_or_poll"}
     farm_id = req.farm_id or (user.get("farm_id") if user else None)
     details = dict(req.sample_details or {})
     if user:

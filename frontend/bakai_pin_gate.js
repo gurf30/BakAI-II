@@ -462,7 +462,23 @@
       }).catch(() => {});
     }
 
+    function shouldSuppressEscalation(meta) {
+      if (global.navigator && global.navigator.onLine === false) return true;
+      if (global.document && global.document.visibilityState === 'hidden') return true;
+      const ep = String(meta.endpointKey || '');
+      const ec = String(meta.errorCode || '');
+      const em = String(meta.errorMessage || '');
+      const isGet = ep.startsWith('GET ');
+      const isBgPoll = ep.includes('/state-version');
+      const isNetBlip = ec === 'TypeError' || ec === 'NETWORK_ERR' || em === 'Failed to fetch' || em === 'Load failed';
+      const isDeployProxy = ec === 'HTTP_502' || ec === 'HTTP_503' || ec === 'HTTP_504';
+      if (isGet && isNetBlip) return true;
+      if (isBgPoll && (isNetBlip || isDeployProxy)) return true;
+      return false;
+    }
+
     function recordFailure(meta) {
+      if (shouldSuppressEscalation(meta)) return;
       const now = Date.now();
       const map = loadStats();
       const cur = map[meta.endpointKey] || {
