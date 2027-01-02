@@ -40,6 +40,7 @@ from backend.hoof_api import router as hoof_router
 from backend.whatsapp_api import router as whatsapp_router
 from backend.external_readonly_chat_api import router as external_readonly_chat_router
 from backend.history_backfill import router as history_backfill_router, sync_farm_backfill_queue
+from backend.production_plan_api import router as production_plan_router
 
 from backend.ai_agent import (
     MEMORY_DAYS,
@@ -114,6 +115,9 @@ from ingestion.ingest_noa_herd import ingest_workbook as ingest_noa_herd_workboo
 from ingestion.ingest_noa_milkdaily import ingest_workbook as ingest_noa_milkdaily_workbook
 from ingestion.ingest_noa_milkreview_detail import (
     ingest_workbook as ingest_noa_milkreview_detail_workbook,
+)
+from ingestion.ingest_noa_production_plan import (
+    ingest_noa_production_plan_workbook,
 )
 from ingestion.ingest_noa_ref import (
     ingest_workbook as ingest_noa_ref_workbook,
@@ -230,6 +234,7 @@ app.include_router(chat_dyk_router)
 app.include_router(hoof_router)
 app.include_router(whatsapp_router)
 app.include_router(external_readonly_chat_router)
+app.include_router(production_plan_router)
 
 
 def get_db_conn(farm_id: str):
@@ -6651,6 +6656,37 @@ def milk_tests_pwa_manifest():
     })
 
 
+@app.get("/app/production-plan")
+@app.get("/app/production-plan/")
+def serve_production_plan_app():
+    return FileResponse("frontend/production_plan.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/app/production-plan/sw.js")
+def sw_production_plan():
+    return _sw_response("/app/production-plan/")
+
+
+@app.get("/app/production-plan/manifest.json")
+def production_plan_pwa_manifest():
+    return _manifest_json({
+        "id": "/app/production-plan/",
+        "name": "BakAI-II | תוכנית ייצור ומכסה",
+        "short_name": "BakAI-II תוכנית ייצור",
+        "start_url": "/app/production-plan/",
+        "scope": "/app/production-plan/",
+        "display": "standalone",
+        "background_color": "#F7F5EF",
+        "theme_color": "#1B365D",
+        "dir": "rtl",
+        "lang": "he",
+        "icons": [
+            {"src": "/logo-192.png?v=4", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/logo-512.png?v=4", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        ],
+    })
+
+
 @app.get("/app/bakai-main")
 @app.get("/app/bakai-main/")
 def serve_bakai_main_app():
@@ -7023,6 +7059,13 @@ def _run_background_ingestion(saved_path: Path, farm_id: str, report_type: str) 
                             )
                         except ValueError as ve:
                             logger.warning("[INGEST_BG] Skipping non-W234 file=%s: %s", saved_path.name, ve)
+                    elif rtype == "noa_production_plan" or lower_name.startswith("noa_production_plan_"):
+                        result = ingest_noa_production_plan_workbook(saved_path, farm_id=farm_id)
+                        logger.info(
+                            "[INGEST_BG] Completed ingest_noa_production_plan file=%s result=%s",
+                            saved_path.name,
+                            result,
+                        )
                     elif any(lower_name.startswith(layout.prefix) for layout in NOA_EVENT_LAYOUTS):
                         result = ingest_noa_events_workbook(saved_path, farm_id=farm_id)
                         logger.info(

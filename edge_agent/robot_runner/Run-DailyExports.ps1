@@ -17,6 +17,9 @@ $reports = @(
     @{ Name = "MilkDaily"; Script = "Bakai2_MilkDaily.ps1"; Args = @(
         "-FromDate", (Get-Date).AddDays(-7).ToString("yyyy-MM-dd"),
         "-ToDate", (Get-Date).AddDays(-1).ToString("yyyy-MM-dd")
+    ) },
+    @{ Name = "ProductionPlan"; Script = "Bakai2_ProductionPlan.ps1"; Args = @(
+        "-Years", "$((Get-Date).Year),$(((Get-Date).Year + 1))"
     ) }
 )
 

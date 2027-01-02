@@ -1,0 +1,1186 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BakAI-II | תוכנית ייצור ומכסה</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="/logo-192.png?v=4" />
+  <link rel="apple-touch-icon" href="/logo-512.png?v=4" />
+  <link rel="manifest" href="/app/production-plan/manifest.json" />
+  <meta name="theme-color" content="#1B365D" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800;900&display=swap" rel="stylesheet" />
+  <script src="/static/bakai_cowcard_modal.js?v=3" defer></script>
+  <script src="/static/bakai_app_fabs.js?v=4"></script>
+  <script src="/static/bakai_pin_gate.js?v=5"></script>
+  <script src="/static/bakai_pwa.js" defer></script>
+  <style>
+    :root {
+      --bg: #F7F5EF;
+      --surface: #FFFFFF;
+      --primary: #1B365D;
+      --primary2: #2B4C7E;
+      --mint: #2563EB;
+      --border: #D6DFEA;
+      --text: #111C2D;
+      --muted: #52627A;
+      --noa-hdr-bg: #DCE6F2;
+      --noa-hdr-txt: #183B68;
+      --noa-calc: #FEFCE8;
+      --noa-sum: #FFF04B;
+      --noa-row-hdr: #EDF2F8;
+      --danger-bg: #FEF2F2;
+      --danger-border: #FCA5A5;
+      --danger-txt: #B91C1C;
+      --warn-bg: #FFFBEB;
+      --warn-border: #FCD34D;
+      --warn-txt: #92400E;
+      --ok-bg: #F0FDF4;
+      --ok-border: #86EFAC;
+      --ok-txt: #166534;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Heebo', 'Segoe UI', Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13.5px;
+    }
+    .sticky-hdr {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      padding: 40px 12px 8px;
+    }
+    .hdr-inner, .main-wrap {
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+    .hdr-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .brand-grp {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .logo-img {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: #fff;
+      object-fit: contain;
+    }
+    .app-title {
+      font-size: 16px;
+      font-weight: 900;
+      color: var(--primary);
+    }
+    .farm-pill {
+      background: #E7EEF6;
+      color: var(--primary);
+      font-size: 11.5px;
+      font-weight: 800;
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      border: 1px solid #CBD5E1;
+      background: #fff;
+      color: var(--text);
+      padding: 6px 11px;
+      border-radius: 9px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      text-decoration: none;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--mint); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn-mint { background: var(--mint); color: #fff; border-color: var(--mint); }
+    .btn-warn { background: #FEF3C7; color: #92400E; border-color: #FCD34D; }
+    .btn-danger { background: var(--danger-bg); color: var(--danger-txt); border-color: var(--danger-border); }
+    select, input[type="number"], input[type="text"] {
+      border: 1px solid #CBD5E1;
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-family: inherit;
+      font-size: 12.5px;
+      background: #fff;
+      color: var(--text);
+    }
+    .main-wrap {
+      padding: 12px 12px 84px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
+    }
+    .sec-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .sec-title {
+      font-size: 14.5px;
+      font-weight: 900;
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .kpi-card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 9px 12px;
+    }
+    .kpi-lbl { font-size: 11.5px; color: var(--muted); font-weight: 700; }
+    .kpi-val { font-size: 18px; font-weight: 900; color: var(--primary); margin-top: 2px; }
+    .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .kpi-card.good { border-color: var(--ok-border); background: var(--ok-bg); }
+    .kpi-card.good .kpi-val { color: var(--ok-txt); }
+    .kpi-card.bad { border-color: var(--danger-border); background: var(--danger-bg); }
+    .kpi-card.bad .kpi-val { color: var(--danger-txt); }
+
+    .alerts-stack {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .alert-box {
+      border-radius: 11px;
+      padding: 9px 12px;
+      border: 1px solid;
+    }
+    .alert-box.critical { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-txt); }
+    .alert-box.warning { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-txt); }
+    .alert-box.ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-txt); }
+    .alert-title { font-weight: 900; font-size: 12.5px; margin-bottom: 2px; }
+    .alert-detail { font-size: 11.5px; opacity: 0.92; line-height: 1.35; }
+
+    .sim-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      padding: 9px 12px;
+      background: #EFF4FA;
+      border: 1px solid #C7D7EB;
+      border-radius: 12px;
+      margin-bottom: 12px;
+    }
+    .sim-chk {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-weight: 800;
+      font-size: 12px;
+      color: var(--primary);
+      cursor: pointer;
+    }
+    .legend-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 11.5px;
+      color: var(--muted);
+      flex-wrap: wrap;
+    }
+    .leg-swatch {
+      width: 14px;
+      height: 14px;
+      display: inline-block;
+      border: 1px solid #94A3B8;
+      border-radius: 3px;
+      vertical-align: middle;
+      margin-left: 4px;
+    }
+
+    /* NOA Faithful Spreadsheet Grid */
+    .plan-wrap {
+      overflow-x: auto;
+      border: 1px solid #9BB1CC;
+      border-radius: 10px;
+      background: #fff;
+    }
+    table.noa-grid {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      min-width: 1080px;
+      font-variant-numeric: tabular-nums;
+    }
+    table.noa-grid th {
+      background: var(--noa-hdr-bg);
+      color: var(--noa-hdr-txt);
+      font-weight: 800;
+      padding: 6px 4px;
+      border: 1px solid #B6C7DC;
+      text-align: center;
+      white-space: nowrap;
+      position: sticky;
+      top: 0;
+      z-index: 3;
+    }
+    table.noa-grid th.col-num { width: 32px; }
+    table.noa-grid th.col-topic {
+      min-width: 175px;
+      text-align: right;
+      padding-right: 8px;
+      position: sticky;
+      right: 0;
+      z-index: 4;
+      background: var(--noa-hdr-bg);
+    }
+    table.noa-grid td {
+      border: 1px solid #CBD5E1;
+      padding: 2px 4px;
+      text-align: center;
+      height: 26px;
+      white-space: nowrap;
+    }
+    table.noa-grid td.cell-num {
+      background: var(--noa-row-hdr);
+      color: var(--noa-hdr-txt);
+      font-weight: 700;
+    }
+    table.noa-grid td.cell-topic {
+      background: var(--noa-row-hdr);
+      color: var(--noa-hdr-txt);
+      font-weight: 700;
+      text-align: right;
+      padding: 2px 8px;
+      position: sticky;
+      right: 0;
+      z-index: 2;
+    }
+    table.noa-grid tr.row-input td.cell-val {
+      background: #FFFFFF;
+      padding: 0;
+    }
+    table.noa-grid tr.row-calc td.cell-val {
+      background: var(--noa-calc);
+      font-weight: 600;
+    }
+    table.noa-grid td.cell-sum {
+      background: var(--noa-sum) !important;
+      font-weight: 900;
+      color: #111;
+    }
+    table.noa-grid tr.row-actual td.cell-topic {
+      background: #E0F2FE;
+      color: #075985;
+    }
+    table.noa-grid tr.row-actual td.cell-val {
+      background: #F0F9FF;
+      font-weight: 700;
+    }
+    table.noa-grid tr.row-tier td.cell-val {
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 3px 2px;
+    }
+    .grid-inp {
+      width: 100%;
+      height: 24px;
+      border: none !important;
+      border-radius: 0 !important;
+      background: transparent !important;
+      text-align: center;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      color: #0F172A;
+      padding: 0 2px !important;
+      outline: none;
+    }
+    .grid-inp:focus {
+      background: #DBEAFE !important;
+      box-shadow: inset 0 0 0 1.5px #2563EB;
+    }
+    .grid-inp.edited {
+      color: #1D4ED8;
+      background: #EFF6FF !important;
+    }
+    .neg-txt { color: #B91C1C; font-weight: 800; }
+    .pos-txt { color: #166534; font-weight: 800; }
+    .tier-badge {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: 5px;
+      font-size: 10px;
+      font-weight: 800;
+    }
+    .t-ok { background: #DCFCE7; color: #166534; }
+    .t-w100 { background: #E0F2FE; color: #075985; }
+    .t-90 { background: #FEF9C3; color: #854D0E; }
+    .t-80 { background: #FFEDD5; color: #9A3412; }
+    .t-40 { background: #FEE2E2; color: #991B1B; }
+    .t-15 { background: #7F1D1D; color: #FFFFFF; }
+
+    .bottom-split {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 12px;
+      align-items: start;
+    }
+    @media (max-width: 960px) {
+      .bottom-split { grid-template-columns: 1fr; }
+    }
+    .gen-tbl, .season-tbl, .rec-tbl {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    .gen-tbl td {
+      padding: 5px 6px;
+      border-bottom: 1px solid #E2E8F0;
+    }
+    .gen-tbl td.lbl { color: var(--primary); font-weight: 700; }
+    .gen-tbl td.val input { width: 88px; text-align: center; font-weight: 800; background: var(--noa-calc); }
+    .season-tbl th {
+      background: var(--noa-hdr-bg);
+      color: var(--noa-hdr-txt);
+      font-weight: 800;
+      padding: 6px;
+      border: 1px solid #B6C7DC;
+      text-align: center;
+    }
+    .season-tbl td {
+      padding: 5px 7px;
+      border: 1px solid #CBD5E1;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .season-tbl td.s-name {
+      background: var(--noa-row-hdr);
+      color: var(--noa-hdr-txt);
+      font-weight: 800;
+      text-align: right;
+    }
+    .season-tbl tr.row-yr td { background: var(--noa-sum); font-weight: 900; }
+    .season-tbl tr.row-adj td.s-adj-val { background: var(--noa-sum); font-weight: 900; }
+
+    .rec-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(430px, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 600px) {
+      .rec-grid { grid-template-columns: 1fr; }
+    }
+    .rec-tbl th {
+      background: #EFF4FA;
+      color: var(--primary);
+      padding: 5px 6px;
+      border-bottom: 2px solid var(--border);
+      text-align: right;
+      font-size: 11.5px;
+    }
+    .rec-tbl td {
+      padding: 5px 6px;
+      border-bottom: 1px solid #E2E8F0;
+      font-size: 12px;
+    }
+    .cow-link {
+      font-weight: 900;
+      color: var(--primary);
+      text-decoration: underline;
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 0;
+      font-family: inherit;
+    }
+    .toast-bar {
+      position: fixed;
+      bottom: 76px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0F172A;
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 800;
+      z-index: 95;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <header class="sticky-hdr">
+    <div class="hdr-inner">
+      <div class="hdr-row">
+        <div class="brand-grp">
+          <a href="/" class="btn" title="חזרה לפורטל הראשי">🏠 פורטל</a>
+          <img src="/logo-192.png?v=4" alt="BakAI-II" class="logo-img" />
+          <span class="app-title">תוכנית ייצור ומכסה — סימולטור מועצת החלב</span>
+          <span class="farm-pill" id="farmPill">טוען...</span>
+        </div>
+        <div class="toolbar">
+          <label style="font-weight:800;font-size:12px;">שנה:
+            <select id="yearSel" onchange="changeYearOrScenario()"></select>
+          </label>
+          <label style="font-weight:800;font-size:12px;">תרחיש:
+            <select id="scenSel" onchange="changeYearOrScenario()"></select>
+          </label>
+          <button class="btn btn-mint" onclick="saveScenarioPrompt()">💾 שמור סימולציה</button>
+          <button class="btn" onclick="resetToNoa()">↩️ שחזר נעה</button>
+          <button class="btn btn-primary" id="syncBtn" onclick="triggerRobotSync()">🤖 סנכרן מנעה</button>
+          <label class="btn" style="cursor:pointer;">📄 העלה Excel
+            <input type="file" accept=".xlsx" style="display:none;" onchange="uploadExcelFile(this)" />
+          </label>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-wrap" id="appRoot">
+    <div class="kpi-grid" id="kpiGrid"></div>
+
+    <div class="alerts-stack" id="alertsStack"></div>
+
+    <div class="sim-strip">
+      <span style="font-weight:900;color:var(--primary);font-size:13px;">⚙️ כלי סימולציה מהירה:</span>
+      <label class="sim-chk" title="עגלות שנקנות בעתיד מונחות כ-180 ימי הריון ולכן ממליטות כ-100 ימים (~3 חודשים) לאחר הקנייה">
+        <input type="checkbox" id="chkHeiferCalv" onchange="toggleHeiferPurchaseCalving()" />
+        קניית עגלות (<input type="number" id="inpPregDays" value="180" min="60" max="270" style="width:54px;padding:2px 4px;" onchange="updateParamAndSim('heifer_purchase_preg_days', Number(this.value))" /> ימי הריון) ← המלטה אוטומטית
+      </label>
+      <label class="sim-chk" title="חוק 2027: חודש ינואר מוחרג לתשלום 100% ממחיר המטרה, ושיווק החורף של חורף 1 נמדד בפברואר–אפריל">
+        <input type="checkbox" id="chkExclJan" onchange="updateParamAndSim('exclude_january_2027', this.checked)" />
+        החרגת ינואר 2027 (חוק 2027)
+      </label>
+      <label class="sim-chk">
+        <input type="checkbox" id="chkShowActuals" checked onchange="renderMainGrid()" />
+        הצג שורות ביצוע בפועל + צפי עדר חי
+      </label>
+      <button class="btn btn-warn" id="btnApplyLiveCalv" onclick="applyLiveExpectedCalvings()">🐄 טען המלטות צפויות ממצב העדר (BakAI)</button>
+      <button class="btn btn-warn" id="btnApplyYoY5" onclick="applyYoY5Yield()">📈 עדכן תנובה: ביצוע אשתקד + <span id="lblImpPct">5</span>% שיפור שנתי</button>
+    </div>
+
+    <div class="card">
+      <div class="sec-hdr">
+        <div class="sec-title">📊 תכנון לפי חודשים <span id="planMetaTxt" style="font-size:12px;font-weight:600;color:var(--muted);"></span></div>
+        <div class="legend-bar">
+          <span><span class="leg-swatch" style="background:#fff;"></span>שדה קלט (ניתן לעריכה)</span>
+          <span><span class="leg-swatch" style="background:#FEFCE8;"></span>מחושב אוטומטית (נעה)</span>
+          <span><span class="leg-swatch" style="background:#FFF04B;"></span>סיכום שנתי</span>
+          <span><span class="leg-swatch" style="background:#F0F9FF;"></span>ביצוע בפועל / עדר חי</span>
+        </div>
+      </div>
+      <div class="plan-wrap">
+        <table class="noa-grid" id="noaGridTbl"></table>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;">
+        <span style="font-size:11.5px;color:var(--muted);" id="liveHerdSummaryLine"></span>
+        <button class="btn btn-mint" onclick="saveDairyActuals()">💾 שמור נתוני שיווק בפועל (מועצת החלב)</button>
+      </div>
+    </div>
+
+    <div class="bottom-split">
+      <div class="card">
+        <div class="sec-hdr">
+          <div class="sec-title">🎛️ כללי ופרמטרי מועצת החלב</div>
+        </div>
+        <table class="gen-tbl" id="generalTbl"></table>
+      </div>
+
+      <div class="card">
+        <div class="sec-hdr">
+          <div class="sec-title">🌤️ סיכום לפי עונות (בליטר ובש״ח)</div>
+          <span style="font-size:11.5px;color:var(--muted);">כולל קנסות חורף/קיץ ומענק 60 אג'</span>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="season-tbl" id="seasonTbl"></table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="sec-hdr">
+        <div class="sec-title">🎯 המלצות פעולה חכמות מהעדר האמיתי להשגת מענק 60 אג' ומניעת קנסות</div>
+        <span style="font-size:12px;color:var(--muted);">לחיצה על מספר פרה פותחת את כרטיס הפרה; לחיצה על "סמלץ" מדמה הקדמת ייבוש/הוצאה בטבלה</span>
+      </div>
+      <div class="rec-grid" id="recGrid"></div>
+    </div>
+  </main>
+
+  <div class="toast-bar" id="toastBar"></div>
+
+  <script>
+    const urlP = new URLSearchParams(location.search);
+    const FARM_ID = urlP.get('farm') || localStorage.getItem('bakai_farm_id') || '0320013';
+    if (FARM_ID) localStorage.setItem('bakai_farm_id', FARM_ID);
+    document.getElementById('farmPill').textContent = `רפת ${FARM_ID}`;
+
+    let state = {
+      bootstrap: null,
+      year: Number(urlP.get('year')) || 2027,
+      scenario: 'noa_latest',
+      monthlyRows: {},
+      generalParams: {},
+      seasonalSummary: {},
+      alerts: [],
+      actualInputs: Array(12).fill(''),
+      editedKeys: new Set(),
+      simTimer: null,
+    };
+
+    function fmtInt(n) {
+      if (n === null || n === undefined || Number.isNaN(Number(n))) return '';
+      return Math.round(Number(n)).toLocaleString('en-US');
+    }
+    function fmtNum(n, dec = 1) {
+      if (n === null || n === undefined || Number.isNaN(Number(n))) return '';
+      const v = Number(n);
+      if (v === 0) return '';
+      return v.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+    }
+    function toast(msg) {
+      const el = document.getElementById('toastBar');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(el._t);
+      el._t = setTimeout(() => { el.style.display = 'none'; }, 3200);
+    }
+    async function apiFetch(path, opts = {}) {
+      const r = await fetch(`/api/farms/${encodeURIComponent(FARM_ID)}/production-plan${path}`, {
+        credentials: 'include',
+        ...opts,
+      });
+      if (!r.ok) {
+        let det = `HTTP ${r.status}`;
+        try { const j = await r.json(); det = j.detail || det; } catch {}
+        throw new Error(det);
+      }
+      return await r.json();
+    }
+
+    async function loadBootstrap(year = state.year, scenario = state.scenario) {
+      try {
+        const data = await apiFetch(`/bootstrap?year=${encodeURIComponent(year)}&scenario=${encodeURIComponent(scenario)}`);
+        if (data.empty) {
+          document.getElementById('appRoot').innerHTML = `
+            <div class="card" style="text-align:center;padding:30px;">
+              <h2>אין עדיין תוכנית ייצור שמורה לרפת ${FARM_ID}</h2>
+              <p>לחץ על <b>"🤖 סנכרן מנעה"</b> כדי שהרובוט ימשוך אוטומטית את תוכנית הייצור מנעה, או העלה קובץ Excel מיוצא מנעה.</p>
+              <button class="btn btn-primary" onclick="triggerRobotSync()">🤖 סנכרן מנעה עכשיו</button>
+            </div>`;
+          return;
+        }
+        state.bootstrap = data;
+        state.year = data.selected_year;
+        state.scenario = data.selected_scenario;
+        state.monthlyRows = structuredClone(data.monthly_rows);
+        state.generalParams = structuredClone(data.general_params);
+        state.seasonalSummary = structuredClone(data.seasonal_summary);
+        state.alerts = structuredClone(data.alerts || []);
+        state.editedKeys.clear();
+
+        // Populate selectors
+        const ySel = document.getElementById('yearSel');
+        ySel.innerHTML = (data.years || []).map(y => `<option value="${y}"${y === state.year ? ' selected' : ''}>${y}</option>`).join('');
+        const sSel = document.getElementById('scenSel');
+        sSel.innerHTML = (data.scenarios || []).map(s => `<option value="${s.scenario_key}"${s.scenario_key === state.scenario ? ' selected' : ''}>${s.scenario_label}</option>`).join('');
+
+        // Pre-fill actualInputs
+        const actMonths = (data.actuals && data.actuals.months) || [];
+        state.actualInputs = actMonths.map(m => (m.official_marketed_l != null ? String(m.official_marketed_l) : ''));
+
+        document.getElementById('planMetaTxt').textContent =
+          `(${data.scenario_label || ''}${data.report_date ? ' · נכון ל-' + data.report_date : ''})`;
+        renderAll();
+      } catch (e) {
+        toast('שגיאה בטעינה: ' + e.message);
+      }
+    }
+
+    function changeYearOrScenario() {
+      const y = Number(document.getElementById('yearSel').value);
+      const s = document.getElementById('scenSel').value;
+      loadBootstrap(y, y !== state.year ? 'noa_latest' : s);
+    }
+
+    function renderAll() {
+      syncControlsFromParams();
+      renderKpis();
+      renderAlerts();
+      renderMainGrid();
+      renderGeneralPanel();
+      renderSeasonSummary();
+      renderRecommendations();
+    }
+
+    function syncControlsFromParams() {
+      const gp = state.generalParams || {};
+      document.getElementById('chkHeiferCalv').checked = Boolean(gp.apply_heifer_purchase_calving);
+      document.getElementById('inpPregDays').value = Number(gp.heifer_purchase_preg_days || 180);
+      const exclEl = document.getElementById('chkExclJan');
+      exclEl.checked = Boolean(gp.exclude_january_2027);
+      exclEl.disabled = state.year < 2027;
+      document.getElementById('lblImpPct').textContent = Number(gp.annual_yield_improvement_pct ?? 5);
+    }
+
+    async function runSimulationNow() {
+      try {
+        const res = await apiFetch('/simulate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            plan_year: state.year,
+            monthly_rows: state.monthlyRows,
+            general_params: state.generalParams,
+          }),
+        });
+        state.monthlyRows = res.monthly_rows;
+        state.generalParams = res.general_params;
+        state.seasonalSummary = res.seasonal_summary;
+        state.alerts = res.alerts || [];
+        renderAll();
+      } catch (e) {
+        toast('שגיאת חישוב: ' + e.message);
+      }
+    }
+
+    function scheduleSimulation() {
+      clearTimeout(state.simTimer);
+      state.simTimer = setTimeout(runSimulationNow, 220);
+    }
+
+    function updateGridInput(key, mIdx, rawVal) {
+      const v = rawVal === '' ? 0 : Number(rawVal);
+      if (Number.isNaN(v)) return;
+      state.monthlyRows[key].months[mIdx] = v;
+      state.editedKeys.add(`${key}:${mIdx}`);
+      scheduleSimulation();
+    }
+
+    function updateParamAndSim(paramKey, val) {
+      if (Number.isNaN(val) && typeof val === 'number') return;
+      state.generalParams[paramKey] = val;
+      runSimulationNow();
+    }
+
+    function toggleHeiferPurchaseCalving() {
+      state.generalParams.apply_heifer_purchase_calving = document.getElementById('chkHeiferCalv').checked;
+      state.generalParams.heifer_purchase_preg_days = Number(document.getElementById('inpPregDays').value || 180);
+      runSimulationNow();
+    }
+
+    function applyLiveExpectedCalvings() {
+      const live = state.bootstrap?.live_herd?.expected_2027_months;
+      if (!live) return toast('אין נתוני עדר חיים להטענה');
+      const mNow = new Date().getMonth(); // current month index if current year
+      for (let i = 0; i < 12; i++) {
+        if (state.year === new Date().getFullYear() && i < mNow) continue;
+        state.monthlyRows.calv_cows.months[i] = live.calv_cows[i] || 0;
+        state.monthlyRows.calv_heifers.months[i] = live.calv_heifers[i] || 0;
+        state.monthlyRows.dry_offs.months[i] = live.dry_offs[i] || 0;
+        state.editedKeys.add(`calv_cows:${i}`);
+        state.editedKeys.add(`calv_heifers:${i}`);
+        state.editedKeys.add(`dry_offs:${i}`);
+      }
+      toast('נטענו המלטות ויבושים צפויים ממצב העדר האמיתי (BakAI)');
+      runSimulationNow();
+    }
+
+    function applyYoY5Yield() {
+      const act = state.bootstrap?.actuals;
+      if (!act || !act.has_prior_year_plan) {
+        return toast(`אין תנובת בסיס משנת ${state.year - 1} לחישוב שיפור שנתי`);
+      }
+      const impPct = Number(state.generalParams.annual_yield_improvement_pct ?? 5);
+      const prevYields = (act.months || []).map(m => m.prior_year_yield_kg || 0);
+      for (let i = 0; i < 12; i++) {
+        if (prevYields[i] > 0) {
+          state.monthlyRows.yield_kg_milking.months[i] = Math.round(prevYields[i] * (1 + impPct / 100) * 100) / 100;
+          state.editedKeys.add(`yield_kg_milking:${i}`);
+        }
+      }
+      toast(`עודכנה תנובה יומית: ביצוע ${state.year - 1} + ${impPct}% שיפור שנתי`);
+      runSimulationNow();
+    }
+
+    function renderKpis() {
+      const fin = state.seasonalSummary.financial || {};
+      const adj = state.seasonalSummary.adjusted || {};
+      const rows = state.monthlyRows;
+      const totMkt = rows.monthly_mkt_l?.summary || 0;
+      const totQuota = rows.monthly_quota_l?.summary || 0;
+      const yrDiff = rows.cum_diff_l?.summary || 0;
+      const yrPct = rows.cum_diff_pct?.summary || 0;
+      const bonus = fin.summer_bonus_nis || 0;
+      const netPooled = fin.net_impact_pooled_nis || 0;
+      const netStrict = fin.net_impact_strict_nis || 0;
+
+      document.getElementById('kpiGrid').innerHTML = `
+        <div class="kpi-card">
+          <div class="kpi-lbl">מכסה שנתית (${state.year})</div>
+          <div class="kpi-val">${fmtInt(totQuota)} ל׳</div>
+          <div class="kpi-sub">תנובה לפרה: ${fmtInt(state.generalParams.annual_yield_per_cow_l)} ל׳</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-lbl">שיווק מתוכנן שנתי</div>
+          <div class="kpi-val">${fmtInt(totMkt)} ל׳</div>
+          <div class="kpi-sub">חריגה שנתית: ${yrDiff >= 0 ? '+' : ''}${fmtInt(yrDiff)} ל׳ (${yrPct >= 0 ? '+' : ''}${yrPct}%)</div>
+        </div>
+        <div class="kpi-card ${bonus > 0 ? 'good' : 'bad'}">
+          <div class="kpi-lbl">מענק חלב קיץ (+60 אג׳/ל׳)</div>
+          <div class="kpi-val">${bonus > 0 ? '+' : ''}${fmtInt(bonus)} ₪</div>
+          <div class="kpi-sub">מועבר מחורף 1 לקיץ: ${fmtInt(adj.transfer_winter_to_summer_l || 0)} מתוך תקרה ${fmtInt(adj.w1_transfer_cap_l || 0)} ל׳</div>
+        </div>
+        <div class="kpi-card ${netPooled >= 0 ? 'good' : 'bad'}">
+          <div class="kpi-lbl">השפעה כספית נטו (מענק פחות קנסות)</div>
+          <div class="kpi-val">${netPooled >= 0 ? '+' : ''}${fmtInt(netPooled)} ₪</div>
+          <div class="kpi-sub">בהתחשבנות חורף 2 נפרדת: ${netStrict >= 0 ? '+' : ''}${fmtInt(netStrict)} ₪ · שווי העברת ליטר: +${(fin.marginal_shift_gain_per_l_nis || 0).toFixed(2)} ₪</div>
+        </div>
+      `;
+    }
+
+    function renderAlerts() {
+      const box = document.getElementById('alertsStack');
+      box.innerHTML = (state.alerts || []).map(a => `
+        <div class="alert-box ${a.severity}">
+          <div class="alert-title">${a.season} — ${a.title}</div>
+          <div class="alert-detail">${a.detail}</div>
+        </div>
+      `).join('');
+    }
+
+    function getMonthTierBadge(mIdx) {
+      const m = mIdx + 1;
+      const gp = state.generalParams || {};
+      const tierPct = Number(gp.tier_a_pct ?? 0.04) * 100;
+      const exclJan = Boolean(gp.exclude_january_2027) && state.year >= 2027;
+      if (exclJan && m === 1) return `<span class="tier-badge t-w100">ינו' 100%</span>`;
+
+      const pct = Number(state.monthlyRows.monthly_diff_pct?.months?.[mIdx] || 0);
+      const cumPct = Number(state.monthlyRows.cum_diff_pct?.months?.[mIdx] || 0);
+      const isSummer = (m >= 5 && m <= 10);
+
+      if (isSummer) {
+        if (pct <= 0) return `<span class="tier-badge t-ok">100% מטרה</span>`;
+        if (pct <= tierPct) return `<span class="tier-badge t-90">90% עודף א׳</span>`;
+        return `<span class="tier-badge t-80">80% עודף ב׳</span>`;
+      } else {
+        if (pct <= 0) {
+          return (m <= 4) ? `<span class="tier-badge t-ok">חוסר ← +60 אג׳</span>` : `<span class="tier-badge t-ok">100% מטרה</span>`;
+        }
+        if (pct <= tierPct) return `<span class="tier-badge t-80">80% חורף א׳</span>`;
+        if (m >= 2 && m <= 4 && pct > 15) return `<span class="tier-badge t-15">-0.50₪ (>15%)</span>`;
+        return `<span class="tier-badge t-40">40% מקדמה</span>`;
+      }
+    }
+
+    function renderMainGrid() {
+      const tbl = document.getElementById('noaGridTbl');
+      const months = state.bootstrap.month_names;
+      const defs = state.bootstrap.row_defs;
+      const showAct = document.getElementById('chkShowActuals').checked;
+      const actMonths = state.bootstrap?.actuals?.months || [];
+      const liveExp = state.bootstrap?.live_herd?.expected_2027_months || {};
+
+      let html = `<thead><tr>
+        <th class="col-num">#</th>
+        <th class="col-topic">נושא</th>
+        ${months.map(m => `<th>${m}</th>`).join('')}
+        <th>סיכום</th>
+      </tr></thead><tbody>`;
+
+      for (const def of defs) {
+        const row = state.monthlyRows[def.key] || { months: Array(12).fill(0), summary: 0 };
+        const isInp = def.kind === 'input';
+        html += `<tr class="${isInp ? 'row-input' : 'row-calc'}">
+          <td class="cell-num">${def.id}</td>
+          <td class="cell-topic">${def.label}</td>`;
+
+        for (let i = 0; i < 12; i++) {
+          const val = row.months[i] || 0;
+          if (isInp) {
+            const editedCls = state.editedKeys.has(`${def.key}:${i}`) ? ' edited' : '';
+            const step = def.unit === 'float2' ? '0.01' : '1';
+            const disp = val === 0 ? '' : (def.unit === 'float2' ? Number(val).toFixed(2) : Math.round(val));
+            html += `<td class="cell-val"><input class="grid-inp${editedCls}" type="number" step="${step}" value="${disp}" onchange="updateGridInput('${def.key}', ${i}, this.value)" /></td>`;
+          } else {
+            let txt = '';
+            if (def.unit === 'head' || def.unit === 'int') txt = val === 0 ? '' : fmtInt(val);
+            else if (def.unit === 'float1') txt = fmtNum(val, 1);
+            else if (def.unit === 'float2') txt = fmtNum(val, 2);
+            else if (def.unit === 'pct1') txt = val === 0 ? '' : `${Number(val).toFixed(1)}%`;
+            const cls = (def.key === 'monthly_diff_l' || def.key === 'cum_diff_l' || def.key === 'monthly_diff_pct' || def.key === 'cum_diff_pct')
+              ? (val < 0 ? ' neg-txt' : (val > 0 ? ' pos-txt' : '')) : '';
+            html += `<td class="cell-val${cls}">${txt}</td>`;
+          }
+        }
+
+        // Summary column
+        let sumTxt = '';
+        if (row.summary !== null && row.summary !== undefined) {
+          if (def.unit === 'head' || def.unit === 'int') sumTxt = row.summary === 0 ? '' : fmtInt(row.summary);
+          else if (def.unit === 'float1') sumTxt = fmtNum(row.summary, 1);
+          else if (def.unit === 'float2') sumTxt = fmtNum(row.summary, 2);
+          else if (def.unit === 'pct1') sumTxt = `${Number(row.summary).toFixed(1)}%`;
+        }
+        html += `<td class="cell-sum">${sumTxt}</td></tr>`;
+      }
+
+      // Monthly Tier Alert Row
+      html += `<tr class="row-tier">
+        <td class="cell-num">⚖️</td>
+        <td class="cell-topic">מדרגת תמחור חודשית</td>
+        ${Array.from({ length: 12 }, (_, i) => `<td class="cell-val">${getMonthTierBadge(i)}</td>`).join('')}
+        <td class="cell-sum">2027</td>
+      </tr>`;
+
+      if (showAct) {
+        // Actuals row (editable Dairy Board actuals)
+        let totOff = 0;
+        let totDaily = 0;
+        html += `<tr class="row-actual">
+          <td class="cell-num">🏛️</td>
+          <td class="cell-topic">שיווק בפועל (מועצת החלב)</td>`;
+        for (let i = 0; i < 12; i++) {
+          const valStr = state.actualInputs[i] ?? '';
+          if (valStr !== '') totOff += Number(valStr) || 0;
+          html += `<td class="cell-val" style="padding:0;"><input class="grid-inp" type="number" placeholder="—" value="${valStr}" onchange="state.actualInputs[${i}]=this.value; renderMainGrid();" /></td>`;
+        }
+        html += `<td class="cell-sum">${totOff > 0 ? fmtInt(totOff) : '—'}</td></tr>`;
+
+        // Daily farm milk from NOA Daily Milk (/1.032)
+        html += `<tr class="row-actual">
+          <td class="cell-num">🥛</td>
+          <td class="cell-topic">ייצור ברפת חי (נעה יומי ÷ 1.032)</td>`;
+        for (let i = 0; i < 12; i++) {
+          const est = actMonths[i]?.daily_milk_est_l;
+          if (est) totDaily += est;
+          html += `<td class="cell-val">${est ? fmtInt(est) : '—'}</td>`;
+        }
+        html += `<td class="cell-sum">${totDaily > 0 ? fmtInt(totDaily) : '—'}</td></tr>`;
+
+        // Live expected calvings comparison
+        if (liveExp.calv_cows) {
+          const lc = liveExp.calv_cows;
+          const lh = liveExp.calv_heifers || Array(12).fill(0);
+          const totLiveCalv = lc.reduce((a, b) => a + b, 0) + lh.reduce((a, b) => a + b, 0);
+          html += `<tr class="row-actual">
+            <td class="cell-num">🐄</td>
+            <td class="cell-topic">המלטות צפויות חי (פרות+עגלות)</td>
+            ${lc.map((c, i) => `<td class="cell-val">${c + (lh[i] || 0)} <span style="font-size:10px;color:var(--muted);">(${c}+${lh[i] || 0})</span></td>`).join('')}
+            <td class="cell-sum">${totLiveCalv}</td>
+          </tr>`;
+        }
+      }
+
+      html += `</tbody>`;
+      tbl.innerHTML = html;
+
+      const cnt = state.bootstrap?.live_herd?.counts;
+      if (cnt) {
+        document.getElementById('liveHerdSummaryLine').textContent =
+          `מצב עדר חי (${cnt.snap_date || ''}): ${cnt.milking} חולבות · ${cnt.dry} יבשות/חנאל · ${cnt.pregnant_heifers} עגלות הרות · ${cnt.fatten} פיטום`;
+      }
+    }
+
+    function renderGeneralPanel() {
+      const gp = state.generalParams || {};
+      const rows = [
+        { k: 'annual_yield_per_cow_l', lbl: 'תנובה שנתית לפרה בליטר:', val: fmtInt(gp.annual_yield_per_cow_l), readonly: true },
+        { k: 'planned_cull_pct', lbl: 'אחוז יציאה מתוכנן (%):', val: gp.planned_cull_pct ?? 18, readonly: true },
+        { k: 'year_cum_excess_pct', lbl: 'אחוז חריגה מצטברת (%):', val: gp.year_cum_excess_pct ?? 0, readonly: true },
+        { k: 'tier_a_pct', lbl: "תקרת חריג א' (% ממכסה):", val: Number(((gp.tier_a_pct ?? 0.04) * 100).toFixed(1)), onChange: v => updateParamAndSim('tier_a_pct', Number(v) / 100) },
+        { k: 'target_price_nis', lbl: 'מחיר מטרה בשער משק (₪/ל׳):', val: gp.target_price_nis ?? 2.2672, step: '0.0001', onChange: v => updateParamAndSim('target_price_nis', Number(v)) },
+        { k: 'winter_to_summer_bonus_nis', lbl: "מענק קיץ להפרש חורף 1 (₪):", val: gp.winter_to_summer_bonus_nis ?? 0.60, step: '0.05', onChange: v => updateParamAndSim('winter_to_summer_bonus_nis', Number(v)) },
+        { k: 'winter_tier_b_rate', lbl: 'שיעור מקדמת חורף ב׳:', val: gp.winter_tier_b_rate ?? 0.40, step: '0.05', onChange: v => updateParamAndSim('winter_tier_b_rate', Number(v)) },
+        { k: 'summer_tier_b_rate', lbl: 'שיעור חריג ב׳ בקיץ:', val: gp.summer_tier_b_rate ?? 0.80, step: '0.05', onChange: v => updateParamAndSim('summer_tier_b_rate', Number(v)) },
+        { k: 'annual_yield_improvement_pct', lbl: 'שיפור תנובה שנתי (%):', val: gp.annual_yield_improvement_pct ?? 5, step: '0.5', onChange: v => updateParamAndSim('annual_yield_improvement_pct', Number(v)) },
+      ];
+      document.getElementById('generalTbl').innerHTML = rows.map(r => `
+        <tr>
+          <td class="lbl">${r.lbl}</td>
+          <td class="val">
+            ${r.readonly
+              ? `<input type="text" value="${r.val}" readonly />`
+              : `<input type="number" step="${r.step || '1'}" value="${r.val}" data-key="${r.k}" onchange="handleGenParamChange(this)" />`}
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function handleGenParamChange(inp) {
+      const k = inp.dataset.key;
+      const v = Number(inp.value);
+      if (Number.isNaN(v)) return;
+      if (k === 'tier_a_pct') updateParamAndSim('tier_a_pct', v / 100);
+      else updateParamAndSim(k, v);
+    }
+
+    function renderSeasonSummary() {
+      const ss = state.seasonalSummary || {};
+      const rows = ss.rows || [];
+      const adj = ss.adjusted || {};
+      const fin = ss.financial || {};
+      const tp = Number(fin.target_price_nis || 2.2672);
+
+      let html = `<thead><tr>
+        <th>עונה</th>
+        <th>סה״כ שיווק</th>
+        <th>סה״כ מכסה</th>
+        <th>הפרש</th>
+        <th>הפרש %</th>
+        <th>חלב חריג א׳</th>
+        <th>חלב חריג ב׳</th>
+        <th>הפסד / מענק (₪)</th>
+      </tr></thead><tbody>`;
+
+      for (const r of rows) {
+        const isYr = r.key === 'year_total';
+        let nisCell = '—';
+        if (r.key === 'winter_1') {
+          const loss = Math.round(r.tier_a_l * tp * (1 - (state.generalParams.winter_tier_a_rate ?? 0.8))
+            + r.tier_b_l * tp * (1 - (state.generalParams.winter_tier_b_rate ?? 0.4))
+            + (r.over15_l || 0) * (state.generalParams.winter_over15_extra_cut_nis ?? 0.5));
+          nisCell = loss > 0 ? `<span class="neg-txt">-${fmtInt(loss)} ₪</span>` : (r.diff_l < 0 ? `<span class="pos-txt">זכאי להעברה</span>` : '0 ₪');
+        } else if (r.key === 'winter_2') {
+          const loss = fin.w2_separate_cut_nis || 0;
+          nisCell = loss > 0 ? `<span class="neg-txt">-${fmtInt(loss)} ₪ (נפרד)</span>` : '0 ₪';
+        } else if (r.key === 'summer') {
+          const loss = (fin.summer_cut_a_nis || 0) + (fin.summer_cut_b_nis || 0);
+          nisCell = loss > 0 ? `<span class="neg-txt">-${fmtInt(loss)} ₪ (אחרי קיזוז)</span>` : '0 ₪';
+        } else if (r.key === 'jan_exempt') {
+          nisCell = `<span class="pos-txt">100% מטרה</span>`;
+        } else if (r.key === 'year_total') {
+          const net = fin.net_impact_pooled_nis || 0;
+          nisCell = `<span class="${net >= 0 ? 'pos-txt' : 'neg-txt'}">${net >= 0 ? '+' : ''}${fmtInt(net)} ₪</span>`;
+        }
+        html += `<tr class="${isYr ? 'row-yr' : ''}">
+          <td class="s-name">${r.label}</td>
+          <td>${fmtInt(r.mkt_l)}</td>
+          <td>${fmtInt(r.quota_l)}</td>
+          <td class="${r.diff_l < 0 ? 'neg-txt' : ''}">${fmtInt(r.diff_l)}</td>
+          <td class="${r.diff_pct < 0 ? 'neg-txt' : ''}">${r.diff_pct}%</td>
+          <td>${r.tier_a_l ? fmtInt(r.tier_a_l) : ''}</td>
+          <td>${r.tier_b_l ? fmtInt(r.tier_b_l) : ''}</td>
+          <td>${nisCell}</td>
+        </tr>`;
+      }
+
+      html += `
+        <tr class="row-adj">
+          <td class="s-name">חריג חורף מתוקן</td>
+          <td class="s-adj-val">${fmtInt(adj.adj_winter_diff_l || 0)}</td>
+          <td colspan="3" style="text-align:right;font-size:11.5px;color:var(--muted);">א׳: ${fmtInt(adj.adj_winter_tier_a_l || 0)} · ב׳ (40%): ${fmtInt(adj.adj_winter_tier_b_l || 0)}</td>
+          <td colspan="3" class="neg-txt">-${fmtInt((fin.winter_pooled_cut_a_nis || 0) + (fin.winter_pooled_cut_b_nis || 0) + (fin.winter_over15_cut_nis || 0))} ₪</td>
+        </tr>
+        <tr class="row-adj">
+          <td class="s-name">חריג קיץ מתוקן</td>
+          <td class="s-adj-val">${fmtInt(adj.adj_summer_diff_l || 0)}</td>
+          <td colspan="3" style="text-align:right;font-size:11.5px;color:var(--muted);">א׳ (90%): ${fmtInt(adj.adj_summer_tier_a_l || 0)} · ב׳ (80%): ${fmtInt(adj.adj_summer_tier_b_l || 0)}</td>
+          <td colspan="3" class="neg-txt">-${fmtInt((fin.summer_cut_a_nis || 0) + (fin.summer_cut_b_nis || 0))} ₪</td>
+        </tr>
+        <tr class="row-adj">
+          <td class="s-name">העברת חלב מחורף לקיץ (+60 אג׳)</td>
+          <td class="s-adj-val">${fmtInt(adj.transfer_winter_to_summer_l || 0)}</td>
+          <td colspan="3" style="text-align:right;font-size:11.5px;color:var(--muted);">תקרה (30%): ${fmtInt(adj.w1_transfer_cap_l || 0)} ל׳ · שווי העברת ליטר נוסף: +${(fin.marginal_shift_gain_per_l_nis || 0).toFixed(2)} ₪</td>
+          <td colspan="3" class="pos-txt">+${fmtInt(fin.summer_bonus_nis || 0)} ₪</td>
+        </tr>
+      </tbody>`;
+
+      document.getElementById('seasonTbl').innerHTML = html;
+    }
+
+    function simulateCowAction(type, count = 1, monthIdx = 1) {
+      if (type === 'cull') {
+        state.monthlyRows.exit_cows.months[monthIdx] = (state.monthlyRows.exit_cows.months[monthIdx] || 0) + count;
+        state.editedKeys.add(`exit_cows:${monthIdx}`);
+        toast(`הודמה יציאת ${count} פרות בחודש ${state.bootstrap.month_names[monthIdx]}`);
+      } else if (type === 'dry') {
+        state.monthlyRows.dry_offs.months[monthIdx] = (state.monthlyRows.dry_offs.months[monthIdx] || 0) + count;
+        state.editedKeys.add(`dry_offs:${monthIdx}`);
+        toast(`הודמה הקדמת ${count} ייבוש בחודש ${state.bootstrap.month_names[monthIdx]}`);
+      }
+      runSimulationNow();
+    }
+
+    function renderRecommendations() {
+      const rec = state.bootstrap?.live_herd?.recommendations || {};
+      const culls = rec.cull_candidates || [];
+      const dries = rec.early_dry_candidates || [];
+      const spread = Number(state.seasonalSummary?.financial?.marginal_shift_gain_per_l_nis || 1.0534);
+
+      const cullHtml = `
+        <div>
+          <div style="font-weight:900;color:var(--primary);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
+            <span>🛑 מועמדות להוצאה / פיטום (הפסקה / תנובה נמוכה)</span>
+            <button class="btn act-mini" onclick="simulateCowAction('cull', 3, 1)">⚡ הדמה הוצאת 3 בפברואר</button>
+          </div>
+          <div style="max-height:290px;overflow:auto;border:1px solid var(--border);border-radius:10px;">
+            <table class="rec-tbl">
+              <thead><tr><th>פרה</th><th>קבוצה</th><th>חל׳/י״מ</th><th>סטטוס</th><th>ק״ג/יום</th><th>ליטר/חודש</th><th>פעולה</th></tr></thead>
+              <tbody>
+                ${culls.length ? culls.map(c => `
+                  <tr>
+                    <td><button class="cow-link" onclick="window.openCowCardModal && openCowCardModal('${FARM_ID}', '${c.farm_tag}')">#${c.farm_tag}</button></td>
+                    <td>${c.group_name}</td>
+                    <td>${c.lactation} / ${c.days_in_milk ?? '—'}</td>
+                    <td>${c.breeding_stopped ? '<span style="color:#B91C1C;font-weight:800;">מופסקת</span>' : (c.days_pregnant ? c.days_pregnant + ' הריון' : 'פתוחה')}</td>
+                    <td><b>${c.last_daily_yield_kg}</b></td>
+                    <td>${fmtInt(c.est_monthly_liters)} ל׳</td>
+                    <td><button class="btn" style="padding:2px 6px;font-size:11px;" onclick="simulateCowAction('cull', 1, 1)">סמלץ פבר׳</button></td>
+                  </tr>
+                `).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--muted);">אין מועמדות מיידיות</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      const dryHtml = `
+        <div>
+          <div style="font-weight:900;color:var(--primary);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
+            <span>🌾 מועמדות להקדמת ייבוש (170–225 ימי הריון)</span>
+            <button class="btn act-mini" onclick="simulateCowAction('dry', 4, 2)">⚡ הדמה 4 ייבושים במרץ</button>
+          </div>
+          <div style="max-height:290px;overflow:auto;border:1px solid var(--border);border-radius:10px;">
+            <table class="rec-tbl">
+              <thead><tr><th>פרה</th><th>ימי הריון</th><th>תאריך ייבוש</th><th>ק״ג/יום</th><th>הסטה משוערת</th><th>שווי (+₪)</th><th>פעולה</th></tr></thead>
+              <tbody>
+                ${dries.length ? dries.map(d => `
+                  <tr>
+                    <td><button class="cow-link" onclick="window.openCowCardModal && openCowCardModal('${FARM_ID}', '${d.farm_tag}')">#${d.farm_tag}</button></td>
+                    <td>${d.days_pregnant}</td>
+                    <td>${d.scheduled_dry_date}</td>
+                    <td><b>${d.last_daily_yield_kg}</b></td>
+                    <td>${fmtInt(d.est_shift_liters_30d)} ל׳</td>
+                    <td class="pos-txt">+${fmtInt(Math.round(d.est_shift_liters_30d * spread))} ₪</td>
+                    <td><button class="btn" style="padding:2px 6px;font-size:11px;" onclick="simulateCowAction('dry', 1, 1)">סמלץ פבר׳</button></td>
+                  </tr>
+                `).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--muted);">אין מועמדות בטווח זה</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      document.getElementById('recGrid').innerHTML = cullHtml + dryHtml;
+    }
+
+    async function saveScenarioPrompt() {
+      const name = prompt('שם לסימולציה החדשה (בעברית או אנגלית):', `סימולציה ${state.year}`);
+      if (!name) return;
+      const key = 'sim_' + Date.now().toString(36);
+      try {
+        await apiFetch('/scenarios', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            plan_year: state.year,
+            scenario_key: key,
+            scenario_label: name.trim(),
+            monthly_rows: state.monthlyRows,
+            general_params: state.generalParams,
+          }),
+        });
+        toast('הסימולציה נשמרה בהצלחה');
+        loadBootstrap(state.year, key);
+      } catch (e) {
+        toast('שגיאה בשמירה: ' + e.message);
+      }
+    }
+
+    function resetToNoa() {
+      loadBootstrap(state.year, 'noa_latest');
+      toast('שוחזר לתוכנית נעה המקורית');
+    }
+
+    async function saveDairyActuals() {
+      const items = [];
+      for (let i = 0; i < 12; i++) {
+        const s = String(state.actualInputs[i] || '').trim();
+        if (s !== '' && !Number.isNaN(Number(s))) {
+          items.push({ month: i + 1, marketed_liters: Math.round(Number(s)), source: 'dairy_board' });
+        }
+      }
+      if (!items.length) return toast('הזן לפחות חודש אחד בשורת "שיווק בפועל (מועצת החלב)" לפני השמירה');
+      try {
+        const r = await apiFetch('/actuals', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ plan_year: state.year, items }),
+        });
+        toast(`נשמרו ${r.saved} חודשי ביצוע בפועל ממועצת החלב`);
+        loadBootstrap(state.year, state.scenario);
+      } catch (e) {
+        toast('שגיאה בשמירת ביצועים: ' + e.message);
+      }
+    }
+
+    async function uploadExcelFile(inp) {
+      const f = inp.files?.[0];
+      if (!f) return;
+      const fd = new FormData();
+      fd.append('file', f);
+      try {
+        const r = await apiFetch('/upload-xlsx', { method: 'POST', body: fd });
+        toast(`קובץ ${r.plan_year} נקלט בהצלחה!`);
+        loadBootstrap(r.plan_year, 'noa_latest');
+      } catch (e) {
+        toast('שגיאה בהעלאה: ' + e.message);
+      } finally {
+        inp.value = '';
+      }
+    }
+
+    async function triggerRobotSync() {
+      const btn = document.getElementById('syncBtn');
+      btn.disabled = true;
+      try {
+        const r = await apiFetch(`/sync-now?years=${encodeURIComponent(`${state.year - 1},${state.year}`)}`, { method: 'POST' });
+        toast(`הרובוט נשלח למשוך תוכנית ייצור מנעה (משימה #${r.job_id})`);
+      } catch (e) {
+        toast('שגיאה בשליחת רובוט: ' + e.message);
+      } finally {
+        setTimeout(() => { btn.disabled = false; }, 3000);
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      loadBootstrap(state.year, state.scenario);
+    });
+  </script>
+</body>
+</html>
