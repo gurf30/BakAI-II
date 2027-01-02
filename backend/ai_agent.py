@@ -3245,8 +3245,15 @@ def chat_owner_from_user(user: dict | None) -> dict:
     u = user if isinstance(user, dict) else {}
     role = str(u.get("role") or "")
     cid = str(u.get("code_id") or "").strip()
-    owner_key = f"code:{cid}" if cid else f"anon:{role or 'unknown'}"
-    label = str(u.get("device_worker_name") or u.get("label") or role or "").strip()[:120]
+    dev_id = str(u.get("device_id") or "").strip()
+    dev_name = str(u.get("device_worker_name") or "").strip()
+    is_guest_code = bool(u.get("require_guest_name"))
+    if is_guest_code and dev_id:
+        owner_key = f"guest:{cid}:{dev_id}" if cid else f"guest:anon:{dev_id}"
+        label = f"{dev_name} (אורח)"[:120] if dev_name else str(u.get("label") or "אורח").strip()[:120]
+    else:
+        owner_key = f"code:{cid}" if cid else f"anon:{role or 'unknown'}"
+        label = str(dev_name or u.get("label") or role or "").strip()[:120]
     return {
         "owner_key": owner_key,
         "owner_label": label,

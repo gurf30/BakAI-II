@@ -171,6 +171,20 @@
     </div>
   </div>
 
+  <div class="login-overlay hidden" id="guestNameOverlay">
+    <div class="login-card" style="gap:12px;">
+      <img src="/brand/logo-192.png" alt="BakAI-II" style="width:70px;height:70px;border-radius:16px;margin:0 auto;" />
+      <h2 style="margin:0;font-size:19px;color:#1B365D;">ברוך הבא לצ'אט של בקאי-2 🐮</h2>
+      <div style="font-size:14px;color:#475569;line-height:1.45;">לפני שמתחילים, איך קוראים לך?<br/><span style="font-size:12px;color:#64748B;">השם משמש להפרדת השיחה האישית שלך משל שאר האורחים.</span></div>
+      <form onsubmit="submitGuestName(event)" style="display:flex;flex-direction:column;gap:10px;width:100%;">
+        <input id="guestNameInput" type="text" maxlength="60" autocomplete="name" placeholder="הקלד את השם שלך (לדוגמה: דני כהן)" required
+          style="width:100%;padding:11px 12px;font-size:16px;border:1.5px solid #93C5FD;border-radius:10px;font-family:inherit;text-align:center;" />
+        <button id="guestNameSubmitBtn" type="submit" class="btn btn-mint" style="width:100%;padding:11px;font-size:15px;font-weight:800;justify-content:center;">כניסה לצ'אט ←</button>
+      </form>
+      <div class="login-error" id="guestNameError" style="color:#B91C1C;font-size:13px;font-weight:700;min-height:18px;"></div>
+    </div>
+  </div>
+
   <header class="topbar">
     <div class="brand">
       <img src="/brand/logo-192.png" alt="BakAI-II" />
@@ -242,9 +256,70 @@ function saveStoredSessionToken(tok) {
     localStorage.setItem(TOKEN_EXP_KEY, String(Date.now() + 29 * 86400 * 1000));
   } catch (_) {}
 }
+function getOrCreateDeviceId() {
+  try {
+    let id = localStorage.getItem('bakai_device_id') || '';
+    if (!id || id.length < 8) {
+      id = 'dev_' + (crypto && crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : (Date.now().toString(36) + Math.random().toString(36).slice(2, 12)));
+      localStorage.setItem('bakai_device_id', id);
+    }
+    return id;
+  } catch (_) { return ''; }
+}
 function getAuthHeaders(extra = {}) {
+  const h = { ...extra };
   const tok = getStoredSessionToken();
-  return tok ? { ...extra, 'Authorization': `Bearer ${tok}` } : { ...extra };
+  if (tok) h['Authorization'] = `Bearer ${tok}`;
+  const did = getOrCreateDeviceId();
+  if (did && !h['X-Device-Id']) h['X-Device-Id'] = did;
+  return h;
+}
+function showGuestNameOverlay(errMsg = '') {
+  const ov = document.getElementById('guestNameOverlay');
+  const er = document.getElementById('guestNameError');
+  const inp = document.getElementById('guestNameInput');
+  if (er) er.textContent = errMsg || '';
+  if (ov) ov.classList.remove('hidden');
+  setTimeout(() => { if (inp) inp.focus(); }, 100);
+}
+function hideGuestNameOverlay() {
+  const ov = document.getElementById('guestNameOverlay');
+  if (ov) ov.classList.add('hidden');
+}
+async function submitGuestName(ev) {
+  ev.preventDefault();
+  const inp = document.getElementById('guestNameInput');
+  const btn = document.getElementById('guestNameSubmitBtn');
+  const errEl = document.getElementById('guestNameError');
+  const name = (inp ? inp.value : '').trim().replace(/\s+/g, ' ');
+  if (name.length < 2) {
+    if (errEl) errEl.textContent = 'נא להזין שם מלא או פרטי (לפחות 2 תווים).';
+    return;
+  }
+  if (btn) btn.disabled = true;
+  if (errEl) errEl.textContent = '';
+  try {
+    const devId = getOrCreateDeviceId();
+    const res = await fetch('/api/auth/register-device', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ device_id: devId, worker_name: name, farm_id: FARM_ID }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.detail || 'שגיאה בשמירת השם');
+    if (authState && authState.user) {
+      authState.user.device_worker_name = name;
+      authState.user.device_id = devId;
+    }
+    try { localStorage.setItem('bakai_guest_name', name); } catch (_) {}
+    hideGuestNameOverlay();
+    await startChatUi();
+  } catch (e) {
+    if (errEl) errEl.textContent = (e && e.message) ? e.message : 'שגיאה בשמירת השם';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 let _loginPinCtrl = null;
 function showLoginOverlay(msg = '') {
@@ -412,7 +487,7 @@ async function submitLogin(code) {
   const payload = _qFarm ? { code: c, farm_id: _qFarm } : { code: c };
   const res = await fetch('/api/auth/login', {
     method: 'POST', credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
   if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.detail || 'קוד שגוי'); }
@@ -420,9 +495,18 @@ async function submitLogin(code) {
   if (data.session_token) saveStoredSessionToken(data.session_token);
   if (applyAuthUi(data) === false) return;
   hideLoginOverlay();
+  if (data.user && data.user.require_guest_name && !data.user.device_worker_name) {
+    showGuestNameOverlay();
+    return;
+  }
+  hideGuestNameOverlay();
   await startChatUi();
 }
 async function startChatUi() {
+  if (authState && authState.user && authState.user.require_guest_name && !authState.user.device_worker_name) {
+    showGuestNameOverlay();
+    return;
+  }
   if (window.BakaiAgentVoice) {
     window.BakaiAgentVoice.init({
       getFarmId: () => FARM_ID,

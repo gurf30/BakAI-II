@@ -408,6 +408,7 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
     dev_worker_name = None
     meta = info.get("metadata") or {}
     is_named_worker = bool(isinstance(meta, dict) and meta.get("named_worker")) and info["role"] == "farm_worker"
+    req_guest_name = bool(isinstance(meta, dict) and meta.get("require_guest_name"))
     if dev_id:
         dev_rec = _get_device_record(dev_id, str(eff_farm))
         if dev_rec and dev_rec.get("is_blocked"):
@@ -453,6 +454,7 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
             "allowed_apps": info.get("allowed_apps"),
             "device_id": dev_id or None,
             "device_worker_name": dev_worker_name,
+            "require_guest_name": req_guest_name,
             "auto_worker_name": is_named_worker,
         },
         "farms": farms,
@@ -495,6 +497,7 @@ def auth_me(request: Request, response: Response):
             "device_id": user.get("device_id"),
             "device_worker_name": user.get("device_worker_name"),
             "auto_worker_name": bool(user.get("auto_worker_name")),
+            "require_guest_name": bool(user.get("require_guest_name")),
         },
         "farms": farms,
         "default_farm_id": default_farm_id,
@@ -523,7 +526,7 @@ def auth_register_device(req: DeviceRegisterRequest, request: Request, response:
     user = get_current_user(request)
     wname = " ".join(str(req.worker_name or "").split())[:100]
     if len(wname) < 2:
-        raise HTTPException(status_code=400, detail="נא להזין שם עובד (לפחות 2 תווים)")
+        raise HTTPException(status_code=400, detail="נא להזין שם (לפחות 2 תווים)")
     dev_id = (
         "".join(ch for ch in str(req.device_id or "").strip() if ch.isalnum() or ch in ("-", "_"))[:80]
         or extract_device_id_from_request(request)
@@ -547,6 +550,7 @@ def auth_register_device(req: DeviceRegisterRequest, request: Request, response:
         raise HTTPException(status_code=500, detail="שגיאה בשמירת פרטי המכשיר")
     if rec.get("is_blocked"):
         raise HTTPException(status_code=403, detail="מכשיר זה נחסם על ידי מנהל הרפת")
+    invalidate_auth_cache(user.get("code_id"))
     response.set_cookie(
         key=DEVICE_COOKIE_NAME,
         value=dev_id,

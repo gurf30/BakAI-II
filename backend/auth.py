@@ -837,7 +837,9 @@ def touch_or_register_device(
 def _apply_device_identity(user_dict: dict[str, Any], request: Request) -> dict[str, Any]:
     meta = user_dict.get("metadata") or {}
     is_named = bool(isinstance(meta, dict) and meta.get("named_worker")) and user_dict.get("role") == "farm_worker"
+    req_guest_name = bool(isinstance(meta, dict) and meta.get("require_guest_name"))
     user_dict["auto_worker_name"] = is_named
+    user_dict["require_guest_name"] = req_guest_name
     dev_id = extract_device_id_from_request(request)
     if not dev_id:
         return user_dict
