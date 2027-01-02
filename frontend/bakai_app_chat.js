@@ -57,9 +57,12 @@
 
   function formatInlineMd(text) {
     let s = esc(text);
-    s = s.replace(/\[([^\]]+)\]\(((?:\/|https?:\/\/)[^)\s]+)\)/g, (_, lbl, url) =>
-      `<a class="bac-link" href="${url}" target="_blank" rel="noopener">${lbl}</a>`
-    );
+    s = s.replace(/\[([^\]]+)\]\(((?:\/|https?:\/\/)[^)\s]+)\)/g, (_, lbl, url) => {
+      if (url.includes('/cattleeye-video/play')) {
+        return `<div class="bac-dyk-vid" style="max-width:320px;margin:6px 0;"><video controls autoplay muted loop playsinline preload="metadata" src="${url}" style="max-height:200px;"></video><div class="bac-dyk-cap" style="display:flex;justify-content:space-between;"><span>${lbl}</span><a href="${url}" target="_blank" rel="noopener" style="color:#93C5FD;">↗ פתח</a></div></div>`;
+      }
+      return `<a class="bac-link" href="${url}" target="_blank" rel="noopener">${lbl}</a>`;
+    });
     s = s.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/`([^`]+)`/g, '<code class="bac-code">$1</code>');
     s = s.replace(/(^|[^&;\w])#(\d{2,6})\b/g, '$1<button type="button" class="bac-cow-chip" data-cow-tag="$2">#$2</button>');
@@ -209,7 +212,11 @@
       .bac-work-wrap { display: flex; flex-direction: column; gap: 6px; }
       .bac-work-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 800; color: #1B365D; font-size: 13px; }
       .bac-work-meta { font-size: 11px; font-weight: 700; color: #64748B; background: #EFF4FA; border-radius: 999px; padding: 1px 7px; }
-      .bac-work-quip { font-size: 12px; color: #334155; font-weight: 600; background: #F8FAFC; border-right: 3px solid #60A5FA; padding: 4px 8px; border-radius: 6px; }
+      .bac-work-quip { font-size: 12.5px; color: #334155; font-weight: 600; background: #F8FAFC; border-right: 3px solid #60A5FA; padding: 5px 9px; border-radius: 7px; line-height: 1.45; }
+      .bac-work-quip.is-dyk { background: #FFFBEB; border-right-color: #F59E0B; color: #78350F; font-weight: 700; }
+      .bac-dyk-vid { margin-top: 6px; border-radius: 9px; overflow: hidden; border: 1.5px solid #FCD34D; background: #0F172A; max-width: 260px; }
+      .bac-dyk-vid video { display: block; width: 100%; max-height: 152px; object-fit: cover; }
+      .bac-dyk-cap { font-size: 10.5px; font-weight: 800; color: #FEF3C7; background: rgba(15,23,42,0.88); padding: 2px 7px; }
 
       .bac-msgs {
         flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px;
@@ -556,25 +563,85 @@
     let streamingStarted = false;
     const fallbackQuips = [
       '🤠 שאלה טובה — נכנס לסככת הנתונים לבדוק...',
+      '💡 הידעת? כדי לייצר ליטר חלב אחד בלבד, זורמים דרך העטין של הפרה כ־450 ליטר דם!',
       '🐄 הפרות מעלות גרה ואני מעלה שאילתות במסד...',
+      '💡 הידעת? פרה בוגרת מעלה גרה כ־8 שעות ביממה ומייצרת כ־150 ליטר רוק ביום!',
       '📚 מצליב רשומות מנעה ומאפימילק שלא תתפספס אף פרה...',
-      '🧹 בודק פעמיים כל מספר — לא מעגלים פה פינות ולא ליטרים...',
+      '💡 הידעת? מנוחה נוחה בסככה מגבירה את זרימת הדם לעטין בכ־25% לעומת עמידה!',
       '🏁 ישורת אחרונה במכון הנתונים — עוד רגע אצלך!'
     ];
-    const quipDeck = (typeof global.__bakaiBuildWaitingQuipDeck === 'function')
-      ? global.__bakaiBuildWaitingQuipDeck(q)
-      : fallbackQuips;
+    let _bacDykCache = global.__bakaiAppDykByFarm || (global.__bakaiAppDykByFarm = {});
+    if (!_bacDykCache[farmId]) {
+      fetch(`/api/farms/${encodeURIComponent(farmId)}/chat/did-you-know`, {
+        credentials: 'same-origin',
+        headers: getAuthHeaders(),
+      }).then(r => r.ok ? r.json() : {}).then(d => {
+        if (d && Array.isArray(d.items) && d.items.length) _bacDykCache[farmId] = d.items;
+        else if (d && Array.isArray(d.facts) && d.facts.length) _bacDykCache[farmId] = d.facts.map(t => ({ text: t }));
+      }).catch(() => {});
+    }
+    const toBacObj = (v) => (v && typeof v === 'object') ? v : { text: String(v || '') };
+    const buildBacDeck = () => {
+      if (typeof global.__bakaiBuildWaitingQuipDeck === 'function') {
+        return global.__bakaiBuildWaitingQuipDeck(q, farmId).map(toBacObj);
+      }
+      const ff = (Array.isArray(_bacDykCache[farmId]) ? _bacDykCache[farmId] : []).map(toBacObj);
+      const fb = fallbackQuips.map(toBacObj);
+      if (!ff.length) return fb;
+      const withVid = [...ff.filter(x => x.has_video || x.video_url), ...ff.filter(x => !x.has_video && !x.video_url)];
+      return [fb[0], withVid[0], fb[2], withVid[1] || fb[1], fb[4], fb[6]].filter(Boolean);
+    };
+    const quipDeck = buildBacDeck();
+    const rotateMs = Number(global.__bakaiQuipRotateMs) || 9500;
+    let lastBacQIdx = -1;
     function renderBacWaiting() {
       if (streamingStarted) return;
       const elapsed = Math.max(0, Date.now() - t0);
       const sec = Math.max(1, Math.round(elapsed / 1000));
-      const showQ = elapsed >= 1800 && quipDeck.length > 0;
-      const qTxt = showQ ? quipDeck[Math.min(quipDeck.length - 1, Math.floor((elapsed - 1800) / 4500))] : '';
-      botDiv.innerHTML =
-        `<div class="bac-work-wrap">` +
-          `<div class="bac-work-top"><span>⏳ ${esc(liveStatus)}</span><span class="bac-work-meta">${stepCnt > 1 ? 'שלב ' + stepCnt + ' · ' : ''}${sec} שנ׳</span></div>` +
-          (qTxt ? `<div class="bac-work-quip">${esc(qTxt)}</div>` : '') +
-        `</div>`;
+      const showQ = elapsed >= 1500 && quipDeck.length > 0;
+      const qIdx = showQ ? Math.min(quipDeck.length - 1, Math.floor((elapsed - 1500) / rotateMs)) : -1;
+      const qItem = qIdx >= 0 ? toBacObj(quipDeck[qIdx]) : null;
+      const qTxt = qItem ? String(qItem.text || '') : '';
+      let topRow = botDiv.querySelector('.bac-work-top');
+      if (!topRow) {
+        botDiv.innerHTML = `<div class="bac-work-wrap"><div class="bac-work-top"></div><div class="bac-work-quip" style="display:none;"></div></div>`;
+        topRow = botDiv.querySelector('.bac-work-top');
+      }
+      if (topRow) {
+        topRow.innerHTML = `<span>⏳ ${esc(liveStatus)}</span><span class="bac-work-meta">${stepCnt > 1 ? 'שלב ' + stepCnt + ' · ' : ''}${sec} שנ׳</span>`;
+      }
+      const qEl = botDiv.querySelector('.bac-work-quip');
+      if (qEl) {
+        if (!qTxt) {
+          qEl.style.display = 'none';
+        } else if (qIdx !== lastBacQIdx) {
+          lastBacQIdx = qIdx;
+          if (typeof global.__bakaiRememberShownQuip === 'function') global.__bakaiRememberShownQuip(qItem);
+          const isDyk = qTxt.includes('הידעת?');
+          qEl.style.display = 'block';
+          qEl.className = 'bac-work-quip' + (isDyk ? ' is-dyk' : '');
+          qEl.innerHTML = `<div>${esc(qTxt)}</div>`;
+          if (isDyk && qItem.cow_tag && (qItem.has_video || qItem.video_url)) {
+            const addVid = (vu) => {
+              if (!vu || streamingStarted || lastBacQIdx !== qIdx || qEl.querySelector('.bac-dyk-vid')) return;
+              const vw = document.createElement('div');
+              vw.className = 'bac-dyk-vid';
+              vw.innerHTML = `<video autoplay muted loop playsinline preload="metadata" src="${esc(vu)}"></video><div class="bac-dyk-cap">🎥 CattleEye אחרון · פרה #${esc(qItem.cow_tag)}</div>`;
+              const vEl = vw.querySelector('video');
+              if (vEl) { vEl.addEventListener('error', () => vw.remove()); vEl.play?.().catch(() => {}); }
+              qEl.appendChild(vw);
+              box.scrollTop = box.scrollHeight;
+            };
+            if (qItem.video_url) addVid(qItem.video_url);
+            else {
+              fetch(`/api/farms/${encodeURIComponent(farmId)}/animals/${encodeURIComponent(qItem.cow_tag)}/cattleeye-video`, {
+                credentials: 'same-origin', headers: getAuthHeaders(),
+              }).then(r => r.ok ? r.json() : {}).then(d => { if (d && d.video_url) addVid(d.video_url); }).catch(() => {});
+            }
+          }
+          box.scrollTop = box.scrollHeight;
+        }
+      }
     }
     renderBacWaiting();
     const bacTick = setInterval(renderBacWaiting, 1000);

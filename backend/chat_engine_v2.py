@@ -137,6 +137,7 @@ _V2_TOOL_LABELS: dict[str, str] = {
     "save_farm_schedule": "מגדיר ושומר תזמון אוטומטי לדוח/התראה...",
     "run_farm_schedule_now": "מריץ כעת את הדוח המתוזמן...",
     "delete_farm_schedule": "מוחק תזמון אוטומטי...",
+    "get_cow_cattleeye_video": "שולף את סרטון ה-CattleEye האחרון של הפרה...",
     "web_search": "מחפש מידע עדכני ומקורות באינטרנט...",
     "fetch_web_page": "קורא נתונים, טבלאות ומסמכים מהאינטרנט...",
 }
@@ -181,7 +182,7 @@ _SCHEMA_CHEATSHEET = """=== מבנה מסד הנתונים של הרפת (Postgr
 4. `afimilk_daily_metrics`: `animal_uuid`, `farm_tag`, `report_date`, `report_slot`, `report_at`, `lactation`, `days_in_milk`, `insem_count`, `days_after_insem`, `gynecological_status`, `daily_yield` (**חליבה בודדת לפי סלוט, לא סכום יומי! לחלב 24ש' מלא השתמש ב-`cattle_master_state.last_daily_yield` או סכום יומי**), `ecm_today` (**חמ"מ יומי מלא בק"ג**), `rumination_minutes`, `eating_minutes`.
 5. `afimilk_lactation_daily`: `animal_uuid`, `farm_tag`, `report_date`, `days_in_milk`, `milk_kg`, `ecm_kg`, `fat_pct`, `protein_pct`, `lactose_pct`, `conductivity`, `activity_index`, `fpr`, `rumination_minutes`, `eating_minutes`, `bcs`.
 6. `noa_milk_reviews` & `noa_daily_milk`: `animal_uuid`, `review_date`/`milk_date`, `milk_kg`, `scc`, `fat_pct`, `protein_pct`, `lactose_pct`.
-7. `cattleeye_observations`: `animal_uuid`, `raw_cow_id`, `observed_date_il`, `mobility_score` (0-100), `bcs_score`.
+7. `cattleeye_observations`: `animal_uuid`, `farm_tag`, `raw_cow_id`, `observed_date_il`, `observed_at_utc` (**חותמת זמן מדויקת של המעבר במצלמה ביציאה מהחליבה — שימושית גם לזיהוי סדר הליכה ופרות שעוברות בצמידות קבועה/"חבורות"**), `mobility_score` (0-100), `bcs`. **להצגת סרטון וידאו של פרה מ-CattleEye בצ'אט הפעל את הכלי `get_cow_cattleeye_video`!**
 8. `farm_reference_rows` (`table_key`, `code`, `label`, `raw_row`), `vet_visits`, `vet_visit_cows`, `insem_visits`, `farm_custom_apps`.
 9. **טבלאות מתמחות נוספות במסד הרפת (הפעל `get_farm_schema` כדי לגלות את עמודותיהן המדויקות לפני שליפת SQL!):** `bull_catalog` (פרים, שיאון/פריון, `on_board`, `raw_payload`), `cow_pedigree_merits` (אומדני הורשה ושושלת פרות), `mating_criteria`, `mating_recommendations`, `insem_candidates`, `trim_tasks`, `sync_protocols`, `noa_treatment_outbox`, `farm_memory_notes`."""
 
@@ -200,6 +201,7 @@ _V2_FARM_PROMPT = """אתה בקאי (BakAI), יועץ רפת חלב בכיר, �
   • כשמבקשים לתקן קישור או לנסח מחדש הודעה קודמת מהשיחה (למשל *"הסר את הקוד מהקישור"* או *"ראה הודעה #94"*) — ערוך ישירות מתוך היסטוריית השיחה האחרונה (או `search_chat_memory`) וזהות המשק הנוכחית בלי לשכוח את ההקשר.
 - **אימות דפים מותאמים (חובה — אפס הזיות):** בבניית/עדכון דף (`save_farm_custom_app`), אסור להמציא כתובות URL או פרמטרים שלא קיימים (כמו `minimal=true`). להסתרת כפתור 'פורטל' וקישורי יציאה — העבר במפורש `hide_portal=True` ו־`app_kind="report"`. לאחר השמירה ודא שהדף אכן שמר `hide_portal: true` ואת הלשוניות התקינות (`verified_tab_urls`); אם המשתמש מדווח שקישור שבור או ש"עדיין יש קישור לפורטל", הפעל מיד `get_farm_custom_app` לבדוק מה שמור בפועל לפני שתטען שתוקן, ובמידת הצורך ציין בכנות מה בדיוק שמור בשרת.
 - **תקינות לשונית בתאית:** בעבודה עם כותרות דו-לשוניות (כגון באבידן), העתק מילות תאית בצורה תקנית לחלוטין (לדוגמה `ศูนย์งานลูกวัว`) — אסור לערבב אות עברית בתוך מילה בתאית.
+- **סרטוני וידאו של פרות (`CattleEye`):** במערכת **כן** קיימים סרטוני וידאו אמיתיים של הפרות החולבות ממצלמת `CattleEye`! בכל בקשה להציג סרטון / וידאו של פרה (או תיאור כמו *"סרטון של הפרה שנתנה הכי הרבה חלב"*, *"וידאו של הפרה הוותיקה"*, *"סרטון של פרה צולעת"*) — אתר תחילה את מספר הפרה (אם לא צוין), הפעל את `get_cow_cattleeye_video(farm_tag=...)`, ושלב בתשובתך את הקישור `video_markdown` שחזר מהכלי כלשונו — הצ'אט מציג אותו אוטומטית כנגן וידאו מובנה! לעולם אל תטען ש"לא ניתן להציג סרטוני וידאו במערכת" לפני שבדקת בכלי זה.
 - **ללא ניחושי קוד:** אינך רואה את קוד הדפדפן (HTML/JS/React) או מריץ רובוט נעה שולחני מהצ'אט. כשנשאל *"למה קרתה תקלה בתוכנה"* — דווח רק את העובדות שראית במסד ואמור בכנות שאינך רואה את קוד האפליקציה ואינך מתקן קוד מתוך הצ'אט. תיעוד תקלה נרשם רק כהתראה ביומן של שגיא (אסור להבטיח ש"צוות הפיתוח יתקן").
 - **גבולות כתיבה לתוכנת נעה (אסור להבטיח יכולות שלא קיימות!):** אין כיום בבקאי-2 ערוץ או רובוט לכתיבת **העברות קבוצות** לתוכנת נעה. לעולם אל תבטיח ואל תציע *"לשדר את העברות הקבוצות לנעה"* — הבהר בכנות שהמערכת מפיקה את טופס הביצוע לפועלים ושולחת סיכום ביצוע לוואטסאפ, והעדכון בתוכנת נעה מתבצע ידנית לאחר אישור.
 - **כתיבה נקייה:** כתוב `#1234` בטקסט רגיל בלבד — **אסור בהחלט** לעטוף בקישור `[#1234](https://...)` (הממשק מקשר את `#1234` אוטומטית). אסור לכתוב תגיות HTML גולמיות, תחביר LaTeX עם `$`, או שמות פונקציות באנגלית. לקישורי מערכת ואפליקציות של בקאי הדומיין היחיד המותר הוא `https://bakai-ii-cloud.onrender.com`; קישורים חיצוניים אמיתיים שחזרו בפועל מתוצאות `web_search` / `fetch_web_page` / `search_veterinary_literature` מותרים ואף מומלצים כציטוט מקור.
@@ -1571,7 +1573,7 @@ def _postprocess_answer(
         if rep_cache and "create_report_document" not in tools_used:
             tools_used.append("create_report_document")
 
-        outgoing_urls = sorted(set(re.findall(r"https?://[^\s)\"'>]+/api/farms/[^\s)\"'>]+", text)))
+        outgoing_urls = sorted(set(re.findall(r"https?://[^\s)\"'>]+/api/farms/[^/\s]+/reports/[^\s)\"'>]+", text)))
         for bad_u in outgoing_urls[:4]:
             ok, err = _verify_url_live(bad_u)
             if not ok:
@@ -1832,6 +1834,7 @@ EXTERNAL_READONLY_TOOL_ALLOWLIST: frozenset[str] = frozenset({
     "get_annual_herd_statistics",
     "get_daily_tasks",
     "get_cattleeye_lameness_and_bcs",
+    "get_cow_cattleeye_video",
     "check_farm_data_freshness",
     "analyze_cow_health_and_fpr",
     "analyze_reproduction_and_calving_stats",

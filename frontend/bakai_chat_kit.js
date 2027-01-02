@@ -10,62 +10,237 @@
 
   const MAX_IMG_DIM = 1280;
   const MAX_ATTACHMENTS = 4;
+  const QUIP_ROTATE_MS = 9500;
+  const QUIP_FIRST_DELAY_MS = 1500;
+  const _dykFactsByFarm = {};
+  const _dykVideoByCowKey = {};
+  const _dykInflightByFarm = {};
+  const _recentlyShownQuips = [];
 
-  function buildWaitingQuipDeck(questionText) {
+  function rememberShownQuip(itemOrTxt) {
+    const txt = typeof itemOrTxt === 'string' ? itemOrTxt : (itemOrTxt && itemOrTxt.text) || '';
+    if (!txt) return;
+    const idx = _recentlyShownQuips.indexOf(txt);
+    if (idx >= 0) _recentlyShownQuips.splice(idx, 1);
+    _recentlyShownQuips.push(txt);
+    while (_recentlyShownQuips.length > 22) _recentlyShownQuips.shift();
+  }
+
+  function preloadFarmDidYouKnow(farmId, fetchFn) {
+    const fid = String(farmId || '').trim();
+    if (!fid || fid.toUpperCase() === 'MAIN') return Promise.resolve([]);
+    if (Array.isArray(_dykFactsByFarm[fid]) && _dykFactsByFarm[fid].length) {
+      return Promise.resolve(_dykFactsByFarm[fid]);
+    }
+    if (_dykInflightByFarm[fid]) return _dykInflightByFarm[fid];
+    const url = `/api/farms/${encodeURIComponent(fid)}/chat/did-you-know`;
+    const req = (typeof fetchFn === 'function'
+      ? fetchFn(url)
+      : fetch(url, { credentials: 'same-origin' }).then(r => r.ok ? r.json() : {})
+    ).then((d) => {
+      let list = [];
+      if (d && Array.isArray(d.items) && d.items.length) {
+        list = d.items.filter(x => x && x.text).map(x => ({
+          text: String(x.text),
+          cow_tag: x.cow_tag ? String(x.cow_tag) : null,
+          has_video: !!x.has_video,
+          video_url: x.video_url ? String(x.video_url) : null,
+        }));
+        list.forEach(it => {
+          if (it.cow_tag && it.video_url) _dykVideoByCowKey[`${fid}:${it.cow_tag}`] = it.video_url;
+        });
+      } else if (d && Array.isArray(d.facts)) {
+        list = d.facts.filter(Boolean).map(t => ({ text: String(t), cow_tag: null, has_video: false, video_url: null }));
+      }
+      if (list.length) _dykFactsByFarm[fid] = list;
+      return list;
+    }).catch(() => []).finally(() => {
+      delete _dykInflightByFarm[fid];
+    });
+    _dykInflightByFarm[fid] = req;
+    return req;
+  }
+  global.__bakaiPreloadFarmDidYouKnow = preloadFarmDidYouKnow;
+
+  function resolveDykCowVideoUrl(farmId, cowTag, fetchFn) {
+    const fid = String(farmId || '').trim();
+    const tag = String(cowTag || '').trim();
+    if (!fid || !tag) return Promise.resolve('');
+    const key = `${fid}:${tag}`;
+    if (_dykVideoByCowKey[key]) return Promise.resolve(_dykVideoByCowKey[key]);
+    const url = `/api/farms/${encodeURIComponent(fid)}/animals/${encodeURIComponent(tag)}/cattleeye-video`;
+    const p = (typeof fetchFn === 'function'
+      ? fetchFn(url)
+      : fetch(url, { credentials: 'same-origin' }).then(r => r.ok ? r.json() : {})
+    ).then((d) => {
+      const vu = (d && d.video_url) ? String(d.video_url) : '';
+      if (vu) _dykVideoByCowKey[key] = vu;
+      return vu;
+    }).catch(() => '');
+    return p;
+  }
+  global.__bakaiResolveDykCowVideoUrl = resolveDykCowVideoUrl;
+
+  const GENERAL_DAIRY_DYK = [
+    '💡 הידעת? כדי לייצר ליטר חלב אחד בלבד, זורמים דרך העטין של הפרה כ־400 עד 500 ליטר דם!',
+    '💡 הידעת? פרה בוגרת מעלה גרה כ־7 עד 9 שעות ביממה ומייצרת כ־150 ליטר רוק ביום ששומר על חומציות תקינה בכרס.',
+    '💡 הידעת? הפרה הישראלית מחזיקה בשיא העולמי בתנובת חלב ורכיבי שומן וחלבון לפרה — הודות לטיפוח גנטי וממשק הזנה מדויק.',
+    '💡 הידעת? שדה הראייה של פרה הוא כמעט פנורמי — כ־300 מעלות סביבה — ולכן תנועה פתאומית מאחוריה מפתיעה אותה מיד.',
+    '💡 הידעת? פרה בשיא התחלובה שותה בין 110 ל־160 ליטר מים ביממה — ובימי שרב אפילו יותר!',
+    '💡 הידעת? נפח הכרס של פרה בוגרת מגיע לכ־180 ליטר — מיכל תסיסה ביולוגי משוכלל שמפרק תאית שאדם כלל לא מסוגל לעכל.',
+    '💡 הידעת? פרות יוצרות חברויות קבועות בסככה, מזהות עשרות חברות עדר, ורמת הסטרס שלהן יורדת משמעותית כשהן ליד "החברה הקבועה".',
+    '💡 הידעת? כל דקה של רביצה נוחה בסככה מגבירה את זרימת הדם לעטין בכ־25% לעומת עמידה — מנוחה טובה שווה יותר חלב!',
+    '💡 הידעת? חוש הריח של פרה מפותח עד כדי כך שהיא מסוגל להריח מקורות מזון או שינויים בסביבה ממרחק של עד 8 קילומטרים.',
+    '💡 הידעת? בלסת של פרה אין שיניים קדמיות עליונות — יש לה כרית חניכיים קשיחה שבעזרתה והלשון היא אוספת את הבלילה.',
+    '💡 הידעת? קולוסטרום איכותי בשעתיים הראשונות לחיי העגלה הוא "חיסון הזהב" שלה — העגל נולד ללא נוגדנים בדם כלל.',
+    '💡 הידעת? פרה מבצעת בממוצע כ־40,000 תנועות לעיסה ביממה בין אכילת הבלילה להעלאת הגרה!',
+    '💡 הידעת? הטמפרטורה האידיאלית לפרת חלב היא בין 5 ל־20 מעלות בלבד — כבר מ־22 מעלות בלחות גבוהה מתחיל עומס חום.',
+    '💡 הידעת? כ־87% מהחלב הם מים וכ־13% מוצקים יקרי ערך (שומן, חלבון קזאין ומי גבינה, לקטוז ומינרלים).'
+  ];
+
+  function buildWaitingQuipDeck(questionText, farmId) {
     const q = String(questionText || '').trim();
+    const toObj = (v) => (v && typeof v === 'object') ? v : { text: String(v || ''), cow_tag: null, has_video: false, video_url: null };
     const isShortAck = q.length <= 14 && !/[?？\d]/.test(q) && /^(תודה|מעולה|אחלה|יופי|הבנתי|בסדר|טוב|אוקיי|סבבה|תבורך)/.test(q);
     if (isShortAck) {
-      return ['😊 בשמחה — מסדר תשובה קצרה...'];
+      return [toObj('😊 בשמחה — מסדר תשובה קצרה...')];
     }
-    const openers = [];
-    if (/יונק|עגל|אלמושנינו|גמיל|קולוסטרום|בריקס/.test(q)) {
-      openers.push('🐮 עובר תא-תא ביונקייה ובודק תגי אוזן ותאריכים...');
-    }
-    if (/פר\b|פרים|שידוך|גנטיק|שארות|זרמה|שיאון|הזרע|התעברות/.test(q)) {
-      openers.push('🧬 פותח את ספר היוחסין ובודק שארות שלא יהיו הפתעות במשפחה...');
-    }
-    if (/חלב|חמ"מ|חמ״מ|ecm|תנוב|שומן|חלבון|סמ"ק|תאים/.test(q)) {
-      openers.push('🥛 בודק כל ליטר מהמכון — אצלנו לא מעגלים פינות ולא ליטרים...');
-    }
-    if (/קטוזיס|חמצת|fpr|דלקת|עטין|רופא|וטרינר|טיפול|צליע|טילוף/.test(q)) {
-      openers.push('🩺 שם סטטוסקופ וירטואלי ובודק מי מעלה גרה בנחת ומי מאותתת...');
-    }
-    if (/דוח|טבל|אקסל|קבוע|תזמון|התרא/.test(q)) {
-      openers.push('📊 מסדר את העמודות פלס כמו חליבת בוקר מתוקתקת...');
-    }
-    openers.push(
-      '🤠 שאלה טובה — שם מגפיים ונכנס לסככת הנתונים לבדוק...',
-      '🔍 מפשיל שרוולים וחופר במסד הנתונים — לא שולפים פה תשובות מהמותן...'
-    );
 
-    const midStage = [
-      '🐄 עדיין חופר בנתונים — הפרות מעלות גרה ואני מעלה שאילתות...',
-      '📚 מצליב רשומות מנעה ומאפימילק שלא תתחבא אף פרה בפינה...',
-      '🧹 מסנן כפילויות ורעשי רקע — רפתן טוב בודק פעמיים לפני שהוא עונה...',
-      '💡 שאלה עם בשר הבאת פה — מזקק רק נתונים מאומתים מהשטח...',
-      '🚜 הופך עוד שתי טבלאות במסד כדי להביא תמונה מלאה ומדויקת...'
+    const pickFresh = (arr) => {
+      const fresh = [];
+      const stale = [];
+      for (const raw of arr) {
+        const item = toObj(raw);
+        if (_recentlyShownQuips.includes(item.text)) stale.push(item);
+        else fresh.push(item);
+      }
+      const shuffle = (a) => {
+        const c = a.slice();
+        for (let i = c.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const t = c[i]; c[i] = c[j]; c[j] = t;
+        }
+        return c;
+      };
+      return [...shuffle(fresh), ...shuffle(stale)];
+    };
+
+    const topicOpeners = [];
+    if (/יונק|עגל|אלמושנינו|גמיל|קולוסטרום|בריקס|תמ"י|adg/i.test(q)) {
+      topicOpeners.push(
+        '🐮 עובר תא-תא ביונקייה ובודק תגי אוזן, תאריכי לידה ויציאות...',
+        '🍼 מציץ ביומני היונקייה — מוודא שאף עגל לא התחבא מאחורי הדלי...',
+        '📋 סופר ראשים ביונקייה ומצליב מול התעודות בנעה...'
+      );
+    }
+    if (/פר\b|פרים|שידוך|גנטיק|שארות|זרמה|שיאון|הזרע|התעברות|המלט/.test(q)) {
+      topicOpeners.push(
+        '🧬 פותח את ספר היוחסין ובודק שארות שלא יהיו הפתעות במשפחה...',
+        '🐂 עובר על קטלוג הפרים וההזרעות עם זכוכית מגדלת גנטית...',
+        '📈 מחשב נתוני פוריות והתעברות בלי ליפול בכפילויות רישום...'
+      );
+    }
+    if (/חלב|חמ"מ|חמ״מ|ecm|תנוב|שומן|חלבון|סמ"ק|תאים|ביקורת/.test(q)) {
+      topicOpeners.push(
+        '🥛 בודק כל ליטר מהמכון — אצלנו לא מעגלים פינות ולא ליטרים...',
+        '🧪 מצליב תנובות, אחוזי שומן וחלבון כמו בביקורת חלב קפדנית...',
+        '📊 שולף מדידות חליבה ומפריד בפינצטה בין חליבה בודדת ליממה מלאה...'
+      );
+    }
+    if (/קטוזיס|חמצת|fpr|דלקת|עטין|רופא|וטרינר|טיפול|תרופ|המתנה/.test(q)) {
+      topicOpeners.push(
+        '🩺 שם סטטוסקופ וירטואלי ובודק מי מעלה גרה בנחת ומי מאותתת...',
+        '💊 עובר על כרטיסי הטיפולים והמדדים הקליניים בלי לנחש אבחנות...',
+        '🔬 מצליב מוליכות, יחס שומן-חלבון ודקות העלאת גרה מהימים האחרונים...'
+      );
+    }
+    if (/צליע|טילוף|רגל|ניידות|cattleeye/i.test(q)) {
+      topicOpeners.push(
+        '🐾 בודק ציוני ניידות ותאריכי טילוף — צעד אחר צעד...',
+        '🥾 מסתכל על מסלול היציאה מהמכון ומסנן פרות שרק נטלפו לאחרונה...'
+      );
+    }
+    if (/דוח|טבל|אקסל|קבוע|תזמון|התרא|קישור|אפליקצ/.test(q)) {
+      topicOpeners.push(
+        '📊 מסדר את העמודות פלס כמו חליבת בוקר מתוקתקת...',
+        '🛠️ מכין את התשתית לדוח נקי ומאומת שאפשר לסמוך עליו בעיניים עצומות...'
+      );
+    }
+
+    const generalOpeners = [
+      '🤠 שאלה טובה — שם מגפיים ונכנס לסככת הנתונים לבדוק...',
+      '🔍 מפשיל שרוולים וחופר במסד הנתונים — לא שולפים פה תשובות מהמותן...',
+      '🚜 מניע את הטרקטור של השאילתות ויוצא לסיבוב בדיקה ברפת...',
+      '☕ מוזג קפה של חליבת בוקר ופותח את הטבלאות הרלוונטיות...',
+      '🧠 שאלה מעניינת — מתכנן מסלול בדיקה קצר ומדויק מול המסד...'
     ];
 
-    const deepStage = [
-      '🏋️ חתיכת מחקר הרמת פה — גם פרה שיאנית צריכה עוד חצי דקה במכון...',
+    const midWorkQuips = [
+      '🐄 עדיין חופר בנתונים — הפרות מעלות גרה ואני מעלה שאילתות...',
+      '📚 מצליב רשומות מנעה ומאפימילק שלא תתחבא אף פרה בפינה...',
+      '🧹 מסנן כפילויות ורעשי רקע — רפתן טוב מודד פעמיים לפני שהוא עונה...',
+      '💡 שאלה עם בשר הבאת פה — מזקק רק נתונים מאומתים מהשטח...',
+      '🚜 הופך עוד שתי טבלאות במסד כדי להביא תמונה מלאה ולא חצי סיפור...',
+      '🌾 בורר את הגרעינים מהמוץ בתוך הבלילה של הנתונים...',
+      '🔎 מאמת תאריכים ומספרי אוזן אחד-אחד — אפס המצאות ואפס עיגולי פינות...',
+      '📡 מתשאל את היסטוריית האירועים של העדר בשידור ישיר...',
+      '⚖️ שוקל כל נתון על המאזניים לפני שהוא נכנס לטבלה שלך...',
+      '🗂️ פותח גם את הקלסרים המאובקים מאחורה כדי לא לפספס שום פרט...'
+    ];
+
+    const deepWorkQuips = [
+      '🏋️ חתיכת מחקר הרמת פה — גם פרה שיאנית צריכה עוד דקה במכון...',
       '🎯 תופס את השורות האחרונות בלאסו ומאמת שאף מספר לא התבלבל...',
       '🧪 עובר שורה-שורה עם זכוכית מגדלת — בלי ניחושים ובלי חלב דליל...',
+      '🛠️ מרכיב את התשובה הסופית ובודק שכל קישור ונתון עומדים בתקן בקאי...',
       '🏁 ישורת אחרונה במכון החליבה של הנתונים — לא נרדמתי בשמירה, כבר אצלך!'
     ];
 
-    const pickShuffle = (arr) => {
-      const a = arr.slice();
-      for (let i = a.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
-      }
-      return a;
-    };
-    const first = openers[0];
-    const restOpeners = pickShuffle(openers.slice(1));
-    return [first, ...restOpeners.slice(0, 1), ...pickShuffle(midStage), ...deepStage];
+    const fid = String(farmId || '').trim();
+    const farmFacts = pickFresh(_dykFactsByFarm[fid] || []);
+    const generalFacts = pickFresh(GENERAL_DAIRY_DYK);
+    const orderedOpeners = topicOpeners.length
+      ? [...pickFresh(topicOpeners), ...pickFresh(generalOpeners)]
+      : pickFresh(generalOpeners);
+    const mids = pickFresh(midWorkQuips);
+    const deeps = pickFresh(deepWorkQuips);
+
+    // Prioritize live farm facts (especially ones with CattleEye video!) interleaved with dairy science DYK
+    const videoFirstFarm = [
+      ...farmFacts.filter(x => x.has_video || x.video_url),
+      ...farmFacts.filter(x => !x.has_video && !x.video_url),
+    ];
+    const dykPool = [];
+    let fi = 0, gi = 0;
+    while (fi < videoFirstFarm.length || gi < generalFacts.length) {
+      if (fi < videoFirstFarm.length) dykPool.push(videoFirstFarm[fi++]);
+      if (fi < videoFirstFarm.length) dykPool.push(videoFirstFarm[fi++]);
+      if (gi < generalFacts.length) dykPool.push(generalFacts[gi++]);
+    }
+    const seenTxt = new Set();
+    const uniqDyk = dykPool.filter(it => {
+      if (!it || !it.text || seenTxt.has(it.text)) return false;
+      seenTxt.add(it.text);
+      return true;
+    });
+
+    const deck = [];
+    if (orderedOpeners[0]) deck.push(orderedOpeners[0]);
+    if (uniqDyk[0]) deck.push(uniqDyk[0]);
+    if (mids[0]) deck.push(mids[0]);
+    if (uniqDyk[1]) deck.push(uniqDyk[1]);
+    if (mids[1]) deck.push(mids[1]);
+    if (uniqDyk[2]) deck.push(uniqDyk[2]);
+    if (deeps[0]) deck.push(deeps[0]);
+    if (uniqDyk[3]) deck.push(uniqDyk[3]);
+    if (deeps[1]) deck.push(deeps[1]);
+    if (uniqDyk[4]) deck.push(uniqDyk[4]);
+    if (deeps[2]) deck.push(deeps[2]);
+    return deck;
   }
   global.__bakaiBuildWaitingQuipDeck = buildWaitingQuipDeck;
+  global.__bakaiRememberShownQuip = rememberShownQuip;
+  global.__bakaiQuipRotateMs = QUIP_ROTATE_MS;
 
   function injectCssOnce() {
     if (document.getElementById('bakaiChatKitCss')) return;
@@ -284,11 +459,42 @@
         100% { right: 102%; }
       }
       .bck-work-quip {
-        font-size: 12.5px; color: #334155; font-weight: 600;
+        font-size: 12.8px; color: #334155; font-weight: 600;
         background: #F8FAFC; border-right: 3px solid #60A5FA;
-        padding: 5px 9px; border-radius: 6px; line-height: 1.4;
-        animation: bckQuipFade 0.28s ease-out;
+        padding: 6px 10px; border-radius: 7px; line-height: 1.48;
+        animation: bckQuipFade 0.34s ease-out;
       }
+      .bck-work-quip.is-dyk {
+        background: #FFFBEB; border-right-color: #F59E0B; color: #78350F; font-weight: 700;
+      }
+      .bck-dyk-vid-wrap {
+        margin-top: 7px; border-radius: 10px; overflow: hidden;
+        border: 1.5px solid #FCD34D; background: #0F172A; max-width: 290px;
+        box-shadow: 0 3px 10px rgba(15,23,42,0.14);
+      }
+      .bck-dyk-vid-wrap video {
+        display: block; width: 100%; max-height: 168px; object-fit: cover; background: #0F172A;
+      }
+      .bck-dyk-vid-cap {
+        font-size: 11px; font-weight: 800; color: #FEF3C7; background: rgba(15,23,42,0.88);
+        padding: 3px 8px; display: flex; align-items: center; justify-content: space-between;
+      }
+      .bck-inline-vid-card {
+        margin: 8px 0; border-radius: 12px; overflow: hidden;
+        border: 1.5px solid #93C5FD; background: #0F172A; max-width: 380px;
+        box-shadow: 0 4px 14px rgba(15,23,42,0.16);
+      }
+      .bck-inline-vid-card video {
+        display: block; width: 100%; max-height: 240px; background: #0F172A;
+      }
+      .bck-inline-vid-bar {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 5px 10px; background: #1E293B; color: #F8FAFC; font-size: 12px; font-weight: 800;
+      }
+      .bck-inline-vid-bar a {
+        color: #93C5FD; text-decoration: none; font-size: 11.5px; font-weight: 800;
+      }
+      .bck-inline-vid-bar a:hover { text-decoration: underline; }
       @keyframes bckQuipFade {
         from { opacity: 0.25; transform: translateY(2px); }
         to { opacity: 1; transform: translateY(0); }
@@ -1333,6 +1539,22 @@
       return `<div class="bck-suggest-wrap"><span class="bck-suggest-lbl">💡 המשך מומלץ בלחיצה:</span>${btns}</div>`;
     }
 
+    function enhanceInlineCattleEyeVideos(container) {
+      container.querySelectorAll('a[href*="/cattleeye-video/play"]').forEach((lnk) => {
+        if (lnk.dataset.bckVidEnhanced || lnk.closest('.bck-inline-vid-card')) return;
+        lnk.dataset.bckVidEnhanced = '1';
+        const src = lnk.getAttribute('href') || '';
+        if (!src) return;
+        const lbl = (lnk.textContent || 'סרטון CattleEye').trim();
+        const card = document.createElement('div');
+        card.className = 'bck-inline-vid-card';
+        card.innerHTML =
+          `<video controls autoplay muted loop playsinline preload="metadata" src="${opts.esc(src)}"></video>` +
+          `<div class="bck-inline-vid-bar"><span>${opts.esc(lbl)}</span><a href="${opts.esc(src)}" target="_blank" rel="noopener">↗ מסך מלא</a></div>`;
+        lnk.replaceWith(card);
+      });
+    }
+
     function setBotContent(div, content, msgNum, seq, createdAt, meta) {
       const raw = String(content || '').replace(/<<<\s*SUGGESTIONS[\s\S]*$/i, '').trim();
       const idx = cache.push(raw) - 1;
@@ -1340,6 +1562,7 @@
       div.className = 'msg bot';
       if (seq) div.dataset.seq = String(seq);
       div.innerHTML = badge + opts.renderBotMarkdown(raw) + buildSuggestionsHtml(meta) + bindBotActionsHtml(idx);
+      enhanceInlineCattleEyeVideos(div);
       wireActionButtons(div);
       if (global.BakaiAgentVoice) global.BakaiAgentVoice.enhanceBotMessage(div, raw);
     }
@@ -1954,6 +2177,7 @@
       ensureProviderPicker();
       refreshFarmIdentityBar(true);
       await syncFromServer(true);
+      preloadFarmDidYouKnow(opts.getFarmId(), opts.fetchJson);
       ensureSyncCtrl().start();
     }
 
@@ -2020,17 +2244,36 @@
       let statusStepCount = 1;
       let isStreamingChunks = false;
       const sendStartedAt = Date.now();
-      const quipDeck = buildWaitingQuipDeck(q);
+      const curFarmId = opts.getFarmId();
+      let quipDeck = buildWaitingQuipDeck(q, curFarmId);
       let lastQuipIdx = -1;
+      if (!Array.isArray(_dykFactsByFarm[curFarmId]) || !_dykFactsByFarm[curFarmId].length) {
+        preloadFarmDidYouKnow(curFarmId, opts.fetchJson).then((facts) => {
+          if (facts && facts.length && lastQuipIdx <= 0) {
+            const firstKept = quipDeck[0];
+            const firstTxt = firstKept && firstKept.text;
+            const rebuilt = buildWaitingQuipDeck(q, curFarmId);
+            quipDeck = firstKept ? [firstKept, ...rebuilt.filter(x => x.text !== firstTxt)] : rebuilt;
+          }
+        });
+      }
+
+      function cleanupWaitingVideo() {
+        const oldVid = bDiv.querySelector('.bck-dyk-vid-wrap video');
+        if (oldVid) {
+          try { oldVid.pause(); oldVid.removeAttribute('src'); oldVid.load(); } catch (_) {}
+        }
+      }
 
       function renderLiveWorkingState() {
         const el = bDiv.querySelector('.bck-live-slot') || bDiv.querySelector('div:last-child');
         if (!el || bDiv.dataset.done || bDiv.dataset.recoverable || isStreamingChunks) return;
         const elapsedMs = Math.max(0, Date.now() - sendStartedAt);
         const sec = Math.max(1, Math.round(elapsedMs / 1000));
-        const showQuip = elapsedMs >= 1800 && quipDeck.length > 0;
-        const qIdx = showQuip ? Math.min(quipDeck.length - 1, Math.floor((elapsedMs - 1800) / 4500)) : -1;
-        const quipText = qIdx >= 0 ? quipDeck[qIdx] : '';
+        const showQuip = elapsedMs >= QUIP_FIRST_DELAY_MS && quipDeck.length > 0;
+        const qIdx = showQuip ? Math.min(quipDeck.length - 1, Math.floor((elapsedMs - QUIP_FIRST_DELAY_MS) / QUIP_ROTATE_MS)) : -1;
+        const qItem = qIdx >= 0 ? quipDeck[qIdx] : null;
+        const quipText = qItem ? String(qItem.text || '') : '';
 
         let card = el.querySelector('.bck-work-card');
         if (!card) {
@@ -2055,8 +2298,33 @@
           if (showQuip && quipText) {
             quipEl.style.display = 'block';
             if (qIdx !== lastQuipIdx) {
+              cleanupWaitingVideo();
               lastQuipIdx = qIdx;
-              quipEl.textContent = quipText;
+              rememberShownQuip(qItem);
+              const isDyk = quipText.includes('הידעת?');
+              quipEl.classList.toggle('is-dyk', isDyk);
+              quipEl.innerHTML = `<div class="bck-quip-txt">${opts.esc(quipText)}</div>`;
+              if (isDyk && qItem && qItem.cow_tag && (qItem.has_video || qItem.video_url)) {
+                const mountVideo = (vUrl) => {
+                  if (!vUrl || lastQuipIdx !== qIdx || bDiv.dataset.done || isStreamingChunks) return;
+                  if (quipEl.querySelector('.bck-dyk-vid-wrap')) return;
+                  const vw = document.createElement('div');
+                  vw.className = 'bck-dyk-vid-wrap';
+                  vw.innerHTML =
+                    `<video autoplay muted loop playsinline preload="metadata" src="${opts.esc(vUrl)}"></video>` +
+                    `<div class="bck-dyk-vid-cap"><span>🎥 CattleEye אחרון · פרה #${opts.esc(qItem.cow_tag)}</span></div>`;
+                  const vidEl = vw.querySelector('video');
+                  if (vidEl) {
+                    vidEl.addEventListener('error', () => { vw.remove(); });
+                    vidEl.play?.().catch(() => {});
+                  }
+                  quipEl.appendChild(vw);
+                  box.scrollTop = box.scrollHeight;
+                };
+                const cachedVu = qItem.video_url || _dykVideoByCowKey[`${curFarmId}:${qItem.cow_tag}`];
+                if (cachedVu) mountVideo(cachedVu);
+                else resolveDykCowVideoUrl(curFarmId, qItem.cow_tag, opts.fetchJson).then(mountVideo);
+              }
               quipEl.style.animation = 'none';
               void quipEl.offsetWidth;
               quipEl.style.animation = '';
@@ -2319,6 +2587,7 @@
         }
       } finally {
         clearInterval(waitTickId);
+        cleanupWaitingVideo();
         if (streamIdleTimer) clearTimeout(streamIdleTimer);
         if (streamMaxTimer) clearTimeout(streamMaxTimer);
         isSending = false;

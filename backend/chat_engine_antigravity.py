@@ -169,7 +169,8 @@ def _build_dairy_inline_skills(ga_mod: Any, farm_id: str, is_main_global: bool) 
                 "2. הבדל בחדות בין `cattle_master_state.last_daily_yield` (תנובת 24 שעות) לבין `afimilk_daily_metrics.daily_yield` (חליבה בודדת).\n"
                 "3. לחשדות קטוזיס (FPR > 1.4), חמצת (FPR < 1.0) וחשד לדלקת עטין — הפעל `analyze_cow_health_and_fpr`.\n"
                 "4. לרשימות עדר עם ימי הריון/תנובה/יחס חמ\"מ הפעל `get_herd_yield_and_pregnancy`.\n"
-                "5. הקפד על המינוחים: 'תחלובה' (לא לקטציה), 'העלאת גרה' (לא רעייה), 'טילוף'/'נטלפה'."
+                "5. **וידאו CattleEye של פרות:** במערכת קיימים סרטוני וידאו חיים ממצלמת `CattleEye`! בכל בקשה לסרטון/וידאו של פרה (או של הפרה המניבה/הוותיקה/הצולעת ביותר) — מצא את מספר הפרה והפעל `get_cow_cattleeye_video`, ושלב את `video_markdown` כלשונו בתשובה להצגת נגן וידאו מובנה בצ'אט. בנוסף, `cattleeye_observations.observed_at_utc` מאפשר לנתח אילו פרות צועדות יחד בקביעות ('חבורות') ביציאה מהחליבה.\n"
+                "6. הקפד על המינוחים: 'תחלובה' (לא לקטציה), 'העלאת גרה' (לא רעייה), 'טילוף'/'נטלפה'."
             ),
         ),
         InlineSkill(

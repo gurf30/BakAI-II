@@ -35,6 +35,7 @@ from backend.afimilk_rumination_api import router as afimilk_rumination_router
 from backend.avidan_apps_api import router as avidan_apps_router
 from backend.farm_studio_api import router as farm_studio_router
 from backend.farm_schedules import router as farm_schedules_router, start_farm_scheduler_daemon
+from backend.chat_did_you_know import router as chat_dyk_router
 from backend.hoof_api import router as hoof_router
 from backend.whatsapp_api import router as whatsapp_router
 from backend.external_readonly_chat_api import router as external_readonly_chat_router
@@ -223,6 +224,7 @@ app.include_router(afimilk_rumination_router)
 app.include_router(avidan_apps_router)
 app.include_router(farm_studio_router)
 app.include_router(farm_schedules_router)
+app.include_router(chat_dyk_router)
 app.include_router(hoof_router)
 app.include_router(whatsapp_router)
 app.include_router(external_readonly_chat_router)
@@ -3792,6 +3794,40 @@ def get_cattleeye_cow_video(farm_id: str, farm_tag: str, request: Request, fresh
     try:
         from backend.cattleeye_client import get_cow_video_url_for_farm
         return get_cow_video_url_for_farm(farm_id, tag_clean, conn, force_refresh=fresh)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"CattleEye video unavailable: {exc}")
+    finally:
+        conn.close()
+
+
+@app.get("/api/farms/{farm_id}/animals/{farm_tag}/cattleeye-video/play")
+def play_cattleeye_cow_video(farm_id: str, farm_tag: str, request: Request, t: str = ""):
+    import hashlib
+    import hmac
+    from fastapi.responses import RedirectResponse
+    from backend.auth import get_auth_secret
+
+    fid_clean = "0320013" if str(farm_id).strip() == "320013" else str(farm_id).strip()
+    tag_clean = str(farm_tag or "").lstrip("#").strip()
+    expected_tok = hmac.new(
+        get_auth_secret(),
+        f"ce-vid::{fid_clean}::{tag_clean}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()[:18]
+    if not (t and hmac.compare_digest(str(t).strip(), expected_tok)):
+        require_farm_access(request, fid_clean, allow_viewer=True, allow_worker=True)
+
+    conn = get_db_conn(fid_clean)
+    try:
+        from backend.cattleeye_client import get_cow_video_url_for_farm
+
+        res = get_cow_video_url_for_farm(fid_clean, tag_clean, conn, force_refresh=False)
+        v_url = str((res or {}).get("video_url") or "").strip()
+        if not v_url:
+            raise HTTPException(status_code=404, detail="לא נמצא סרטון CattleEye לפרה זו")
+        return RedirectResponse(url=v_url, status_code=302, headers={"Cache-Control": "private, max-age=600"})
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"CattleEye video unavailable: {exc}")
     finally:

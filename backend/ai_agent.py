@@ -1601,6 +1601,84 @@ def delete_farm_schedule(job_id: str, farm_id: str = "0320013") -> dict:
     return delete_farm_schedule_core(job_id=job_id, farm_id=farm_id)
 
 
+def get_cow_cattleeye_video(farm_tag: str, farm_id: str = "0320013") -> dict:
+    """Fetch the latest CattleEye mobility camera video link and observation metadata for a specific cow."""
+    import hashlib
+    import hmac
+    from backend.auth import get_auth_secret
+    from backend.cattleeye_client import get_cow_video_url_for_farm
+
+    fid = "0320013" if str(farm_id or "0320013").strip() == "320013" else str(farm_id or "0320013").strip()
+    clean_tag = str(farm_tag or "").lstrip("#").strip()
+    if not clean_tag:
+        return {"ok": False, "has_video": False, "error": "חובה לציין מספר פרה (farm_tag)."}
+
+    conn = _get_conn(fid)
+    try:
+        obs_row = None
+        with conn.cursor() as cur:
+            cur.execute("SELECT to_regclass('public.cattleeye_observations') AS reg")
+            r_reg = cur.fetchone()
+            if not (r_reg and r_reg.get("reg")):
+                return {
+                    "ok": False,
+                    "has_video": False,
+                    "farm_tag": clean_tag,
+                    "message": "מערכת מצלמות CattleEye אינה מחוברת במשק זה.",
+                }
+            cur.execute(
+                """
+                SELECT observed_date_il, observed_at_utc, mobility_score, bcs
+                FROM cattleeye_observations
+                WHERE farm_tag = %s OR raw_cow_id = %s
+                ORDER BY observed_at_utc DESC NULLS LAST, observed_date_il DESC NULLS LAST
+                LIMIT 1
+                """,
+                (clean_tag, clean_tag),
+            )
+            obs_row = cur.fetchone()
+
+        try:
+            vres = get_cow_video_url_for_farm(fid, clean_tag, conn, force_refresh=False)
+            raw_vurl = str((vres or {}).get("video_url") or "").strip()
+        except Exception as exc:
+            return {
+                "ok": False,
+                "has_video": False,
+                "farm_tag": clean_tag,
+                "message": f"לא נמצא סרטון CattleEye זמין עבור פרה #{clean_tag} ({exc}).",
+            }
+        if not raw_vurl:
+            return {
+                "ok": False,
+                "has_video": False,
+                "farm_tag": clean_tag,
+                "message": f"לא נמצא סרטון CattleEye עבור פרה #{clean_tag}.",
+            }
+
+        tok = hmac.new(
+            get_auth_secret(),
+            f"ce-vid::{fid}::{clean_tag}".encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()[:18]
+        play_url = f"{PUBLIC_BASE_URL}/api/farms/{quote(fid)}/animals/{quote(clean_tag)}/cattleeye-video/play?t={tok}"
+        out: dict = {
+            "ok": True,
+            "has_video": True,
+            "farm_tag": clean_tag,
+            "video_play_url": play_url,
+            "video_markdown": f"[🎥 צפייה בסרטון CattleEye אחרון — פרה {clean_tag}]({play_url})",
+            "usage_note": "שלב את video_markdown כלשונו בתשובתך — הממשק יציג אותו אוטומטית כנגן וידאו מובנה בתוך ההודעה.",
+        }
+        if obs_row:
+            out["latest_observation_date"] = str(obs_row.get("observed_date_il") or "")
+            out["latest_mobility_score"] = obs_row.get("mobility_score")
+            out["latest_bcs"] = obs_row.get("bcs")
+        return _json_safe(out)
+    finally:
+        conn.close()
+
+
 def report_farm_issue_to_main(
     summary: str,
     details: str = "",
@@ -2078,6 +2156,7 @@ TOOLS_MAP.update({
     "save_farm_schedule": save_farm_schedule,
     "run_farm_schedule_now": run_farm_schedule_now,
     "delete_farm_schedule": delete_farm_schedule,
+    "get_cow_cattleeye_video": get_cow_cattleeye_video,
     "report_farm_issue_to_main": report_farm_issue_to_main,
 })
 try:
@@ -2749,6 +2828,22 @@ TOOL_DECLARATIONS = [{
             },
         },
         {
+            "name": "get_cow_cattleeye_video",
+            "description": (
+                "שולף את סרטון הווידאו האחרון של פרה ממצלמת CattleEye (ביציאה ממכון החליבה) פלוס ציון ניידות ו-BCS אחרון. "
+                "הפעל כלי זה בכל בקשה לראות סרטון/וידאו של פרה ספציפית (או לאחר שמצאת את מספר הפרה המבוקשת, כגון הפרה המניבה ביותר או הוותיקה ביותר), "
+                "ושלב את השדה video_markdown כלשונו בתשובה כדי להציג נגן וידאו חי בתוך הצ'אט."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "farm_tag": {"type": "STRING", "description": "מספר הפרה ברפת (לדוגמה '2570' או '535')."},
+                    "farm_id": {"type": "STRING"},
+                },
+                "required": ["farm_tag"],
+            },
+        },
+        {
             "name": "get_farm_app_settings",
             "description": "קורא הגדרות דינמיות של אפליקציות/דוחות ברפת (עמודות מוצגות/מוסתרות, ספי צבע והתרעה, תקרת יבשות/קבוצות, כותרות). השאר app_key ריק לקבלת כל ההגדרות.",
             "parameters": {
@@ -3002,6 +3097,7 @@ _READ_DATA_TOOLS = {
     "get_farm_custom_app",
     "get_farm_app_settings",
     "list_farm_schedules",
+    "get_cow_cattleeye_video",
     "list_farm_access_codes",
 }
 _ACTION_TOOLS = {
@@ -3578,6 +3674,7 @@ _TOOL_STATUS_LABELS: dict[str, str] = {
     "save_farm_schedule": "מגדיר ושומר תזמון אוטומטי לדוח/התראה...",
     "run_farm_schedule_now": "מריץ כעת את הדוח המתוזמן...",
     "delete_farm_schedule": "מוחק תזמון אוטומטי...",
+    "get_cow_cattleeye_video": "שולף את סרטון ה-CattleEye האחרון של הפרה...",
     "get_farm_app_settings": "קורא הגדרות דינמיות של אפליקציות הרפת...",
     "update_farm_app_settings": "מעדכן מיידית הגדרות דוח ואפליקציה לרפת...",
     "rollback_farm_app_settings": "משחזר גרסה קודמת של הגדרות האפליקציה...",
