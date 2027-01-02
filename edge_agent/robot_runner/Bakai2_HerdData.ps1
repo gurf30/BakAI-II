@@ -694,20 +694,32 @@ function Wait-NoaSheetReady($Book, [string]$Prefix) {
     $previous = ''
     $stable = 0
     $emptyStable = 0
-    for ($i = 1; $i -le 40; $i++) {
+    $prevUsedRows = -1
+    $rowStable = 0
+    for ($i = 1; $i -le 90; $i++) {
         $mark = Test-NoaSheetOnce $Book $Prefix
         if ($mark -eq 'EMPTY_SHEET') {
             $emptyStable++
             $stable = 0
             $previous = ''
-            Log-Step "Sheet check: headers ready, 0 data rows ($emptyStable/3)"
+            $prevUsedRows = -1
+            $rowStable = 0
+            Log-Step "Sheet check: headers ready, 0 data rows ($emptyStable/6)"
             if ($emptyStable -ge 6) { return 'EMPTY_SHEET' }
         } elseif ($mark) {
             $emptyStable = 0
-            Log-Step "Sheet check: $mark"
+            $usedRows = 0
+            try { $usedRows = [int]$Book.Worksheets.Item(1).UsedRange.Rows.Count } catch { $usedRows = 0 }
+            if ($usedRows -gt 0 -and $usedRows -eq $prevUsedRows) {
+                $rowStable++
+            } else {
+                $rowStable = 0
+            }
+            $prevUsedRows = $usedRows
+            Log-Step "Sheet check: $mark (rows=$usedRows stable=$rowStable/3)"
             if ($mark -eq $previous) {
                 $stable++
-                if ($stable -ge 1) { return $mark }
+                if ($stable -ge 1 -and $rowStable -ge 3) { return $mark }
             } else { $stable = 0 }
             $previous = $mark
         } else {
@@ -715,10 +727,12 @@ function Wait-NoaSheetReady($Book, [string]$Prefix) {
             Log-Step 'Sheet check: headers or first data row are not ready'
             $stable = 0
             $previous = ''
+            $prevUsedRows = -1
+            $rowStable = 0
         }
         Pump 1000
     }
-    throw 'The sheet headers or the first data row did not become valid'
+    throw 'The sheet headers or the first data row did not finish loading in time'
 }
 
 function Send-HerdExportChord($proc, $herdHwnd, [bool]$HebrewMenu) {

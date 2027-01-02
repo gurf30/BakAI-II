@@ -181,10 +181,17 @@ def _audit_single_farm_coverage(farm_row: dict[str, Any], recent_days: int = 30)
                 ev AS (
                     SELECT DATE_TRUNC('month', event_date)::date AS m,
                            COUNT(*) FILTER (WHERE event_category='DIAG_TREAT') AS dt_cnt,
+                           COUNT(*) FILTER (WHERE payload->>'event_type'='DIAG_TREAT') AS dt_det_cnt,
+                           COUNT(DISTINCT event_date::date) FILTER (WHERE payload->>'event_type'='DIAG_TREAT') AS dt_det_days,
                            COUNT(*) FILTER (WHERE event_category='NOA_EVENT') AS noa_ev_cnt,
+                           COUNT(DISTINCT event_date::date) FILTER (WHERE event_category='NOA_EVENT') AS noa_ev_days,
                            COUNT(*) FILTER (WHERE payload->>'event_type'='כניסות') AS entry_cnt,
                            COUNT(*) FILTER (WHERE event_category IN ('INSEM','INSEMINATION')) AS insem_cnt,
+                           COUNT(*) FILTER (WHERE payload->>'event_type'='INSEM') AS insem_det_cnt,
+                           COUNT(DISTINCT event_date::date) FILTER (WHERE payload->>'event_type'='INSEM') AS insem_det_days,
                            COUNT(*) FILTER (WHERE event_category='CALVING') AS calv_cnt,
+                           COUNT(*) FILTER (WHERE payload->>'event_type'='DRY_OFF') AS dry_det_cnt,
+                           COUNT(*) FILTER (WHERE payload->>'event_type'='יבושים') AS dry_all_cnt,
                            COUNT(*) FILTER (WHERE event_category='EXIT') AS exit_cnt
                     FROM events_ledger
                     GROUP BY 1
@@ -199,10 +206,17 @@ def _audit_single_farm_coverage(farm_row: dict[str, Any], recent_days: int = 30)
                 )
                 SELECT to_char(months.m, 'YYYY-MM') AS ym,
                        COALESCE(ev.dt_cnt, 0) AS dt,
+                       COALESCE(ev.dt_det_cnt, 0) AS dt_det,
+                       COALESCE(ev.dt_det_days, 0) AS dt_det_days,
                        COALESCE(ev.noa_ev_cnt, 0) AS noa_ev,
+                       COALESCE(ev.noa_ev_days, 0) AS noa_ev_days,
                        COALESCE(ev.entry_cnt, 0) AS entries,
                        COALESCE(ev.insem_cnt, 0) AS insem,
+                       COALESCE(ev.insem_det_cnt, 0) AS insem_det,
+                       COALESCE(ev.insem_det_days, 0) AS insem_det_days,
                        COALESCE(ev.calv_cnt, 0) AS calv,
+                       COALESCE(ev.dry_det_cnt, 0) AS dry_det,
+                       COALESCE(ev.dry_all_cnt, 0) AS dry_all,
                        COALESCE(ev.exit_cnt, 0) AS exit_c,
                        COALESCE(mk.milk_days, 0) AS milk_d,
                        COALESCE(af.afi_days, 0) AS afi_d
@@ -218,14 +232,33 @@ def _audit_single_farm_coverage(farm_row: dict[str, Any], recent_days: int = 30)
                 "start_ym": monthly_rows[0]["ym"] if monthly_rows else None,
                 "end_ym": monthly_rows[-1]["ym"] if monthly_rows else None,
             }
+            cur_ym = dt.datetime.now(IL_TZ).strftime("%Y-%m")
+            completed_months = [r for r in monthly_rows if r["ym"] < cur_ym]
+            cur.execute("""
+                SELECT EXTRACT(YEAR FROM event_date)::int AS yr,
+                       COUNT(*) FILTER (WHERE payload->>'event_type'='CALVING') AS calv,
+                       COUNT(*) FILTER (WHERE payload->>'event_type'='EXIT') AS ex,
+                       COUNT(*) FILTER (WHERE event_category='NOA_EVENT') AS noa_ev
+                FROM events_ledger
+                WHERE event_date < '2021-01-01' AND event_date >= '2016-01-01'
+                GROUP BY 1 ORDER BY 1
+            """)
+            pre2021_rows = [dict(r) for r in cur.fetchall()]
             out["monthly_gaps"] = {
                 "DIAG_TREAT_zero_months": [r["ym"] for r in monthly_rows if r["dt"] == 0],
+                "DIAG_TREAT_detail_missing_months": [r["ym"] for r in completed_months if r["dt_det"] == 0],
+                "DIAG_TREAT_detail_thin_months": [r["ym"] for r in completed_months if 0 < r["dt_det_days"] < 8],
                 "NOA_EVENT_AllEvents_zero_months": [r["ym"] for r in monthly_rows if r["noa_ev"] == 0],
+                "NOA_EVENT_AllEvents_thin_months": [r["ym"] for r in completed_months if 0 < r["noa_ev_days"] < 8],
                 "INSEM_zero_months": [r["ym"] for r in monthly_rows if r["insem"] == 0],
+                "INSEM_detail_missing_months": [r["ym"] for r in completed_months if r["insem_det"] == 0],
+                "INSEM_detail_thin_months": [r["ym"] for r in completed_months if 0 < r["insem_det_days"] < 8],
+                "DRY_OFF_detail_missing_months": [r["ym"] for r in completed_months if r["dry_det"] == 0 and r["dry_all"] > 0],
                 "CALVING_zero_months": [r["ym"] for r in monthly_rows if r["calv"] == 0],
                 "EXIT_zero_months": [r["ym"] for r in monthly_rows if r["exit_c"] == 0],
                 "noa_daily_milk_zero_months": [r["ym"] for r in monthly_rows if r["milk_d"] == 0],
                 "afimilk_lactation_zero_months": [r["ym"] for r in monthly_rows if r["afi_d"] == 0],
+                "pre_2021_yearly": pre2021_rows,
                 "recent_6_months": monthly_rows[-6:],
             }
 

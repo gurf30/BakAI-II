@@ -79,7 +79,7 @@ $bfArgs = @(
     "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $backfillScript,
     "-StartDate", $job.from_date,
     "-EndDate", $job.to_date,
-    "-ChunkMonths", "6",
+    "-ChunkMonths", "1",
     "-Reports", ($repList -join ","),
     "-FarmId", $FarmId,
     "-StateFile", $stateFile,
