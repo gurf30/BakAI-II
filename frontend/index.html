@@ -120,6 +120,13 @@
   .quick-cow-wrap input:focus { border-color: var(--active); background: #fff; }
   .quick-cow-wrap .ico { position: absolute; right: 11px; top: 50%; transform: translateY(-50%); font-size: 14px; opacity: 0.65; pointer-events: none; }
 
+  .topbar-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
   .topbar-actions {
     display: flex;
     align-items: center;
@@ -212,7 +219,7 @@
   .container {
     max-width: 1260px;
     margin: 0 auto;
-    padding: 18px;
+    padding: 18px 18px calc(92px + env(safe-area-inset-bottom, 0px));
     display: flex;
     flex-direction: column;
     gap: 16px;
@@ -267,12 +274,12 @@
   .app-tile:hover { transform: translateY(-2px); border-color: var(--active); box-shadow: 0 6px 18px rgba(27,54,93,0.1); }
   .app-tile:active { transform: scale(0.97); }
   .app-tile-icon {
-    width: 48px; height: 48px; border-radius: 13px; overflow: hidden;
+    width: 48px; height: 48px; border-radius: 13px; overflow: hidden; padding: 2px;
     border: 1px solid rgba(27,54,93,0.12); background: #fff;
     box-shadow: 0 3px 10px rgba(15, 27, 24, 0.08);
     display: flex; align-items: center; justify-content: center; flex-shrink: 0;
   }
-  .app-tile-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .app-tile-icon img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 10px; }
   .app-tile-name { font-size: 12.5px; font-weight: 800; color: var(--brand); line-height: 1.2; }
   .app-tile-desc { font-size: 10.5px; color: var(--muted); line-height: 1.2; }
   .app-tile-badge {
@@ -583,6 +590,7 @@
   }
   .launcher-hdr h3 { margin: 0; font-size: 15px; font-weight: 800; color: var(--brand); }
   .launcher-hdr .sub { font-size: 12px; color: var(--muted); }
+  .launcher-hdr-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 
   /* Sub-App Installer Modal */
   .installer-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 4px; }
@@ -824,15 +832,25 @@
     .installer-row-title { font-size: 11.5px; }
   }
   @media (max-width: 600px) {
-    .topbar { padding: 8px 12px; gap: 8px; }
-    .brand-text h1 { font-size: 15px; }
-    .topbar-actions .btn { padding: 6px 9px; font-size: 12px; }
+    .topbar { padding: 8px 12px; row-gap: 6px; column-gap: 6px; }
+    .brand { flex: 1 1 100%; min-width: 0; gap: 8px; }
+    .bakai-logo { width: 34px; height: 34px; }
+    .brand-text { flex: 1 1 0; min-width: 0; }
+    .brand-text h1 { font-size: 15.5px; line-height: 1.25; }
+    .brand-text .sub { font-size: 11px; line-height: 1.35; }
+    .topbar-pills { order: 2; flex: 1 1 auto; min-width: 0; gap: 5px; }
+    .topbar-actions { order: 2; flex: 0 1 auto; max-width: 100%; margin-inline-start: auto; gap: 5px; }
+    .topbar-actions .btn { padding: 5px 9px; font-size: 12px; }
     .quick-cow-wrap { order: 3; flex: 1 1 100%; max-width: 100%; }
-    .container { padding: 10px 12px; gap: 12px; }
-    .apps-launcher-section { padding: 11px; }
-    .launcher-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-    .app-tile { padding: 9px 5px 8px; border-radius: 13px; gap: 4px; }
-    .app-tile-icon { width: 46px; height: 46px; border-radius: 12px; }
+    .quick-cow-wrap input { padding: 7px 32px 7px 10px; font-size: 13px; }
+    .container { padding: 10px 12px calc(92px + env(safe-area-inset-bottom, 0px)); gap: 11px; }
+    .apps-launcher-section { padding: 10px 10px 12px; gap: 9px; }
+    .launcher-hdr { gap: 7px; }
+    .launcher-hdr-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; width: 100%; }
+    .launcher-hdr-actions .btn { justify-content: center; padding: 7px 8px; font-size: 12px; }
+    .launcher-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+    .app-tile { padding: 8px 5px 7px; border-radius: 13px; gap: 4px; }
+    .app-tile-icon { width: 44px; height: 44px; border-radius: 12px; }
     .app-tile-name { font-size: 11.5px; }
     .app-tile-desc { display: none; }
     .pulse-grid { grid-template-columns: 1fr; gap: 10px; }
@@ -903,6 +921,8 @@
     </div>
   </a>
 
+  <div class="topbar-pills" data-bakai-header-pills></div>
+
   <div class="quick-cow-wrap">
     <span class="ico">🔍</span>
     <input type="search" id="quickCowInput" placeholder="מספר פרה לפתיחת כרטיס..." onkeydown="if(event.key==='Enter') quickOpenCow(this.value)">
@@ -967,7 +987,7 @@
         <h3>אפליקציות הרפת</h3>
         <div class="sub">גישה ישירה לכל אפליקציות העבודה במשק</div>
       </div>
-      <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+      <div class="launcher-hdr-actions">
         <button type="button" class="btn btn-mint" id="openInstallerBtn" onclick="openInstallerModal()">📲 התקן למסך הבית</button>
         <button type="button" class="btn" onclick="openAiVoiceCall()">📞 שיחה קולית</button>
       </div>
@@ -2607,7 +2627,7 @@ function renderSummary(data) {
   document.getElementById('kpiAvgMilk').innerHTML =
     `<a class="metric-link" href="${drillUrl('milk_ranking')}" target="_blank" rel="noopener">חלב אחרון: ${fmtNum(k.total_daily_milk, 1)} ל׳ (ממ׳ ${fmtNum(k.avg_daily_yield, 1)})</a>`;
   document.getElementById('dataFreshnessLine').innerHTML =
-    `<a href="${drillUrl('history_coverage')}" target="_blank" rel="noopener">נעה: ${esc(k.latest_snapshot_date || '—')} · חליבה: ${esc(k.latest_milk_date || '—')}</a>`;
+    `<a href="${drillUrl('history_coverage')}" target="_blank" rel="noopener"><span style="white-space:nowrap;">נעה: ${esc(k.latest_snapshot_date || '—')}</span> · <span style="white-space:nowrap;">חליבה: ${esc(k.latest_milk_date || '—')}</span></a>`;
 
   document.getElementById('vetVisitsDetailLink').href = drillUrl('vet_visits', { days: 7 });
   document.getElementById('treatmentsDetailLink').href = drillUrl('recent_treatments', { days: 7 });
@@ -4184,8 +4204,10 @@ async function initApp() {
 initApp();
 window.addEventListener('DOMContentLoaded', () => {
   if (window.initBakaiFabs) {
+    const atTop = window.scrollY < 80;
     window.initBakaiFabs({
-      isHome: true,
+      isHome: atTop,
+      hideHome: atTop,
       homeTitle: 'חזרה לראש הדף',
       addTitle: 'פתח שיחת BakAI',
       onHome: () => { goHome(); },
@@ -4194,7 +4216,10 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 });
 window.addEventListener('scroll', () => {
-  if (window.updateBakaiFabsState) window.updateBakaiFabsState({ isHome: window.scrollY < 80 });
+  if (window.updateBakaiFabsState) {
+    const atTop = window.scrollY < 80;
+    window.updateBakaiFabsState({ isHome: atTop, hideHome: atTop });
+  }
 }, { passive: true });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
