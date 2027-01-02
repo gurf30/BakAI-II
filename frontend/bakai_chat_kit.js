@@ -11,6 +11,62 @@
   const MAX_IMG_DIM = 1280;
   const MAX_ATTACHMENTS = 4;
 
+  function buildWaitingQuipDeck(questionText) {
+    const q = String(questionText || '').trim();
+    const isShortAck = q.length <= 14 && !/[?？\d]/.test(q) && /^(תודה|מעולה|אחלה|יופי|הבנתי|בסדר|טוב|אוקיי|סבבה|תבורך)/.test(q);
+    if (isShortAck) {
+      return ['😊 בשמחה — מסדר תשובה קצרה...'];
+    }
+    const openers = [];
+    if (/יונק|עגל|אלמושנינו|גמיל|קולוסטרום|בריקס/.test(q)) {
+      openers.push('🐮 עובר תא-תא ביונקייה ובודק תגי אוזן ותאריכים...');
+    }
+    if (/פר\b|פרים|שידוך|גנטיק|שארות|זרמה|שיאון|הזרע|התעברות/.test(q)) {
+      openers.push('🧬 פותח את ספר היוחסין ובודק שארות שלא יהיו הפתעות במשפחה...');
+    }
+    if (/חלב|חמ"מ|חמ״מ|ecm|תנוב|שומן|חלבון|סמ"ק|תאים/.test(q)) {
+      openers.push('🥛 בודק כל ליטר מהמכון — אצלנו לא מעגלים פינות ולא ליטרים...');
+    }
+    if (/קטוזיס|חמצת|fpr|דלקת|עטין|רופא|וטרינר|טיפול|צליע|טילוף/.test(q)) {
+      openers.push('🩺 שם סטטוסקופ וירטואלי ובודק מי מעלה גרה בנחת ומי מאותתת...');
+    }
+    if (/דוח|טבל|אקסל|קבוע|תזמון|התרא/.test(q)) {
+      openers.push('📊 מסדר את העמודות פלס כמו חליבת בוקר מתוקתקת...');
+    }
+    openers.push(
+      '🤠 שאלה טובה — שם מגפיים ונכנס לסככת הנתונים לבדוק...',
+      '🔍 מפשיל שרוולים וחופר במסד הנתונים — לא שולפים פה תשובות מהמותן...'
+    );
+
+    const midStage = [
+      '🐄 עדיין חופר בנתונים — הפרות מעלות גרה ואני מעלה שאילתות...',
+      '📚 מצליב רשומות מנעה ומאפימילק שלא תתחבא אף פרה בפינה...',
+      '🧹 מסנן כפילויות ורעשי רקע — רפתן טוב בודק פעמיים לפני שהוא עונה...',
+      '💡 שאלה עם בשר הבאת פה — מזקק רק נתונים מאומתים מהשטח...',
+      '🚜 הופך עוד שתי טבלאות במסד כדי להביא תמונה מלאה ומדויקת...'
+    ];
+
+    const deepStage = [
+      '🏋️ חתיכת מחקר הרמת פה — גם פרה שיאנית צריכה עוד חצי דקה במכון...',
+      '🎯 תופס את השורות האחרונות בלאסו ומאמת שאף מספר לא התבלבל...',
+      '🧪 עובר שורה-שורה עם זכוכית מגדלת — בלי ניחושים ובלי חלב דליל...',
+      '🏁 ישורת אחרונה במכון החליבה של הנתונים — לא נרדמתי בשמירה, כבר אצלך!'
+    ];
+
+    const pickShuffle = (arr) => {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+      }
+      return a;
+    };
+    const first = openers[0];
+    const restOpeners = pickShuffle(openers.slice(1));
+    return [first, ...restOpeners.slice(0, 1), ...pickShuffle(midStage), ...deepStage];
+  }
+  global.__bakaiBuildWaitingQuipDeck = buildWaitingQuipDeck;
+
   function injectCssOnce() {
     if (document.getElementById('bakaiChatKitCss')) return;
     const st = document.createElement('style');
@@ -191,6 +247,52 @@
       }
       .bck-suggest-chip:hover { background: #DBEAFE; border-color: #3B82F6; box-shadow: 0 2px 6px rgba(37,99,235,0.14); }
       .bck-suggest-chip:active { transform: scale(0.96); }
+      .bck-work-card {
+        display: flex; flex-direction: column; gap: 6px; padding: 2px 0;
+      }
+      .bck-work-top {
+        display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+        font-size: 13.5px; font-weight: 800; color: #1B365D;
+      }
+      .bck-work-dot {
+        width: 9px; height: 9px; border-radius: 50%; background: #2563EB; flex-shrink: 0;
+        box-shadow: 0 0 0 0 rgba(37,99,235,0.55);
+        animation: bckWorkPulse 1.35s infinite ease-out;
+      }
+      @keyframes bckWorkPulse {
+        0% { transform: scale(0.92); box-shadow: 0 0 0 0 rgba(37,99,235,0.55); }
+        70% { transform: scale(1.08); box-shadow: 0 0 0 7px rgba(37,99,235,0); }
+        100% { transform: scale(0.92); box-shadow: 0 0 0 0 rgba(37,99,235,0); }
+      }
+      .bck-work-meta {
+        font-size: 11.5px; font-weight: 700; color: #64748B;
+        background: #EFF4FA; border-radius: 999px; padding: 1px 8px;
+        font-variant-numeric: tabular-nums;
+      }
+      .bck-work-bar {
+        height: 3px; width: 100%; border-radius: 999px; background: #E2E8F0;
+        overflow: hidden; position: relative;
+      }
+      .bck-work-bar::after {
+        content: ''; position: absolute; top: 0; bottom: 0; width: 38%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, transparent, #2563EB, #0EA5E9, transparent);
+        animation: bckWorkSlide 1.45s infinite ease-in-out;
+      }
+      @keyframes bckWorkSlide {
+        0% { right: -40%; }
+        100% { right: 102%; }
+      }
+      .bck-work-quip {
+        font-size: 12.5px; color: #334155; font-weight: 600;
+        background: #F8FAFC; border-right: 3px solid #60A5FA;
+        padding: 5px 9px; border-radius: 6px; line-height: 1.4;
+        animation: bckQuipFade 0.28s ease-out;
+      }
+      @keyframes bckQuipFade {
+        from { opacity: 0.25; transform: translateY(2px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
       .msg-num-badge { display: inline-flex !important; align-items: center; gap: 6px; flex-wrap: wrap; }
       .msg-num-badge .msg-ts {
         font-weight: 600; color: #64748B; font-size: 10.5px;
@@ -1910,20 +2012,63 @@
       const bNum = uNum + 1;
       const bDiv = document.createElement('div');
       bDiv.className = 'msg bot';
-      bDiv.innerHTML = `${buildMsgBadgeHtml(bNum, nowIso)}<div>בודק נתונים ברפת...</div>`;
+      bDiv.innerHTML = `${buildMsgBadgeHtml(bNum, nowIso)}<div class="bck-live-slot"></div>`;
       box.appendChild(bDiv);
       box.scrollTop = box.scrollHeight;
 
       let liveStatusText = 'בודק נתונים ברפת...';
+      let statusStepCount = 1;
       let isStreamingChunks = false;
       const sendStartedAt = Date.now();
-      const waitTickId = setInterval(() => {
-        const el = bDiv.querySelector('div:last-child');
-        if (el && !bDiv.dataset.done && !bDiv.dataset.recoverable && !isStreamingChunks) {
-          const sec = Math.max(1, Math.round((Date.now() - sendStartedAt) / 1000));
-          el.textContent = `${liveStatusText} (${sec} שנ׳)`;
+      const quipDeck = buildWaitingQuipDeck(q);
+      let lastQuipIdx = -1;
+
+      function renderLiveWorkingState() {
+        const el = bDiv.querySelector('.bck-live-slot') || bDiv.querySelector('div:last-child');
+        if (!el || bDiv.dataset.done || bDiv.dataset.recoverable || isStreamingChunks) return;
+        const elapsedMs = Math.max(0, Date.now() - sendStartedAt);
+        const sec = Math.max(1, Math.round(elapsedMs / 1000));
+        const showQuip = elapsedMs >= 1800 && quipDeck.length > 0;
+        const qIdx = showQuip ? Math.min(quipDeck.length - 1, Math.floor((elapsedMs - 1800) / 4500)) : -1;
+        const quipText = qIdx >= 0 ? quipDeck[qIdx] : '';
+
+        let card = el.querySelector('.bck-work-card');
+        if (!card) {
+          el.innerHTML =
+            '<div class="bck-work-card">' +
+              '<div class="bck-work-top">' +
+                '<span class="bck-work-dot"></span>' +
+                '<span class="bck-work-status"></span>' +
+                '<span class="bck-work-meta"></span>' +
+              '</div>' +
+              '<div class="bck-work-bar"></div>' +
+              '<div class="bck-work-quip" style="display:none;"></div>' +
+            '</div>';
+          card = el.querySelector('.bck-work-card');
         }
-      }, 1000);
+        const stEl = card.querySelector('.bck-work-status');
+        const metaEl = card.querySelector('.bck-work-meta');
+        const quipEl = card.querySelector('.bck-work-quip');
+        if (stEl) stEl.textContent = liveStatusText;
+        if (metaEl) metaEl.textContent = `${ statusStepCount > 1 ? 'שלב ' + statusStepCount + ' · ' : '' }${sec} שנ׳`;
+        if (quipEl) {
+          if (showQuip && quipText) {
+            quipEl.style.display = 'block';
+            if (qIdx !== lastQuipIdx) {
+              lastQuipIdx = qIdx;
+              quipEl.textContent = quipText;
+              quipEl.style.animation = 'none';
+              void quipEl.offsetWidth;
+              quipEl.style.animation = '';
+              box.scrollTop = box.scrollHeight;
+            }
+          } else {
+            quipEl.style.display = 'none';
+          }
+        }
+      }
+      renderLiveWorkingState();
+      const waitTickId = setInterval(renderLiveWorkingState, 1000);
 
       const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
       async function recoverSavedReply(sid, afterSeq) {
@@ -2070,10 +2215,12 @@
                     if (uBadgeEl) uBadgeEl.outerHTML = buildMsgBadgeHtml(uNum, ev.user_created_at);
                   }
                 } else if (ev.type === 'status' && ev.text && !isStreamingChunks) {
-                  liveStatusText = String(ev.text);
-                  const sec = Math.max(1, Math.round((Date.now() - sendStartedAt) / 1000));
-                  const el = bDiv.querySelector('div:last-child');
-                  if (el && !bDiv.dataset.done) el.textContent = `⏳ ${liveStatusText} (${sec} שנ׳)`;
+                  const nextStatus = String(ev.text);
+                  if (nextStatus !== liveStatusText) {
+                    statusStepCount += 1;
+                    liveStatusText = nextStatus;
+                  }
+                  renderLiveWorkingState();
                 } else if (ev.type === 'chunk' && ev.text) {
                   isStreamingChunks = true;
                   streamText += String(ev.text);
@@ -2137,8 +2284,8 @@
         }
 
         if (!handled) {
-          const statusDiv = bDiv.querySelector('div:last-child');
-          if (statusDiv) statusDiv.textContent = 'בודק השלמת תשובה מהשרת...';
+          liveStatusText = 'בודק השלמת תשובה מהשרת...';
+          renderLiveWorkingState();
           const rec = await recoverSavedReply(activeSid || getSessionId(), preSendMaxSeq);
           if (rec && rec.botMsg) {
             if (rec.userMsg && rec.userMsg.seq) {

@@ -206,6 +206,10 @@
         cursor: pointer; font-family: inherit; text-align: right;
       }
       .bac-suggest-chip:hover { background: #DBEAFE; }
+      .bac-work-wrap { display: flex; flex-direction: column; gap: 6px; }
+      .bac-work-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 800; color: #1B365D; font-size: 13px; }
+      .bac-work-meta { font-size: 11px; font-weight: 700; color: #64748B; background: #EFF4FA; border-radius: 999px; padding: 1px 7px; }
+      .bac-work-quip { font-size: 12px; color: #334155; font-weight: 600; background: #F8FAFC; border-right: 3px solid #60A5FA; padding: 4px 8px; border-radius: 6px; }
 
       .bac-msgs {
         flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px;
@@ -547,6 +551,34 @@
     });
 
     const t0 = Date.now();
+    let liveStatus = 'בודק נתונים בקונטקסט המסך...';
+    let stepCnt = 1;
+    let streamingStarted = false;
+    const fallbackQuips = [
+      '🤠 שאלה טובה — נכנס לסככת הנתונים לבדוק...',
+      '🐄 הפרות מעלות גרה ואני מעלה שאילתות במסד...',
+      '📚 מצליב רשומות מנעה ומאפימילק שלא תתפספס אף פרה...',
+      '🧹 בודק פעמיים כל מספר — לא מעגלים פה פינות ולא ליטרים...',
+      '🏁 ישורת אחרונה במכון הנתונים — עוד רגע אצלך!'
+    ];
+    const quipDeck = (typeof global.__bakaiBuildWaitingQuipDeck === 'function')
+      ? global.__bakaiBuildWaitingQuipDeck(q)
+      : fallbackQuips;
+    function renderBacWaiting() {
+      if (streamingStarted) return;
+      const elapsed = Math.max(0, Date.now() - t0);
+      const sec = Math.max(1, Math.round(elapsed / 1000));
+      const showQ = elapsed >= 1800 && quipDeck.length > 0;
+      const qTxt = showQ ? quipDeck[Math.min(quipDeck.length - 1, Math.floor((elapsed - 1800) / 4500))] : '';
+      botDiv.innerHTML =
+        `<div class="bac-work-wrap">` +
+          `<div class="bac-work-top"><span>⏳ ${esc(liveStatus)}</span><span class="bac-work-meta">${stepCnt > 1 ? 'שלב ' + stepCnt + ' · ' : ''}${sec} שנ׳</span></div>` +
+          (qTxt ? `<div class="bac-work-quip">${esc(qTxt)}</div>` : '') +
+        `</div>`;
+    }
+    renderBacWaiting();
+    const bacTick = setInterval(renderBacWaiting, 1000);
+
     let donePayload = null;
     try {
       // Primary: SSE streaming endpoint
@@ -577,11 +609,15 @@
               if (ev.type === 'session' && ev.session_id) {
                 setSessionId(ev.session_id);
               } else if (ev.type === 'status' && ev.text && !streamTxt) {
-                const sec = Math.max(1, Math.round((Date.now() - t0) / 1000));
-                botDiv.textContent = `⏳ ${ev.text} (${sec} שנ׳)`;
+                if (String(ev.text) !== liveStatus) {
+                  stepCnt += 1;
+                  liveStatus = String(ev.text);
+                }
+                renderBacWaiting();
               } else if (ev.type === 'chunk' && ev.text) {
+                streamingStarted = true;
                 streamTxt += String(ev.text);
-                botDiv.innerHTML = renderMd(streamTxt);
+                botDiv.innerHTML = renderMd(streamTxt.replace(/<<<\s*SUGGESTIONS[\s\S]*$/i, ''));
                 box.scrollTop = box.scrollHeight;
               } else if (ev.type === 'done') {
                 donePayload = ev.payload || {};
@@ -602,6 +638,7 @@
         if (res.ok) donePayload = await res.json();
       }
 
+      streamingStarted = true;
       if (donePayload) {
         if (donePayload.session_id) setSessionId(donePayload.session_id);
         const notes = await handleUiActions(donePayload.ui_actions || []);
@@ -614,8 +651,10 @@
         botDiv.textContent = 'מצטער, העיבוד נקטע זמנית. נא לנסות שוב.';
       }
     } catch (_) {
+      streamingStarted = true;
       botDiv.textContent = 'מצטער, אירעה שגיאת תקשורת. נא לנסות שוב.';
     } finally {
+      clearInterval(bacTick);
       _sending = false;
       if (sendBtn) sendBtn.disabled = false;
       box.scrollTop = box.scrollHeight;

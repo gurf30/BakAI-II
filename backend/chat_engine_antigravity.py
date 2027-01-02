@@ -430,11 +430,18 @@ async def _run_antigravity_turn_async(
                 async def _consume(resp_obj: Any) -> str:
                     buf: list[str] = []
                     emitted_think = False
+                    emitted_post_tool_think = False
+                    prev_tools_len = len(tools_used)
                     async for ch in resp_obj.chunks:
                         cname = type(ch).__name__
-                        if cname == "Thought" and not emitted_think and on_emit:
-                            emitted_think = True
-                            on_emit({"type": "status", "text": "מנתח ומתכנן תשובה (Antigravity SDK)..."})
+                        if cname == "Thought" and on_emit:
+                            if not emitted_think:
+                                emitted_think = True
+                                on_emit({"type": "status", "text": "מנתח את השאלה ומתכנן בדיקה..."})
+                            elif len(tools_used) > prev_tools_len and not emitted_post_tool_think:
+                                emitted_post_tool_think = True
+                                prev_tools_len = len(tools_used)
+                                on_emit({"type": "status", "text": "מעבד את הממצאים ומרכיב תשובה מסודרת..."})
                         elif cname == "ToolCall":
                             tc_name = str(getattr(ch, "name", "") or "")
                             if tc_name in ("search_web", "read_url_content") and tc_name not in tools_used:
