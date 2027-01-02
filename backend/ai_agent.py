@@ -2070,6 +2070,21 @@ def create_farm_login_link(
         plain_code=clean_plain,
         expires_days=exp_int,
     )
+    try:
+        from backend.auth import is_shared_multi_user_code
+        if is_shared_multi_user_code({"label": clean_label, "role": clean_role, "metadata": {}}):
+            _mc = get_core_conn()
+            try:
+                with _mc.cursor() as _mcur:
+                    _mcur.execute(
+                        "UPDATE access_codes SET metadata = COALESCE(metadata, '{}'::jsonb) || %s::jsonb WHERE code_id = %s::uuid",
+                        (json.dumps({"require_guest_name": True, "shared_guest_link": True}), rec["code_id"]),
+                    )
+                _mc.commit()
+            finally:
+                _mc.close()
+    except Exception:
+        pass
     code_val = str(rec.get("plain_code") or "")
     tgt = str(target or "chat").strip().lower()
     if clean_cow:

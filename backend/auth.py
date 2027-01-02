@@ -834,10 +834,34 @@ def touch_or_register_device(
         conn.close()
 
 
+_SHARED_CODE_KEYWORDS = (
+    "אורח", "אורחים", "משפחה", "חברים", "שיתוף לצ'אט", "שיתוף לצ׳אט",
+    "כללי", "qr", "פועלים", "פועל ", "נותן שירות", "shared", "guest", "public",
+)
+
+
+def is_shared_multi_user_code(user_dict: dict[str, Any] | None) -> bool:
+    """Return True when an access code is shared by multiple people and MUST prompt for the user's name on a new device."""
+    u = user_dict if isinstance(user_dict, dict) else {}
+    role = str(u.get("role") or "")
+    if role in ("super_admin", "farm_admin"):
+        return False
+    meta = u.get("metadata") or {}
+    if isinstance(meta, dict):
+        if meta.get("require_guest_name") or meta.get("shared_guest_link") or meta.get("shared_code"):
+            return True
+        if meta.get("named_worker") or meta.get("personal_code"):
+            return False
+    lbl = str(u.get("code_label") or u.get("label") or "").strip().lower()
+    if any(k in lbl for k in _SHARED_CODE_KEYWORDS):
+        return True
+    return False
+
+
 def _apply_device_identity(user_dict: dict[str, Any], request: Request) -> dict[str, Any]:
     meta = user_dict.get("metadata") or {}
     is_named = bool(isinstance(meta, dict) and meta.get("named_worker")) and user_dict.get("role") == "farm_worker"
-    req_guest_name = bool(isinstance(meta, dict) and meta.get("require_guest_name"))
+    req_guest_name = is_shared_multi_user_code(user_dict)
     user_dict["auto_worker_name"] = is_named
     user_dict["require_guest_name"] = req_guest_name
     dev_id = extract_device_id_from_request(request)

@@ -399,7 +399,7 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
             )
         if info["role"] == "super_admin" and not any(f.get("farm_id") == target_farm for f in farms):
             raise HTTPException(status_code=404, detail=f"משק {target_farm} לא נמצא או אינו פעיל")
-    from backend.auth import DEVICE_COOKIE_NAME, _get_device_record, extract_device_id_from_request, touch_or_register_device
+    from backend.auth import DEVICE_COOKIE_NAME, _get_device_record, extract_device_id_from_request, is_shared_multi_user_code, touch_or_register_device
 
     dev_id = extract_device_id_from_request(request)
     eff_farm = info.get("farm_id") or target_farm or (farms[0]["farm_id"] if farms else "0320013")
@@ -408,7 +408,7 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
     dev_worker_name = None
     meta = info.get("metadata") or {}
     is_named_worker = bool(isinstance(meta, dict) and meta.get("named_worker")) and info["role"] == "farm_worker"
-    req_guest_name = bool(isinstance(meta, dict) and meta.get("require_guest_name"))
+    req_guest_name = is_shared_multi_user_code(info)
     if dev_id:
         dev_rec = _get_device_record(dev_id, str(eff_farm))
         if dev_rec and dev_rec.get("is_blocked"):
